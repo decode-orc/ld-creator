@@ -27,6 +27,7 @@ keeps Python's bytecode cache out of the source tree.
 | `test_vits_measure.py` | Self-tests of both on synthetic lines and synthetic FM |
 | `capture_survey.py` | Cuts, decodes and measures the same excerpt of several captures (and ld-creator RF) and tabulates them side by side, for the multi-disc comparison of `docs-tech/user/ld-decode-findings.md` ("Other discs") |
 | `fit_ddd_filter.py` | Fits the DomesdayDuplicator anti-alias filter's effective component values to the measured board (register S13.filter_fit); prints the values the model uses and the residuals |
+| `doc_diagrams.py` | Draws the SVG figures of the published site's Mastering Process pages (`docs/mastering-process/images/`) from the stage notes' equations and the readout functions in `rf_analysis.py`; `--check` fails if a committed figure is stale. The one script that writes into the source tree: its output is documentation, not generated media |
 
 ## Independence
 

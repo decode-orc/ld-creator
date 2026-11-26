@@ -1,0 +1,821 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Simon Inns
+"""Draws the diagrams of the published site's Mastering Process pages.
+
+The figures are SVG, written directly (no plotting library), so the output
+is plain text that reviews well and does not change between runs. Curves
+are computed from the stage notes' equations, the readout ones with the
+independent functions in rf_analysis.py.
+
+    nix develop "git+file://$PWD" --command python3 -E -B scripts/doc_diagrams.py
+    nix develop "git+file://$PWD" --command python3 -E -B scripts/doc_diagrams.py --check
+
+The first writes docs/mastering-process/images/*.svg; --check redraws them
+in memory and fails if any committed figure differs or is missing.
+"""
+
+from __future__ import annotations
+
+import argparse
+import math
+import sys
+import warnings
+from pathlib import Path
+
+import numpy as np
+from scipy import integrate, interpolate, special
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import rf_analysis  # noqa: E402
+
+OUTPUT_DIR = Path(__file__).resolve().parent.parent / "docs" / "mastering-process" / "images"
+
+# Colours: readable on the white panel each figure draws, in either site theme.
+INK = "#24292f"
+MUTED = "#57606a"
+GRID = "#d0d7de"
+PANEL = "#ffffff"
+BLUE = "#0969da"
+ORANGE = "#bc4c00"
+GREEN = "#1a7f37"
+PURPLE = "#8250df"
+RED = "#cf222e"
+PIT = "#6e7781"
+LAND = "#eaeef2"
+SUBSTRATE = "#ddf4ff"
+METAL = "#afb8c1"
+RESIST = "#fff8c5"
+
+FONT = "-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"
+
+
+def f1(v: float) -> str:
+    """A coordinate to 0.1 px, without a negative zero."""
+    text = f"{v:.1f}"
+    return "0.0" if text == "-0.0" else text
+
+
+class Svg:
+    def __init__(self, width: int, height: int, title: str):
+        self.width, self.height = width, height
+        self.parts = [
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
+            f'viewBox="0 0 {width} {height}" role="img" font-family="{FONT}" font-size="13">',
+            f"<title>{title}</title>",
+            f'<rect x="0.5" y="0.5" width="{width - 1}" height="{height - 1}" rx="6" '
+            f'fill="{PANEL}" stroke="{GRID}"/>',
+            "<defs>"
+            f'<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" '
+            f'markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" '
+            f'fill="{INK}"/></marker>'
+            '<radialGradient id="spot"><stop offset="0" stop-color="#cf222e" stop-opacity="0.85"/>'
+            '<stop offset="0.45" stop-color="#cf222e" stop-opacity="0.45"/>'
+            '<stop offset="1" stop-color="#cf222e" stop-opacity="0"/></radialGradient>'
+            "</defs>",
+        ]
+
+    def add(self, element: str) -> None:
+        self.parts.append(element)
+
+    def line(self, x1, y1, x2, y2, stroke=INK, width=1.0, dash=None, arrow=False,
+             arrow_start=False):
+        extra = f' stroke-dasharray="{dash}"' if dash else ""
+        if arrow:
+            extra += ' marker-end="url(#arrow)"'
+        if arrow_start:
+            extra += ' marker-start="url(#arrow)"'
+        self.add(f'<line x1="{f1(x1)}" y1="{f1(y1)}" x2="{f1(x2)}" y2="{f1(y2)}" '
+                 f'stroke="{stroke}" stroke-width="{width}"{extra}/>')
+
+    def polyline(self, xs, ys, stroke=BLUE, width=2.0, dash=None, fill="none"):
+        points = " ".join(f"{f1(x)},{f1(y)}" for x, y in zip(xs, ys))
+        extra = f' stroke-dasharray="{dash}"' if dash else ""
+        self.add(f'<polyline points="{points}" fill="{fill}" stroke="{stroke}" '
+                 f'stroke-width="{width}" stroke-linejoin="round"{extra}/>')
+
+    def polygon(self, xs, ys, fill, stroke="none", opacity=1.0):
+        points = " ".join(f"{f1(x)},{f1(y)}" for x, y in zip(xs, ys))
+        self.add(f'<polygon points="{points}" fill="{fill}" stroke="{stroke}" '
+                 f'fill-opacity="{opacity}"/>')
+
+    def rect(self, x, y, w, h, fill, stroke="none", rx=0.0, opacity=1.0):
+        self.add(f'<rect x="{f1(x)}" y="{f1(y)}" width="{f1(w)}" height="{f1(h)}" rx="{rx}" '
+                 f'fill="{fill}" stroke="{stroke}" fill-opacity="{opacity}"/>')
+
+    def circle(self, cx, cy, r, fill="none", stroke=INK, width=1.0, dash=None):
+        extra = f' stroke-dasharray="{dash}"' if dash else ""
+        self.add(f'<circle cx="{f1(cx)}" cy="{f1(cy)}" r="{f1(r)}" fill="{fill}" '
+                 f'stroke="{stroke}" stroke-width="{width}"{extra}/>')
+
+    def path(self, d, stroke=INK, width=1.0, fill="none", dash=None, arrow=False):
+        extra = f' stroke-dasharray="{dash}"' if dash else ""
+        if arrow:
+            extra += ' marker-end="url(#arrow)"'
+        self.add(f'<path d="{d}" fill="{fill}" stroke="{stroke}" stroke-width="{width}"{extra}/>')
+
+    def text(self, x, y, content, anchor="start", size=13, fill=INK, weight="normal",
+             italic=False):
+        style = ' font-style="italic"' if italic else ""
+        content = content.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        self.add(f'<text x="{f1(x)}" y="{f1(y)}" text-anchor="{anchor}" font-size="{size}" '
+                 f'fill="{fill}" font-weight="{weight}"{style}>{content}</text>')
+
+    def write(self) -> str:
+        return "\n".join(self.parts + ["</svg>"]) + "\n"
+
+
+class Plot:
+    """A rectangular plot area with linear or logarithmic x."""
+
+    def __init__(self, svg: Svg, x0, y0, w, h, xr, yr, xlog=False):
+        self.svg, self.x0, self.y0, self.w, self.h = svg, x0, y0, w, h
+        self.xr, self.yr, self.xlog = xr, yr, xlog
+
+    def x(self, v):
+        lo, hi = self.xr
+        if self.xlog:
+            return self.x0 + self.w * (math.log10(v) - math.log10(lo)) / (
+                math.log10(hi) - math.log10(lo))
+        return self.x0 + self.w * (v - lo) / (hi - lo)
+
+    def y(self, v):
+        lo, hi = self.yr
+        return self.y0 + self.h * (1 - (v - lo) / (hi - lo))
+
+    def axes(self, xticks, yticks, xlabel, ylabel, xfmt=str, yfmt=str):
+        s = self.svg
+        for t in xticks:
+            s.line(self.x(t), self.y0, self.x(t), self.y0 + self.h, stroke=GRID)
+            s.text(self.x(t), self.y0 + self.h + 16, xfmt(t), anchor="middle", size=12,
+                   fill=MUTED)
+        for t in yticks:
+            s.line(self.x0, self.y(t), self.x0 + self.w, self.y(t), stroke=GRID)
+            s.text(self.x0 - 6, self.y(t) + 4, yfmt(t), anchor="end", size=12, fill=MUTED)
+        s.rect(self.x0, self.y0, self.w, self.h, fill="none", stroke=MUTED)
+        s.text(self.x0 + self.w / 2, self.y0 + self.h + 34, xlabel, anchor="middle")
+        s.add(f'<text x="{f1(self.x0 - 44)}" y="{f1(self.y0 + self.h / 2)}" '
+              f'text-anchor="middle" fill="{INK}" '
+              f'transform="rotate(-90 {f1(self.x0 - 44)} {f1(self.y0 + self.h / 2)})">'
+              f"{ylabel}</text>")
+
+    def curve(self, xs, ys, **style):
+        self.svg.polyline([self.x(v) for v in xs], [self.y(v) for v in ys], **style)
+
+
+def legend(svg: Svg, x, y, entries):
+    for i, (label, colour, dash) in enumerate(entries):
+        yy = y + 18 * i
+        svg.line(x, yy - 4, x + 26, yy - 4, stroke=colour, width=2.5, dash=dash)
+        svg.text(x + 32, yy, label, size=12)
+
+
+# ---------------------------------------------------------------------------
+# Signal processing (S3–S7)
+# ---------------------------------------------------------------------------
+
+def group_delay() -> str:
+    """IEC 60857 §9.1.7: the pre-distortion delay table and its tolerance band."""
+    table_f = [0.5, 2.0, 3.0, 3.58, 4.0, 4.2]
+    table_d = [0, -15, -45, -80, -135, -200]
+    tol = [15, 15, 15, 15, 30, 50]
+    svg = Svg(720, 360, "Group-delay pre-distortion: IEC 60857 Figure 8")
+    plot = Plot(svg, 80, 30, 600, 260, (0, 4.5), (-260, 30))
+    plot.axes([0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5], range(-250, 31, 50),
+              "Video frequency (MHz)", "Delay relative to 0.5 MHz (ns)",
+              xfmt=lambda t: f"{t:g}", yfmt=lambda t: f"{t}".replace("-", "−"))
+    band_f = [0.0] + table_f
+    upper = [15] + [d + t for d, t in zip(table_d, tol)]
+    lower = [-15] + [d - t for d, t in zip(table_d, tol)]
+    svg.polygon([plot.x(f) for f in band_f + band_f[::-1]],
+                [plot.y(v) for v in upper + lower[::-1]], fill=BLUE, opacity=0.12)
+    curve = interpolate.PchipInterpolator(table_f, table_d)
+    fs = np.linspace(0.5, 4.2, 120)
+    plot.curve([0.0, 0.5], [0.0, 0.0], stroke=BLUE, width=2.5)
+    plot.curve(fs, curve(fs), stroke=BLUE, width=2.5)
+    for f, d in zip(table_f, table_d):
+        svg.circle(plot.x(f), plot.y(d), 4, fill=BLUE, stroke=PANEL)
+        svg.text(plot.x(f) + 8, plot.y(d) - 8, f"{d}".replace("-", "−"), size=12, fill=BLUE)
+    svg.text(plot.x(0.2), plot.y(-150), "Tolerance band (Figure 8)", size=12, fill=MUTED)
+    svg.text(plot.x(0.2), plot.y(-170), "High frequencies leave the disc early,", size=12,
+             fill=MUTED)
+    svg.text(plot.x(0.2), plot.y(-188), "so a player's low-pass can delay them back.", size=12,
+             fill=MUTED)
+    return svg.write()
+
+
+def pre_emphasis() -> str:
+    """IEC 60857 §9.2.4: (1 + jωt₁)/(1 + jωt₂)."""
+    t1, t2 = 320e-9, 120e-9
+    svg = Svg(720, 340, "Video pre-emphasis: IEC 60857 Figure 9")
+    plot = Plot(svg, 80, 30, 600, 240, (0.05, 10), (0, 10), xlog=True)
+    plot.axes([0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10], [0, 2, 4, 6, 8, 10],
+              "Video frequency (MHz, logarithmic)", "Gain (dB)", xfmt=lambda t: f"{t:g}")
+    fs = np.logspace(math.log10(0.05), math.log10(10), 200)
+    w = 2 * np.pi * fs * 1e6
+    gain = 20 * np.log10(np.abs((1 + 1j * w * t1) / (1 + 1j * w * t2)))
+    plot.curve([0.05, 10], [20 * math.log10(t1 / t2)] * 2, stroke=MUTED, width=1, dash="5 4")
+    svg.text(plot.x(0.06), plot.y(8.52) - 6, "t₁/t₂ = +8.52 dB", size=12, fill=MUTED)
+    plot.curve(fs, gain, stroke=ORANGE, width=2.5)
+    for f, label in [(1 / (2 * math.pi * t1) / 1e6, "zero 497 kHz"),
+                     (1 / (2 * math.pi * t2) / 1e6, "pole 1.33 MHz")]:
+        svg.line(plot.x(f), plot.y(0), plot.x(f), plot.y(10), stroke=MUTED, dash="2 3")
+        svg.text(plot.x(f) + 4, plot.y(0.4), label, size=12, fill=MUTED)
+    fsc = 3.579545
+    g = 20 * math.log10(abs((1 + 2j * math.pi * fsc * 1e6 * t1) /
+                            (1 + 2j * math.pi * fsc * 1e6 * t2)))
+    svg.circle(plot.x(fsc), plot.y(g), 4, fill=ORANGE, stroke=PANEL)
+    svg.text(plot.x(fsc) + 6, plot.y(g) + 26, f"colour subcarrier +{g:.2f} dB", size=12,
+             fill=ORANGE)
+    return svg.write()
+
+
+def fm_modulation() -> str:
+    """IEC 60857 §9.2.1–9.2.3: the frequency law and a carrier following the video."""
+    svg = Svg(720, 400, "Frequency modulation of the video carrier")
+    # Left: the frequency law.
+    plot = Plot(svg, 80, 30, 260, 250, (-50, 110), (7.4, 9.5))
+    plot.axes([-40, 0, 50, 100], [7.5, 8.0, 8.5, 9.0, 9.5], "Video level (IRE)",
+              "Carrier (MHz)", yfmt=lambda t: f"{t:.1f}")
+    plot.curve([-50, 110], [8.1 + 1.7 / 140 * v for v in (-50, 110)], stroke=BLUE, width=2.5)
+    for ire, label in [(-40, "sync tip 7.614"), (0, "blanking 8.100"), (100, "white 9.314")]:
+        f = 8.1 + 1.7 / 140 * ire
+        svg.circle(plot.x(ire), plot.y(f), 4, fill=BLUE, stroke=PANEL)
+        svg.text(plot.x(ire) + 8, plot.y(f) + 16, label, size=12, fill=BLUE)
+    # Right: a carrier that speeds up as the video rises (frequencies scaled down).
+    x0, x1 = 400, 700
+    svg.text(x0, 44, "Video level", size=12, fill=MUTED)
+    levels = [(0.0, 0.25, -40), (0.25, 0.55, 0), (0.55, 1.0, 100)]
+    top, bottom = 60, 140
+
+    def level_y(ire):
+        return bottom - (ire + 40) / 140 * (bottom - top)
+
+    xs, ys = [], []
+    for a, b, ire in levels:
+        xs += [x0 + a * (x1 - x0), x0 + b * (x1 - x0)]
+        ys += [level_y(ire)] * 2
+    svg.polyline(xs, ys, stroke=INK, width=2)
+    for a, b, ire in levels:
+        svg.text(x0 + (a + b) / 2 * (x1 - x0), level_y(ire) - 6,
+                 f"{ire:+d} IRE" if ire else "0 IRE", anchor="middle", size=12)
+    svg.text(x0, 176, "Carrier cos φ (cycles drawn far fewer, swing exaggerated)", size=12,
+             fill=MUTED)
+    n = 1500
+    u = np.linspace(0, 1, n)
+    ire = np.where(u < 0.25, -40.0, np.where(u < 0.55, 0.0, 100.0))
+    freq = 10.0 * (1 + 0.9 * (ire / 140))  # exaggerated deviation
+    phase = 2 * np.pi * np.cumsum(freq) / n * 2.2
+    wave = np.cos(phase)
+    svg.polyline(x0 + u * (x1 - x0), 230 - 34 * wave, stroke=BLUE, width=1.5)
+    svg.text(x0, 300, "Every zero crossing of the carrier", size=12, fill=MUTED)
+    svg.text(x0, 316, "becomes a pit edge in the cut.", size=12, fill=MUTED)
+    svg.text(80, 340, "Positive FM: white gives the highest frequency. "
+             "k = 1.7 MHz / 140 IRE = 12.14 kHz per IRE.", size=12)
+    svg.text(80, 360, "Pre-emphasis overshoots on sharp edges reach about 4.8–12.2 MHz.",
+             size=12, fill=MUTED)
+    return svg.write()
+
+
+def recording_limiter() -> str:
+    """S7: the limited carrier and the pits it cuts."""
+    svg = Svg(720, 306, "Recording limiter: carrier zero crossings become pit edges")
+    x0, x1 = 90, 690
+    n = 1200
+    u = np.linspace(0, 1, n)
+    freq = 5.0 + 2.0 * u  # a slow chirp, for illustration
+    phase = 2 * np.pi * np.cumsum(freq) / n + 0.3
+    wave = np.cos(phase)
+    mid = 80
+    svg.line(x0, mid, x1, mid, stroke=GRID)
+    svg.text(x0 - 10, mid + 4, "cos φ", anchor="end")
+    svg.polyline(x0 + u * (x1 - x0), mid - 45 * wave, stroke=BLUE, width=2)
+    pit = wave > 0
+    edges = np.nonzero(np.diff(pit.astype(int)))[0]
+    for e in edges:
+        x = x0 + u[e] * (x1 - x0)
+        svg.line(x, mid - 50, x, 260, stroke=MUTED, width=0.8, dash="3 3")
+    level = 170
+    svg.text(x0 - 10, level + 4, "laser", anchor="end")
+    svg.polyline(x0 + u * (x1 - x0), np.where(pit, level - 20, level + 20), stroke=ORANGE,
+                 width=2)
+    svg.text(x1 + 4, level - 16, "on", size=11, fill=ORANGE)
+    svg.text(x1 + 4, level + 24, "off", size=11, fill=ORANGE)
+    track = 232
+    svg.text(x0 - 10, track + 4, "track", anchor="end")
+    svg.rect(x0, track - 12, x1 - x0, 24, fill=LAND)
+    start = None
+    for i in range(n):
+        if pit[i] and start is None:
+            start = i
+        if (not pit[i] or i == n - 1) and start is not None:
+            a, b = x0 + u[start] * (x1 - x0), x0 + u[i] * (x1 - x0)
+            svg.rect(a, track - 9, b - a, 18, fill=PIT, rx=4)
+            start = None
+    svg.text(x0, 276, "Pit where cos φ > 0, land where cos φ < 0. The edges sit at "
+             "φ = (k + ½)π,", size=12)
+    svg.text(x0, 292, "so the video is carried by the spacing of the pits alone.", size=12)
+    return svg.write()
+
+
+# ---------------------------------------------------------------------------
+# Cutting (S8)
+# ---------------------------------------------------------------------------
+
+def cutting_spiral() -> str:
+    """S8: the spiral and the two speed laws."""
+    svg = Svg(720, 360, "The laser beam recorder cuts a spiral track")
+    cx, cy = 190, 180
+    svg.circle(cx, cy, 160, fill=SUBSTRATE, stroke=MUTED)
+    svg.circle(cx, cy, 14, fill=PANEL, stroke=MUTED)
+    r0, pitch = 55.0, 10.0
+    theta = np.linspace(0, 2 * np.pi * 9.4, 1600)
+    r = r0 + pitch * theta / (2 * np.pi)
+    # Anticlockwise seen from the read side (IEC 60857 §4.6); drawn from above.
+    svg.polyline(cx + r * np.cos(theta), cy - r * np.sin(theta), stroke=BLUE, width=1.2)
+    end = theta[-1]
+    re = r[-1]
+    sx, sy = cx + re * math.cos(end), cy - re * math.sin(end)
+    svg.circle(sx, sy, 7, fill="url(#spot)", stroke="none")
+    svg.circle(sx, sy, 2.5, fill=RED, stroke="none")
+    svg.line(sx - 4, sy - 4, 40, sy - 40, stroke=RED)
+    svg.text(16, sy - 46, "cutting spot", size=12, fill=RED)
+    svg.line(cx, cy, cx + r0, cy, stroke=INK, arrow=True)
+    svg.text(cx + 18, cy - 6, "r₀", size=12)
+    svg.path(f"M {f1(cx - 120)} {f1(cy - 120)} A 170 170 0 0 0 {f1(cx - 165)} {f1(cy - 10)}",
+             stroke=INK, width=1.5, arrow=True)
+    svg.text(14, cy + 12, "rotation", size=12)
+    svg.text(cx, 352, "Track pitch drawn about 6000× too large", anchor="middle", size=11,
+             fill=MUTED)
+    x = 390
+    svg.text(x, 50, "Recording time becomes a place on the disc", weight="bold")
+    rows = [
+        ("CAV", "one revolution per frame (§4.7.1)"),
+        ("", "r(t) = r₀ + p·fr·t"),
+        ("", "track speed grows with radius:"),
+        ("", "10.4 m/s at 55 mm, 27.3 m/s at 145 mm"),
+        ("CLV", "constant track speed 10.1–11.4 m/s (§4.7.2)"),
+        ("", "r(t) = √(r₀² + p·v·t/π)"),
+        ("", "the disc slows as the radius grows"),
+    ]
+    for i, (tag, content) in enumerate(rows):
+        y = 84 + 22 * i + (12 if i >= 4 else 0)
+        if tag:
+            svg.text(x, y, tag, weight="bold", fill=BLUE)
+        svg.text(x + 44, y, content, size=12)
+    svg.text(x, 270, "p: track pitch, 1.4–2.0 µm (§4.15)", size=12, fill=MUTED)
+    svg.text(x, 290, "fr: frame rate, 30000/1001 Hz", size=12, fill=MUTED)
+    svg.text(x, 310, "Programme area 55–145 mm (§4.10–4.12)", size=12, fill=MUTED)
+    return svg.write()
+
+
+def cutting_exposure() -> str:
+    """S8 gaussian_spot: exposure of a laser pattern and the pits two thresholds cut."""
+    fwhm = 0.6
+    sigma = fwhm / (2 * math.sqrt(2 * math.log(2)))
+    on = [(0.6, 1.24), (1.88, 2.18), (2.70, 3.34), (3.98, 5.30)]
+    u = np.linspace(0, 6, 3001)
+    exposure = np.zeros_like(u)
+    for a, b in on:
+        exposure += special.ndtr((u - a) / sigma) - special.ndtr((u - b) / sigma)
+
+    svg = Svg(720, 450, "Cutting exposure: a Gaussian spot and the resist threshold")
+    plot = Plot(svg, 110, 30, 570, 190, (0, 6), (0, 1.1))
+    plot.axes([0, 1, 2, 3, 4, 5, 6], [0, 0.4, 0.5, 1.0], "Position along the track (µm)",
+              "Exposure", yfmt=lambda t: f"{t:g}")
+    laser_x, laser_y = [0.0], [0.0]
+    for a, b in on:
+        laser_x += [a, a, b, b]
+        laser_y += [0.0, 1.0, 1.0, 0.0]
+    laser_x.append(6.0)
+    laser_y.append(0.0)
+    plot.curve(laser_x, laser_y, stroke=ORANGE, width=1.5, dash="4 3")
+    plot.curve(u, exposure, stroke=BLUE, width=2.5)
+    plot.curve([0, 6], [0.5, 0.5], stroke=GREEN, width=1.5)
+    plot.curve([0, 6], [0.4, 0.4], stroke=PURPLE, width=1.5)
+    legend(svg, 120, 280, [("laser on/off", ORANGE, "4 3"),
+                           ("exposure E(u), 0.6 µm FWHM spot", BLUE, None)])
+    svg.text(400, 280, "threshold θ = 0.5", size=12, fill=GREEN)
+    svg.text(400, 298, "threshold θ = 0.4", size=12, fill=PURPLE)
+    rows = [("laser", ORANGE, None), ("θ = 0.5", GREEN, 0.5), ("θ = 0.4", PURPLE, 0.4)]
+    for i, (label, colour, theta) in enumerate(rows):
+        y = 330 + 30 * i
+        svg.text(plot.x0 - 10, y + 5, label, anchor="end", size=12, fill=colour)
+        svg.rect(plot.x(0), y - 10, plot.x(6) - plot.x(0), 20, fill=LAND)
+        if theta is None:
+            spans = on
+        else:
+            above = exposure > theta
+            spans, start = [], None
+            for i_, flag in enumerate(above):
+                if flag and start is None:
+                    start = u[i_]
+                if not flag and start is not None:
+                    spans.append((start, u[i_]))
+                    start = None
+        for a, b in spans:
+            svg.rect(plot.x(a), y - 8, plot.x(b) - plot.x(a), 16, fill=PIT, rx=4)
+    svg.text(plot.x0, 426, "A pit is cut where the exposure exceeds θ. At θ = 0.5 the long "
+             "pits keep their length, but the 0.3 µm pit is too", size=12)
+    svg.text(plot.x0, 442, "short to develop and vanishes. At θ = 0.4 it survives, and every "
+             "pit is longer and every land shorter.", size=12)
+    return svg.write()
+
+
+# ---------------------------------------------------------------------------
+# Replication (S9)
+# ---------------------------------------------------------------------------
+
+def replication() -> str:
+    """S9: master → metal master → stamper → pressed disc."""
+    svg = Svg(720, 300, "Replication: from glass master to pressed disc")
+    steps = [
+        ("Glass master", "resist developed away"),
+        ("Metal master", "electroplated copy"),
+        ("Stamper", "further electroforming"),
+        ("Pressed disc", "moulded, coated, bonded"),
+    ]
+    w, gap, x = 150, 30, 30
+    for i, (title, note) in enumerate(steps):
+        x0 = x + i * (w + gap)
+        svg.text(x0 + w / 2, 36, title, anchor="middle", weight="bold")
+        svg.text(x0 + w / 2, 54, note, anchor="middle", size=12, fill=MUTED)
+        top = 120
+        pits = [(18, 46), (70, 92), (112, 136)]
+        if i == 0:
+            svg.rect(x0, top + 14, w, 46, fill=SUBSTRATE, stroke=MUTED)
+            svg.text(x0 + w / 2, top + 44, "glass", anchor="middle", size=12)
+            prev = 0
+            for a, b in pits:
+                svg.rect(x0 + prev, top, a - prev, 14, fill=RESIST, stroke=MUTED)
+                prev = b
+            svg.rect(x0 + prev, top, w - prev, 14, fill=RESIST, stroke=MUTED)
+            svg.text(x0 + w / 2, top - 10, "resist", anchor="middle", size=12, fill=MUTED)
+        elif i in (1, 2):
+            svg.rect(x0, top - 34, w, 34, fill=METAL, stroke=MUTED)
+            for a, b in pits:
+                svg.rect(x0 + a, top, b - a, 14, fill=METAL, stroke=MUTED)
+            svg.text(x0 + w / 2, top - 14, "nickel", anchor="middle", size=12)
+            if i == 2:
+                svg.text(x0 + w / 2, top + 40, "(same relief, one generation on)",
+                         anchor="middle", size=11, fill=MUTED)
+        else:
+            svg.rect(x0, top, w, 60, fill=SUBSTRATE, stroke=MUTED)
+            svg.rect(x0, top - 22, w, 22, fill=LAND, stroke=MUTED)
+            d = f"M {f1(x0)} {f1(top)}"
+            for a, b in pits:
+                svg.rect(x0 + a, top, b - a, 14, fill=LAND)
+                d += f" L {f1(x0 + a)} {f1(top)} L {f1(x0 + a)} {f1(top + 14)}"
+                d += f" L {f1(x0 + b)} {f1(top + 14)} L {f1(x0 + b)} {f1(top)}"
+            d += f" L {f1(x0 + w)} {f1(top)}"
+            svg.path(d, stroke=INK, width=3)
+            svg.text(x0 + w / 2, top - 7, "glue, second side", anchor="middle", size=11)
+            svg.text(x0 + w / 2, top + 42, "substrate n = 1.525", anchor="middle", size=12)
+            svg.line(x0 + w / 2, top + 110, x0 + w / 2, top + 66, stroke=RED, width=2,
+                     arrow=True)
+            svg.text(x0 + w / 2, top + 126, "read through the substrate", anchor="middle",
+                     size=12, fill=RED)
+        if i < 3:
+            svg.line(x0 + w + 4, top + 20, x0 + w + gap - 4, top + 20, stroke=INK, arrow=True)
+    svg.text(30, 270, "Each step is ideally an exact copy, the relief inverting at each "
+             "generation. The reflective layer (thick line)", size=12)
+    svg.text(30, 286, "follows the pits, and the player sees each one through the substrate, "
+             "about a quarter wavelength deep.", size=12)
+    return svg.write()
+
+
+def spot_intensity(r_m: np.ndarray, numerical_aperture: float = 0.40,
+                   rim_intensity: float = 0.23) -> np.ndarray:
+    """The reading spot's intensity at radius r, normalised to 1 at the centre.
+
+    The Hankel transform of the pupil amplitude a(ρ) = exp(−β·ρ²/2) (S11
+    note, "Pupil"), by Gauss–Legendre over the unit pupil.
+    """
+    beta = -math.log(rim_intensity)
+    nodes, weights = np.polynomial.legendre.leggauss(64)
+    rho = 0.5 * (nodes + 1)
+    amplitude = np.exp(-0.5 * beta * rho * rho) * rho * 0.5 * weights
+    k = 2 * math.pi * numerical_aperture / rf_analysis.READOUT_WAVELENGTH_M
+    field = special.j0(k * np.asarray(r_m)[:, None] * rho[None, :]) @ amplitude
+    return (field / amplitude.sum()) ** 2
+
+
+def pit_cross_section() -> str:
+    """S9: the pit cross-section keys, with the reading spot to scale."""
+    width_um, depth_um, wall_deg = 0.6, 0.10374, 45.0
+    run = depth_um * math.tan(math.radians(wall_deg))
+    scale = 220.0  # px per µm across
+    depth_scale = 3 * scale  # depth exaggerated 3×
+    reach = 1.4
+    svg = Svg(720, 360, "Pit cross-section across the track")
+    cx, top = 360, 80
+    half_top = (width_um + run) / 2
+    half_floor = (width_um - run) / 2
+    floor = top + depth_um * depth_scale
+    bottom = top + 150
+    left, right = cx - reach * scale, cx + reach * scale
+    svg.rect(left, top - 30, right - left, 30, fill=LAND)
+    svg.text(left + 8, top - 10, "reflective layer, glue", size=12, fill=MUTED)
+    xs = [left, cx - half_top * scale, cx - half_floor * scale, cx + half_floor * scale,
+          cx + half_top * scale, right]
+    ys = [top, top, floor, floor, top, top]
+    svg.polygon([left, xs[1], xs[2], xs[3], xs[4], right, right, left],
+                [top, top, floor, floor, top, top, bottom, bottom], fill=SUBSTRATE)
+    svg.polyline(xs, ys, stroke=INK, width=3)
+    svg.text(left + 8, bottom - 10, "substrate, read from below", size=12, fill=MUTED)
+    half = top + depth_um * depth_scale / 2
+    svg.line(cx - width_um / 2 * scale, half, cx + width_um / 2 * scale, half, stroke=BLUE,
+             arrow=True, arrow_start=True)
+    svg.text(cx, floor + 20, "w: width at half depth", anchor="middle", size=12, fill=BLUE)
+    dx = cx + half_top * scale + 70
+    svg.line(dx, top, dx, floor, stroke=ORANGE, arrow=True, arrow_start=True)
+    svg.text(dx + 8, (top + floor) / 2 + 4, "d: pit_depth_nm × depth_transfer", size=12,
+             fill=ORANGE)
+    # The wall angle α from the disc normal, at the left wall's top.
+    wx = cx - half_top * scale
+    svg.line(wx, top, wx, top + 46, stroke=PURPLE, dash="3 3")
+    angle = math.radians(wall_deg)
+    svg.path(f"M {f1(wx)} {f1(top + 34)} A 34 34 0 0 0 "
+             f"{f1(wx + 34 * math.sin(angle))} {f1(top + 34 * math.cos(angle))}", stroke=PURPLE)
+    svg.text(wx - 8, top + 50, "α: wall angle", anchor="end", size=12, fill=PURPLE)
+    # The reading spot's intensity across the track, to the same horizontal scale.
+    us = np.linspace(-reach, reach, 281)
+    base = bottom + 90
+    svg.polyline(cx + us * scale, base - 70 * spot_intensity(np.abs(us) * 1e-6), stroke=RED,
+                 width=2)
+    svg.line(left, base, right, base, stroke=GRID)
+    svg.text(cx, base + 20, "reading spot intensity across the track, IEC reference optics "
+             "(same horizontal scale)", anchor="middle", size=12, fill=RED)
+    svg.text(30, 28, "Drawn for w = 0.6 µm, d = 103.7 nm (λ/4n), α = 45°; depth "
+             "exaggerated 3×.", size=12, fill=MUTED)
+    return svg.write()
+
+
+def pit_width_transfer() -> str:
+    """S9 + S11: the readout response of stripes and of pits of finite width."""
+    nus = np.linspace(0, 1260, 64)
+    stripe = [rf_analysis.readout_transfer_spatial(v * 1e3) for v in nus]
+    curves = [("stripe (no geometry)", stripe, BLUE, None)]
+    for width, colour, dash in [(0.8, ORANGE, "6 3"), (0.6, PURPLE, "2 3")]:
+        curves.append((f"pit {width} µm wide",
+                       [rf_analysis.readout_transfer_pit(v * 1e3, width * 1e-6) for v in nus],
+                       colour, dash))
+    svg = Svg(720, 350, "Readout response of pits of finite width")
+    plot = Plot(svg, 80, 30, 600, 240, (0, 1300), (0, 1.0))
+    plot.axes(range(0, 1301, 200), [0, 0.2, 0.4, 0.6, 0.8, 1.0],
+              "Spatial frequency along the track (cycles per mm)", "Response",
+              yfmt=lambda t: f"{t:.1f}")
+    lo, hi = 735, 899
+    svg.rect(plot.x(lo), plot.y(1.0), plot.x(hi) - plot.x(lo), plot.h, fill=GREEN,
+             opacity=0.1)
+    svg.text(plot.x((lo + hi) / 2), plot.y0 - 6, "carrier, CAV 55 mm", anchor="middle",
+             size=11, fill=GREEN)
+    for label, values, colour, dash in curves:
+        plot.curve(nus, values, stroke=colour, width=2.5, dash=dash)
+    legend(svg, plot.x(900), plot.y(0.9), [(c[0], c[2], c[3]) for c in curves])
+    svg.text(plot.x(900), plot.y(0.9) + 54, "vertical walls, depth λ/4n", size=11,
+             fill=MUTED)
+    svg.text(80, 330, "A pit narrower than the spot modulates less of the light: "
+             "the whole response falls, its value at 0 included.", size=12)
+    return svg.write()
+
+
+# ---------------------------------------------------------------------------
+# Playback (S10)
+# ---------------------------------------------------------------------------
+
+def eccentricity() -> str:
+    """S10: an off-centre track and the time-base error it gives."""
+    svg = Svg(720, 380, "Eccentricity: the track centre is off the spindle axis")
+    ox, oy = 170, 190
+    e = 26.0
+    r = 130.0
+    beta = math.radians(60)
+    cx, cy = ox + e * math.cos(beta), oy - e * math.sin(beta)
+    svg.circle(cx, cy, r, stroke=BLUE, width=2)
+    sx = cx + math.sqrt(r * r - (cy - oy) ** 2)
+    sy = oy
+    svg.line(ox - 150, oy, ox + 170, oy, stroke=GRID, dash="4 4")
+    svg.circle(ox, oy, 4, fill=INK, stroke="none")
+    svg.text(ox - 8, oy + 18, "spindle", anchor="end", size=12)
+    svg.circle(cx, cy, 4, fill=BLUE, stroke="none")
+    svg.text(cx - 6, cy - 8, "track centre", anchor="end", size=12, fill=BLUE)
+    svg.line(ox, oy, cx, cy, stroke=ORANGE, width=2)
+    svg.text((ox + cx) / 2 + 6, (oy + cy) / 2 + 2, "e", size=13, fill=ORANGE, italic=True)
+    svg.line(cx, cy, sx, sy, stroke=MUTED, dash="3 3")
+    svg.text((cx + sx) / 2, (cy + sy) / 2 - 8, "r", size=13, fill=MUTED, italic=True)
+    svg.circle(sx, sy, 9, fill="url(#spot)", stroke="none")
+    svg.circle(sx, sy, 2.5, fill=RED, stroke="none")
+    svg.text(sx + 12, sy + 4, "spot (fixed", size=12, fill=RED)
+    svg.text(sx + 12, sy + 20, "in the player)", size=12, fill=RED)
+    svg.text(ox - 150, 360, "Offset and pitch exaggerated; the radial servo keeps the "
+             "spot on the track.", size=11, fill=MUTED)
+    # Right: what one revolution does at 55 mm, e = 50 µm (CAV).
+    radius, ecc = 55e-3, 50e-6
+    v = 2 * math.pi * (30000 / 1001) * radius
+    psi = np.linspace(0, 2 * np.pi, 200)
+    tbe = -radius * np.arcsin(ecc / radius * np.sin(psi)) / v * 1e6
+    freq = 8.1e3 * (ecc / radius) * np.cos(psi)
+    top = Plot(svg, 450, 40, 230, 110, (0, 360), (-6, 6))
+    top.axes([0, 90, 180, 270, 360], [-5, 0, 5], "", "Time error (µs)")
+    top.curve(np.degrees(psi), tbe, stroke=ORANGE, width=2.5)
+    bottom = Plot(svg, 450, 200, 230, 110, (0, 360), (-9, 9))
+    bottom.axes([0, 90, 180, 270, 360], [-8, 0, 8], "Disc angle over one revolution (°)",
+                "Carrier shift (kHz)")
+    bottom.curve(np.degrees(psi), freq, stroke=BLUE, width=2.5)
+    svg.text(450, 28, f"e = 50 µm at 55 mm (CAV): {2 * tbe.max():.2f} µs p-p, "
+             f"±{freq.max():.1f} kHz", size=12)
+    return svg.write()
+
+
+def focus_and_tilt() -> str:
+    """S10 → S11: the reading cone in focus, defocused and through a tilted disc."""
+    svg = Svg(720, 330, "Focus error and tilt")
+    panels = [("In focus", 0.0, 0.0), ("Focus error Δz", 26.0, 0.0), ("Tilt", 0.0, 9.0)]
+    for i, (title, dz, tilt_deg) in enumerate(panels):
+        cx = 130 + 230 * i
+        svg.text(cx, 32, title, anchor="middle", weight="bold")
+        plane = 90.0
+        thick = 120.0
+        t = math.radians(tilt_deg)
+        # The disc: substrate below the information plane, rotated about the focus.
+        def rot(x, y):
+            return (cx + (x - cx) * math.cos(t) - (y - plane) * math.sin(t),
+                    plane + (x - cx) * math.sin(t) + (y - plane) * math.cos(t))
+        corners = [rot(cx - 95, plane), rot(cx + 95, plane), rot(cx + 95, plane + thick),
+                   rot(cx - 95, plane + thick)]
+        svg.polygon([p[0] for p in corners], [p[1] for p in corners], fill=SUBSTRATE,
+                    stroke=MUTED)
+        a, b = rot(cx - 95, plane), rot(cx + 95, plane)
+        svg.line(a[0], a[1], b[0], b[1], stroke=INK, width=3)
+        # The objective and the cone (straight rays, refraction not drawn).
+        lens_y = 290
+        svg.add(f'<ellipse cx="{f1(cx)}" cy="{lens_y}" rx="62" ry="9" fill="{LAND}" '
+                f'stroke="{MUTED}"/>')
+        fy = plane + dz
+        for side in (-1, 1):
+            svg.line(cx + side * 55, lens_y - 6, cx, fy, stroke=RED, width=1.5)
+        svg.circle(cx, fy, 3, fill=RED, stroke="none")
+        if dz:
+            svg.line(cx + 70, plane, cx + 70, fy, stroke=ORANGE, arrow=True, arrow_start=True)
+            svg.text(cx + 76, (plane + fy) / 2 + 4, "Δz", size=12, fill=ORANGE)
+        if tilt_deg:
+            svg.line(cx, plane, cx, plane - 50, stroke=MUTED, dash="3 3")
+            n = rot(cx, plane - 50)
+            svg.line(cx, plane, n[0], n[1], stroke=PURPLE, width=1.5)
+            svg.text(cx + 12, plane - 44, "tilt", size=12, fill=PURPLE)
+        svg.text(cx - (45 if tilt_deg else 0), plane - 12 - (8 if tilt_deg else 0),
+                 "information plane", anchor="middle", size=11, fill=MUTED)
+    svg.text(30, 322, "Both blur the spot. A tangential tilt also makes it lopsided along "
+             "the track (coma), which delays the RF slightly.", size=12)
+    return svg.write()
+
+
+# ---------------------------------------------------------------------------
+# Readout (S11)
+# ---------------------------------------------------------------------------
+
+def readout_spot() -> str:
+    """S11: the spot over the track and the photocurrent it gives."""
+    speed = 2 * math.pi * (30000 / 1001) * 55e-3  # CAV 55 mm
+    # One stretch at sync tip, one at white: whole cycles, so the pattern is periodic.
+    segments = [(7.614286e6, 4), (9.314286e6, 6)]
+    edges, x = [], 0.0
+    for freq, cycles in segments:
+        half = speed / freq / 2
+        for _ in range(cycles):
+            edges.append((x, x + half))
+            x += 2 * half
+    scale_len = x
+    n = 4096
+    grid = np.arange(n) * scale_len / n
+    pattern = np.zeros(n)
+    for a, b in edges:
+        pattern[(grid >= a) & (grid < b)] = 1.0
+    k = np.fft.rfftfreq(n, d=scale_len / n)
+    h = np.array([rf_analysis.readout_transfer_spatial(v) for v in k])
+    current = 1.0 - np.fft.irfft(np.fft.rfft(pattern) * h, n)
+
+    svg = Svg(720, 470, "Optical readout: the spot blurs the pits")
+    x0, x1 = 80, 690
+    px = (x1 - x0) / scale_len
+    pitch = 1.6667e-6
+    centre = 140
+    for t in (-1, 0, 1):
+        y = centre + t * pitch * px
+        svg.rect(x0, y - 0.3e-6 * px, x1 - x0, 0.6e-6 * px, fill=LAND)
+        offset = 0.37e-6 * (t + 2)
+        for a, b in edges:
+            for shift in (-scale_len, 0.0):
+                aa, bb = a + offset + shift, b + offset + shift
+                aa, bb = max(aa, 0.0), min(bb, scale_len)
+                if bb > aa:
+                    svg.rect(x0 + aa * px, y - 0.3e-6 * px, (bb - aa) * px, 0.6e-6 * px,
+                             fill=PIT, rx=3)
+    spot_x = x0 + 2.0e-6 * px
+    sigma_px = 0.871e-6 / (2 * math.sqrt(2 * math.log(2))) * px
+    svg.circle(spot_x, centre, 3 * sigma_px, fill="url(#spot)", stroke="none")
+    svg.circle(spot_x, centre, 0.871e-6 / 2 * px, stroke=RED, width=1.2, dash="3 2")
+    svg.text(spot_x + 0.6e-6 * px, centre - 0.83e-6 * px + 4, "reading spot "
+             "(dashed: half intensity, 0.87 µm)", size=12, fill=RED)
+    svg.text(x0, 26, "Three tracks, 1.67 µm apart. The centre track carries sync tip, "
+             "then white, at 55 mm (CAV).", size=12, fill=MUTED)
+    plot = Plot(svg, x0, 270, x1 - x0, 130, (0, scale_len * 1e6), (0, 1))
+    for a, b in edges:
+        svg.rect(plot.x(a * 1e6), plot.y(1), plot.x(b * 1e6) - plot.x(a * 1e6), plot.h,
+                 fill=LAND)
+    plot.axes([0, 2, 4, 6, 8, 10, 12], [0, 0.5, 1], "Position along the centre track (µm)",
+              "Light", yfmt=lambda t: f"{t:g}")
+    plot.curve(grid * 1e6, current, stroke=BLUE, width=2.5)
+    svg.text(x0, 458, "Shaded: the pits. Blue: the light returned to the detector. The "
+             "shorter pits (white) give a smaller swing.", size=12)
+    return svg.write()
+
+
+def readout_transfer() -> str:
+    """S11: H against spatial frequency, nominal and aberrated."""
+    nus = np.linspace(0, 1264, 80)
+    nominal = [rf_analysis.readout_transfer_spatial(v * 1e3) for v in nus]
+    focus = rf_analysis.pupil_aberration(1.3e-6, 0.0, 0.0)
+    tilt = rf_analysis.pupil_aberration(0.0, 0.0, 10e-3)
+    defocused = [abs(rf_analysis.readout_transfer_aberrated(v * 1e3, focus, order=96))
+                 for v in nus]
+    tilted = [abs(rf_analysis.readout_transfer_aberrated(v * 1e3, tilt, order=96))
+              for v in nus]
+    svg = Svg(720, 360, "Readout transfer function")
+    plot = Plot(svg, 80, 30, 600, 240, (0, 1300), (0, 1.0))
+    plot.axes(range(0, 1301, 200), [0, 0.2, 0.4, 0.6, 0.8, 1.0],
+              "Spatial frequency along the track (cycles per mm)", "Response",
+              yfmt=lambda t: f"{t:.1f}")
+    for lo, hi, label in [(279, 341, "carrier, CAV 145 mm"), (735, 899, "carrier, CAV 55 mm")]:
+        svg.rect(plot.x(lo), plot.y(1.0), plot.x(hi) - plot.x(lo), plot.h, fill=GREEN,
+                 opacity=0.1)
+        svg.text(plot.x((lo + hi) / 2), plot.y0 - 6, label, anchor="middle", size=11,
+                 fill=GREEN)
+    svg.line(plot.x(1264), plot.y(0), plot.x(1264), plot.y(1), stroke=MUTED, dash="3 3")
+    svg.text(plot.x(1264) - 4, plot.y(0.3), "cut-off 2NA/λ", anchor="end", size=11, fill=MUTED)
+    plot.curve(nus, nominal, stroke=BLUE, width=2.5)
+    plot.curve(nus, defocused, stroke=ORANGE, width=2.5, dash="6 3")
+    plot.curve(nus, tilted, stroke=PURPLE, width=2.5, dash="2 3")
+    legend(svg, plot.x(880), plot.y(0.9), [
+        ("in focus, no tilt", BLUE, None),
+        ("focus error 1.3 µm", ORANGE, "6 3"),
+        ("tangential tilt 10 mrad", PURPLE, "2 3"),
+    ])
+    svg.text(80, 340, "The FM spectrum sits high on this curve at the inner radius, so its "
+             "upper sidebands come out weaker than the lower.", size=12)
+    return svg.write()
+
+
+FIGURES = {
+    "group-delay.svg": group_delay,
+    "pre-emphasis.svg": pre_emphasis,
+    "fm-modulation.svg": fm_modulation,
+    "recording-limiter.svg": recording_limiter,
+    "cutting-spiral.svg": cutting_spiral,
+    "cutting-exposure.svg": cutting_exposure,
+    "replication.svg": replication,
+    "pit-cross-section.svg": pit_cross_section,
+    "pit-width-transfer.svg": pit_width_transfer,
+    "eccentricity.svg": eccentricity,
+    "focus-and-tilt.svg": focus_and_tilt,
+    "readout-spot.svg": readout_spot,
+    "readout-transfer.svg": readout_transfer,
+}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--check", action="store_true",
+                        help="fail if a committed figure differs from a fresh drawing")
+    parser.add_argument("--only", nargs="*", help="draw only these figures")
+    args = parser.parse_args()
+    # Near the optical cut-off the adaptive quadrature cannot reach its
+    # tolerance; the error is far below a pixel.
+    warnings.simplefilter("ignore", integrate.IntegrationWarning)
+    names = args.only or list(FIGURES)
+    stale = []
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        content = FIGURES[name]()
+        path = OUTPUT_DIR / name
+        if args.check:
+            if not path.exists() or path.read_text(encoding="utf-8") != content:
+                stale.append(name)
+        else:
+            path.write_text(content, encoding="utf-8")
+            print(f"wrote {path.relative_to(OUTPUT_DIR.parent.parent.parent)}")
+    if args.check:
+        extra = sorted(p.name for p in OUTPUT_DIR.glob("*.svg") if p.name not in FIGURES)
+        for name in stale:
+            print(f"stale or missing: {name}")
+        for name in extra:
+            print(f"not drawn by this script: {name}")
+        if stale or extra:
+            print("redraw with: python3 -E -B scripts/doc_diagrams.py")
+            return 1
+        print(f"{len(names)} figures up to date")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

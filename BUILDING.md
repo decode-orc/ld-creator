@@ -155,6 +155,17 @@ nix develop "git+file://$PWD" --command mkdocs build --strict  # static site in 
 nix build "git+file://$PWD#docs"                               # static site in ./result
 ```
 
+The diagrams on the Mastering Process pages
+([docs/mastering-process/images/](docs/mastering-process/images/)) are drawn
+by [scripts/doc_diagrams.py](scripts/doc_diagrams.py) from the model's
+equations. Redraw them after changing a figure or the model behind it, and
+check that the committed ones are current:
+
+```bash
+nix develop "git+file://$PWD" --command python3 -E -B scripts/doc_diagrams.py          # redraw
+nix develop "git+file://$PWD" --command python3 -E -B scripts/doc_diagrams.py --check  # verify
+```
+
 Technical documentation lives in [docs-tech/](docs-tech/) and is read in the
 repository:
 

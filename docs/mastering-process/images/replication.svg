@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="300" viewBox="0 0 720 300" role="img" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
+<title>Replication: from glass master to pressed disc</title>
+<rect x="0.5" y="0.5" width="719" height="299" rx="6" fill="#ffffff" stroke="#d0d7de"/>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#24292f"/></marker><radialGradient id="spot"><stop offset="0" stop-color="#cf222e" stop-opacity="0.85"/><stop offset="0.45" stop-color="#cf222e" stop-opacity="0.45"/><stop offset="1" stop-color="#cf222e" stop-opacity="0"/></radialGradient></defs>
+<text x="105.0" y="36.0" text-anchor="middle" font-size="13" fill="#24292f" font-weight="bold">Glass master</text>
+<text x="105.0" y="54.0" text-anchor="middle" font-size="12" fill="#57606a" font-weight="normal">resist developed away</text>
+<rect x="30.0" y="134.0" width="150.0" height="46.0" rx="0.0" fill="#ddf4ff" stroke="#57606a" fill-opacity="1.0"/>
+<text x="105.0" y="164.0" text-anchor="middle" font-size="12" fill="#24292f" font-weight="normal">glass</text>
+<rect x="30.0" y="120.0" width="18.0" height="14.0" rx="0.0" fill="#fff8c5" stroke="#57606a" fill-opacity="1.0"/>
+<rect x="76.0" y="120.0" width="24.0" height="14.0" rx="0.0" fill="#fff8c5" stroke="#57606a" fill-opacity="1.0"/>
+<rect x="122.0" y="120.0" width="20.0" height="14.0" rx="0.0" fill="#fff8c5" stroke="#57606a" fill-opacity="1.0"/>
+<rect x="166.0" y="120.0" width="14.0" height="14.0" rx="0.0" fill="#fff8c5" stroke="#57606a" fill-opacity="1.0"/>
+<text x="105.0" y="110.0" text-anchor="middle" font-size="12" fill="#57606a" font-weight="normal">resist</text>
+<line x1="184.0" y1="140.0" x2="206.0" y2="140.0" stroke="#24292f" stroke-width="1.0" marker-end="url(#arrow)"/>
+<text x="285.0" y="36.0" text-anchor="middle" font-size="13" fill="#24292f" font-weight="bold">Metal master</text>
+<text x="285.0" y="54.0" text-anchor="middle" font-size="12" fill="#57606a" font-weight="normal">electroplated copy</text>
+<rect x="210.0" y="86.0" width="150.0" height="34.0" rx="0.0" fill="#afb8c1" stroke="#57606a" fill-opacity="1.0"/>
+<rect x="228.0" y="120.0" width="28.0" height="14.0" rx="0.0" fill="#afb8c1" stroke="#57606a" fill-opacity="1.0"/>
+<rect x="280.0" y="120.0" width="22.0" height="14.0" rx="0.0" fill="#afb8c1" stroke="#57606a" fill-opacity="1.0"/>
+<rect x="322.0" y="120.0" width="24.0" height="14.0" rx="0.0" fill="#afb8c1" stroke="#57606a" fill-opacity="1.0"/>
+<text x="285.0" y="106.0" text-anchor="middle" font-size="12" fill="#24292f" font-weight="normal">nickel</text>
+<line x1="364.0" y1="140.0" x2="386.0" y2="140.0" stroke="#24292f" stroke-width="1.0" marker-end="url(#arrow)"/>
+<text x="465.0" y="36.0" text-anchor="middle" font-size="13" fill="#24292f" font-weight="bold">Stamper</text>
+<text x="465.0" y="54.0" text-anchor="middle" font-size="12" fill="#57606a" font-weight="normal">further electroforming</text>
+<rect x="390.0" y="86.0" width="150.0" height="34.0" rx="0.0" fill="#afb8c1" stroke="#57606a" fill-opacity="1.0"/>
+<rect x="408.0" y="120.0" width="28.0" height="14.0" rx="0.0" fill="#afb8c1" stroke="#57606a" fill-opacity="1.0"/>
+<rect x="460.0" y="120.0" width="22.0" height="14.0" rx="0.0" fill="#afb8c1" stroke="#57606a" fill-opacity="1.0"/>
+<rect x="502.0" y="120.0" width="24.0" height="14.0" rx="0.0" fill="#afb8c1" stroke="#57606a" fill-opacity="1.0"/>
+<text x="465.0" y="106.0" text-anchor="middle" font-size="12" fill="#24292f" font-weight="normal">nickel</text>
+<text x="465.0" y="160.0" text-anchor="middle" font-size="11" fill="#57606a" font-weight="normal">(same relief, one generation on)</text>
+<line x1="544.0" y1="140.0" x2="566.0" y2="140.0" stroke="#24292f" stroke-width="1.0" marker-end="url(#arrow)"/>
+<text x="645.0" y="36.0" text-anchor="middle" font-size="13" fill="#24292f" font-weight="bold">Pressed disc</text>
+<text x="645.0" y="54.0" text-anchor="middle" font-size="12" fill="#57606a" font-weight="normal">moulded, coated, bonded</text>
+<rect x="570.0" y="120.0" width="150.0" height="60.0" rx="0.0" fill="#ddf4ff" stroke="#57606a" fill-opacity="1.0"/>
+<rect x="570.0" y="98.0" width="150.0" height="22.0" rx="0.0" fill="#eaeef2" stroke="#57606a" fill-opacity="1.0"/>
+<rect x="588.0" y="120.0" width="28.0" height="14.0" rx="0.0" fill="#eaeef2" stroke="none" fill-opacity="1.0"/>
+<rect x="640.0" y="120.0" width="22.0" height="14.0" rx="0.0" fill="#eaeef2" stroke="none" fill-opacity="1.0"/>
+<rect x="682.0" y="120.0" width="24.0" height="14.0" rx="0.0" fill="#eaeef2" stroke="none" fill-opacity="1.0"/>
+<path d="M 570.0 120.0 L 588.0 120.0 L 588.0 134.0 L 616.0 134.0 L 616.0 120.0 L 640.0 120.0 L 640.0 134.0 L 662.0 134.0 L 662.0 120.0 L 682.0 120.0 L 682.0 134.0 L 706.0 134.0 L 706.0 120.0 L 720.0 120.0" fill="none" stroke="#24292f" stroke-width="3"/>
+<text x="645.0" y="113.0" text-anchor="middle" font-size="11" fill="#24292f" font-weight="normal">glue, second side</text>
+<text x="645.0" y="162.0" text-anchor="middle" font-size="12" fill="#24292f" font-weight="normal">substrate n = 1.525</text>
+<line x1="645.0" y1="230.0" x2="645.0" y2="186.0" stroke="#cf222e" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="645.0" y="246.0" text-anchor="middle" font-size="12" fill="#cf222e" font-weight="normal">read through the substrate</text>
+<text x="30.0" y="270.0" text-anchor="start" font-size="12" fill="#24292f" font-weight="normal">Each step is ideally an exact copy, the relief inverting at each generation. The reflective layer (thick line)</text>
+<text x="30.0" y="286.0" text-anchor="start" font-size="12" fill="#24292f" font-weight="normal">follows the pits, and the player sees each one through the substrate, about a quarter wavelength deep.</text>
+</svg>

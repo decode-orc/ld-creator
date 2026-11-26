@@ -56,7 +56,7 @@
   - Tests that run the pinned videosynth or ld-decode (round-trip tests) are `functional` and must skip cleanly when the tool is not on `PATH`.
   - A file whose tests would span both categories must be **split into two files**, one per tree.
 - Fixtures: generated media (CVBS, WAV, EFM, RF) is **never** committed. Round-trip inputs are produced by the pinned videosynth from committed project YAML at test time, into the build tree.
-- Output: tests and scripts must write generated media under the build directory, never into the source tree.
+- Output: tests and scripts must write generated media under the build directory, never into the source tree. The one exception is `scripts/doc_diagrams.py`, whose SVG figures are documentation source for `docs/mastering-process/images/` (§9.2.1).
 - CI: the default unit-test lane must stay fast and mocked; do **not** add functional tests to it.
 - Independent verification: `scripts/` analysis tools share no code with ld-creator or ld-decode, run with `python3 -E -B` in the dev shell (`-B` keeps bytecode out of the source tree), and are developer checks, not ctest targets (TESTING.md, "Independent verification"). The one exception is the round-trip wrapper `tests/functional/test_round_trip.cpp`, which runs `scripts/round_trip.py` on the carrier diagnostic.
 
@@ -215,6 +215,8 @@ Rules:
 ### 9.2 Published Site Structure (`docs/`)
 - Top-level sections, in navigation order:
   - `getting-started/` — installation and the quick-start walkthrough.
+  - `mastering-process/` — the mastering and playback flow: an overview page
+    (`mastering-flow.md`) and one page per process (§9.2.1).
   - `user-manual/` — one page per subsystem; explains *what a feature does and
     how to use it*.
   - `reference/` — exact meaning, type, default and valid range of every CLI
@@ -238,6 +240,53 @@ Rules:
   `nix develop "git+file://$PWD" --command mkdocs build --strict`.
   Preview with `nix develop "git+file://$PWD" --command mkdocs serve`.
 
+#### 9.2.1 Mastering Process section
+
+The `mastering-process/` section is how a user learns what ld-creator models.
+It must always describe the flow as implemented.
+
+- **Overview page** (`mastering-flow.md`): a diagram of the whole flow and a
+  table with one row per process, in pipeline order. Each row gives the
+  process's name, linked to its page; a one-line explanation of what it does;
+  its real-world counterpart; and its project block. The page also lists the
+  effects that can be simulated, linked to the sections that explain them, and
+  what is not yet modelled.
+- **One page per process** (one per HLD §3.1 pipeline stage), named after
+  the process, not its stage number. Every page has these parts, in this
+  order:
+  1. A navigation line: step *N* of *M*, its group, and links to the previous
+     and next processes.
+  2. *In real mastering* (or *In real playback* / *In real capture*): the
+     physical step it stands for, in plain language.
+  3. *What ld-creator does*: what the model does, with a diagram wherever one
+     helps. For each effect the process can simulate, a subsection gives the
+     physical cause, what changes in the RF, the defaults and the IEC limit.
+  4. *Settings*: the project block and its keys, linked to
+     `reference/project-file.md`. Key details stay in the reference.
+  5. *Checking it*: its diagnostic tap, if it has one.
+  6. *Technical detail*: a link to the stage note under `docs-tech/` on
+     GitHub (an absolute URL; `docs-tech/` is not part of the site).
+- A process that is planned or a pass-through says so in a `!!! warning`
+  at the top.
+- **Diagrams**: flows and signal chains are Mermaid (`` ```mermaid `` fences).
+  Physical drawings and plots are SVGs in `mastering-process/images/`, drawn
+  by `scripts/doc_diagrams.py` from the model's equations. Never edit those
+  SVGs by hand: change the script and redraw. A plot that shows model
+  behaviour must be computed, not sketched, and must state where it
+  exaggerates scale.
+- **Keep it current**: any user-facing change to a stage updates its page
+  and, if the one-line summary, block, effects or ordering changed, the
+  overview page. A new stage adds a page, a `.nav.yml` entry, a row and a
+  diagram node on the overview page, and renumbers the navigation lines.
+- **Check before finishing** any task that touches a stage, its settings or
+  this section:
+  - read the affected pages against the code and the stage note, and correct
+    any statement that no longer holds (numbers, defaults, limits, what is
+    implemented);
+  - `nix develop "git+file://$PWD" --command python3 -E -B scripts/doc_diagrams.py --check`
+    passes; redraw without `--check` if the model behind a figure changed;
+  - `mkdocs build --strict` passes.
+
 ### 9.3 Keeping Documentation Current
 
 When a change touches any of the following, update the listed documents in the
@@ -249,7 +298,8 @@ same task:
 | New or changed accepted input (CVBS preset, audio, EFM) | `docs/reference/input-files.md`; HLD (§9.5) |
 | New or changed RF output format or modulation parameter | `docs/reference/rf-output.md`; HLD (§9.5) |
 | New validation rule or error message | `docs/misc/troubleshooting.md` |
-| New subsystem or pipeline stage | HLD (§9.5); a `docs/user-manual/` page if user-visible |
+| New subsystem or pipeline stage | HLD (§9.5); a `docs/mastering-process/` page and an overview row (§9.2.1); a `docs/user-manual/` page if user-visible |
+| Changed stage behaviour, default, tolerance or simulated effect | The stage's `docs/mastering-process/` page, the overview if its summary changed, and its figures (§9.2.1); `docs/reference/project-file.md` |
 | Round-trip workflow change | `docs/user-manual/round-trip-testing.md`, `TESTING.md` |
 | New directory, build dependency or build step | `README.md`, `BUILDING.md` |
 | Sister-tool pin or flake output change | `BUILDING.md` |

@@ -21,12 +21,13 @@ Any difference between what went in and what came out is a measured error in the
 ## Development status
 
 !!! warning "Not yet functional"
-    ld-creator is in early development. It writes RF from a modelled **ideal NTSC video disc**: the video path from the CVBS input to the capture device's samples (see [Disc model](user-manual/disc-model.md)). Audio, EFM, PAL and disc impairments are not implemented yet. The RF is checked against IEC 60857 by an independent reference decoder, round-tripped through ld-decode, and compared with a real disc capture; ld-decode's remaining disagreements are unattributed (see [Round-trip testing](user-manual/round-trip-testing.md)). Pages in this documentation say explicitly where a feature is planned rather than available.
+    ld-creator is in early development. It writes RF from a modelled **NTSC video disc**: the video path from the CVBS input to the capture device's samples (see the [Mastering flow](mastering-process/mastering-flow.md)). The disc is ideal by default; deterministic impairments (cutting exposure, pit geometry, eccentricity, time-base error, focus error and tilt) can be switched on. Audio, EFM, PAL and random disc defects are not implemented yet. The RF is checked against IEC 60857 by an independent reference decoder, round-tripped through ld-decode, and compared with a real disc capture; ld-decode's remaining disagreements are unattributed (see [Round-trip testing](user-manual/round-trip-testing.md)). Pages in this documentation say explicitly where a feature is planned rather than available.
 
 ## Where to start
 
 - [Installation](getting-started/installation.md) — build ld-creator from source.
 - [Quick Start](getting-started/quick-start.md) — first run.
+- [Mastering flow](mastering-process/mastering-flow.md) — the mastering and playback processes ld-creator models, one page each.
 - [Round-trip testing](user-manual/round-trip-testing.md) — how ld-creator fits between videosynth and ld-decode.
 - [Reference](reference/cli-options.md) — command-line options, input files and the RF output format.
 
