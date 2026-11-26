@@ -162,7 +162,7 @@ project is reported as not yet runnable, with a failure status.
 
 ---
 
-## 3. Signal model — *implemented for NTSC video on the ideal disc*
+## 3. Signal model — *implemented for NTSC video on the ideal disc, with deterministic disc impairments*
 
 ### 3.1 Pipeline
 
@@ -181,10 +181,10 @@ parameter.
 | S5 | `fm_phase_modulator` | §9.2 FM: carrier phase | implemented |
 | S6 | `recording_signal_combiner` | §7.2.1 / Amd 2 §13.1.5 PWM of audio and EFM (video only: pass-through) | implemented (pass-through) |
 | S7 | `recording_limiter` | Binary cut: pit-edge times | implemented |
-| S8 | `disc_cutter` | Laser beam recorder: time → track position (§4.7, §4.15) | implemented |
-| S9 | `disc_replicator` | Master → stamper → pressed disc | implemented (exact copy) |
-| S10 | `playback_mechanics` | Spindle and tracking: playback time → track position | implemented (locked, perfect tracking) |
-| S11 | `optical_readout` | §11.1 reference optics: pits → photocurrent | implemented (linear model) |
+| S8 | `disc_cutter` | Laser beam recorder: time → track position (§4.7, §4.15); cutting exposure | implemented (perfect step; Gaussian-spot exposure) |
+| S9 | `disc_replicator` | Master → stamper → pressed disc | implemented (exact copy; optional pit cross-section) |
+| S10 | `playback_mechanics` | Spindle and tracking: playback time → track position; focus and tilt | implemented (locked; eccentricity, time-base error, static focus error and tilt) |
+| S11 | `optical_readout` | §11.1 reference optics: pits → photocurrent | implemented (linear model; aberrated pupil; pit cross-section) |
 | S12 | `player_front_end` | Photodiode, preamplifier (§11.2); diagnostic MTF equaliser | implemented |
 | S13 | `rf_capture` | Capture device (DomesdayDuplicator by default) | implemented |
 | S14 | `rf_sample_writer` | `.s16` and resolved project | implemented |
@@ -203,8 +203,18 @@ the optical cut-off at every radius. With every stage at its ideal setting,
 the pipeline describes a disc nominal in every IEC parameter, read by the
 IEC §11 reference system and captured by a noiseless DomesdayDuplicator.
 
-Every stage runs at its ideal setting; the impairments of plan Phases 8–9
-implement the same interfaces. S11 passes its D7 input on with D8 in a
+By default every stage runs at its ideal setting. The deterministic
+impairments (plan Phase 8) are settings of the stages they belong to. Each
+is off until its keys are set, and with all of them off the RF is
+byte-identical to the ideal disc's. The impairments are:
+
+- S8: the cutting exposure;
+- S9: the pit cross-section, which S11 reads;
+- S10: eccentricity, time-base error, focus error and tilt, the last two
+  read by S11.
+
+The stochastic impairments of plan Phase 9 are to implement the same
+interfaces. S11 passes its D7 input on with D8 in a
 `ReadoutBlock`, because S12's diagnostic equaliser recomputes the RF from the
 edges; that keeps the two streams on one thread boundary.
 
@@ -286,15 +296,22 @@ Their realisations, from the S6–S8 notes:
   The stage checks that the interpolant is monotone in every interval, and
   rejects a non-zero *s* until audio or EFM exists.
 - S8: closed-form CAV and CLV spirals (`CuttingTrajectory`), which the
-  project validator also uses for the §4.12 end-radius check. A length-bias
-  hook, zero at the ideal setting, waits for the exposure model (plan
-  Task 8.2).
+  project validator also uses for the §4.12 end-radius check. With
+  `exposure_model: gaussian_spot`, each pit edge is the crossing of a
+  Gaussian spot's exposure with the resist threshold. Φ is tabulated over
+  ±8σ, and each crossing is solved by Newton's method in its bracket, once
+  every laser edge that can reach it is known.
 
 The stages after the cut, from the S9–S14 notes:
 
-- S9: an exact copy. S10: the spot follows the cutting trajectory
-  (`ISpotTrajectory`, `LockedSpotTrajectory`); the arc-length watermark
-  becomes a playback-time watermark through the trajectory's inverse.
+- S9: an exact copy of the edges. Its optional pit cross-section (width,
+  depth, wall slope) is applied by S11.
+- S10: the spot follows the cutting trajectory (`ISpotTrajectory`,
+  `LockedSpotTrajectory`), or `ImpairedSpotTrajectory` with eccentricity (the
+  exact arc offset of an off-centre track) and a sinusoidal time-base error.
+  The arc-length watermark becomes a playback-time watermark through the
+  trajectory's inverse (Newton's method for the impaired trajectory). The
+  `playback_mechanics` tap writes each edge's playback time.
 - S11: `EdgeSumRenderer` sums, at each 80 MHz sample, the edge response of
   every pit edge within ±20 µm of the spot, from a table at 5 nm
   (`dsp/edge_response_table.h`). The kernel is the line-spread function,
@@ -336,10 +353,10 @@ Implemented modules are marked ✔; the rest are planned.
 | ✔ carrier_diagnostic | `src/carrier_diagnostic/` | `output.mode: carrier_diagnostic`: `cos φ` at 40 MHz |
 | ✔ recording_signal_combiner | `src/recording_signal_combiner/` | S6: video-only pass-through (audio and EFM sources later) |
 | ✔ recording_limiter | `src/recording_limiter/` | S7 |
-| ✔ disc_cutter | `src/disc_cutter/` | S8: cutting trajectory and cutter |
+| ✔ disc_cutter | `src/disc_cutter/` | S8: cutting trajectory and cutter, Gaussian-spot exposure |
 | ✔ disc_replicator | `src/disc_replicator/` | S9: exact copy |
-| ✔ playback_mechanics | `src/playback_mechanics/` | S10: spot trajectory, locked player |
-| ✔ optical_readout | `src/optical_readout/` | S11: transfer function, line-spread kernel, edge-sum renderer |
+| ✔ playback_mechanics | `src/playback_mechanics/` | S10: spot trajectories (locked; eccentricity and time-base error) |
+| ✔ optical_readout | `src/optical_readout/` | S11: transfer function, aberrated pupil and pit cross-section (`readout_optics`), line-spread kernel, edge-sum renderer |
 | ✔ player_front_end | `src/player_front_end/` | S12: reference front end, inverse MTF equaliser |
 | ✔ rf_capture | `src/rf_capture/` | S13: capture filters, level, decimation, quantisers |
 | ✔ rf_sample_writer | `src/rf_sample_writer/` | S14 |
@@ -369,7 +386,10 @@ the projects in `scripts/projects/` into `build/verification/`. It checks:
 - S5 at sync tip, blanking and white;
 - S7 edges against φ;
 - S8 track positions;
-- S11 modulation depth and demodulated gain against radius.
+- S11 modulation depth and demodulated gain against radius;
+- the disc impairments: the S10 carrier modulation and timing swing from
+  the D7 tap, the S8 exposure crossings recomputed from D4, and S11 with
+  focus error and tilt against an independent aberrated transfer.
 
 It then surveys each test pattern's instantaneous-frequency range, occupied
 bandwidth and residual above the capture Nyquist frequency. The results are
@@ -412,7 +432,17 @@ classified there; the discrepancies and their evidence are in
 checks that the RF decodes to the truth independently of ld-decode.
 
 Each disc impairment is tested by an A/B pair of ld-creator projects that
-differ in one stage block (planned, plan Phase 8).
+differ only in the impairment's keys:
+
+- **Committed pairs.** `ntsc_round_trip_cav_inner_<effect>.yaml` against
+  `ntsc_round_trip_cav_inner.yaml`, run with `--variants`.
+- **Sweeps.** Points towards each IEC limit, generated by the runner into
+  the build tree with `--sweep`.
+
+Each A/B run is judged by how much every paired frame's measurement
+changed from the baseline's, against the measurement's threshold. The
+baseline's own unattributed differences therefore cancel. Results are in the
+metrics document, "Disc impairments".
 
 ---
 
@@ -428,8 +458,13 @@ differ in one stage block (planned, plan Phase 8).
 - Whether ld-creator should accept videosynth's `RAW_S16_*` high-rate presets
   directly, avoiding a 4fsc → modelling-rate resample.
 - The linear readout model reaches only the lower part of the IEC 60857
-  Figure 18 HFMI band; the phase-pit model is planned to replace it
-  ([S11 note](../user/disc-model/s11-optical-readout.md)).
+  Figure 18 HFMI band, and with a pit cross-section it falls below the band
+  for pits narrower than about 0.69 µm. The phase-pit model is planned to
+  replace it ([S11 note](../user/disc-model/s11-optical-readout.md),
+  [S9 note](../user/disc-model/s09-disc-replicator.md)).
+- The §4.19.1 time-base limit and the §11.3.2 depth of focus are stated at
+  two radii only. Between them, ld-creator interpolates linearly, which is
+  a modelling choice ([S10 note](../user/disc-model/s10-playback-mechanics.md)).
 - The RF keeps the readout MTF, as at a player's test point, and ld-decode
   compensates it. At the inner CAV radius, the round-trip chroma and
   frequency-response rows therefore test ld-decode's MTF model against S11's

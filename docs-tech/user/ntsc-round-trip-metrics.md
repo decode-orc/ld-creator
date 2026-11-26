@@ -543,6 +543,167 @@ show where ld-creator's RF sits among real discs, not which is right (see
 "Triage classes" and ld-decode-findings.md, "The real capture" and "Other
 discs").
 
+### Disc impairments (plan Task 8.5)
+
+Each deterministic impairment of Phase 8 is judged by an A/B round trip.
+The impaired project differs from its baseline only in the impairment's
+keys. Both RFs are decoded by `ld-decode --NTSC` with its defaults, and both
+decodes are scored against the truth. For each measurement, the change of
+every paired frame from the baseline's value is compared with the
+measurement's threshold. The A/B verdict is **confirmed** when every frame
+changed by no more than the threshold, so the baseline's own unattributed
+offsets (U1–U4) cancel. Reported measurements give their mean change only.
+
+**Hypothesis.** For a disc inside its IEC 60857 tolerances, a decoder that
+meets the standard recovers the same picture as from the ideal disc: every
+judged measurement's A/B change is within its threshold. A refuted A/B
+prediction is triaged as in Task 7.5.
+
+**What the RF carries** (derived in the stage notes before the runs; not
+fitted to them):
+
+| Effect | Setting | Change in the RF | Expected in the decode, if not corrected |
+|--------|---------|------------------|------------------------------------------|
+| Eccentricity ([S10](disc-model/s10-playback-mechanics.md)) | 51.7 µm at 55 mm | All frequencies scaled by 1 ± 9.4·10⁻⁴ at 30 Hz (±7.6 kHz, ±0.63 IRE at blanking); time base 9.98 µs p-p | A decoder that converts frequency to IRE with fixed constants reads levels up to ±0.61 IRE off, with the sign set by the line's place in the frame (line 20 +0.61, line 282 −0.61 IRE). A time-base correction that aligns each line at its sync only lets chroma phase drift by up to 77° by the end of the line |
+| Time-base error ([S10](disc-model/s10-playback-mechanics.md)) | 9.9 µs p-p at 30 Hz; 0.62 µs at 120 Hz | Rate modulation 9.3·10⁻⁴; 2.3·10⁻⁴ | As eccentricity, scaled |
+| Cutting exposure ([S8](disc-model/s08-disc-cutter.md)) | 0.6 µm, θ = 0.5 | Edges move only where neighbouring pits differ | No change |
+| Cutting exposure | θ = 0.4–0.6 | Duty cycle 61–39 % at 55 mm, so a carrier 2nd harmonic; above the readout cut-off at 55 mm, passed at 145 mm | No change in the video band: the zero-crossing midpoints, which carry the FM, do not move |
+| Pit geometry ([S9](disc-model/s09-disc-replicator.md)) | 0.8 µm, 45° | RF level −3.3 dB; MTF shape tilted | Chroma +0.72 dB (+8.6 %), F1 at 2/3/4.2 MHz +0.33/+0.59/+0.83 dB |
+| Pit geometry | 0.6 / 0.7 / 1.0 µm | | Chroma +0.84 / +0.76 / +0.51 dB |
+| Focus ([S11](disc-model/s11-optical-readout.md)) | ±1.3 µm at 55 mm | RF level −0.41 dB | Chroma −0.01 dB; within 0.04 dB at every F1 frequency |
+| Focus | 2.49 µm at 145 mm; 1.3 µm CLV | | Chroma +0.12 dB; −0.04 dB |
+| Tilt ([S11](disc-model/s11-optical-readout.md)) | 7.07 + 7.07 mrad | RF level −0.22 dB; spot asymmetric | Chroma −0.18 dB (−2.1 %); chroma–luma delay −7.9 ns (corrected after the runs: +16.6 ns) |
+| Tilt | 10 mrad tangential | RF level −0.29 dB | Chroma −0.27 dB (−3.1 %); chroma–luma delay −11.0 ns (corrected after the runs: +23.2 ns) |
+| Tilt | 10 mrad radial | RF level −0.14 dB | Chroma −0.08 dB (−0.9 %) |
+
+The decode columns use the narrow-band estimate `(b + ā)/2` at the 40 IRE
+carrier (8.59 MHz, 55 mm) against the ideal disc's, and assume ld-decode
+compensates the nominal readout MTF only. On that assumption the
+predictions are:
+
+- the pit-geometry settings refute C1 (beyond ±2 %) and F1 at 3.58 MHz
+  (beyond ±0.5 dB);
+- the 10 mrad tangential tilt refutes C1, just beyond ±2 %;
+- no setting moves F3d beyond ±15 ns.
+
+A decoder that measures and corrects the response would show none of
+these.
+
+**Run.** `scripts/round_trip.py --baselines cav_inner cav_outer clv
+--variants --sweep --no-reference`, ld-creator `21548e4` with the working
+tree. The tools are the Phase 7 baselines' (videosynth `cd9e698`,
+ld-decode `8.0.0pre1+git.d6055b3`). The three baselines reproduce their
+Phase 7 RF hashes (`ebb415c9…`, `8378714e…`, `c136539e…`), so the A/B
+reference is the recorded baseline. Every run pairs 97 decoded frames with
+the truth.
+
+**Results.** Mean change over the paired frames, in the measurement's unit;
+"largest" is the largest single-frame change. Every level (L1–L5) changed by
+at most 0.25 IRE in any frame of any run, and every VBI code (V1–V3) is
+unchanged.
+
+| Run | Against | A/B verdict | Refuted (mean / largest frame change) | C1 % | F1 3.58 dB | F3g % | F3d ns | RF SHA-256 (first 16) |
+|---|---|---|---|---|---|---|---|---|
+| `cav_inner_eccentric` | cav_inner | refuted | C3p +0.01 / +1.08 | +0.03 | +0.01 | -0.19 | +0.5 | `5129de3dc4c8f019` |
+| `cav_inner_exposure` | cav_inner | refuted | C1 +4.29 / +4.68; C3a +2.72 / +6.63; F3g +3.88 / +4.30 | +4.29 | +0.26 | +3.88 | -1.7 | `7c5c428c437412a7` |
+| `cav_inner_focus` | cav_inner | refuted | C3a -1.12 / -3.09; C3p -0.02 / -1.23 | -1.73 | -0.11 | -1.21 | +1.0 | `f544ee0b28c91d59` |
+| `cav_inner_impaired` | cav_inner | refuted | C3a +0.68 / +4.67; C3p -0.15 / +1.84; F3d +22.02 / +29.00 | +1.14 | +0.03 | +1.37 | +22.0 | `2403887fb4b675e1` |
+| `cav_inner_pit_geometry` | cav_inner | refuted | C3a -1.08 / -3.79; C3p +0.11 / +1.56; F3g -1.62 / -2.08 | -1.72 | -0.20 | -1.62 | +0.2 | `ee88367c6f3e7dba` |
+| `cav_inner_tilt` | cav_inner | refuted | C3p +0.02 / +1.17; F3d +20.88 / +24.94 | -0.73 | -0.05 | -0.39 | +20.9 | `23808dace29a6e58` |
+| `sweep_eccentricity_10` | cav_inner | confirmed | — | +0.03 | -0.00 | -0.04 | +0.1 | `865089439df4b061` |
+| `sweep_eccentricity_25` | cav_inner | refuted | C3p +0.00 / +1.53 | +0.03 | +0.00 | -0.01 | +0.2 | `7a6adc4798ffbd32` |
+| `sweep_eccentricity_40` | cav_inner | refuted | C3p +0.00 / -1.16 | +0.01 | +0.00 | -0.11 | +0.5 | `463dc75e1e405096` |
+| `sweep_eccentricity_145mm` | cav_outer | confirmed | — | -0.01 | -0.00 | +0.03 | +0.2 | `6ca46a39d5d5955f` |
+| `sweep_time_base_30hz` | cav_inner | refuted | C3p +0.04 / +1.44 | +0.00 | +0.01 | -0.13 | +0.4 | `37692a7eeb3f4da8` |
+| `sweep_time_base_120hz` | cav_inner | refuted | C3p +0.05 / +1.29 | +0.10 | -0.00 | +0.09 | -0.0 | `b1e3ff53f6f5754c` |
+| `sweep_exposure_threshold_0p4` | cav_inner | refuted | C1 +8.09 / +8.54; C2 +0.12 / +2.16; C3a +7.48 / +12.97; C3p +0.16 / -4.45; F1 3 +0.60 / +0.73; F1 3.58 +0.62 / +0.73; F3g +9.28 / +11.04 | +8.09 | +0.62 | +9.28 | -2.5 | `2fcf12a5e4f49673` |
+| `sweep_exposure_threshold_0p45` | cav_inner | refuted | C1 +5.15 / +5.50; C2 +0.01 / +1.42; C3a +3.10 / +9.02; C3p +0.01 / +2.44; F3g +4.39 / +5.36 | +5.15 | +0.30 | +4.39 | -1.4 | `3d4a8a666796e535` |
+| `sweep_exposure_threshold_0p55` | cav_inner | refuted | C1 -4.03 / -30.88; C2 +0.22 / +1.51; C3a -6.42 / -36.83; C3p +0.03 / -2.10; F1 3 -0.21 / -1.96; F1 3.58 -0.61 / -3.49; F3g -5.07 / -31.58 | -4.03 | -0.61 | -5.07 | -1.6 | `f60bcffb2ccbfb3f` |
+| `sweep_exposure_threshold_0p6` | cav_inner | refuted | C1 -25.95 / -26.19; C2 +0.20 / +2.19; C3a -26.86 / -30.24; C3p -0.06 / -3.70; F1 3 -1.41 / -1.53; F1 3.58 -2.75 / -2.89; F3g -25.21 / -26.34 | -25.95 | -2.75 | -25.21 | -1.5 | `32975ce3ef1e36af` |
+| `sweep_cutting_spot_0p3` | cav_inner | confirmed | — | +0.01 | +0.00 | +0.01 | +0.0 | `257a87ffe06c7af6` |
+| `sweep_cutting_spot_0p8` | cav_inner | refuted | C1 +5.10 / +5.75; C3a +4.34 / +7.06; C3p -0.07 / -1.02; F1 3 +0.84 / +0.90; F1 3.58 +0.40 / +0.53; F3g +8.98 / +9.93 | +5.10 | +0.40 | +8.98 | -3.3 | `3bd308a418354d6e` |
+| `sweep_exposure_threshold_0p4_145mm` | cav_outer | confirmed | — | -0.04 | -0.00 | -0.01 | +0.2 | `7c304781b0f4ad0a` |
+| `sweep_pit_width_0p6` | cav_inner | refuted | C1 -1.98 / -2.23; C3a -1.37 / -4.11; C3p +0.09 / +1.53; F3g -1.99 / -2.59 | -1.98 | -0.25 | -1.99 | +0.9 | `1d034bcb1688d1cb` |
+| `sweep_pit_width_0p7` | cav_inner | refuted | C1 -1.85 / -2.03; C3a -1.22 / -3.68; C3p +0.10 / -1.28; F3g -1.77 / -2.12 | -1.85 | -0.22 | -1.77 | +0.4 | `679883bd89777e8b` |
+| `sweep_pit_width_1` | cav_inner | refuted | C1 -2.35 / -2.57; C3a -1.38 / -3.93; C3p +0.05 / +1.25; F3g -1.97 / -2.44 | -2.35 | -0.23 | -1.97 | +0.2 | `5bd40305196cd935` |
+| `sweep_pit_depth_0p8` | cav_inner | refuted | C3a -1.00 / -3.26; C3p +0.12 / +1.71 | -1.59 | -0.19 | -1.47 | +0.2 | `5c0bff44b2d6bddb` |
+| `sweep_focus_m1p3` | cav_inner | refuted | C3a -1.12 / -3.09; C3p -0.02 / -1.23 | -1.73 | -0.11 | -1.21 | +1.0 | `f544ee0b28c91d59` |
+| `sweep_focus_0p65` | cav_inner | confirmed | — | -0.43 | -0.03 | -0.27 | +0.6 | `4bcdee14e7224f26` |
+| `sweep_focus_145mm` | cav_outer | confirmed | — | +0.01 | -0.00 | -0.05 | -0.2 | `5da065076a717ea2` |
+| `sweep_focus_clv` | clv | refuted | C3a -0.81 / -2.54; C3p +0.03 / -1.63 | -1.35 | -0.07 | -0.92 | +0.5 | `891d7ef6d7d9aa59` |
+| `sweep_radial_tilt_10` | cav_inner | refuted | C3p -0.01 / -1.02 | -0.86 | -0.06 | -0.58 | +0.5 | `c70ff9aca34274cc` |
+| `sweep_tangential_tilt_10` | cav_inner | refuted | C3p +0.04 / -1.16; F3d +29.24 / +35.97 | -0.36 | -0.03 | -0.12 | +29.2 | `67b63415c3ccf451` |
+
+**Against the predictions.**
+
+- **Eccentricity and time-base error.** No measurement changes beyond
+  0.2 % or 0.5 ns on average, at any setting up to the §4.19.1 limit, at 55
+  and 145 mm. Levels are unchanged (L4 within 0.03 IRE). So ld-decode
+  removes both the ±0.63 IRE frequency swing and the 10 µs timing swing;
+  neither raw effect of the table above appears. Confirmed, apart from the
+  C3p scatter below.
+- **Cutting exposure at its sourced default** (0.6 µm, θ = ½): refuted.
+  C1 is +4.3 % and F3g +3.9 %, where no change was predicted. The 0.3 µm
+  spot changes nothing; the 0.8 µm spot gives C1 +5.1 %. The edges are as
+  the model gives them (S8 note, independent check, 10⁻¹⁵ m). The
+  prediction missed the cutting spot's own MTF. Blurring the binary FM
+  pattern before the threshold weights its sidebands unequally, as the
+  readout MTF does, and the threshold keeps the result in the cut
+  (Isailović §2.6 describes an aperture corrector in the recorder that equalises the cut's amplitude across the carrier band). The narrow-band
+  estimate with the Gaussian spot's transfer, `exp(−2π²σ²ν²)`, gives
+  +10 % at 3.58 MHz. The sign agrees and the size does not; this was worked
+  out after the runs.
+- **Cutting threshold away from ½.** θ = 0.4 and 0.45 raise C1 by 8.1 % and
+  5.2 %; θ = 0.55 and 0.6 lower it by 4.0 % (up to 31 % in single frames)
+  and 26 %. No edge is lost (D5 has every D4 edge at 0.55 and 0.6). The
+  reference demodulator also sees the chroma change on the 0.55 and 0.6
+  RF (C1 +10.7 % and +11.4 %, A/B against its own decode of the baseline),
+  so the change is in the RF. The two decoders move in opposite directions.
+  At 145 mm θ = 0.4 changes nothing.
+- **Pit geometry**: C1 −1.6 to −2.35 % and F3g −1.5 to −2.0 % for widths of
+  0.6–1.0 µm, roughly independent of width. The prediction was +8.6 %
+  without burst normalisation and, worked out after the runs with chroma
+  referred to the burst's carrier as ld-decode's correction does, +1.9 to
+  +2.5 %. The sign disagrees. The RF carries the modelled geometry: the
+  photocurrent's harmonics equal an independent integration of `H_eff`
+  within 2·10⁻⁸ (S9 note, independent check).
+- **Focus**: ±1.3 µm gives C1 −1.7 % (predicted −1.0 %, burst-referred), and
+  0.65 µm gives −0.4 %. At 145 mm (2.49 µm) nothing changes, and on CLV
+  1.3 µm gives −1.35 %.
+- **Tilt**: radial 10 mrad gives C1 −0.9 %. Tangential tilt moves F3d by
+  +29.2 ns (10 mrad) and +20.9 ns (7.07 + 7.07 mrad), beyond ±15 ns. The
+  pre-run prediction had the wrong sign and size (−11, −7.9 ns) because of
+  two errors in the prediction script. It took the phase of the
+  narrow-band gain instead of its slope (phase delay instead of group
+  delay). It also applied H, where the spot delivers a spatial frequency in
+  time through H* (S11 note: the spot at x_s sees the pattern through
+  LSF(x − x_s)). Corrected after the runs, the prediction is +23.2 and
+  +16.6 ns, so the decode follows the RF within about 6 ns. The video's
+  common delay (predicted −39 ns) disappears in ld-decode's line
+  alignment: T1 changes by −1.8 ns.
+- **Together**: F3d +22.0 ns (the tilt), C1 +1.1 % (exposure and geometry
+  partly cancelling).
+- **C3p and C3a scatter.** Every run except four (eccentricity 10 µm,
+  0.3 µm spot, 0.65 µm focus and the 145 mm points) has single frames whose
+  C3p changes by 1.0–1.8° (up to 4.4° with an off-centre threshold) or
+  whose C3a changes by 2–5 %, with mean changes below 0.2° and 1.4 %. The
+  changes come in single frames, not as offsets: ld-decode's
+  differential-phase reading responds frame by frame to RF changes that
+  leave every other measurement unchanged.
+
+**Triage.**
+
+| Refuted (A/B) | Runs | Class | Evidence |
+|---------------|------|-------|----------|
+| F3d | tangential tilt | Disc effect | The RF carries a chroma–luma delay of +23 ns (10 mrad) and +17 ns (7.07 + 7.07 mrad) by the S11 model; ld-decode reads +29 and +21 ns. A disc tilted within §11.3.1 changes the picture beyond the F3d threshold, and the decoder reproduces it |
+| C1, C3a, F1 3.58 MHz, F3g | cutting exposure (0.6–0.8 µm spot; θ ≠ ½) | Unattributed (U5) | The edges are the model's. The chroma change at θ = ½ follows in sign from the cutting spot's MTF. Away from ½ the reference demodulator and ld-decode disagree in sign. Whether real recorders leave this in the cut (or correct it with an aperture corrector, Isailović §2.6) is not known |
+| C1, C3a, F3g | pit geometry; focus ±1.3 µm (C3a) | Unattributed (U6) | The RF carries the modelled geometry, but ld-decode's chroma change has the opposite sign to the narrow-band estimate. The geometry is itself the linear model's least certain part (S11 note, Assumptions; plan Task 10.1) |
+| C3p, C3a (single frames) | most | Unattributed (U4) | Frame-by-frame scatter of ld-decode's differential phase and gain under small RF changes, with means below 0.2° and 1.4 % |
+
+No A/B discrepancy is a model finding: every impaired stage matches its
+note by the unit tests and the independent checks. None is a decoder
+finding: no real capture has been compared for these effects.
+
 ## Triage classes
 
 | Class | Meaning |
@@ -551,4 +712,5 @@ discs").
 | Lead-in shortfall | Failures are confined to the first programme frames and stop once the decoder has settled. Lengthen the lead-in and rerun |
 | Decoder finding | Every stage conforms to its note, the RF is shown to carry the right signal, and real-disc evidence shows that the RF resembles a real disc where the failure arises (a real capture decoded with the same settings settles the same way, or the decoder's behaviour is wrong on real discs too). Recorded with the evidence in `ld-decode-findings.md` |
 | Unattributed | Every stage conforms to its note and the RF carries the IEC 60857 signal, but the decoder disagrees, and nothing yet shows whether ld-creator's IEC-nominal disc or the decoder's calibration departs from real discs. The decoder is calibrated on real discs, not on the standard, so conformance to the standard alone does not make the decoder wrong. Held open, with the evidence and what would settle it, in `ld-decode-findings.md` |
+| Disc effect | (A/B runs, plan Phase 8.) The impaired RF carries the change by its stage notes, predicted from them, and the decoder reads it within the prediction's accuracy. The decoder reproduces the disc; the IEC tolerance allows a change beyond the measurement's threshold |
 | Measurement | The comparator, or the truth it compares against, is wrong. Fix the comparator, and check it against the truth-against-truth and +2 IRE tests (Task 7.2); a truth that departs from its standard is reported against videosynth and shown by a bisection run with the truth corrected |

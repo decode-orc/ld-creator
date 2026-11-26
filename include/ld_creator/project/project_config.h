@@ -83,6 +83,16 @@ struct FmPhaseModulatorConfig {
 
 enum class DiscFormat { kCav, kClv };
 
+// How the cut edge follows from the laser's on/off signal (S8 note, "Edge
+// profile"; register S8.edge_profile).
+enum class ExposureModel {
+  // Ideal: each recorded edge is a perfect step at its position.
+  kPerfectStep,
+  // The pit is where the exposure of a Gaussian cutting spot exceeds the
+  // resist threshold (plan Task 8.2).
+  kGaussianSpot,
+};
+
 // `disc_cutter` block (S8). Required: the standard gives ranges, not
 // nominal values (register S8.format, S8.start_radius, S8.track_pitch).
 struct DiscCutterConfig {
@@ -91,6 +101,67 @@ struct DiscCutterConfig {
   double track_pitch_um = 0.0;
   // Register S8.linear_velocity: set for CLV only.
   std::optional<double> linear_velocity_m_s;
+  // Register S8.edge_profile.
+  ExposureModel exposure_model = ExposureModel::kPerfectStep;
+  // BBC RD 1986/01 3.6: effective cutting spot about 0.6 µm, read as the
+  // Gaussian's full width at half maximum (register S8.cutting_spot). Used
+  // with kGaussianSpot only.
+  double cutting_spot_fwhm_um = 0.6;
+  // US 4,456,914: half the peak exposure equals the resist threshold
+  // (register S8.exposure_threshold). Used with kGaussianSpot only.
+  double exposure_threshold = 0.5;
+};
+
+// `disc_replicator` block (S9). Without `pit_width_um` the pressed disc is
+// an exact copy and the pits are read as stripes across the track (the
+// ideal setting); with it, the pressed pit's cross-section is modelled
+// (plan Task 8.3).
+struct DiscReplicatorConfig {
+  // Register S9.pit_width: width at half depth. No default: the sources
+  // disagree (S9 note).
+  std::optional<double> pit_width_um;
+  // Register S9.pit_depth: master (stamper) depth. Unset means the
+  // readout optimum λ/(4n) (register S9.pit_depth_optimum).
+  std::optional<double> pit_depth_nm;
+  // Register S9.depth_transfer: pressed depth / master depth.
+  double depth_transfer = 1.0;
+  // Register S9.wall_angle: wall angle from the disc normal; 0 is vertical.
+  double wall_angle_deg = 0.0;
+
+  [[nodiscard]] bool HasGeometry() const { return pit_width_um.has_value(); }
+};
+
+// `playback_mechanics` block (S10). Every default is the ideal player:
+// locked to the disc, tracking and focusing perfectly.
+struct PlaybackMechanicsConfig {
+  // Register S10.eccentricity: offset of the track centre from the spindle
+  // axis (half the IEC 60857-1986 4.18.1 radial deviation per revolution).
+  double eccentricity_um = 0.0;
+  // Register S10.eccentricity_phase: disc angle of the offset at t = 0.
+  double eccentricity_phase_deg = 0.0;
+  // Register S10.time_base_error: peak-to-peak of a sinusoidal time-base
+  // error (IEC 60857-1986 4.19.1).
+  double time_base_error_us_pp = 0.0;
+  // Register S10.time_base_error_frequency: the 4.19.1 roll-off corner.
+  double time_base_error_hz = 30.0;
+  // Register S10.time_base_error_phase.
+  double time_base_error_phase_deg = 0.0;
+  // Register S10.focus_error: information plane behind (+) or in front of
+  // (−) the spot's focus, in the substrate (IEC 60857-1986 11.3.2).
+  double focus_error_um = 0.0;
+  // Register S10.tilt: disc normal against the optical axis (IEC
+  // 60857-1986 11.3.1), across the track (radial) and along it
+  // (tangential).
+  double radial_tilt_mrad = 0.0;
+  double tangential_tilt_mrad = 0.0;
+
+  [[nodiscard]] bool HasTimingError() const {
+    return eccentricity_um != 0.0 || time_base_error_us_pp != 0.0;
+  }
+  [[nodiscard]] bool HasAberration() const {
+    return focus_error_um != 0.0 || radial_tilt_mrad != 0.0 ||
+           tangential_tilt_mrad != 0.0;
+  }
 };
 
 // `optical_readout` block (S11).
@@ -101,6 +172,8 @@ struct OpticalReadoutConfig {
   double rim_intensity = 0.23;
   // Register S11.hfmi. Unset in a parsed project means "the largest value
   // with pit contrast m ≤ 1"; validation computes it from the optics keys.
+  // With disc_replicator geometry it must be unset: validation then
+  // predicts it from the geometry (S9 note).
   std::optional<double> hfmi;
 };
 
@@ -168,6 +241,8 @@ struct ProjectConfig {
   VideoPreEmphasisConfig video_pre_emphasis;
   FmPhaseModulatorConfig fm_phase_modulator;
   DiscCutterConfig disc_cutter;
+  DiscReplicatorConfig disc_replicator;
+  PlaybackMechanicsConfig playback_mechanics;
   OpticalReadoutConfig optical_readout;
   PlayerFrontEndConfig player_front_end;
   RfCaptureConfig rf_capture;
@@ -180,6 +255,7 @@ struct ProjectConfig {
 
 // Text forms used in the project file.
 const char* ToString(DiscFormat value);
+const char* ToString(ExposureModel value);
 const char* ToString(PlayerProfile value);
 const char* ToString(MtfEqualiser value);
 const char* ToString(CaptureProfile value);

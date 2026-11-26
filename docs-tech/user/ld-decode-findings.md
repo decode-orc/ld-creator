@@ -456,6 +456,11 @@ presumably works together with its MTF compensation, which `-m 0` removes.
 
 ### U4: Chroma phase that varies with luminance (differential phase)
 
+*Phase 8 addition:* in the A/B runs, single frames of ld-decode's C3p and
+C3a change by up to 1.8° and 5 % under RF changes that move every other
+measurement by less than 0.2 % (for example 25 µm eccentricity). The mean
+changes are below 0.2° and 1.4 %.
+
 | Run | C2 (VIRS) | C3p (staircase) |
 |-----|-----------|-----------------|
 | ld-decode, carrier diagnostic | +2.2° | −0.1° to +2.4° |
@@ -485,6 +490,58 @@ differential phase from ld-creator's RF but not from real RF.
 
 **Would settle it:** a disc whose staircase differential phase is known, or
 an IEC-chain measurement with the readout compensated, applied to both.
+
+### U5: Chroma level with the cutting exposure model (Phase 8)
+
+**Observed** (A/B against the ideal CAV 55 mm disc;
+[metrics](ntsc-round-trip-metrics.md), "Disc impairments"):
+
+| Setting | C1 change |
+|---------|-----------|
+| Gaussian spot of 0.6 µm FWHM, threshold ½ (the sourced default) | +4.3 % |
+| 0.8 µm spot | +5.1 % |
+| 0.3 µm spot | no change |
+| θ = 0.4 / 0.45 | +8.1 % / +5.2 % |
+| θ = 0.55 / 0.6 | −4.0 % / −26 % |
+| θ = 0.4 at 145 mm | no change |
+
+**Established.** The cut edges are those of the S8 model: an independent
+NumPy recomputation agrees within 10⁻¹⁵ m, and no edge is lost at 0.55
+or 0.6. At θ = ½ the sign follows from the cutting spot's own transfer
+function. It attenuates the FM sidebands unequally before the threshold,
+as the readout MTF does after it, and the narrow-band estimate gives
++10 %. Away from ½ the reference demodulator reads the same RF's chroma
++10.7 % (0.55) and +11.4 % (0.6) against its own decode of the ideal disc,
+the opposite sign to ld-decode.
+
+**Not settled.** Whether a real recorder leaves the cutting aperture's
+response in the cut, or corrects it (Isailović §2.6 describes an aperture
+corrector), and which decoder's response to a duty-cycle error is right.
+What would settle it: a capture of a disc whose mastering parameters are
+known, or recorder documentation of the corrector's response.
+
+### U6: Chroma level with pit geometry and focus error (Phase 8)
+
+**Observed.** Pits of 0.6–1.0 µm (vertical or 45° walls) lower C1 by 1.6–2.35 %
+and F3g by 1.5–2.0 %, roughly independently of width. A focus error of
+±1.3 µm lowers C1 by 1.7 %, and 0.65 µm by 0.4 %.
+
+**Established.** The photocurrent carries the modelled transfer: for
+0.8 µm, 45° pits its harmonics equal an independent integration of
+`H_eff` within 2·10⁻⁸, and with focus error the aberrated transfer within
+4·10⁻⁷ (S9 and S11 notes). The narrow-band estimate, with chroma referred to
+the burst's carrier, gives −1.0 % for the focus error, the measured sign,
+but +1.9 to +2.5 % for the pit widths, the opposite sign.
+
+**Not settled.** The linear model's treatment of a pit narrower than the
+spot is its least certain part. In the linear model the same widths cannot
+reach the Figure 18 HFMI band (S9 note). The phase-pit model (plan
+Task 10.1) is to settle the RF side. ld-decode's own response to a changed
+MTF shape is then the remaining question.
+
+The frame-by-frame scatter of C3p and C3a under every small RF change
+(up to 1.8° and 5 % in single frames, means below 0.2° and 1.4 %) is
+recorded under U4.
 
 ## Reproducing
 

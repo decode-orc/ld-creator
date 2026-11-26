@@ -57,6 +57,22 @@ double CuttingTrajectory::SpeedAt(double time_s) const {
   return linear_velocity_m_s_;
 }
 
+double CuttingTrajectory::TurnsAt(double time_s) const {
+  if (format_ == DiscFormat::kCav) {
+    return ntsc::kFrameRateHz * time_s;
+  }
+  return linear_velocity_m_s_ * time_s /
+         (std::numbers::pi * (RadiusAt(time_s) + start_radius_m_));
+}
+
+double CuttingTrajectory::RadialSpeedAt(double time_s) const {
+  if (format_ == DiscFormat::kCav) {
+    return track_pitch_m_ * ntsc::kFrameRateHz;
+  }
+  return track_pitch_m_ * linear_velocity_m_s_ /
+         (2.0 * std::numbers::pi * RadiusAt(time_s));
+}
+
 double CuttingTrajectory::TimeAtArcLength(double arc_length_m) const {
   if (format_ == DiscFormat::kCav) {
     // x = a·t + b·t²/2 (ArcLengthAt).

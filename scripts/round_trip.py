@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Simon Inns
 """NTSC round trip: videosynth → ld-creator → ld-decode → comparator.
 
-Plan Tasks 7.2 and 7.4. Runs the committed projects in
+Plan Tasks 7.2, 7.4 and 8.5. Runs the committed projects in
 tests/functional/projects/ into the build tree only, decodes each RF with
 the pinned ld-decode, and compares the result with the videosynth truth by
 docs-tech/user/ntsc-round-trip-metrics.md (scripts/cvbs_compare.py). Each
@@ -10,6 +10,13 @@ RF is also decoded by scripts/reference_demod.py, a demodulator written from
 IEC 60857 alone, to show whether the RF itself carries the right signal.
 
     nix develop "git+file://$PWD" --command python3 -E scripts/round_trip.py
+
+A/B runs (plan Phase 8): `--variants` runs the committed impairment
+projects and `--sweep` the sweep points generated from SWEEPS into
+<output>/sweep/ (each with its resolved project). Each is compared with
+its baseline frame by frame: an A/B difference is confirmed when every
+paired frame's change is within the metric's threshold. The baselines they
+need are run too.
 
 Exit status: 0 when every judged prediction is confirmed, 1 when one is
 refuted, 2 when a tool fails or the comparator's own check fails.
@@ -25,6 +32,8 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
+
+import numpy as np
 
 import cvbs_compare as cc
 import reference_demod as rd
@@ -61,6 +70,167 @@ BASELINES = {
 # The plan's Task 7.4 baselines. cav_inner_equalised is the metrics
 # document's MTF bisection run, run by name when triage needs it.
 DEFAULT_BASELINES = ("carrier", "cav_inner", "cav_outer", "clv")
+
+
+@dataclass(frozen=True)
+class Variant:
+    """An A/B run: `blocks` added to `baseline`'s project, nothing else."""
+    name: str
+    title: str
+    baseline: str
+    blocks: dict
+    # Key paths the setting takes outside their IEC tolerance.
+    allow: tuple = ()
+
+
+# Plan Tasks 8.1–8.4: one committed project per effect, at its IEC limit
+# (or at the sourced default where the standard sets no limit), and all of
+# them together. ntsc_round_trip_<name>.yaml holds the same blocks.
+VARIANTS = {
+    v.name: v for v in (
+        Variant("cav_inner_eccentric", "CAV 55 mm, eccentricity 51.7 µm (§4.19.1 limit)",
+                "cav_inner", {"playback_mechanics": {"eccentricity_um": 51.7}}),
+        Variant("cav_inner_exposure", "CAV 55 mm, Gaussian cutting spot 0.6 µm, threshold 0.5",
+                "cav_inner", {"disc_cutter": {"exposure_model": "gaussian_spot"}}),
+        Variant("cav_inner_pit_geometry", "CAV 55 mm, pit 0.8 µm wide, 45° walls",
+                "cav_inner", {"disc_replicator": {"pit_width_um": 0.8,
+                                                  "wall_angle_deg": 45}}),
+        Variant("cav_inner_focus", "CAV 55 mm, focus error 1.3 µm (§11.3.2 limit)",
+                "cav_inner", {"playback_mechanics": {"focus_error_um": 1.3}}),
+        Variant("cav_inner_tilt", "CAV 55 mm, tilt 7.07 + 7.07 mrad (§11.3.1 limit)",
+                "cav_inner", {"playback_mechanics": {"radial_tilt_mrad": 7.07,
+                                                     "tangential_tilt_mrad": 7.07}}),
+        Variant("cav_inner_impaired", "CAV 55 mm, every effect above together",
+                "cav_inner", {"disc_cutter": {"exposure_model": "gaussian_spot"},
+                              "disc_replicator": {"pit_width_um": 0.8,
+                                                  "wall_angle_deg": 45},
+                              "playback_mechanics": {"eccentricity_um": 51.7,
+                                                     "focus_error_um": 1.3,
+                                                     "radial_tilt_mrad": 7.07,
+                                                     "tangential_tilt_mrad": 7.07}}),
+    )
+}
+
+def _tag(value: float) -> str:
+    """A sweep value in a file name, without '.' (which would read as a suffix)."""
+    return f"{value:g}".replace(".", "p").replace("-", "m")
+
+
+# Plan Task 8.5: each effect swept to its IEC limit. Points are generated
+# as projects into <output>/sweep/.
+SWEEPS = [
+    *(Variant(f"sweep_eccentricity_{_tag(e)}", f"Eccentricity {e:g} µm, CAV 55 mm", "cav_inner",
+              {"playback_mechanics": {"eccentricity_um": e}}) for e in (10, 25, 40)),
+    Variant("sweep_eccentricity_145mm", "Eccentricity 54.6 µm, CAV 145 mm (§4.19.1 limit)",
+            "cav_outer", {"playback_mechanics": {"eccentricity_um": 54.6}}),
+    Variant("sweep_time_base_30hz", "Time-base error 9.9 µs p-p at 30 Hz, CAV 55 mm",
+            "cav_inner", {"playback_mechanics": {"time_base_error_us_pp": 9.9}}),
+    Variant("sweep_time_base_120hz", "Time-base error 0.62 µs p-p at 120 Hz, CAV 55 mm",
+            "cav_inner", {"playback_mechanics": {"time_base_error_us_pp": 0.62,
+                                                 "time_base_error_hz": 120}}),
+    *(Variant(f"sweep_exposure_threshold_{_tag(t)}", f"Exposure threshold {t:g}, CAV 55 mm",
+              "cav_inner", {"disc_cutter": {"exposure_model": "gaussian_spot",
+                                            "exposure_threshold": t}})
+      for t in (0.4, 0.45, 0.55, 0.6)),
+    *(Variant(f"sweep_cutting_spot_{_tag(w)}", f"Cutting spot {w:g} µm FWHM, CAV 55 mm",
+              "cav_inner", {"disc_cutter": {"exposure_model": "gaussian_spot",
+                                            "cutting_spot_fwhm_um": w}})
+      for w in (0.3, 0.8)),
+    Variant("sweep_exposure_threshold_0p4_145mm", "Exposure threshold 0.4, CAV 145 mm",
+            "cav_outer", {"disc_cutter": {"exposure_model": "gaussian_spot",
+                                          "exposure_threshold": 0.4}}),
+    *(Variant(f"sweep_pit_width_{_tag(w)}", f"Pit width {w:g} µm, vertical walls, CAV 55 mm",
+              "cav_inner", {"disc_replicator": {"pit_width_um": w}},
+              allow=("disc_replicator.pit_width_um",) if w < 0.69 else ())
+      for w in (0.6, 0.7, 1.0)),
+    Variant("sweep_pit_depth_0p8", "Pit 0.8 µm, 80 % depth transfer, CAV 55 mm", "cav_inner",
+            {"disc_replicator": {"pit_width_um": 0.8, "depth_transfer": 0.8}}),
+    *(Variant(f"sweep_focus_{_tag(f)}", f"Focus error {f:g} µm, CAV 55 mm", "cav_inner",
+              {"playback_mechanics": {"focus_error_um": f}}) for f in (-1.3, 0.65)),
+    Variant("sweep_focus_145mm", "Focus error 2.49 µm, CAV 145 mm (§11.3.2 limit)",
+            "cav_outer", {"playback_mechanics": {"focus_error_um": 2.49}}),
+    Variant("sweep_focus_clv", "Focus error 1.3 µm, CLV 10.1 m/s", "clv",
+            {"playback_mechanics": {"focus_error_um": 1.3}}),
+    Variant("sweep_radial_tilt_10", "Radial tilt 10 mrad, CAV 55 mm", "cav_inner",
+            {"playback_mechanics": {"radial_tilt_mrad": 10}}),
+    Variant("sweep_tangential_tilt_10", "Tangential tilt 10 mrad, CAV 55 mm", "cav_inner",
+            {"playback_mechanics": {"tangential_tilt_mrad": 10}}),
+]
+
+
+def baseline_project(name: str) -> dict:
+    """The committed baseline's blocks, as the variants extend them."""
+    cutters = {
+        "cav_inner": {"format": "cav", "start_radius_mm": 55.0, "track_pitch_um": 1.6667},
+        "cav_outer": {"format": "cav", "start_radius_mm": 144.83, "track_pitch_um": 1.6667},
+        "clv": {"format": "clv", "start_radius_mm": 55.0, "track_pitch_um": 1.6667,
+                "linear_velocity_m_s": 10.1},
+    }
+    return {"input": {"video_path": "{output}/" + TRUTH}, "disc_cutter": dict(cutters[name])}
+
+
+def variant_project(v: Variant, rf_path: str) -> dict:
+    project = baseline_project(v.baseline)
+    project["project"] = {"name": v.name, "description": v.title}
+    for block, keys in v.blocks.items():
+        project.setdefault(block, {}).update(keys)
+    project["output"] = {"rf_path": rf_path}
+    if v.allow:
+        project["allow_out_of_tolerance"] = list(v.allow)
+    return project
+
+
+def ab_compare(base: dict, variant: dict) -> list:
+    """Per metric, the variant's change from its baseline over paired frames.
+
+    Confirmed when every paired frame changes by no more than the metric's
+    threshold; reported metrics give the mean change only.
+    """
+    rows = []
+    thresholds = {m["key"]: m for m in base["metrics"]}
+
+    def by_label(values):
+        # A measurement can have several values per frame (one per line or
+        # step), in the same order in every decode: pair them by occurrence.
+        grouped = {}
+        for label, x in values:
+            grouped.setdefault(label, []).append(x)
+        return grouped
+
+    for key, values in variant["values"].items():
+        before = by_label(base["values"].get(key, []))
+        diffs = []
+        for label, after in by_label(values).items():
+            if label in before:
+                diffs += [a - b for a, b in zip(after, before[label])]
+        info = thresholds[key]
+        row = {"key": key, "unit": info["unit"], "threshold": info["threshold"],
+               "count": len(diffs)}
+        if diffs:
+            arr = np.array(diffs)
+            row.update(mean=float(arr.mean()), worst=float(arr[np.argmax(np.abs(arr))]))
+            if info["threshold"] is not None:
+                row["verdict"] = ("confirmed" if np.all(np.abs(arr) <= info["threshold"])
+                                  else "refuted")
+            else:
+                row["verdict"] = "reported"
+        else:
+            row["verdict"] = "no data"
+        rows.append(row)
+    return rows
+
+
+def ab_table(rows: list) -> str:
+    out = ["| Metric | Threshold | Mean change | Largest change | A/B verdict |",
+           "|---|---|---|---|---|"]
+    for r in rows:
+        threshold = "reported" if r["threshold"] is None else f"±{r['threshold']:g} {r['unit']}"
+        if "mean" in r:
+            out.append(f"| {r['key']} | {threshold} | {r['mean']:+.3f} | {r['worst']:+.3f} "
+                       f"| {r['verdict']} |")
+        else:
+            out.append(f"| {r['key']} | {threshold} | — | — | {r['verdict']} |")
+    return "\n".join(out)
 
 
 class Log:
@@ -108,7 +278,7 @@ def self_check(truth: cc.CvbsFile) -> dict:
                                    if s["verdict"] == "refuted"]}
 
 
-def report(versions, check, results) -> str:
+def report(versions, check, results, ab=None) -> str:
     out = ["# NTSC round trip results", "",
            f"Generated {datetime.datetime.now(datetime.timezone.utc):%Y-%m-%d %H:%M} UTC by "
            "`scripts/round_trip.py`.", "", "## Tools", "",
@@ -135,6 +305,12 @@ def report(versions, check, results) -> str:
                     "`scripts/reference_demod.py` (IEC 60857 only) with "
                     f"`{ref['options'].replace(str(REPO) + '/', '')}`. Verdict: **{ref['verdict']}**.",
                     "", ref["table"], ""]
+    for name, r in (ab or {}).items():
+        out += [f"## A/B: {r['title']}", "",
+                f"Against `{r['baseline']}`. Project `{r['project']}`; RF SHA-256 "
+                f"`{r['rf_sha256']}`. Frames paired {r['pairs']}. A/B verdict: "
+                f"**{r['verdict']}** (absolute verdict {r['absolute_verdict']}).", "",
+                r["table"], ""]
     return "\n".join(out)
 
 
@@ -147,9 +323,26 @@ def main(argv=None) -> int:
                         choices=sorted(BASELINES))
     parser.add_argument("--no-reference", action="store_true",
                         help="skip the reference IEC demodulator")
+    parser.add_argument("--variants", nargs="*", choices=sorted(VARIANTS),
+                        help="committed A/B projects to run (none named: all)")
+    parser.add_argument("--sweep", action="store_true",
+                        help="run the generated sweep points (plan Task 8.5)")
+    parser.add_argument("--reuse", action="store_true",
+                        help="keep an existing decode and its RF instead of rerunning "
+                             "ld-creator and ld-decode (to rescore)")
     parser.add_argument("--threads", type=int, default=0,
                         help="ld-creator threads (0: its default); output does not depend on it")
     args = parser.parse_args(argv)
+
+    variants = []
+    if args.variants is not None:
+        variants += [VARIANTS[n] for n in (args.variants or sorted(VARIANTS))]
+    if args.sweep:
+        variants += SWEEPS
+    baselines = list(args.baselines)
+    for v in variants:
+        if v.baseline not in baselines:
+            baselines.append(v.baseline)
 
     build = args.build_dir.resolve()
     ld_creator = build / "ld-creator"
@@ -168,16 +361,17 @@ def main(argv=None) -> int:
             print("The comparator's own check failed", file=sys.stderr)
             return 2
         results = {}
-        for name in args.baselines:
+        for name in baselines:
             b = BASELINES[name]
             command = [ld_creator, "--project", PROJECTS / f"ntsc_round_trip_{name}.yaml",
                        "--output-root", out]
             if args.threads:
                 command += ["--threads", args.threads]
-            log.run(command)
             decoded = out / f"{name}_decoded"
             ld_decode = ["ld-decode", "--NTSC", *b.ld_decode_args, f"{name}.s16", decoded.name]
-            log.run(ld_decode, cwd=out)
+            if not (args.reuse and decoded.with_suffix(".cvbs").exists()):
+                log.run(command)
+                log.run(ld_decode, cwd=out)
             comparison = cc.compare(truth, cc.read_cvbs(decoded.with_suffix(".cvbs")))
             results[name] = {**comparison.to_json(), "ld_decode": " ".join(ld_decode),
                              "table": cc.markdown_table(comparison)}
@@ -194,6 +388,44 @@ def main(argv=None) -> int:
                     "options": " ".join(options), "verdict": ref.verdict(),
                     "metrics": ref.summaries(), "table": cc.markdown_table(ref)}
                 print(f"{b.title}, reference demodulator: {ref.verdict()}")
+        ab = {}
+        sweep_dir = out / "sweep"
+        sweep_dir.mkdir(exist_ok=True)
+        for v in variants:
+            committed = PROJECTS / f"ntsc_round_trip_{v.name}.yaml"
+            if committed.exists():
+                project = committed
+                rf = out / f"{v.name}.s16"
+            else:
+                project = sweep_dir / f"{v.name}.yaml"
+                rf = sweep_dir / f"{v.name}.s16"
+                # JSON is a subset of YAML.
+                project.write_text(json.dumps(variant_project(v, str(rf)), indent=2) + "\n")
+            command = [ld_creator, "--project", project, "--output-root", out]
+            if args.threads:
+                command += ["--threads", args.threads]
+            decoded = rf.parent / f"{v.name}_decoded"
+            ld_decode = ["ld-decode", "--NTSC", *BASELINES[v.baseline].ld_decode_args,
+                         rf.name, decoded.name]
+            if not (args.reuse and decoded.with_suffix(".cvbs").exists()):
+                log.run(command)
+                log.run(ld_decode, cwd=rf.parent)
+            comparison = cc.compare(truth, cc.read_cvbs(decoded.with_suffix(".cvbs")))
+            data = comparison.to_json()
+            rows = ab_compare(results[v.baseline], data)
+            judged = [r["verdict"] for r in rows if r["threshold"] is not None]
+            verdict = "refuted" if ("refuted" in judged or "no data" in judged) else "confirmed"
+            resolved = rf.parent / (rf.stem + ".resolved.yaml")
+            sha = next((line.split('"')[1] for line in resolved.read_text().splitlines()
+                        if line.strip().startswith("rf_sha256")), "")
+            ab[v.name] = {"title": v.title, "baseline": v.baseline,
+                          "project": str(project.relative_to(REPO) if project.is_relative_to(REPO)
+                                         else project.relative_to(out)),
+                          "rf_sha256": sha, "pairs": len(data["pairs"]),
+                          "verdict": verdict, "absolute_verdict": data["verdict"],
+                          "rows": rows, "table": ab_table(rows),
+                          "absolute": data["metrics"]}
+            print(f"A/B {v.title}: {verdict}")
     except (subprocess.CalledProcessError, OSError, ValueError) as error:
         print(f"Round trip failed: {error}", file=sys.stderr)
         return 2
@@ -205,10 +437,14 @@ def main(argv=None) -> int:
          "baselines": {k: {x: (y if x != "reference" else
                                {p: q for p, q in y.items() if p != "table"})
                            for x, y in v.items() if x != "table"}
-                       for k, v in results.items()}}, indent=1))
-    (out / "results.md").write_text(report(versions, check, results))
+                       for k, v in results.items()},
+         "ab": {k: {x: y for x, y in v.items() if x != "table"} for k, v in ab.items()}},
+        indent=1))
+    (out / "results.md").write_text(report(versions, check, results, ab))
     print(f"Results: {out / 'results.md'}")
-    return 0 if all(r["verdict"] == "confirmed" for r in results.values()) else 1
+    confirmed = all(r["verdict"] == "confirmed" for r in results.values())
+    confirmed &= all(r["verdict"] == "confirmed" for r in ab.values())
+    return 0 if confirmed else 1
 
 
 if __name__ == "__main__":

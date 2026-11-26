@@ -1,0 +1,32 @@
+# ld-creator A/B project for the NTSC round trip (plan Phase 8;
+# docs-tech/user/ntsc-round-trip-metrics.md, "Disc impairments"): the
+# ntsc_round_trip_cav_inner.yaml baseline with every effect of the other
+# cav_inner_* A/B projects together, each at the same setting. Only the
+# stage blocks differ from the baseline.
+
+project:
+  name: NtscRoundTripCavInnerImpaired
+  version: "1.0"
+  description: CAV 55 mm with every deterministic disc impairment at its limit
+
+input:
+  video_path: "{output}/round_trip.cvbs"
+
+disc_cutter:
+  format: cav
+  start_radius_mm: 55.0
+  track_pitch_um: 1.6667
+  exposure_model: gaussian_spot
+
+disc_replicator:
+  pit_width_um: 0.8
+  wall_angle_deg: 45
+
+playback_mechanics:
+  eccentricity_um: 51.7
+  focus_error_um: 1.3
+  radial_tilt_mrad: 7.07
+  tangential_tilt_mrad: 7.07
+
+output:
+  rf_path: "{output}/cav_inner_impaired.s16"

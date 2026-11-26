@@ -46,9 +46,114 @@ evidence that replication error is small against the readout loss modelled
 in S11, though not a bound on it.
 
 Pit depth, width and wall slope are not represented at the ideal setting.
-In S11's linear model their whole effect on the signal is the modulation
-contrast, which is set by the HFMI (S11). Representing them explicitly is
-Phase 8 work (plan Task 8.3).
+In S11's linear model, the whole effect of the pits is then their modulation
+contrast, which the HFMI sets (S11).
+
+### Pit geometry (`disc_replicator.pit_width_um` set)
+
+Plan Task 8.3. The pressed pit has a cross-section that S11 reads. The
+pressed disc is still an exact copy of the cut map along the track: the
+edges in D6 are those of D5. The geometry is a property of the disc as a
+whole, the same for every pit.
+
+**Cross-section.**
+
+- `w`, the width at half depth. Required, because the sources give 0.4,
+  0.6 and 0.8 µm (open items). The decision to require it was confirmed
+  with the user.
+- `d = d_master·t`, the pressed depth. The master depth `d_master` defaults
+  to the readout optimum `λ/(4n)` = 103.74 nm, and the depth transfer `t`
+  defaults to 1.
+- `α`, the wall angle from the disc normal, giving each wall a horizontal
+  run of `s = d·tan α`. Philips's design is 45–50°, acceptable 30–65°
+  (US 4,230,915). The default is 0°, vertical walls.
+
+The floor is `w − s` wide and each wall `s` wide, centred on the half-depth
+width.
+
+**Contrast of a depth.** Light reflected from the pit floor has the round
+trip phase `φ = 4π·n·d/λ` against the land (the reading beam passes the
+substrate, index n). With reflectance `1 + (e^{iφ} − 1)·p(x, y)`, the
+detected intensity has a term linear in the pit pattern, with coefficient
+`−2(1 − cos φ)`, and a bilinear term with coefficient `2(1 − cos φ)`. The
+linear model keeps the linear term. Normalising it to m = 1 at the
+optimum φ = π, which is the ideal baseline's m, gives
+
+```
+m(φ) = (1 − cos φ)/2
+```
+
+It is 1 at λ/(4n), falls with the square of the depth error near it (PTR 33
+p. 189: "residual intensity rises with the square of the depth error"), and
+is 0.905 for 80 % depth transfer.
+
+**Cross-track profile.** Across a wall the depth falls linearly from `d`
+to 0, so the contrast there is the fraction
+
+```
+q(f) = (1 − cos φf)/(1 − cos φ)     (f = local depth / d)
+```
+
+The pit's profile across the track is `q(y)`: 1 on the floor, `q` on the
+walls and 0 outside. Its spectrum is
+
+```
+Q(ν_y) = ∫ q(y)·cos(2πν_y y) dy
+```
+
+At φ = π the walls average ½, so `Q(0) = w`, the half-depth width.
+
+**Along the track.** Each pit end has the same wall. The contrast rises
+across a start as `r(u) = q(u/s + ½)` and falls across an end as `r(−u)`.
+Both are taken with the symmetric part of their kernel, which has the
+transfer
+
+```
+S(ν) = ∫ r′(u)·cos(2πνu) du
+```
+
+The odd part, neglected (declared), is a shift of each edge by the
+centroid `c` of `r′`, which would shorten every pit by `2c`. `c` is 0 at
+φ = π. At 45° it is 4.1 nm for 90 % depth and 6.4 nm for 80 %; at 65° and
+72 % depth it reaches 15.6 nm. These are well below the S8 bias scale
+(±0.13 µm).
+
+**What S11 reads.** With H₂ the readout's two-dimensional transfer
+function (S11 note), the along-track transfer of the pressed pits is
+
+```
+H_eff(ν) = S(ν) · ∫ H₂(ν, ν_y)·Q(ν_y) dν_y
+```
+
+with pit contrast `m(φ)`. For `w → ∞` and vertical walls this is the stripe
+model's `H(ν)`. `H_eff(0)` is the fraction of the spot's light that falls on
+a long pit: 0.72 at 0.8 µm, as the S11 note's finite-width estimate gives.
+The mean photocurrent becomes `1 − m·H_eff(0)/2`.
+
+**Predicted HFMI** (IEC §11 reference optics, nominal focus, vertical walls,
+optimum depth, 802 pits/mm):
+
+```
+HFMI = m · (4/π) · |H_eff(802 pits/mm)|
+```
+
+| Width (µm) | 0.4 | 0.5 | 0.6 | 0.7 | 0.8 | 1.0 | 1.2 | stripes |
+|------------|-----|-----|-----|-----|-----|-----|-----|---------|
+| HFMI | 0.105 | 0.129 | 0.151 | 0.171 | 0.190 | 0.221 | 0.244 | 0.271 |
+
+Figure 18 at 1.6667 µm pitch is 0.169–0.409. **Finding:** in the linear
+model, pits narrower than about 0.69 µm predict an HFMI below the band.
+That includes the production widths of 0.4 and 0.6 µm. A real disc with
+such pits meets Figure 18, because it is specified to, so this is a
+limitation of the model, not of the discs. The linear model keeps only the
+term linear in the pit pattern. Normalising that term to m = 1 at the
+optimum depth (a declared choice, the ideal baseline's m) makes a pit's
+signal proportional to the part of the spot it covers. A phase pit's real
+signal is the interference of pit and land light, including the bilinear
+term the model drops, and need not scale that way. The S11 note already
+records the stripe approximation as the linear model's largest known
+error. The phase-pit model (plan Task 10.1) replaces both. Until then, such widths are run with
+`allow_out_of_tolerance: [disc_replicator.pit_width_um]`.
 
 **Disc defects.** Physical dropouts (inclusions, scratches, pin-holes in the
 reflective layer) are disc defects and belong to this stage or S11 as an
@@ -62,16 +167,26 @@ measured (decision recorded in HLD §1.1). They are later work.
 | `S9.substrate_index` | 1.525 (Figure 1a nominal) |
 | `S9.substrate_thickness` | 1.225 mm (Figure 1a nominal) |
 | `S9.reflectivity` | ≥ 70 % (§5.3) |
+| `S9.pit_width` | required with geometry; none at the ideal setting |
+| `S9.pit_depth` | λ/(4n) = 103.74 nm (`S9.pit_depth_optimum`) |
+| `S9.depth_transfer` | 1 |
+| `S9.wall_angle` | 0° |
+| `S9.depth_contrast` | m = (1 − cos φ)/2, φ = 4πnd/λ (derived) |
 
-None of these is a project key in the ideal scope. The substrate values are
-the design point of the IEC §11 reference objective, so they produce no
-aberration; they become keys only when focus and aberration effects are
-modelled (plan Task 8.4).
+The substrate values are the design point of the IEC §11 reference
+objective. Focus and tilt (plan Task 8.4) are referred to that design point,
+so the substrate itself stays fixed (S11 note, "Aberrations").
 
 ## Assumptions and approximations
 
-- Exact copy: no geometric change, no defects. Error bound: none available
-  from a source; recorded as unsourced, ideal.
+- Exact copy along the track: no change to the edges, and no defects. Error
+  bound: none available from a source; recorded as unsourced, ideal.
+- Pit geometry, when set, is the same for every pit. The cut's width
+  varies with pit length and the recorder's power, and US 4,230,915 makes
+  it vary with radius; neither is modelled.
+- Linear contrast across the walls, q = (1 − cos φf)/(1 − cos φ), and the
+  symmetrised wall kernel along the track. Error: an edge shift of at most
+  16 nm at 65° and 72 % depth, 0 at the optimum depth.
 
 ## Input/output contract
 
@@ -79,22 +194,60 @@ modelled (plan Task 8.4).
 
 ## Project YAML block
 
-None in the ideal scope. The block name `disc_replicator` is reserved for
-Phase 8 keys.
+`disc_replicator` (optional; empty or absent is the ideal setting):
+
+| Key | Type | Default | Range | IEC tolerance |
+|-----|------|---------|-------|---------------|
+| `pit_width_um` | float | required to set any geometry | 0.2–1.5 | predicted HFMI inside Figure 18 at the configured pitch |
+| `pit_depth_nm` | float | 103.74 (λ/(4n)) | 20–300 | — |
+| `depth_transfer` | float | 1.0 | 0.5–1.0 | — |
+| `wall_angle_deg` | float | 0 | 0–70, with `s` below the width | — |
+
+With geometry, `optical_readout.hfmi` must be unset. The predicted HFMI
+replaces it, and the resolved project records it as a comment. The
+geometry cannot be combined with the S12 diagnostic inverse equaliser,
+which inverts the stripe readout only.
 
 ## Ideal setting
 
-Exact copy.
+Exact copy, pits read as stripes.
 
 ## Verification
 
 Identity unit test (`tests/unit/test_disc_replicator.cpp`): edges and
 watermark pass unchanged. Implemented as `ExactCopyReplicator`
-(`src/disc_replicator/`).
+(`src/disc_replicator/`). The geometry is applied in S11, through
+`PitCrossSection` and `ReadoutTransferModel`
+(`src/optical_readout/readout_optics.cpp`).
+
+Geometry unit tests (`tests/unit/test_readout_optics.cpp`):
+
+- With vertical walls at the optimum depth, `H_eff` equals the S11 note's
+  independent finite-width integral within 2·10⁻⁶, and `H_eff(0)` = 0.72 at
+  0.8 µm.
+- `Q` equals `w·sinc` for vertical walls and `Q(0) = w` with walls at the
+  optimum depth.
+- `S` equals the closed form of the half-cosine rise,
+  `(π/2s)·[sin((a − b)s/2)/(a − b) + sin((a + b)s/2)/(a + b)]` with
+  `a = π/s` and `b = 2πν`, within 10⁻¹².
+- `m(φ)` is 1 at λ/(4n) and `1 − δ²/4` near it.
+- The predicted HFMI rises with width and matches the table above.
+- Plan Task 8.3 acceptance: a pit train read with this geometry gives the
+  fundamental `(2/π)·m·|H_eff|` within 1.1·10⁻⁴ and the mean
+  `1 − m·H_eff(0)/2`.
+- The validator checks the predicted HFMI against Figure 18
+  (`tests/unit/test_project_validator.cpp`).
+
+**Independent check.** `scripts/verify_stages.py` reads one frame at CAV 55 mm
+with 0.8 µm, 45° pits and compares the photocurrent's fundamental and 3rd
+harmonic at sync tip, blanking and white with
+`rf_analysis.readout_transfer_pit`. That function integrates the
+cross-section above independently, with SciPy quadrature across the track.
+The worst difference is 2·10⁻⁸, and the mean is `1 − m·G₀/2`.
 
 ## Diagnostic tap
 
-None at the ideal setting.
+None: D6 equals D5. The geometry's effect is in the `optical_readout` tap.
 
 ## Open items
 
@@ -106,7 +259,8 @@ None at the ideal setting.
   transfers 72–96 % of stamper depth (CD, Hougum 1996), poorer at the outer
   radius; 2p lacquer shrinks at most about 15 % by volume (PTR 40, 1982), so
   at most about 6–18 nm of a 0.12 µm pit. Electroforming: no figure.
-- Pit width and wall slope for the pressed LaserVision disc. Depth: the
+- Pit width and wall slope for the pressed LaserVision disc (now keys; the
+  values remain unsourced as a single figure). Depth: the
   readout optimum is `λ/(4n)` = 103.7 nm at the Figure 1a design point
   (Isailović §2.3.1.3; register row `S9.pit_depth_optimum`), and the master
   resist is 1100–1500 Å thick. Production figures

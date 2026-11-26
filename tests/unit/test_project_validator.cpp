@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstdint>
 #include <numbers>
 #include <string>
 
@@ -397,6 +398,135 @@ TEST(ProjectValidatorTest, ChecksEndRadiusAgainstSection412Limit) {
   ValidateAgainstInput(config, 100, &diagnostics);
   EXPECT_TRUE(Contains(diagnostics.warnings,
                        "lists disc_cutter.start_radius_mm, which is within"));
+}
+
+TEST(ProjectValidatorTest, ChecksCuttingExposureRanges) {
+  ProjectConfig config = IdealCav();
+  config.disc_cutter.exposure_model = ExposureModel::kGaussianSpot;
+  EXPECT_TRUE(Validate(config).errors.empty());
+  config.disc_cutter.cutting_spot_fwhm_um = 3.0;
+  config.disc_cutter.exposure_threshold = 1.0;
+  const ProjectDiagnostics diagnostics = Validate(config);
+  EXPECT_TRUE(Contains(diagnostics.errors, "disc_cutter.cutting_spot_fwhm_um"));
+  EXPECT_TRUE(Contains(diagnostics.errors, "disc_cutter.exposure_threshold"));
+}
+
+TEST(ProjectValidatorTest, PitGeometryNeedsAWidthAndReplacesTheHfmiKey) {
+  ProjectConfig config = IdealCav();
+  config.disc_replicator.wall_angle_deg = 45.0;
+  EXPECT_TRUE(Contains(Validate(config).errors,
+                       "disc_replicator.pit_width_um is required"));
+
+  config.disc_replicator.pit_width_um = 0.8;
+  config.optical_readout.hfmi = 0.2;
+  EXPECT_TRUE(Contains(Validate(config).errors,
+                       "optical_readout.hfmi must not be set"));
+
+  config.optical_readout.hfmi.reset();
+  ProjectDiagnostics diagnostics;
+  ValidateProject(&config, &diagnostics);
+  EXPECT_TRUE(diagnostics.errors.empty());
+  // The HFMI is predicted, not filled in.
+  EXPECT_FALSE(config.optical_readout.hfmi.has_value());
+}
+
+// Plan Task 8.3 acceptance is the predicted HFMI against Figure 18. In the
+// linear model a pit narrower than about 0.69 µm falls below the band
+// (S9 note), which is an out-of-tolerance setting.
+TEST(ProjectValidatorTest, ChecksPredictedHfmiAgainstFigureEighteen) {
+  ProjectConfig config = IdealCav();
+  config.disc_replicator.pit_width_um = 0.4;
+  EXPECT_TRUE(Contains(Validate(config).errors,
+                       "the HFMI predicted from the pit geometry"));
+  config.allow_out_of_tolerance = {"disc_replicator.pit_width_um"};
+  EXPECT_TRUE(Validate(config).errors.empty());
+  config.disc_replicator.pit_width_um = 0.9;
+  EXPECT_TRUE(Contains(Validate(config).warnings,
+                       "disc_replicator.pit_width_um, which is within"));
+}
+
+TEST(ProjectValidatorTest, RejectsWallsWiderThanThePit) {
+  ProjectConfig config = IdealCav();
+  config.disc_replicator.pit_width_um = 0.2;
+  config.disc_replicator.wall_angle_deg = 65.0;
+  config.disc_replicator.pit_depth_nm = 150.0;
+  EXPECT_TRUE(Contains(Validate(config).errors, "leaves no pit floor"));
+}
+
+TEST(ProjectValidatorTest, ChecksTiltAgainstSection1131) {
+  ProjectConfig config = IdealCav();
+  config.playback_mechanics.radial_tilt_mrad = 6.0;
+  config.playback_mechanics.tangential_tilt_mrad = 8.0;
+  EXPECT_TRUE(Validate(config).errors.empty());
+  config.playback_mechanics.tangential_tilt_mrad = 9.0;
+  const ProjectDiagnostics diagnostics = Validate(config);
+  EXPECT_TRUE(Contains(diagnostics.errors, "§11.3.1 limit of 10 mrad"));
+  EXPECT_TRUE(Contains(diagnostics.errors, "radial_tilt_mrad"));
+  EXPECT_TRUE(Contains(diagnostics.errors, "tangential_tilt_mrad"));
+}
+
+TEST(ProjectValidatorTest, RejectsTheInverseEqualiserWithReadoutImpairments) {
+  ProjectConfig config = IdealCav();
+  config.player_front_end.mtf_equaliser = MtfEqualiser::kInverse;
+  config.playback_mechanics.eccentricity_um = 10.0;
+  EXPECT_TRUE(Validate(config).errors.empty());
+  config.playback_mechanics.focus_error_um = 0.5;
+  EXPECT_TRUE(Contains(Validate(config).errors,
+                       "mtf_equaliser = inverse cannot be combined"));
+}
+
+ProjectDiagnostics ValidateRun(const ProjectConfig& config,
+                               std::int64_t frames) {
+  ProjectDiagnostics diagnostics;
+  ValidateAgainstInput(config, frames, &diagnostics);
+  return diagnostics;
+}
+
+// S10 note: at 55 mm (CAV) the §4.19.1 limit of 10 µs p-p allows an
+// eccentricity of 51.8 µm, below the 80 µm of §4.18.1; at 145 mm the 4 µs
+// limit allows 54.7 µm.
+TEST(ProjectValidatorTest, ChecksEccentricityAgainstSections418And419) {
+  ProjectConfig config = IdealCav();
+  config.playback_mechanics.eccentricity_um = 51.0;
+  EXPECT_TRUE(ValidateRun(config, 100).errors.empty());
+  config.playback_mechanics.eccentricity_um = 53.0;
+  EXPECT_TRUE(Contains(ValidateRun(config, 100).errors,
+                       "playback_mechanics.eccentricity_um = 53"));
+  config.disc_cutter.start_radius_mm = 144.0;
+  config.playback_mechanics.eccentricity_um = 54.0;
+  EXPECT_TRUE(ValidateRun(config, 100).errors.empty());
+  config.playback_mechanics.eccentricity_um = 81.0;
+  config.allow_out_of_tolerance = {"playback_mechanics.eccentricity_um"};
+  EXPECT_TRUE(ValidateRun(config, 100).errors.empty());
+}
+
+TEST(ProjectValidatorTest, WeightsTimeBaseErrorByTheRollOff) {
+  ProjectConfig config = IdealCav();
+  config.playback_mechanics.time_base_error_us_pp = 9.0;
+  EXPECT_TRUE(ValidateRun(config, 100).errors.empty());
+  config.playback_mechanics.time_base_error_us_pp = 11.0;
+  EXPECT_TRUE(Contains(ValidateRun(config, 100).errors,
+                       "playback_mechanics.time_base_error_us_pp = 11"));
+  // 12 dB per octave above 30 Hz: 11 µs at 60 Hz weighs 2.75 µs.
+  config.playback_mechanics.time_base_error_hz = 60.0;
+  EXPECT_TRUE(ValidateRun(config, 100).errors.empty());
+  // Eccentricity and time-base error add.
+  config.playback_mechanics.eccentricity_um = 40.0;
+  EXPECT_TRUE(Contains(ValidateRun(config, 100).errors,
+                       "playback_mechanics.time_base_error_us_pp"));
+}
+
+TEST(ProjectValidatorTest, ChecksFocusAgainstTheDepthOfFocus) {
+  ProjectConfig config = IdealCav();
+  config.playback_mechanics.focus_error_um = 1.3;
+  EXPECT_TRUE(ValidateRun(config, 100).errors.empty());
+  config.playback_mechanics.focus_error_um = -1.4;
+  EXPECT_TRUE(
+      Contains(ValidateRun(config, 100).errors, "§11.3.2 depth of focus"));
+  // CAV: ±2.5 µm at 145 mm.
+  config.disc_cutter.start_radius_mm = 144.0;
+  config.playback_mechanics.focus_error_um = 2.4;
+  EXPECT_TRUE(ValidateRun(config, 100).errors.empty());
 }
 
 }  // namespace

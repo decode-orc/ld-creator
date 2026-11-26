@@ -197,13 +197,83 @@ TEST(ProjectParserTest, RejectsSettingsBlocksOfStagesWithNoSettings) {
 }
 
 TEST(ProjectParserTest, RejectsContentInReservedBlocks) {
-  for (const char* block :
-       {"recording_signal_combiner", "disc_replicator", "playback_mechanics"}) {
+  const ProjectParseResult result =
+      ParseProjectText(kRequired + "recording_signal_combiner:\n  seed: 1\n");
+  EXPECT_TRUE(HasError(result, "recording_signal_combiner accepts no keys"));
+}
+
+TEST(ProjectParserTest, ParsesTheImpairmentBlocks) {
+  const ProjectConfig config = ParseValid(
+      "input:\n"
+      "  video_path: \"{output}/in.cvbs\"\n"
+      "disc_cutter:\n"
+      "  format: cav\n"
+      "  start_radius_mm: 55.0\n"
+      "  track_pitch_um: 1.6667\n"
+      "  exposure_model: gaussian_spot\n"
+      "  cutting_spot_fwhm_um: 0.5\n"
+      "  exposure_threshold: 0.45\n"
+      "disc_replicator:\n"
+      "  pit_width_um: 0.7\n"
+      "  pit_depth_nm: 120\n"
+      "  depth_transfer: 0.9\n"
+      "  wall_angle_deg: 45\n"
+      "playback_mechanics:\n"
+      "  eccentricity_um: 40\n"
+      "  eccentricity_phase_deg: 90\n"
+      "  time_base_error_us_pp: 2\n"
+      "  time_base_error_hz: 60\n"
+      "  time_base_error_phase_deg: -30\n"
+      "  focus_error_um: 1.0\n"
+      "  radial_tilt_mrad: 3\n"
+      "  tangential_tilt_mrad: -4\n"
+      "output:\n"
+      "  rf_path: \"{output}/out.s16\"\n");
+  EXPECT_EQ(config.disc_cutter.exposure_model, ExposureModel::kGaussianSpot);
+  EXPECT_EQ(config.disc_cutter.cutting_spot_fwhm_um, 0.5);
+  EXPECT_EQ(config.disc_cutter.exposure_threshold, 0.45);
+  EXPECT_EQ(config.disc_replicator.pit_width_um, 0.7);
+  EXPECT_EQ(config.disc_replicator.pit_depth_nm, 120.0);
+  EXPECT_EQ(config.disc_replicator.depth_transfer, 0.9);
+  EXPECT_EQ(config.disc_replicator.wall_angle_deg, 45.0);
+  const PlaybackMechanicsConfig& mechanics = config.playback_mechanics;
+  EXPECT_EQ(mechanics.eccentricity_um, 40.0);
+  EXPECT_EQ(mechanics.eccentricity_phase_deg, 90.0);
+  EXPECT_EQ(mechanics.time_base_error_us_pp, 2.0);
+  EXPECT_EQ(mechanics.time_base_error_hz, 60.0);
+  EXPECT_EQ(mechanics.time_base_error_phase_deg, -30.0);
+  EXPECT_EQ(mechanics.focus_error_um, 1.0);
+  EXPECT_EQ(mechanics.radial_tilt_mrad, 3.0);
+  EXPECT_EQ(mechanics.tangential_tilt_mrad, -4.0);
+}
+
+TEST(ProjectParserTest, ImpairmentBlocksDefaultToTheIdealDisc) {
+  const ProjectConfig config = ParseValid(kRequired);
+  EXPECT_EQ(config.disc_cutter.exposure_model, ExposureModel::kPerfectStep);
+  EXPECT_FALSE(config.disc_replicator.HasGeometry());
+  EXPECT_FALSE(config.playback_mechanics.HasTimingError());
+  EXPECT_FALSE(config.playback_mechanics.HasAberration());
+}
+
+TEST(ProjectParserTest, RejectsUnknownKeysInImpairmentBlocks) {
+  for (const char* block : {"disc_replicator", "playback_mechanics"}) {
     const ProjectParseResult result =
         ParseProjectText(kRequired + block + ":\n  seed: 1\n");
-    EXPECT_TRUE(HasError(result, std::string(block) + " accepts no keys"))
+    EXPECT_TRUE(HasError(
+        result, std::string(block) + " contains unsupported key 'seed'"))
         << block;
   }
+  const ProjectParseResult model = ParseProjectText(
+      "input:\n"
+      "  video_path: \"{output}/in.cvbs\"\n"
+      "disc_cutter:\n"
+      "  format: cav\n"
+      "  start_radius_mm: 55.0\n"
+      "  track_pitch_um: 1.6667\n"
+      "  exposure_model: blurry\n"
+      "output:\n"
+      "  rf_path: \"{output}/out.s16\"\n");
+  EXPECT_TRUE(HasError(model, "is not one of: perfect_step, gaussian_spot"));
 }
 
 TEST(ProjectParserTest, RejectsDuplicateKeys) {

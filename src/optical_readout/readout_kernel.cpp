@@ -11,7 +11,9 @@
 
 #include <cmath>
 #include <cstddef>
+#include <vector>
 
+#include "ld_creator/dsp/complex_value.h"
 #include "ld_creator/dsp/gauss_legendre.h"
 #include "ld_creator/dsp/portable_math.h"
 #include "ld_creator/optical_readout/readout_transfer.h"
@@ -74,6 +76,61 @@ EdgeResponseTable MakeReadoutEdgeResponse(double numerical_aperture,
   };
   return {kernel, kReadoutKernelCoreM + kReadoutKernelTaperM,
           kEdgeTableSpacingM};
+}
+
+EdgeResponseTable MakeReadoutEdgeResponse(const ReadoutTransferModel& model) {
+  if (model.IsReference()) {
+    return MakeReadoutEdgeResponse(model.NumericalAperture(),
+                                   model.RimIntensity());
+  }
+  const double cutoff = model.CutoffPerM();
+  const GaussLegendreRule rule = MakeGaussLegendreRule(kLineSpreadOrder);
+  const double panel = 1.0 / static_cast<double>(kLineSpreadPanels);
+  std::vector<double> frequency;
+  std::vector<double> cosine_weight;
+  std::vector<double> sine_weight;
+  for (std::size_t p = 0; p < kLineSpreadPanels; ++p) {
+    for (std::size_t q = 0; q < kLineSpreadOrder; ++q) {
+      const double t =
+          panel * (static_cast<double>(p) + (0.5 * (rule.nodes[q] + 1.0)));
+      const double nu = cutoff * (1.0 - (t * t));
+      const double weight =
+          2.0 * cutoff * 2.0 * t * 0.5 * panel * rule.weights[q];
+      const ComplexValue h = model(nu);
+      frequency.push_back(nu);
+      cosine_weight.push_back(weight * h.re);
+      // LSF(−u) = 2∫[Re H·cos(2πνu) + Im H·sin(2πνu)] dν.
+      sine_weight.push_back(weight * h.im);
+    }
+  }
+  const bool even = model.IsEven();
+  const auto line_spread = [&](double u) {
+    double sum = 0.0;
+    for (std::size_t i = 0; i < frequency.size(); ++i) {
+      if (even) {
+        sum += cosine_weight[i] * CosTurns(frequency[i] * u);
+      } else {
+        const SinCosValue rotor = SinCosTurns(frequency[i] * u);
+        sum += (cosine_weight[i] * rotor.cos) + (sine_weight[i] * rotor.sin);
+      }
+    }
+    return sum;
+  };
+  const auto kernel = [&line_spread](double u) {
+    const double magnitude = std::abs(u);
+    if (magnitude <= kReadoutKernelCoreM) {
+      return line_spread(u);
+    }
+    const double into_taper =
+        (magnitude - kReadoutKernelCoreM) / kReadoutKernelTaperM;
+    if (into_taper >= 1.0) {
+      return 0.0;
+    }
+    return line_spread(u) * 0.5 * (1.0 + CosTurns(0.5 * into_taper));
+  };
+  return {kernel, kReadoutKernelCoreM + kReadoutKernelTaperM,
+          kEdgeTableSpacingM,
+          even ? KernelSymmetry::kEven : KernelSymmetry::kGeneral};
 }
 
 double PitContrast(double hfmi, double numerical_aperture,

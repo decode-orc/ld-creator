@@ -30,6 +30,8 @@ The converter input *u* runs from −1 to +1 across its range and is quantised t
 
 With `output.mode: disc` (the default), *u* is the capture device's input: the player RF after the capture profile's filters, scaled so that the whole run's peak-to-peak is `level_fraction` of full scale (75 % by default: 768 codes with the Domesday Duplicator profile), measured in a first pass over the run. The rest of the range is headroom, so the RF does not clip. See [Disc model](../user-manual/disc-model.md).
 
+The disc impairments change the RF but not its length or format. Eccentricity and a time-base error move where on the track each sample is read. The first sample is still at playback time 0, and the file still ends at the end of the last frame's playback time, so the last few microseconds may read beyond the recorded track (the readout treats it as the pattern's mean). Pit geometry lowers the mean level of the photocurrent, 1 − m·G₀/2, where G₀ is the fraction of the spot's light that falls on a long pit. The capture level is measured from the RF itself, so it follows.
+
 ## Carrier-diagnostic RF
 
 With `output.mode: carrier_diagnostic`, *u* = `level_fraction` × cos φ(*t*), where φ is the FM modulator's carrier phase. The carrier's peak-to-peak amplitude is therefore `level_fraction` of full scale (75 % by default: codes 128–896 with the Domesday Duplicator profile). No disc stage is applied: there is no readout loss, noise or capture filter. The file is **not a disc**.

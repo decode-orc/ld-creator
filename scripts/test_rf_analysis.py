@@ -150,6 +150,31 @@ class ReadoutTransferTest(unittest.TestCase):
         self.assertEqual(ra.readout_transfer(2.0), 0.0)
 
 
+class AberratedTransferTest(unittest.TestCase):
+    def test_without_aberration_it_is_the_readout_transfer(self):
+        none = ra.pupil_aberration(0.0, 0.0, 0.0)
+        for cycles in (100e3, 802e3, 1.2e6):
+            self.assertAlmostEqual(ra.readout_transfer_aberrated(cycles, none).real,
+                                   ra.readout_transfer_spatial(cycles), places=8)
+
+    def test_defocus_lowers_and_tangential_tilt_rotates_the_transfer(self):
+        focus = ra.pupil_aberration(1.3e-6, 0.0, 0.0)
+        tilt = ra.pupil_aberration(0.0, 0.0, 10e-3)
+        h = ra.readout_transfer_spatial(802e3)
+        self.assertLess(abs(ra.readout_transfer_aberrated(802e3, focus)), h)
+        self.assertAlmostEqual(ra.readout_transfer_aberrated(802e3, focus).imag, 0.0, places=10)
+        self.assertGreater(abs(ra.readout_transfer_aberrated(802e3, tilt).imag), 1e-3)
+
+    def test_tilt_is_third_order_coma(self):
+        # W31 = (d/2)·((n² − 1)/n³)·t·NA³ (S11 note, "Aberrations").
+        n, d, t, na = ra.SUBSTRATE_INDEX, ra.SUBSTRATE_THICKNESS_M, 1e-3, 0.40
+        w31 = 0.5 * d * (n * n - 1) / n ** 3 * t * na ** 3
+        w = ra.pupil_aberration(0.0, 0.0, t)
+        r = 0.05
+        odd = 0.5 * (w(r, 0.0) - w(-r, 0.0)) / r ** 3
+        self.assertAlmostEqual(odd / -w31, 1.0, places=2)
+
+
 class SpectrumTest(unittest.TestCase):
     def test_transfer_function_of_known_filter(self):
         rng = np.random.default_rng(1)

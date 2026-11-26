@@ -12,11 +12,16 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <numbers>
+#include <optional>
 #include <set>
 #include <string>
+#include <utility>
 
 #include "ld_creator/disc_cutter/cutting_trajectory.h"
+#include "ld_creator/dsp/portable_math.h"
+#include "ld_creator/optical_readout/readout_optics.h"
 #include "ld_creator/optical_readout/readout_transfer.h"
 #include "ld_creator/project/number_format.h"
 #include "ld_creator/standards/ntsc_timing.h"
@@ -55,6 +60,18 @@ constexpr Interval kNumericalApertureRange{0.30, 0.60};
 constexpr Interval kRimIntensityRange{0.05, 1.0};
 constexpr Interval kLevelFractionRange{0.05, 1.0};
 constexpr Interval kGroupDelayFrequencyRangeMhz{0.5, 4.2};
+constexpr Interval kCuttingSpotRangeUm{0.1, 2.0};
+constexpr Interval kExposureThresholdRange{0.05, 0.95};
+constexpr Interval kPitWidthRangeUm{0.2, 1.5};
+constexpr Interval kPitDepthRangeNm{20.0, 300.0};
+constexpr Interval kDepthTransferRange{0.5, 1.0};
+constexpr Interval kWallAngleRangeDeg{0.0, 70.0};
+constexpr Interval kEccentricityRangeUm{0.0, 200.0};
+constexpr Interval kPhaseRangeDeg{-360.0, 360.0};
+constexpr Interval kTimeBaseErrorRangeUs{0.0, 50.0};
+constexpr Interval kTimeBaseErrorFrequencyRangeHz{0.1, 2000.0};
+constexpr Interval kFocusErrorRangeUm{-10.0, 10.0};
+constexpr Interval kTiltRangeMrad{-50.0, 50.0};
 
 // IEC tolerances.
 // IEC 60857-1986 9.2.4: t1 = 320 ± 8 ns, t2 = 120 ± 2 ns.
@@ -89,6 +106,25 @@ constexpr double kFigure18PitchLowUm = 1.4;
 constexpr double kFigure18PitchHighUm = 2.0;
 constexpr Interval kFigure18BandAtLowPitch{0.16, 0.40};
 constexpr Interval kFigure18BandAtHighPitch{0.18, 0.42};
+
+// IEC 60857-1986 4.18.1: radial deviation during one revolution ≤ 160 µm,
+// so the eccentricity (half of it) ≤ 80 µm.
+constexpr double kMaximumEccentricityUm = 80.0;
+// IEC 60857-1986 4.19.1: time-base error limits, stated at the radii
+// 55 mm and 145 mm (S10 note; linear in radius between them, declared).
+constexpr double kLimitInnerRadiusMm = 55.0;
+constexpr double kLimitOuterRadiusMm = 145.0;
+constexpr double kCavTimeBaseLimitInnerUs = 10.0;
+constexpr double kCavTimeBaseLimitOuterUs = 4.0;
+constexpr double kClvTimeBaseLimitUs = 10.0;
+constexpr double kTimeBaseCornerHz = 30.0;
+constexpr double kClvTimeBaseCornerOuterHz = 10.0;
+// IEC 60857-1986 11.3.2: depth of focus ±1.3 µm at 110 mm diameter, ±2.5 µm
+// at 290 mm (CAV); ±1.3 µm (CLV).
+constexpr double kDepthOfFocusInnerUm = 1.3;
+constexpr double kCavDepthOfFocusOuterUm = 2.5;
+// IEC 60857-1986 11.3.1: optical axis within 10 mrad of the normal.
+constexpr double kMaximumTiltMrad = 10.0;
 
 // Gathers range and tolerance outcomes for one validation pass.
 class Checker {
@@ -256,6 +292,10 @@ void ValidateDiscCutter(const DiscCutterConfig& config, Checker* checker) {
     checker->NumericTolerance(pitch, config.track_pitch_um,
                               kTrackPitchTolerance, "IEC 60857 §4.15");
   }
+  checker->Range("disc_cutter.cutting_spot_fwhm_um",
+                 config.cutting_spot_fwhm_um, kCuttingSpotRangeUm);
+  checker->Range("disc_cutter.exposure_threshold", config.exposure_threshold,
+                 kExposureThresholdRange);
   const std::string velocity = "disc_cutter.linear_velocity_m_s";
   if (config.format == DiscFormat::kCav) {
     if (config.linear_velocity_m_s) {
@@ -276,8 +316,150 @@ void ValidateDiscCutter(const DiscCutterConfig& config, Checker* checker) {
   }
 }
 
-void ValidateOpticalReadout(OpticalReadoutConfig* config, double track_pitch_um,
+// The Figure 18 band at `track_pitch_um`, or nothing outside 1.4–2.0 µm.
+std::optional<Interval> Figure18Band(double track_pitch_um) {
+  if (track_pitch_um < kFigure18PitchLowUm ||
+      track_pitch_um > kFigure18PitchHighUm) {
+    return std::nullopt;
+  }
+  const double fraction = (track_pitch_um - kFigure18PitchLowUm) /
+                          (kFigure18PitchHighUm - kFigure18PitchLowUm);
+  return Interval{
+      kFigure18BandAtLowPitch.low + fraction * (kFigure18BandAtHighPitch.low -
+                                                kFigure18BandAtLowPitch.low),
+      kFigure18BandAtLowPitch.high + fraction * (kFigure18BandAtHighPitch.high -
+                                                 kFigure18BandAtLowPitch.high)};
+}
+
+// Checks an HFMI against Figure 18, reported under `path`.
+void Figure18Tolerance(const std::string& path, const std::string& what,
+                       double hfmi, double track_pitch_um, Checker* checker) {
+  const std::optional<Interval> band = Figure18Band(track_pitch_um);
+  if (!band) {
+    checker->Tolerance(path, false, what,
+                       "IEC 60857 Figure 18 band, which is defined only for "
+                       "track pitches 1.4–2.0 µm (disc_cutter.track_pitch_um "
+                       "= " +
+                           FormatDouble(track_pitch_um) + ")");
+    return;
+  }
+  checker->Tolerance(path, band->Contains(hfmi), what,
+                     "IEC 60857 Figure 18 band " + band->Text() +
+                         " at track pitch " + FormatDouble(track_pitch_um) +
+                         " µm");
+}
+
+void ValidateDiscReplicator(const DiscReplicatorConfig& config,
+                            const OpticalReadoutConfig& readout,
+                            double track_pitch_um, bool optics_ok,
                             Checker* checker) {
+  const std::string width = "disc_replicator.pit_width_um";
+  if (!config.HasGeometry()) {
+    if (config.pit_depth_nm || config.depth_transfer != 1.0 ||
+        config.wall_angle_deg != 0.0) {
+      checker->Error(width +
+                     " is required when disc_replicator sets pit geometry "
+                     "(the sources disagree on the width, so it has no "
+                     "default)");
+    }
+    return;
+  }
+  bool ok = checker->Range(width, config.pit_width_um.value_or(0.0),
+                           kPitWidthRangeUm);
+  if (config.pit_depth_nm) {
+    ok = checker->Range("disc_replicator.pit_depth_nm", *config.pit_depth_nm,
+                        kPitDepthRangeNm) &&
+         ok;
+  }
+  ok = checker->Range("disc_replicator.depth_transfer", config.depth_transfer,
+                      kDepthTransferRange) &&
+       ok;
+  ok = checker->Range("disc_replicator.wall_angle_deg", config.wall_angle_deg,
+                      kWallAngleRangeDeg) &&
+       ok;
+  if (readout.hfmi) {
+    checker->Error(
+        "optical_readout.hfmi must not be set with disc_replicator pit "
+        "geometry: the HFMI then follows from the geometry");
+    ok = false;
+  }
+  const std::optional<PitCrossSection> section =
+      PitCrossSectionFromConfig(config);
+  if (!ok || !section) {
+    return;
+  }
+  const PitCrossSection& pit = *section;
+  if (pit.wall_run_m >= pit.width_m) {
+    checker->Error("disc_replicator.wall_angle_deg = " +
+                   FormatDouble(config.wall_angle_deg) +
+                   " leaves no pit floor: the walls' horizontal run, " +
+                   FormatDouble(pit.wall_run_m * 1e6) +
+                   " µm, must be less than disc_replicator.pit_width_um");
+    return;
+  }
+  if (!optics_ok) {
+    return;
+  }
+  const double hfmi =
+      PredictedHfmi(readout.numerical_aperture, readout.rim_intensity, pit);
+  Figure18Tolerance(
+      width,
+      "the HFMI predicted from the pit geometry, " + FormatDouble(hfmi) + ",",
+      hfmi, track_pitch_um, checker);
+}
+
+void ValidatePlaybackMechanics(const ProjectConfig& project, Checker* checker) {
+  const PlaybackMechanicsConfig& config = project.playback_mechanics;
+  // The §4.18.1, §4.19.1 and §11.3.2 tolerances depend on the run's radii
+  // and are checked by ValidateAgainstInput().
+  checker->Range("playback_mechanics.eccentricity_um", config.eccentricity_um,
+                 kEccentricityRangeUm);
+  checker->Range("playback_mechanics.eccentricity_phase_deg",
+                 config.eccentricity_phase_deg, kPhaseRangeDeg);
+  checker->Range("playback_mechanics.time_base_error_us_pp",
+                 config.time_base_error_us_pp, kTimeBaseErrorRangeUs);
+  checker->Range("playback_mechanics.time_base_error_hz",
+                 config.time_base_error_hz, kTimeBaseErrorFrequencyRangeHz);
+  checker->Range("playback_mechanics.time_base_error_phase_deg",
+                 config.time_base_error_phase_deg, kPhaseRangeDeg);
+  checker->Range("playback_mechanics.focus_error_um", config.focus_error_um,
+                 kFocusErrorRangeUm);
+  const bool radial_ok =
+      checker->Range("playback_mechanics.radial_tilt_mrad",
+                     config.radial_tilt_mrad, kTiltRangeMrad);
+  const bool tangential_ok =
+      checker->Range("playback_mechanics.tangential_tilt_mrad",
+                     config.tangential_tilt_mrad, kTiltRangeMrad);
+  if (radial_ok && tangential_ok) {
+    const double tilt =
+        std::sqrt((config.radial_tilt_mrad * config.radial_tilt_mrad) +
+                  (config.tangential_tilt_mrad * config.tangential_tilt_mrad));
+    const bool in_tolerance = tilt <= kMaximumTiltMrad;
+    for (const auto& [path, value] :
+         {std::pair<std::string, double>{"playback_mechanics.radial_tilt_mrad",
+                                         config.radial_tilt_mrad},
+          std::pair<std::string, double>{
+              "playback_mechanics.tangential_tilt_mrad",
+              config.tangential_tilt_mrad}}) {
+      checker->Tolerance(path, value == 0.0 || in_tolerance,
+                         path + " = " + FormatDouble(value) + " (total tilt " +
+                             FormatDouble(tilt) + " mrad)",
+                         "IEC 60857 §11.3.1 limit of 10 mrad");
+    }
+  }
+  const bool affects_readout =
+      project.disc_replicator.HasGeometry() || config.HasAberration();
+  if (affects_readout &&
+      project.player_front_end.mtf_equaliser == MtfEqualiser::kInverse) {
+    checker->Error(
+        "player_front_end.mtf_equaliser = inverse cannot be combined with "
+        "disc_replicator pit geometry or a playback_mechanics focus error "
+        "or tilt: the diagnostic equaliser inverts the nominal readout only");
+  }
+}
+
+void ValidateOpticalReadout(OpticalReadoutConfig* config, double track_pitch_um,
+                            bool has_geometry, Checker* checker) {
   const std::string na = "optical_readout.numerical_aperture";
   const std::string rim = "optical_readout.rim_intensity";
   const std::string hfmi_path = "optical_readout.hfmi";
@@ -293,7 +475,7 @@ void ValidateOpticalReadout(OpticalReadoutConfig* config, double track_pitch_um,
     checker->NumericTolerance(rim, config->rim_intensity,
                               kRimIntensityTolerance, "IEC 60857 §11.1.3");
   }
-  if (!na_ok || !rim_ok) {
+  if (!na_ok || !rim_ok || has_geometry) {
     return;
   }
 
@@ -314,27 +496,8 @@ void ValidateOpticalReadout(OpticalReadoutConfig* config, double track_pitch_um,
     return;
   }
 
-  const std::string what = hfmi_path + " = " + FormatDouble(hfmi);
-  if (track_pitch_um < kFigure18PitchLowUm ||
-      track_pitch_um > kFigure18PitchHighUm) {
-    checker->Tolerance(hfmi_path, false, what,
-                       "IEC 60857 Figure 18 band, which is defined only for "
-                       "track pitches 1.4–2.0 µm (disc_cutter.track_pitch_um "
-                       "= " +
-                           FormatDouble(track_pitch_um) + ")");
-    return;
-  }
-  const double fraction = (track_pitch_um - kFigure18PitchLowUm) /
-                          (kFigure18PitchHighUm - kFigure18PitchLowUm);
-  const Interval band{
-      kFigure18BandAtLowPitch.low + fraction * (kFigure18BandAtHighPitch.low -
-                                                kFigure18BandAtLowPitch.low),
-      kFigure18BandAtLowPitch.high + fraction * (kFigure18BandAtHighPitch.high -
-                                                 kFigure18BandAtLowPitch.high)};
-  checker->Tolerance(hfmi_path, band.Contains(hfmi), what,
-                     "IEC 60857 Figure 18 band " + band.Text() +
-                         " at track pitch " + FormatDouble(track_pitch_um) +
-                         " µm");
+  Figure18Tolerance(hfmi_path, hfmi_path + " = " + FormatDouble(hfmi), hfmi,
+                    track_pitch_um, checker);
 }
 
 void ValidateTaps(const std::vector<TapConfig>& taps, OutputMode mode,
@@ -406,12 +569,24 @@ void ValidateResolved(const ResolvedRecord& record, Checker* checker) {
 
 const std::vector<std::string>& ToleranceKeyPaths() {
   static const std::vector<std::string> paths = {
-      "group_delay_predistorter.enabled", "group_delay_predistorter.delay_ns",
-      "video_pre_emphasis.t1_ns",         "video_pre_emphasis.t2_ns",
-      "fm_phase_modulator.blanking_hz",   "fm_phase_modulator.deviation_hz",
-      "disc_cutter.start_radius_mm",      "disc_cutter.track_pitch_um",
-      "disc_cutter.linear_velocity_m_s",  "optical_readout.numerical_aperture",
-      "optical_readout.rim_intensity",    "optical_readout.hfmi"};
+      "group_delay_predistorter.enabled",
+      "group_delay_predistorter.delay_ns",
+      "video_pre_emphasis.t1_ns",
+      "video_pre_emphasis.t2_ns",
+      "fm_phase_modulator.blanking_hz",
+      "fm_phase_modulator.deviation_hz",
+      "disc_cutter.start_radius_mm",
+      "disc_cutter.track_pitch_um",
+      "disc_cutter.linear_velocity_m_s",
+      "disc_replicator.pit_width_um",
+      "playback_mechanics.eccentricity_um",
+      "playback_mechanics.time_base_error_us_pp",
+      "playback_mechanics.focus_error_um",
+      "playback_mechanics.radial_tilt_mrad",
+      "playback_mechanics.tangential_tilt_mrad",
+      "optical_readout.numerical_aperture",
+      "optical_readout.rim_intensity",
+      "optical_readout.hfmi"};
   return paths;
 }
 
@@ -423,8 +598,17 @@ void ValidateProject(ProjectConfig* config, ProjectDiagnostics* diagnostics) {
   ValidatePreEmphasis(config->video_pre_emphasis, &checker);
   ValidateFmModulator(config->fm_phase_modulator, &checker);
   ValidateDiscCutter(config->disc_cutter, &checker);
+  const bool has_geometry = config->disc_replicator.HasGeometry();
   ValidateOpticalReadout(&config->optical_readout,
-                         config->disc_cutter.track_pitch_um, &checker);
+                         config->disc_cutter.track_pitch_um, has_geometry,
+                         &checker);
+  const OpticalReadoutConfig& readout = config->optical_readout;
+  ValidateDiscReplicator(
+      config->disc_replicator, readout, config->disc_cutter.track_pitch_um,
+      kNumericalApertureRange.Contains(readout.numerical_aperture) &&
+          kRimIntensityRange.Contains(readout.rim_intensity),
+      &checker);
+  ValidatePlaybackMechanics(*config, &checker);
   checker.Range("rf_capture.level_fraction", config->rf_capture.level_fraction,
                 kLevelFractionRange);
   if (!EndsWith(config->output.rf_path, ".s16")) {
@@ -444,6 +628,140 @@ std::int64_t EffectiveFrameCount(const InputConfig& input,
   }
   return std::max<std::int64_t>(file_frame_count - input.first_frame, 0);
 }
+
+namespace {
+
+// Linear interpolation of a limit stated at 55 mm and 145 mm, held beyond
+// them (S10 note, declared).
+double RadialLimit(double radius_mm, double inner, double outer) {
+  const double fraction =
+      std::clamp((radius_mm - kLimitInnerRadiusMm) /
+                     (kLimitOuterRadiusMm - kLimitInnerRadiusMm),
+                 0.0, 1.0);
+  return inner + (fraction * (outer - inner));
+}
+
+// IEC 60857-1986 4.19.1 at one radius: the time-base error limit and the
+// weight of a component at `frequency_hz` under the roll-off with 12 dB per
+// octave above the corner (S10 note).
+struct TimeBaseLimit {
+  double limit_us;
+  double corner_hz;
+
+  [[nodiscard]] double Weight(double frequency_hz) const {
+    if (frequency_hz <= corner_hz) {
+      return 1.0;
+    }
+    const double ratio = corner_hz / frequency_hz;
+    return ratio * ratio;
+  }
+};
+
+TimeBaseLimit TimeBaseLimitAt(DiscFormat format, double radius_mm) {
+  if (format == DiscFormat::kCav) {
+    return {.limit_us = RadialLimit(radius_mm, kCavTimeBaseLimitInnerUs,
+                                    kCavTimeBaseLimitOuterUs),
+            .corner_hz = kTimeBaseCornerHz};
+  }
+  return {.limit_us = kClvTimeBaseLimitUs,
+          .corner_hz = RadialLimit(radius_mm, kTimeBaseCornerHz,
+                                   kClvTimeBaseCornerOuterHz)};
+}
+
+// The peak-to-peak time-base error of eccentricity e at radius r: the arc
+// offset r·asin((e/r)·sin ψ) swings by 2r·asin(e/r) and is crossed at the
+// track speed v (S10 note). Returns µs.
+double EccentricityTimeBaseErrorUs(const DiscCutterConfig& cutter,
+                                   double eccentricity_um, double radius_mm,
+                                   double* rotation_hz) {
+  constexpr double kMetresPerMm = 1e-3;
+  constexpr double kMetresPerUm = 1e-6;
+  constexpr double kUsPerSecond = 1e6;
+  const double radius = radius_mm * kMetresPerMm;
+  const double speed = cutter.format == DiscFormat::kCav
+                           ? kTwoPi * ntsc::kFrameRateHz * radius
+                           : cutter.linear_velocity_m_s.value_or(0.0);
+  *rotation_hz = speed / (kTwoPi * radius);
+  const double ratio = eccentricity_um * kMetresPerUm / radius;
+  const double asin = PortableAtan(ratio / std::sqrt(1.0 - (ratio * ratio)));
+  return 2.0 * radius * asin / speed * kUsPerSecond;
+}
+
+void ValidateMechanicsAgainstRun(const ProjectConfig& config,
+                                 double start_radius_mm, double end_radius_mm,
+                                 Checker* checker) {
+  const PlaybackMechanicsConfig& mechanics = config.playback_mechanics;
+  if (!kEccentricityRangeUm.Contains(mechanics.eccentricity_um) ||
+      !kTimeBaseErrorRangeUs.Contains(mechanics.time_base_error_us_pp) ||
+      !kTimeBaseErrorFrequencyRangeHz.Contains(mechanics.time_base_error_hz) ||
+      !kFocusErrorRangeUm.Contains(mechanics.focus_error_um)) {
+    return;  // Range errors are already reported.
+  }
+  // The worst of the run's two ends.
+  double eccentric_ratio = 0.0;
+  double total_ratio = 0.0;
+  double worst_eccentric_us = 0.0;
+  double worst_total_us = 0.0;
+  double worst_limit_us = 0.0;
+  double focus_limit_um = std::numeric_limits<double>::infinity();
+  for (const double radius_mm : {start_radius_mm, end_radius_mm}) {
+    const TimeBaseLimit limit =
+        TimeBaseLimitAt(config.disc_cutter.format, radius_mm);
+    double rotation_hz = 0.0;
+    const double eccentric_us =
+        EccentricityTimeBaseErrorUs(config.disc_cutter,
+                                    mechanics.eccentricity_um, radius_mm,
+                                    &rotation_hz) *
+        limit.Weight(rotation_hz);
+    const double total_us =
+        eccentric_us + (mechanics.time_base_error_us_pp *
+                        limit.Weight(mechanics.time_base_error_hz));
+    if (eccentric_us / limit.limit_us >= eccentric_ratio) {
+      eccentric_ratio = eccentric_us / limit.limit_us;
+      worst_eccentric_us = eccentric_us;
+    }
+    if (total_us / limit.limit_us >= total_ratio) {
+      total_ratio = total_us / limit.limit_us;
+      worst_total_us = total_us;
+      worst_limit_us = limit.limit_us;
+    }
+    const double depth_of_focus =
+        config.disc_cutter.format == DiscFormat::kCav
+            ? RadialLimit(radius_mm, kDepthOfFocusInnerUm,
+                          kCavDepthOfFocusOuterUm)
+            : kDepthOfFocusInnerUm;
+    focus_limit_um = std::min(focus_limit_um, depth_of_focus);
+  }
+
+  const std::string eccentricity = "playback_mechanics.eccentricity_um";
+  const bool deviation_ok = mechanics.eccentricity_um <= kMaximumEccentricityUm;
+  const bool eccentric_tbe_ok = eccentric_ratio <= 1.0;
+  checker->Tolerance(
+      eccentricity, deviation_ok && eccentric_tbe_ok,
+      eccentricity + " = " + FormatDouble(mechanics.eccentricity_um) +
+          " (radial deviation " +
+          FormatDouble(2.0 * mechanics.eccentricity_um) +
+          " µm per revolution; weighted time-base error " +
+          FormatDouble(worst_eccentric_us) + " µs p-p)",
+      "IEC 60857 §4.18.1 limit of 160 µm per revolution or the §4.19.1 "
+      "time-base error limit over the run's radii");
+  const std::string time_base = "playback_mechanics.time_base_error_us_pp";
+  checker->Tolerance(
+      time_base, mechanics.time_base_error_us_pp == 0.0 || total_ratio <= 1.0,
+      time_base + " = " + FormatDouble(mechanics.time_base_error_us_pp) +
+          " (weighted time-base error with the eccentricity " +
+          FormatDouble(worst_total_us) + " µs p-p)",
+      "IEC 60857 §4.19.1 limit of " + FormatDouble(worst_limit_us) +
+          " µs p-p over the run's radii");
+  const std::string focus = "playback_mechanics.focus_error_um";
+  checker->Tolerance(
+      focus, std::abs(mechanics.focus_error_um) <= focus_limit_um,
+      focus + " = " + FormatDouble(mechanics.focus_error_um),
+      "IEC 60857 §11.3.2 depth of focus ±" + FormatDouble(focus_limit_um) +
+          " µm over the run's radii");
+}
+
+}  // namespace
 
 // The radius at the end of the run, from the S8 cutting trajectory.
 double EndRadiusMm(const DiscCutterConfig& cutter, std::int64_t frame_count) {
@@ -493,6 +811,8 @@ void ValidateAgainstInput(const ProjectConfig& config,
           std::to_string(frames) + " frames ends at radius " +
           FormatDouble(end_radius) + " mm, which",
       "IEC 60857 §4.12 limit of 145 mm");
+  ValidateMechanicsAgainstRun(config, config.disc_cutter.start_radius_mm,
+                              end_radius, &checker);
 }
 
 }  // namespace ld_creator

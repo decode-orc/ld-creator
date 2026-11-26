@@ -50,7 +50,8 @@ Two time axes run through the model:
   frame.
 - **Playback time `τ`** (S10–S14): the time at which the player reads the
   disc. On the ideal disc the player is locked to the recorded syncs, so
-  `τ = t` (S10).
+  `τ = t` (S10). With eccentricity or a time-base error, `τ` differs from
+  `t` by the disc's time-base error.
 
 | D | Produced by | Contents | Units | Representation |
 |---|-------------|----------|-------|----------------|
@@ -59,8 +60,8 @@ Two time axes run through the model:
 | D3 | S5–S6 | Carrier phase φ, its frequency f = φ′/2π, and slice level *s* | rad; Hz; dimensionless | Three `double` sequences at `Fm`, one sample more than D2 (the end of the run). *s* ≡ 0 for video only (S6) |
 | D4 | S7 | Recorded transitions | s | Ordered list of (`t_k`, polarity), `double`. Polarity alternates pit-start/pit-end |
 | D5 | S8 | Cut pit map | m | Ordered list of pit edges as (arc length `x_k` along the spiral, radius `r_k`, polarity), plus the cutting trajectory `x(t)`, `r(t)` |
-| D6 | S9 | Pressed pit map | m | D5 after replication. Edge geometry attributes (width, depth, slope) are added in Phase 8 |
-| D7 | S10 | Scan trajectory and pits | m, s | D6 plus the readout spot's track position `x(τ)` and radial offset `ρ(τ)` |
+| D6 | S9 | Pressed pit map | m | D5 after replication (equal to D5), plus the disc-wide pit cross-section (width, depth, wall slope) when S9 sets one |
+| D7 | S10 | Scan trajectory and pits | m, s | D6 plus the readout spot's track position `x_s(τ)` and radial offset `ρ(τ)`, and the static focus error and tilt. The tap writes each edge with its playback time |
 | D8 | S11 | Detector photocurrent | normalised: unpitted land = 1 | `double` samples at the readout rate `Fr` = 80 MHz (S11) |
 | D9 | S12 | Player RF output (test point, unequalised by default) | normalised, as D8 (land = 1) | `double` samples at `Fr` |
 | D10 | S13 | Captured RF | ADC codes | Integer codes at 40 MHz (10-bit for the DomesdayDuplicator profile) |
@@ -105,3 +106,11 @@ note named.
 | How does a sweep go outside an IEC tolerance? | A top-level `allow_out_of_tolerance` list of key paths | [project-file-schema.md](project-file-schema.md) |
 | Where do physical dropouts belong? | In ld-creator, as an RF-domain disc defect (later impairment phase), so that ld-decode's RF dropout detection can be measured. videosynth's CVBS dropouts are not used in round-trip inputs | HLD §1.1, [S9](s09-disc-replicator.md) |
 | Does the disc have a default format, radius and track pitch? | No. IEC 60857 gives ranges, not nominal values, so `disc_cutter` is a required block. The example projects document their choices | [S8](s08-disc-cutter.md) |
+
+Decisions taken in Phase 8, with the user:
+
+| Question | Decision | Recorded in |
+|----------|----------|-------------|
+| Does the modelled player correct the once-per-revolution time-base error? | No. The spindle turns at the nominal speed with no tangential correction, as when §4.18 and §4.19 are measured. The RF carries the disc's whole time-base error | [S10](s10-playback-mechanics.md) |
+| What is the cutting spot when the exposure model is on? | BBC RD 1986/01 §3.6's 0.6 µm, read as the Gaussian FWHM, with US 4,456,914's half-peak threshold. Swept 0.3–0.8 µm | [S8](s08-disc-cutter.md) |
+| Does the pit geometry have a default width? | No. The sources give 0.4, 0.6 and 0.8 µm, so `pit_width_um` is required to set any geometry; the sweep covers the range | [S9](s09-disc-replicator.md) |

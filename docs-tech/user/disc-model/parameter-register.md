@@ -118,27 +118,43 @@ amendment to it.
 | S8.cav_rotation | CAV rotation | 1 revolution per frame | exact | — | §4.7.1 | sourced | fixed |
 | S8.clv_acceleration_limit | CLV angular acceleration | ≥ −0.32 | — | rad/s² | §4.7.3, Figure 19 | sourced | — |
 | S8.rotation_sense | Rotation seen from read side | anticlockwise | — | — | §4.6 | sourced | fixed |
-| S8.cutting_spot | Effective cutting spot | ≈ 0.6 (Phase 8) | — | µm | BBC RD 1986/01 §3.6 | sourced | — |
-| S8.edge_profile | Cut edge profile | perfect step | — | — | [S8](s08-disc-cutter.md); mechanism: Isailović 1985 App. 2.2 (exposure contour, thresholds E₁, E₂) | unsourced-ideal | fixed |
-| S8.length_bias | Pit length bias | 0 | order 0.1 µm in practice; acceptance bound ≈ ±0.13 µm at 55 mm, 8.1 MHz (40–60 % duty cycle) | m | [S8](s08-disc-cutter.md); Isailović 1985 §2.3.1.2, §2.3.1.6 | unsourced-ideal | fixed |
+| S8.edge_profile | Cut edge profile | `perfect_step`; `gaussian_spot`: the threshold contour of a Gaussian spot's exposure on the track centre | — | — | [S8](s08-disc-cutter.md); form: Isailović 1985 App. 2.2 (exposure contour); one threshold, centre line, constant exposure (declared) | declared | `disc_cutter.exposure_model` |
+| S8.cutting_spot | Cutting spot FWHM | 0.6 | sweep 0.3–0.8 | µm | BBC RD 1986/01 §3.6 "effective spot size … about 0.6 µm", read as FWHM (declared reading) | sourced | `disc_cutter.cutting_spot_fwhm_um` |
+| S8.exposure_threshold | Resist threshold | 0.5 of a long pit's exposure | — | — | US 4,456,914 ("one-half of the peak intensity is equal to the threshold") | sourced | `disc_cutter.exposure_threshold` |
+| S8.exposure_reach | Exposure truncation | Φ replaced by its step beyond ±8σ (1 − Φ < 7·10⁻¹⁶); Φ tabulated at ≈ 2 nm, Hermite | crossing error < 2·10⁻¹⁵ m | — | [S8](s08-disc-cutter.md) | declared | fixed |
+| S8.length_bias | Pit length bias | 0 at `perfect_step`; with `gaussian_spot`, 2σ·Φ⁻¹(1 − θ) for long pits (0 at θ = ½) | acceptance bound ≈ ±0.13 µm at 55 mm, 8.1 MHz (40–60 % duty cycle) | m | [S8](s08-disc-cutter.md); Isailović 1985 §2.3.1.2, §2.3.1.6 | derived | fixed |
 
 ## S9 — Disc replicator
 
 | ID | Name | Value | Tolerance | Unit | Source | Status | Project key |
 |----|------|-------|-----------|------|--------|--------|-------------|
-| S9.copy | Replication fidelity | exact copy | — | — | [S9](s09-disc-replicator.md); BBC §3.7; Isailović 1985 §2.5 (ideal is exact reproduction; departures unquantified) | unsourced-ideal | fixed |
+| S9.copy | Replication fidelity along the track | exact copy | — | — | [S9](s09-disc-replicator.md); BBC §3.7; Isailović 1985 §2.5 (ideal is exact reproduction; departures unquantified) | unsourced-ideal | fixed |
 | S9.substrate_index | Substrate refractive index | 1.525 (design point) | Figure 1a region | — | §5.1, Figure 1a | sourced | fixed |
 | S9.substrate_thickness | Protective layer thickness | 1.225 (design point) | Figure 1a region | mm | §4.1.1, Figure 1a | sourced | fixed |
 | S9.reflectivity | Reflectivity | ≥ 70 | — | % | §5.3 | sourced | — |
-| S9.pit_geometry | Pit depth, width, wall slope | not represented | — | — | [S9](s09-disc-replicator.md) | unsourced-ideal | — |
-| S9.pit_depth_optimum | Pit depth for maximum readout modulation | λ/(4n) = 103.7 | — | nm | Isailović 1985 §2.3.1.3, with S11.wavelength and S9.substrate_index | derived | — |
+| S9.pit_geometry | Pit cross-section | not represented (stripes) unless `pit_width_um` is set | — | — | [S9](s09-disc-replicator.md) | declared | `disc_replicator` |
+| S9.pit_width | Width at half depth | required with geometry | 0.4–0.8 in the sources; predicted HFMI inside Figure 18 | µm | PTR 33 (0.8), PTR 39 and US 4,500,392 (0.6), PTR 40/42 (0.4); conflicting, so no default | sourced (range) | `disc_replicator.pit_width_um` |
+| S9.pit_depth_optimum | Pit depth for maximum readout modulation | λ/(4n) = 103.74 | — | nm | Isailović 1985 §2.3.1.3, with S11.wavelength and S9.substrate_index | derived | default of `disc_replicator.pit_depth_nm` |
+| S9.pit_depth | Master pit depth | λ/(4n) | 0.12 µm in production (PTR 39, 40) | nm | [S9](s09-disc-replicator.md) | derived | `disc_replicator.pit_depth_nm` |
+| S9.depth_transfer | Pressed / master depth | 1 | 0.72–0.96 for CD moulding (Hougum 1996, analogous) | — | [S9](s09-disc-replicator.md) | unsourced-ideal | `disc_replicator.depth_transfer` |
+| S9.wall_angle | Wall angle from the normal | 0 | design 45–50°, acceptable 30–65° (US 4,230,915) | deg | [S9](s09-disc-replicator.md) | unsourced-ideal | `disc_replicator.wall_angle_deg` |
+| S9.depth_contrast | Pit contrast from depth | m = (1 − cos φ)/2, φ = 4πnd/λ; wall contrast (1 − cos φf)/(1 − cos φ) | — | — | [S9](s09-disc-replicator.md): linear term of the reflected field, normalised to m = 1 at λ/(4n) | derived | fixed |
+| S9.wall_symmetrisation | Along-track wall kernel | symmetric part of r′ | edge shift ≤ 16 nm (65°, 72 % depth); 0 at λ/(4n) | — | [S9](s09-disc-replicator.md) | declared | fixed |
 | S9.dropout_length_limit | Maximum dropout length | 100 | — | µs | §12.2.1 | sourced | — |
 
 ## S10 — Playback mechanics
 
 | ID | Name | Value | Tolerance | Unit | Source | Status | Project key |
 |----|------|-------|-----------|------|--------|--------|-------------|
-| S10.lock | Playback time = recording time | exact | — | — | [S10](s10-playback-mechanics.md) | declared | fixed |
+| S10.lock | Playback time = recording time | exact (ideal) | — | — | [S10](s10-playback-mechanics.md) | declared | fixed |
+| S10.player_model | Player with impairments | spindle at nominal angular velocity, no tangential correction, perfect radial tracking | — | — | [S10](s10-playback-mechanics.md); §4.18, §4.19 measurement condition (decision confirmed with the user) | declared | fixed |
+| S10.eccentricity | Track centre to spindle axis | 0 | 2e ≤ 160 µm (§4.18.1) and §4.19.1 (51.8 µm at 55 mm CAV) | µm | [S10](s10-playback-mechanics.md): law of sines | derived | `playback_mechanics.eccentricity_um` |
+| S10.eccentricity_phase | Disc angle of the offset at t = 0 | 0 | — | deg | [S10](s10-playback-mechanics.md) | declared | `playback_mechanics.eccentricity_phase_deg` |
+| S10.time_base_error | Sinusoidal time-base error | 0 µs p-p at 30 Hz, phase 0 | §4.19.1 | µs p-p, Hz, deg | [S10](s10-playback-mechanics.md) | declared | `playback_mechanics.time_base_error_us_pp`, `.time_base_error_hz`, `.time_base_error_phase_deg` |
+| S10.time_base_weighting | §4.19.1 reading | components weighted by (corner/f)² above the corner and added; limit and corner linear in radius between 55 and 145 mm; checked at the run's ends | — | — | [S10](s10-playback-mechanics.md) | declared | — |
+| S10.focus_error | Static focus error in the substrate | 0 | §11.3.2 (linear in radius for CAV, declared) | µm | [S10](s10-playback-mechanics.md) | declared | `playback_mechanics.focus_error_um` |
+| S10.tilt | Static radial and tangential tilt | 0, 0 | total ≤ 10 mrad (§11.3.1) | mrad | [S10](s10-playback-mechanics.md) | declared | `playback_mechanics.radial_tilt_mrad`, `.tangential_tilt_mrad` |
+| S10.newton_inverse | Inverse of the impaired trajectory | Newton from the locked inverse; stop at 4·10⁻¹⁶ of τ or 8 steps | — | — | [S10](s10-playback-mechanics.md) | declared | fixed |
 | S10.radial_deviation_limit | Radial deviation per revolution | ≤ 160 | — | µm | §4.18.1 | sourced | — |
 | S10.radial_hf_limit | Radial deviation above 2.2 kHz | ±0.1 | — | µm | §4.18.2 | sourced | — |
 | S10.time_base_error_limit | Time-base error | CAV: 10 µs p-p at 55 mm, 4 µs p-p at 145 mm (30 Hz); CLV: 10 µs p-p (30 Hz / 10 Hz) | — | µs p-p | §4.19.1 | sourced | — |
@@ -170,6 +186,10 @@ amendment to it.
 | S11.line_spread_quadrature | LSF quadrature | ν = fc(1 − t²), 32 panels × 16-point Gauss–Legendre | — | — | [S11](s11-optical-readout.md), Rendering | declared | fixed |
 | S11.record_boundary | Pattern outside the record | its mean (d = 0) | affects 20 µm at each end | — | [S11](s11-optical-readout.md), Rendering | declared | fixed |
 | S11.finite_pit_width_error | Error of the stripe approximation (0.8 µm pit) | shape +8.7 % to −18.9 % over 300 cycles/mm–0.833·fc; ±5 % over the carrier band at 55 mm; long-pit depth 0.72 | — | — | [S11](s11-optical-readout.md), Assumptions | derived | — |
+| S11.aberration_model | Aberrated readout | generalised pupil a·e^{i2πW/λ}, W on the incident path; defocus n·Δz·cos θ; exact plate path through the tilted nominal substrate; piston and gradient at η = 0 removed | coma checked against W₃₁ = (d/2)(n² − 1)/n³·t·NA³ | — | [S11](s11-optical-readout.md), Aberrations | derived | — |
+| S11.aberration_quadrature | Aberrated transfer quadrature | 40 points along (x = cos θ) × 32 across, per half lens | 2·10⁻⁷ against independent integration | — | [S11](s11-optical-readout.md) | declared | fixed |
+| S11.cross_track_quadrature | Pit cross-section integral | ν_y = Y(1 − t²), 32 points per half | 2·10⁻⁶ against the finite-width integral | — | [S11](s11-optical-readout.md) | declared | fixed |
+| S11.dc_gain | Readout DC gain G₀ | 1 for stripes; H_eff(0) with S9 geometry | — | — | [S11](s11-optical-readout.md), Pit cross-section | derived | fixed |
 
 ## S12 — Player front end
 
@@ -218,8 +238,9 @@ DdD = DomesdayDuplicator repository, commit `0f015fa0c5d7`.
 
 | Row | What would resolve it |
 |-----|-----------------------|
-| S8.edge_profile, S8.length_bias | Model form and a bound now sourced (Isailović 1985 App. 2.2, §2.3.1.6); values still need resist and spot data: Jacobs (Applied Optics 1978); Pasman et al. (SPIE 529, 1985); Bouwhuis et al. (1985), Mastering chapter |
-| S9.copy, S9.pit_geometry | Mechanisms sourced (Isailović 1985 §2.3, §6.2: edge blur by metallization, bump shape); values need Bouwhuis et al. (1985), Legierse & Pasman (1989), or measurement of a pressed disc |
+| S8.cutting_spot, S8.exposure_threshold | Implemented with sourced defaults; the spot is an "effective" size read as FWHM, and the recorder's resist constants at 457.9 nm are missing: Jacobs (Applied Optics 1978); Pasman et al. (SPIE 529, 1985); Bouwhuis et al. (1985), Mastering chapter |
+| S9.copy, S9.depth_transfer, S9.wall_angle, S9.pit_width | Mechanisms sourced (Isailović 1985 §2.3, §6.2: edge blur by metallization, bump shape); single values need Bouwhuis et al. (1985), Legierse & Pasman (1989), or measurement of a pressed disc. The linear readout cannot meet Figure 18 below about 0.69 µm width (plan Task 10.1) |
+| S10.time_base_error (spectrum) | Magnitudes at harmonics of the rotation rate; a source for servo residuals |
 | S11.model (linear) | Plan Task 10.1, with Hopkins (JOSA 1979) or Bouwhuis et al. (1985), "Read-out of optical discs" |
 | S13 quantiser transition points | The ADS825 datasheet (TI SBAS069B) gives no per-code transitions, only DNL and INL bounds, so the declared `Q` stands; a measured ADC (code histogram) would resolve it |
 | S13.filter_fit (one board) | Fitted to one board's measurement; the physical cause of the nominal model's 0.5–2.9 dB gap is unknown. A network-analyser measurement of a second board would show whether the fit is typical |

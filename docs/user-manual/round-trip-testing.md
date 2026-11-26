@@ -50,6 +50,25 @@ The repository's `tests/functional/projects/` holds one videosynth project and o
 
 Run a subset with `--baselines`, for example `--baselines carrier cav_inner`.
 
+## Disc impairments: A/B runs
+
+An impaired disc is judged against the ideal disc it was made from, not against the truth alone. Its project differs from a baseline's only in the impairment's keys (see [Disc model](disc-model.md#disc-impairments)). The comparator measures both decodes against the truth and reports, for each measurement, how much every frame changed from the baseline's decode. The A/B verdict is **confirmed** when every paired frame changed by no more than the measurement's threshold. Differences the baseline already has (for example the chroma differences the ideal disc shows) cancel.
+
+| Option | Runs |
+|--------|------|
+| `--variants` | The committed A/B projects `ntsc_round_trip_cav_inner_<effect>.yaml`: eccentricity, cutting exposure, pit geometry, focus, tilt, and all of them together, each at its IEC limit or sourced default |
+| `--variants cav_inner_focus cav_inner_tilt` | The named ones only |
+| `--sweep` | Each effect swept towards its IEC limit, at several radii. Every sweep point is written as a project file into `build/round_trip/sweep/`, and is kept with its resolved project and RF |
+
+The baselines an A/B run needs are run with it. For example:
+
+```bash
+nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py \
+    --baselines cav_inner cav_outer clv --variants --sweep --no-reference
+```
+
+`results.md` then has an "A/B" section for every variant, with the change in each measurement and the verdict. Each run takes about two minutes, so the full sweep takes about an hour.
+
 ## Pinned tool versions
 
 The ld-creator development shell contains the exact versions of videosynth and ld-decode that it is tested against. Using those versions means a result can be reproduced later from the same ld-creator commit. `results.md` records the versions used. See the repository's `BUILDING.md` for how the versions are pinned and updated.

@@ -17,6 +17,7 @@ Each tap writes two files next to its base `path`: a data file and a YAML descri
 | `fm_phase_modulator` | D3 | sampled | Carrier phase φ in radians (one sample per modelling-rate period) |
 | `recording_limiter` | D4 | edges | Recorded transition times |
 | `disc_cutter` | D5 | edges | Pit edges on the disc |
+| `playback_mechanics` | D7 | edges | The pit edges the spot reads, with the playback time at which it reaches each one |
 | `optical_readout` | D8 | sampled | Photocurrent at 80 MHz, unpitted land = 1 |
 | `player_front_end` | D9 | sampled | Player RF at 80 MHz, land = 1. With `mtf_equaliser: none` it equals the `optical_readout` tap |
 | `rf_capture` | `D9 filtered` | sampled | The converter's input *u* at 80 MHz, before sampling: ±1 is the converter's range (unit `ADC half-scale`). The converter takes every second sample |
@@ -53,14 +54,17 @@ Data file `<path>.edges`: packed fixed-size records, no header and no padding.
 |----------------|--------|-------|
 | D4 | `time_s` (float64), `polarity` (int8) | 9 |
 | D5 | `arc_length_m` (float64), `radius_m` (float64), `polarity` (int8) | 17 |
+| D7 | `playback_time_s` (float64), `arc_length_m` (float64), `polarity` (int8) | 17 |
 
 `polarity` is +1 at a pit start and −1 at a pit end. Times are seconds from the origin above; arc length is metres along the spiral from the cutting position at time 0.
+
+D4 times are recording times; D7 times are playback times. On the ideal disc they are equal. With eccentricity or a time-base error, the difference between a D7 edge's time and the D4 time of the same edge is the time-base error at that edge. The D7 frame range is selected by playback time.
 
 The descriptor has the same identity keys as a sampled tap, with `kind: edges`, plus:
 
 | Descriptor key | Meaning |
 |----------------|---------|
-| `record_bytes` | 9 or 17 |
+| `record_bytes` | 9 (D4) or 17 (D5, D7) |
 | `fields` | The record's fields, in order, with their types |
 | `range_begin`, `range_end` | The span of the first field covered: records with `range_begin` ≤ value < `range_end` |
 | `record_count` | Number of records in the file |

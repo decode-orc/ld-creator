@@ -9,9 +9,12 @@
 
 #pragma once
 
+#include <memory>
+
 #include "ld_creator/disc_cutter/cutting_trajectory.h"
 #include "ld_creator/pipeline/stage_interfaces.h"
 #include "ld_creator/playback_mechanics/spot_trajectory.h"
+#include "ld_creator/project/project_config.h"
 
 namespace ld_creator {
 
@@ -37,10 +40,82 @@ class LockedSpotTrajectory final : public ISpotTrajectory {
   CuttingTrajectory cutting_;
 };
 
+// The spot trajectory of a disc with eccentricity and a time-base error,
+// on a spindle turning at the nominal angular velocity with no tangential
+// correction (S10 note, "Eccentricity and time-base error"; registers
+// S10.eccentricity, S10.time_base_error):
+//
+//   t′(τ) = τ + (A/2)·sin(2π·(f_w·τ + φ_w))
+//   x_s(τ) = x(t′) + r(t′)·asin((e/r(t′))·sin(2π·(n(t′) + φ_e)))
+//
+// with x, r and n (revolutions, CuttingTrajectory::TurnsAt) the S8
+// cutting trajectory, A the peak-to-peak time-base error at frequency f_w,
+// e the eccentricity and φ_e, φ_w the phases in turns. The second term is
+// the exact arc offset of the track point under a fixed spot when the
+// track's centre is e from the spindle axis (law of sines in the triangle
+// spindle–track centre–spot). The inverse is solved by Newton's method.
+//
+// Every transcendental function is from dsp/portable_math.h. Immutable;
+// safe to share between threads. O(1) per call (Newton: ≤ 8 iterations).
+class ImpairedSpotTrajectory final : public ISpotTrajectory {
+ public:
+  ImpairedSpotTrajectory(CuttingTrajectory cutting,
+                         const PlaybackMechanicsConfig& config);
+
+  [[nodiscard]] double ArcLengthAt(double playback_time_s) const override;
+  [[nodiscard]] double SpeedAt(double playback_time_s) const override;
+  [[nodiscard]] double TimeAtArcLength(double arc_length_m) const override;
+
+  // t′(τ): the recording time of the track point the spot reads at τ,
+  // before the eccentric offset.
+  [[nodiscard]] double DiscTimeAt(double playback_time_s) const;
+  // The eccentric arc offset at recording time t, in metres.
+  [[nodiscard]] double EccentricOffsetAt(double time_s) const;
+
+ private:
+  [[nodiscard]] double EccentricOffsetRateAt(double time_s) const;
+
+  CuttingTrajectory cutting_;
+  double eccentricity_m_;
+  double eccentricity_phase_turns_;
+  double half_time_base_error_s_;
+  double time_base_error_hz_;
+  double time_base_error_phase_turns_;
+};
+
+// A spot trajectory for the project's playback_mechanics block: the
+// locked trajectory when it has no timing error, otherwise
+// ImpairedSpotTrajectory.
+std::unique_ptr<ISpotTrajectory> MakeSpotTrajectory(
+    const CuttingTrajectory& cutting, const PlaybackMechanicsConfig& config);
+
+// S10 playback_mechanics: D6 → D7 for any spot trajectory. The edges pass
+// unchanged; the D6 arc-length watermark becomes the playback time at
+// which the spot reaches it.
+//
+// O(1) per edge. Block-size independent. Thread safety: one thread at a
+// time; Trajectory() may be shared.
+class PlaybackMechanics final : public IPlaybackMechanics {
+ public:
+  PlaybackMechanics(const CuttingTrajectory& cutting,
+                    const PlaybackMechanicsConfig& config)
+      : trajectory_(MakeSpotTrajectory(cutting, config)) {}
+
+  void Process(const PitEdgeBlock& input, ScanBlock* output) override;
+  void Finish(ScanBlock* output) override;
+
+  [[nodiscard]] const ISpotTrajectory& Trajectory() const {
+    return *trajectory_;
+  }
+
+ private:
+  std::unique_ptr<ISpotTrajectory> trajectory_;
+  double complete_until_s_ = 0.0;
+};
+
 // S10 playback_mechanics at its ideal setting: D6 → D7. The edges pass
 // unchanged; the D6 arc-length watermark becomes the playback time at which
-// the spot reaches it. Phase 8 impairments (eccentricity, speed variation)
-// implement the same interface with another trajectory.
+// the spot reaches it. PlaybackMechanics does the same for any trajectory.
 //
 // O(1) per edge. Block-size independent. Thread safety: one thread at a
 // time; Trajectory() may be shared.

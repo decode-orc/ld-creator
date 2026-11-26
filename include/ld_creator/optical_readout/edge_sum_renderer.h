@@ -29,13 +29,15 @@ struct ReadoutExtent {
   double end_arc_length_m = 0.0;
 };
 
-// i(τ) = 1 − m·[½ + ∫ k(x_s(τ) − x)·d(x) dx] for a linear readout with
-// kernel k (S11 note, "Rendering"). d = p − ½ is the pit pattern about its
+// i(τ) = 1 − m·[½·G₀ + ∫ k(x_s(τ) − x)·d(x) dx] for a linear readout with
+// kernel k (S11 note, "Rendering"), where G₀ = H(0) is the readout's DC
+// gain: 1 for pits read as stripes, less for a pit narrower than the spot
+// (S11 note, "Pit cross-section"). d = p − ½ is the pit pattern about its
 // mean: ±½ inside the record, 0 outside it. d steps by σ = ±1 at each pit
 // edge, by p₀ − ½ at the start of the record (p₀ = 1 if the first edge ends
 // a pit) and by ½ − p_end at its end. With E the edge response of k,
 //
-//   i(τ) = 1 − m·[½ + M·d_left + Σ_window Δ_j·E(x_s(τ) − x_j)],
+//   i(τ) = 1 − m·[½·G₀ + M·d_left + Σ_window Δ_j·E(x_s(τ) − x_j)],
 //
 // where the window holds the steps within ±W of the spot and d_left is d
 // just before it. The kernel's tail beyond ±W is omitted; the S11 note
@@ -53,7 +55,7 @@ class EdgeSumRenderer {
  public:
   EdgeSumRenderer(const EdgeResponseTable* response,
                   const ISpotTrajectory* trajectory, double contrast,
-                  ReadoutExtent extent);
+                  ReadoutExtent extent, double dc_gain = 1.0);
 
   void Process(const ScanBlock& scan, PhotocurrentBlock* output);
   void Finish(PhotocurrentBlock* output);
@@ -73,6 +75,7 @@ class EdgeSumRenderer {
   const ISpotTrajectory* trajectory_;
   double contrast_;
   ReadoutExtent extent_;
+  double mean_term_;
   std::deque<Step> window_;
   double left_ = 0.0;
   double pattern_ = 0.5;

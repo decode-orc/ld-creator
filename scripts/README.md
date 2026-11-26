@@ -13,13 +13,13 @@ keeps Python's bytecode cache out of the source tree.
 
 | File | Contents |
 |------|----------|
-| `rf_analysis.py` | The tools: tap reader, `.s16` reader, analytic-signal instantaneous frequency, phase-slope frequency over a window, sinusoid and harmonic fits, sub-sample level and phase crossings, Welch spectra, transfer functions and group delay, occupied band, the readout transfer H(ν) and the S8 disc geometry |
+| `rf_analysis.py` | The tools: tap reader, `.s16` reader, analytic-signal instantaneous frequency, phase-slope frequency over a window, sinusoid and harmonic fits, sub-sample level and phase crossings, Welch spectra, transfer functions and group delay, occupied band, the readout transfer H(ν), the aberrated readout transfer (focus and tilt) and the S8 disc geometry |
 | `test_rf_analysis.py` | Self-tests on synthetic signals (plan Task 6.1) |
-| `verify_stages.py` | Stage-by-stage checks and the RF occupancy survey (plan Tasks 6.2 and 6.3) |
+| `verify_stages.py` | Stage-by-stage checks and the RF occupancy survey (plan Tasks 6.2 and 6.3), and the disc-impairment checks (plan Phase 8) |
 | `projects/` | The videosynth projects `verify_stages.py` runs |
 | `cvbs_compare.py` | The round-trip comparator: CVBS reader, IEC 60857 §10 VBI decoders, frame alignment and the measurements of `docs-tech/user/ntsc-round-trip-metrics.md` |
 | `test_cvbs_compare.py` | Self-tests of the comparator on synthetic lines |
-| `round_trip.py` | The round-trip runner: videosynth, ld-creator, ld-decode, the reference demodulator and the comparator (plan Tasks 7.2 and 7.4) |
+| `round_trip.py` | The round-trip runner: videosynth, ld-creator, ld-decode, the reference demodulator and the comparator (plan Tasks 7.2 and 7.4), and the disc-impairment A/B runs and sweeps (plan Task 8.5) |
 | `reference_demod.py` | A reference NTSC demodulator written from IEC 60857 alone: FM demodulation, de-emphasis, the §9.1.7 playback equaliser and the inverse readout transfer; writes CVBS the comparator scores |
 | `test_reference_demod.py` | Self-tests of the reference demodulator on synthetic FM |
 | `vits_measure.py` | Absolute VITS measurements without a truth file: burst level and timing, VIRS, the NTC-7 composite and combination lines, found by content. Measures a decoded `.cvbs`, or raw RF through a line-locked IEC 60857 demodulation with an optional FM sideband fit; used on real captures |
@@ -61,7 +61,8 @@ Options:
 
 - `--build-dir <dir>`: the build tree. The default is `build`; the script
   uses `<dir>/ld-creator` and writes to `<dir>/verification/`.
-- `--skip-patterns`: run only the stage checks (Task 6.2).
+- `--skip-patterns`: leave out the occupancy survey (Task 6.3).
+- `--skip-impairments`: leave out the disc-impairment checks (Phase 8).
 
 The script does the following:
 
@@ -76,6 +77,19 @@ The script does the following:
    - S7 edges against φ;
    - S8 track positions against the note's formulas;
    - S11 modulation depth and demodulated video gain against the note.
+   - The disc impairments, each on the same frame at 55 mm:
+     - S10 eccentricity at 51.7 µm. The `playback_mechanics` (D7) tap's
+       playback times against the `recording_limiter` (D4) times: the
+       carrier's modulation at the rotation rate against e/r, and the
+       timing swing against 2r·asin(e/r)/v.
+     - S8 cutting exposure (0.6 µm spot, threshold 0.4). The D5 edges
+       against the exposure crossings recomputed from D4 in NumPy, to
+       1e-12 m.
+     - S11 with 1.3 µm focus error and with 10 mrad tangential tilt. The
+       photocurrent's harmonics against `rf_analysis.readout_transfer_aberrated`,
+       a separate integration of the aberrated pupil.
+     - S9 pit geometry (0.8 µm, 45° walls). The photocurrent's harmonics
+       and mean against `rf_analysis.readout_transfer_pit`.
 4. It runs videosynth on `projects/patterns_videosynth.yaml`, and each
    legal-range pattern (100 % bars and the full-range ramp are left out)
    through ld-creator three times: at 55 mm and 144.99 mm with the
@@ -107,6 +121,16 @@ Options:
   is the MTF bisection run of the metrics document, run by name.
 - `--no-reference`: skip the reference demodulator.
 - `--threads <n>`: ld-creator's thread count; the RF does not depend on it.
+- `--variants [<name>…]`: the committed disc-impairment A/B projects
+  (`ntsc_round_trip_cav_inner_<effect>.yaml`); all of them when none is
+  named.
+- `--sweep`: the sweep points of `SWEEPS`, each written as a project into
+  `<output>/sweep/` and run there.
+
+A/B runs also run the baselines they compare with. Each A/B run is scored
+like a baseline, then compared with its baseline frame by frame. A
+measurement's A/B verdict is confirmed when every paired frame changed by no
+more than the measurement's threshold.
 
 The script does the following:
 

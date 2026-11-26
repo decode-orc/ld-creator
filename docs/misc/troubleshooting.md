@@ -26,6 +26,10 @@ A warning: N samples fell outside the converter's range and were clamped to its 
 
 In a disc run the level is measured from the run itself: its captured RF's peak-to-peak is scaled to `level_fraction` of the converter's range, leaving the rest as headroom, so a disc run at the default 75 % does not clip. A `level_fraction` near 1.0 leaves no headroom; lower it.
 
+## "Run failed: disc_cutter: the cutting exposure lost one edge of a pit or land without its partner"
+
+With `exposure_model: gaussian_spot`, a pit or land too short to develop vanishes with both its edges. Here the exposure crossed the threshold only once near a short feature, so the pit pattern would be inconsistent. Reduce `disc_cutter.cutting_spot_fwhm_um`, or move `exposure_threshold` towards 0.5.
+
 ## "Run failed: …"
 
 The run stopped part-way: an input file could not be read, or an output file (the RF, a tap or the resolved project) could not be written. The message names the file. Check that the directories exist and are writable and that there is space. The files already written are incomplete and should be discarded.
@@ -48,7 +52,7 @@ The key is not part of the [project file](../reference/project-file.md) at that 
 
 ### `… accepts no keys in this version (reserved for a later phase)`
 
-`recording_signal_combiner`, `disc_replicator` and `playback_mechanics` are reserved. Leave them out, or leave them empty.
+`recording_signal_combiner` is reserved. Leave it out, or leave it empty.
 
 ### `… is required` / `… block is required`
 
@@ -89,6 +93,42 @@ The readout model reaches its largest HFMI at full pit contrast. The message giv
 ### `optical_readout.hfmi = … is outside the IEC 60857 Figure 18 band`
 
 The value is outside the Figure 18 band at the configured track pitch. Figure 18 defines the band only for pitches 1.4–2.0 µm.
+
+### `disc_replicator.pit_width_um is required when disc_replicator sets pit geometry`
+
+`pit_depth_nm`, `depth_transfer` or `wall_angle_deg` was set without a width. The width has no default because the sources disagree (0.4–0.8 µm); state it, or leave the block empty for the ideal stripe readout.
+
+### `optical_readout.hfmi must not be set with disc_replicator pit geometry`
+
+With pit geometry the HFMI follows from the pit's width, depth and walls. Remove `optical_readout.hfmi`; the resolved project records the predicted value as a comment.
+
+### `the HFMI predicted from the pit geometry, …, is outside the IEC 60857 Figure 18 band`
+
+In the linear readout model, a pit narrower than about 0.69 µm reads below the Figure 18 band at 1.67 µm pitch. List `disc_replicator.pit_width_um` in `allow_out_of_tolerance` to run it anyway.
+
+### `disc_replicator.wall_angle_deg = … leaves no pit floor`
+
+The walls' horizontal run, depth × tan(angle), is at least the pit's width. Use a smaller angle, a shallower pit or a wider pit.
+
+### `playback_mechanics.eccentricity_um = … is outside the IEC 60857 §4.18.1 limit … or the §4.19.1 time-base error limit`
+
+The radial deviation (twice the eccentricity) exceeds 160 µm, or the eccentricity's time-base error exceeds §4.19.1 at the run's first or last radius. At 55 mm (CAV) §4.19.1 is reached first, at about 51.8 µm.
+
+### `playback_mechanics.time_base_error_us_pp = … is outside the IEC 60857 §4.19.1 limit`
+
+The sinusoidal time-base error, weighted by the 12 dB/octave roll-off above the corner frequency and added to the eccentricity's, exceeds the limit at the run's first or last radius.
+
+### `playback_mechanics.focus_error_um = … is outside the IEC 60857 §11.3.2 depth of focus`
+
+The focus error exceeds the depth of focus at one end of the run: ±1.3 µm at 55 mm, rising to ±2.5 µm at 145 mm for CAV, and ±1.3 µm for CLV.
+
+### `… (total tilt … mrad) is outside the IEC 60857 §11.3.1 limit of 10 mrad`
+
+The combined radial and tangential tilt, √(radial² + tangential²), exceeds 10 mrad. Both keys are reported; list both in `allow_out_of_tolerance` to allow it.
+
+### `player_front_end.mtf_equaliser = inverse cannot be combined with …`
+
+The diagnostic equaliser inverts the nominal readout only. Pit geometry, a focus error or tilt changes the readout, so it would no longer be inverted. Use `mtf_equaliser: none`.
 
 ### `diagnostics.taps[…].stage = '…' does not run with output.mode = carrier_diagnostic`
 

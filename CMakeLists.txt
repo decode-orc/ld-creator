@@ -133,6 +133,7 @@ add_library(ld_creator_core
     src/optical_readout/edge_sum_renderer.cpp
     src/optical_readout/optical_readout.cpp
     src/optical_readout/readout_kernel.cpp
+    src/optical_readout/readout_optics.cpp
     src/optical_readout/readout_transfer.cpp
     src/pipeline/carrier_diagnostic_run.cpp
     src/pipeline/disc_run.cpp

@@ -36,6 +36,9 @@ EDGE_DTYPES = {
     "D5": np.dtype(
         [("arc_length_m", "<f8"), ("radius_m", "<f8"), ("polarity", "i1")]
     ),
+    "D7": np.dtype(
+        [("playback_time_s", "<f8"), ("arc_length_m", "<f8"), ("polarity", "i1")]
+    ),
 }
 
 _SCALAR_LINE = re.compile(r"^([a-z_]+):(?: (.*))?$")
@@ -436,6 +439,107 @@ def readout_transfer_spatial(cycles_per_m: float, numerical_aperture: float = 0.
                              rim_intensity: float = 0.23) -> float:
     return readout_transfer(cycles_per_m * READOUT_WAVELENGTH_M / numerical_aperture,
                             rim_intensity)
+
+
+# Nominal substrate, IEC 60857-1986 §5.1 Figure 1a (S9 note).
+SUBSTRATE_INDEX = 1.525
+SUBSTRATE_THICKNESS_M = 1.225e-3
+
+
+def pupil_aberration(focus_m: float, radial_rad: float, tangential_rad: float,
+                     numerical_aperture: float = 0.40):
+    """W(x, y) in metres over the unit pupil (S11 note, "Aberrations").
+
+    Defocus Δz in the substrate: Δz·(√(n² − NA²ρ²) − n). Tilt: the path
+    through the nominal plate, d·(√(n² − 1 + c²) − c) with c the ray's
+    direction cosine with the tilted normal, less its untilted value. The
+    value and gradient at the centre are removed (spot shift).
+    """
+    n, d, na = SUBSTRATE_INDEX, SUBSTRATE_THICKNESS_M, numerical_aperture
+    normal = np.array([math.tan(tangential_rad), math.tan(radial_rad), 1.0])
+    normal /= np.linalg.norm(normal)
+
+    def raw(x, y):
+        s2 = na * na * (x * x + y * y)
+        sz = np.sqrt(1 - s2)
+        c = na * x * normal[0] + na * y * normal[1] + sz * normal[2]
+        plate = d * (np.sqrt(n * n - 1 + c * c) - c) - d * (np.sqrt(n * n - 1 + sz * sz) - sz)
+        return focus_m * (np.sqrt(n * n - s2) - n) + plate
+
+    h = 1e-5
+    w0 = raw(0.0, 0.0)
+    gx = (raw(h, 0.0) - raw(-h, 0.0)) / (2 * h)
+    gy = (raw(0.0, h) - raw(0.0, -h)) / (2 * h)
+    return lambda x, y: raw(x, y) - w0 - gx * x - gy * y
+
+
+def readout_transfer_aberrated(cycles_per_m: float, aberration, numerical_aperture: float = 0.40,
+                               rim_intensity: float = 0.23, order: int = 160) -> complex:
+    """H(ν) of the generalised pupil a·exp(i·2πW/λ) for a shift along the track.
+
+    The overlap of the unit pupils at 0 and (ν, 0) is integrated with
+    Gauss–Legendre: across the track outer, along it inner over the exact
+    lens chord. Written independently of ld-creator's quadrature.
+    """
+    nu = abs(cycles_per_m) * READOUT_WAVELENGTH_M / numerical_aperture
+    if nu >= 2.0:
+        return 0j
+    beta = -math.log(rim_intensity)
+    k = 2 * math.pi / READOUT_WAVELENGTH_M
+    nodes, weights = np.polynomial.legendre.leggauss(order)
+    y_max = math.sqrt(1 - nu * nu / 4)
+    y = y_max * nodes
+    half = np.sqrt(1 - y * y)
+    low, high = nu - half, half
+    x = 0.5 * (low + high)[:, None] + 0.5 * (high - low)[:, None] * nodes[None, :]
+    yy = y[:, None]
+    amplitude = np.exp(-0.5 * beta * (x * x + yy * yy + (x - nu) ** 2 + yy * yy))
+    phase = k * (aberration(x, yy) - aberration(x - nu, yy))
+    w = (weights * y_max)[:, None] * weights[None, :] * 0.5 * (high - low)[:, None]
+    total = np.sum(w * amplitude * np.exp(1j * phase))
+    power = math.pi * (-math.expm1(-beta)) / beta
+    if cycles_per_m < 0:
+        total = np.conj(total)
+    return complex(total / power)
+
+
+def readout_transfer_pit(cycles_per_m: float, width_m: float, wall_run_m: float = 0.0,
+                         floor_phase_rad: float = math.pi,
+                         numerical_aperture: float = 0.40) -> float:
+    """H_eff(ν) for a pit of half-depth width w (S9 note, "Pit geometry").
+
+    S(ν)·∫ H(√(ν² + η²))·Q(η) dη in focus, with Q the cross-track spectrum of
+    the contrast profile q (1 on the floor, (1 − cos φf)/(1 − cos φ) on the
+    walls) and S the along-track transfer of one wall's contrast rise. Each
+    integral is a separate Gauss–Legendre sum (scipy quadrature across the
+    track).
+    """
+    fc = 2 * numerical_aperture / READOUT_WAVELENGTH_M
+    nu = abs(cycles_per_m)
+    if nu >= fc:
+        return 0.0
+    a, s, phi = 0.5 * (width_m - wall_run_m), wall_run_m, floor_phase_rad
+    wn, ww = np.polynomial.legendre.leggauss(24)
+    f = 0.5 * (wn + 1)
+    contrast = (1 - np.cos(phi * f)) / (1 - math.cos(phi))
+
+    def q_spectrum(eta):
+        floor = 2 * a if eta == 0 else math.sin(2 * math.pi * eta * a) / (math.pi * eta)
+        if s == 0:
+            return floor
+        y = a + s * (1 - f)
+        return floor + s * float(np.sum(ww * contrast * np.cos(2 * math.pi * eta * y)))
+
+    reach = math.sqrt(fc * fc - nu * nu)
+    across, _ = integrate.quad(
+        lambda eta: readout_transfer_spatial(math.hypot(nu, eta), numerical_aperture) *
+        q_spectrum(eta), 0, reach, epsabs=1e-12, limit=200)
+    wall = 1.0
+    if s > 0:
+        u = s * (f - 0.5)
+        slope = phi * np.sin(phi * f) / (s * (1 - math.cos(phi)))
+        wall = 0.5 * s * float(np.sum(ww * slope * np.cos(2 * math.pi * nu * u)))
+    return 2 * across * wall
 
 
 # ---------------------------------------------------------------------------

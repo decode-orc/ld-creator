@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <utility>
 
+#include "ld_creator/playback_mechanics/spot_trajectory.h"
 #include "ld_creator/project/number_format.h"
 
 namespace ld_creator {
@@ -172,6 +173,24 @@ void EdgeTapWriter::Write(std::span<const PitEdge> edges) {
   }
 }
 
+void EdgeTapWriter::Write(std::span<const PitEdge> edges,
+                          const ISpotTrajectory& trajectory) {
+  assert(layout_ == EdgeRecordLayout::kScanEdge);
+  std::vector<std::byte> bytes;
+  for (const PitEdge& edge : edges) {
+    const double time = trajectory.TimeAtArcLength(edge.arc_length_m);
+    if (time >= range_begin_ && time < range_end_) {
+      AppendFloat64(time, &bytes);
+      AppendFloat64(edge.arc_length_m, &bytes);
+      AppendInt8(static_cast<std::int8_t>(edge.polarity), &bytes);
+      ++written_;
+    }
+  }
+  if (!bytes.empty()) {
+    data_->Write(bytes);
+  }
+}
+
 void EdgeTapWriter::Finish() {
   data_->Close();
   std::string text =
@@ -181,11 +200,17 @@ void EdgeTapWriter::Finish() {
     text += "fields:\n";
     text += "  - {name: time_s, type: float64_le}\n";
     text += "  - {name: polarity, type: int8}\n";
-  } else {
+  } else if (layout_ == EdgeRecordLayout::kPitEdge) {
     text += "record_bytes: 17\n";
     text += "fields:\n";
     text += "  - {name: arc_length_m, type: float64_le}\n";
     text += "  - {name: radius_m, type: float64_le}\n";
+    text += "  - {name: polarity, type: int8}\n";
+  } else {
+    text += "record_bytes: 17\n";
+    text += "fields:\n";
+    text += "  - {name: playback_time_s, type: float64_le}\n";
+    text += "  - {name: arc_length_m, type: float64_le}\n";
     text += "  - {name: polarity, type: int8}\n";
   }
   text += "range_begin: " + FormatDouble(range_begin_) + "\n";

@@ -55,7 +55,9 @@ A path without a root is relative to the project file's directory; an absolute p
 | [`group_delay_predistorter`](#group_delay_predistorter) | No | S3 | IEC 60857 §9.1.7 group-delay pre-distortion |
 | [`video_pre_emphasis`](#video_pre_emphasis) | No | S4 | IEC 60857 §9.2.4 pre-emphasis |
 | [`fm_phase_modulator`](#fm_phase_modulator) | No | S5 | IEC 60857 §9.2 video carrier |
-| [`disc_cutter`](#disc_cutter) | Yes | S8 | Disc format and geometry |
+| [`disc_cutter`](#disc_cutter) | Yes | S8 | Disc format and geometry; cutting exposure |
+| [`disc_replicator`](#disc_replicator) | No | S9 | Pressed pit geometry |
+| [`playback_mechanics`](#playback_mechanics) | No | S10 | Eccentricity, time-base error, focus and tilt |
 | [`optical_readout`](#optical_readout) | No | S11 | IEC 60857 §11 readout optics |
 | [`player_front_end`](#player_front_end) | No | S12 | Player RF path |
 | [`rf_capture`](#rf_capture) | No | S13 | Capture device |
@@ -64,7 +66,9 @@ A path without a root is relative to the project file's directory; an absolute p
 | [`allow_out_of_tolerance`](#allow_out_of_tolerance) | No | — | Key paths allowed outside their IEC tolerance |
 | [`resolved`](#the-resolved-project) | No | — | Written by ld-creator into a resolved project |
 
-The video rate converter (S2) and recording limiter (S7) have no settings and no block. `recording_signal_combiner` (S6), `disc_replicator` (S9) and `playback_mechanics` (S10) are reserved: they may be present but empty, and any key in them is an error until the stages gain settings.
+The video rate converter (S2) and recording limiter (S7) have no settings and no block. `recording_signal_combiner` (S6) is reserved: it may be present but empty, and any key in it is an error until the stage gains settings.
+
+Leaving out `disc_replicator` and `playback_mechanics`, and the `disc_cutter` exposure keys, gives the ideal disc: perfect pit edges, pits read as stripes across the track, and a player locked to the disc that tracks and focuses perfectly. Each impairment is off until its keys are set.
 
 ## `project`
 
@@ -130,13 +134,71 @@ Delays are relative to 0.5 MHz. Between the table points the delay follows a smo
 
 `linear_velocity_m_s` is required for `clv` and is an error for `cav`.
 
+The cutting exposure:
+
+| Key | Type | Default | Range | Description |
+|-----|------|---------|-------|-------------|
+| `exposure_model` | string | `perfect_step` | `perfect_step`, `gaussian_spot` | `perfect_step` cuts each edge where the laser switches. `gaussian_spot` cuts the pit where the exposure of a Gaussian cutting spot exceeds the resist threshold |
+| `cutting_spot_fwhm_um` | float | 0.6 | 0.1–2.0 | The spot's full width at half maximum. The default is the effective cutting spot of BBC RD 1986/01 §3.6 |
+| `exposure_threshold` | float | 0.5 | 0.05–0.95 | The resist threshold as a fraction of a long pit's exposure. The default is the half-peak rule of US 4,456,914 |
+
+The two spot keys are used only with `gaussian_spot`. The standard gives no tolerance for them. With `gaussian_spot`, a pit or land too short for the spot to develop is not cut, and both its edges vanish. A setting that would lose one edge of a pit without the other stops the run with an error.
+
+## `disc_replicator`
+
+The pressed pit's cross-section. Without `pit_width_um` the block must be empty: the pressed disc is then an exact copy and the readout treats each pit as a stripe across the track.
+
+| Key | Type | Required | Default | Range | IEC tolerance |
+|-----|------|----------|---------|-------|---------------|
+| `pit_width_um` | float | Yes, to set any geometry | — | 0.2–1.5 | the HFMI predicted from the geometry must lie inside the IEC 60857 Figure 18 band at `disc_cutter.track_pitch_um` |
+| `pit_depth_nm` | float | No | λ/(4n) = 103.74 (the readout optimum) | 20–300 | — |
+| `depth_transfer` | float | No | 1.0 | 0.5–1.0 | — |
+| `wall_angle_deg` | float | No | 0 (vertical) | 0–70 | — |
+
+`pit_width_um` is the width at half depth. It has no default, because the sources give 0.4, 0.6 and 0.8 µm. `pit_depth_nm` is the master's (stamper's) depth, and `depth_transfer` is the fraction of it that the pressed disc keeps. The walls' horizontal run, depth × tan(angle), must be less than the width.
+
+With pit geometry, `optical_readout.hfmi` must not be set. The pit contrast follows from the depth, and the HFMI from the whole cross-section. The resolved project writes the predicted HFMI as a comment.
+
+!!! warning
+    In the linear readout model, pits narrower than about 0.69 µm predict an HFMI below the Figure 18 band (0.105 at 0.4 µm, 0.151 at 0.6 µm). To run them, list `disc_replicator.pit_width_um` in `allow_out_of_tolerance`. The phase-pit readout model is planned to remove this limitation.
+
+## `playback_mechanics`
+
+The player's view of the disc. Every default is the ideal player.
+
+| Key | Type | Default | Range | IEC tolerance |
+|-----|------|---------|-------|---------------|
+| `eccentricity_um` | float | 0 | 0–200 | 2e ≤ 160 µm (IEC 60857 §4.18.1), and its time-base error within §4.19.1 |
+| `eccentricity_phase_deg` | float | 0 | −360 to 360 | — |
+| `time_base_error_us_pp` | float | 0 | 0–50 | with the eccentricity, within IEC 60857 §4.19.1 |
+| `time_base_error_hz` | float | 30 | 0.1–2000 | — |
+| `time_base_error_phase_deg` | float | 0 | −360 to 360 | — |
+| `focus_error_um` | float | 0 | −10 to 10 | within the IEC 60857 §11.3.2 depth of focus |
+| `radial_tilt_mrad` | float | 0 | −50 to 50 | √(radial² + tangential²) ≤ 10 mrad (IEC 60857 §11.3.1) |
+| `tangential_tilt_mrad` | float | 0 | −50 to 50 | as `radial_tilt_mrad` |
+
+`eccentricity_um` is the offset of the track's centre from the spindle axis, so the radial deviation per revolution is twice it. The spindle turns at the nominal angular velocity and the player has no tangential correction, so the RF carries the whole time-base error. The phase is the disc angle of the offset at the start of the run.
+
+`time_base_error_us_pp` adds a sinusoidal time-base error at `time_base_error_hz`.
+
+The time-base error is checked against §4.19.1 at the run's first and last radius:
+
+- **Limit.** For CAV it is 10 µs p-p at 55 mm and 4 µs at 145 mm. For CLV it is 10 µs at both.
+- **Roll-off.** A component above the corner frequency is weighted by (corner/f)², the 12 dB per octave roll-off. The corner is 30 Hz, except for CLV, where it falls to 10 Hz at 145 mm.
+- **Between the stated radii.** Both the limit and the corner are interpolated linearly in radius.
+- **Eccentricity.** Its error is 2r·asin(e/r)/v p-p at the rotation rate. At 55 mm (CAV) the 10 µs limit is reached at e = 51.8 µm, before §4.18.1.
+
+`focus_error_um` is the information plane's distance behind (+) or in front of (−) the spot's focus, in the substrate. The depth of focus for CAV is ±1.3 µm at 55 mm and ±2.5 µm at 145 mm, linear between, and ±1.3 µm for CLV. Tilt is the angle between the disc normal and the optical axis, across the track (radial) and along it (tangential).
+
+The focus error and tilt are static. Changing focus during playback, the vertical deviation of IEC 60857 §4.16, is followed by the player's focus servo and is not modelled. Neither focus error nor tilt can be combined with `player_front_end.mtf_equaliser: inverse`, and nor can pit geometry. That diagnostic equaliser inverts the nominal readout only.
+
 ## `optical_readout`
 
 | Key | Type | Default | Range | IEC tolerance |
 |-----|------|---------|-------|---------------|
 | `numerical_aperture` | float | 0.40 | 0.30–0.60 | 0.39–0.41 (IEC 60857 §11.1.2) |
 | `rim_intensity` | float | 0.23 | 0.05–1.0 | 0.22–0.24 (IEC 60857 §11.1.3) |
-| `hfmi` | float | the largest value the optics allow (0.27142 at the default optics) | above 0, and at most the largest value the optics allow | inside the IEC 60857 Figure 18 band at `disc_cutter.track_pitch_um` |
+| `hfmi` | float | the largest value the optics allow (0.27142 at the default optics) | above 0, and at most the largest value the optics allow; not allowed with `disc_replicator` pit geometry | inside the IEC 60857 Figure 18 band at `disc_cutter.track_pitch_um` |
 
 The readout model gives HFMI = m·(4/π)·H(802 pits/mm), where H is the optics' transfer function and m the pit contrast, which cannot exceed 1. The default is m = 1. The Figure 18 band runs from 0.16–0.40 at 1.4 µm to 0.18–0.42 at 2.0 µm, linearly in between; at other pitches it is undefined, so `hfmi` is out of tolerance there. The resolved project records the computed default.
 
@@ -198,7 +260,7 @@ allow_out_of_tolerance:
 
 Key paths whose values may lie outside their IEC tolerance, but still inside their range. Each must be one of the keys with a tolerance above:
 
-`group_delay_predistorter.enabled`, `group_delay_predistorter.delay_ns`, `video_pre_emphasis.t1_ns`, `video_pre_emphasis.t2_ns`, `fm_phase_modulator.blanking_hz`, `fm_phase_modulator.deviation_hz`, `disc_cutter.start_radius_mm`, `disc_cutter.track_pitch_um`, `disc_cutter.linear_velocity_m_s`, `optical_readout.numerical_aperture`, `optical_readout.rim_intensity`, `optical_readout.hfmi`.
+`group_delay_predistorter.enabled`, `group_delay_predistorter.delay_ns`, `video_pre_emphasis.t1_ns`, `video_pre_emphasis.t2_ns`, `fm_phase_modulator.blanking_hz`, `fm_phase_modulator.deviation_hz`, `disc_cutter.start_radius_mm`, `disc_cutter.track_pitch_um`, `disc_cutter.linear_velocity_m_s`, `disc_replicator.pit_width_um`, `playback_mechanics.eccentricity_um`, `playback_mechanics.time_base_error_us_pp`, `playback_mechanics.focus_error_um`, `playback_mechanics.radial_tilt_mrad`, `playback_mechanics.tangential_tilt_mrad`, `optical_readout.numerical_aperture`, `optical_readout.rim_intensity`, `optical_readout.hfmi`.
 
 Listing any other path, or a path twice, is an error. Listing a key whose value is within tolerance is a warning, so a stale entry is noticed.
 
@@ -207,7 +269,8 @@ Listing any other path, or a path twice, is an error. Listing a key whose value 
 Each run writes `<rf_path>` with `.s16` replaced by `.resolved.yaml`. It is a valid project file that:
 
 - contains every block and key, with its effective value, in the order of this page;
-- gives every path as an absolute path, `input.frame_count` as the number of frames read, and `optical_readout.hfmi` as its computed value;
+- gives every path as an absolute path, `input.frame_count` as the number of frames read, and `optical_readout.hfmi` as its computed value (as a comment, when `disc_replicator` sets pit geometry);
+- writes `disc_replicator: {}` when there is no pit geometry, and `disc_replicator.pit_depth_nm` as its effective value when there is;
 - writes numbers in their shortest exact form, so every value reads back bit for bit;
 - ends with a `resolved:` block.
 

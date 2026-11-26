@@ -9,6 +9,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -17,6 +18,7 @@
 
 #include "ld_creator/disc_cutter/cutting_trajectory.h"
 #include "ld_creator/disc_cutter/disc_cutter.h"
+#include "ld_creator/pipeline/sampled_signal.h"
 #include "ld_creator/recording_limiter/recording_limiter.h"
 #include "ld_creator/standards/ntsc_timing.h"
 #include "ld_creator/video_rate_converter/video_rate_converter.h"
@@ -93,12 +95,11 @@ TEST(CuttingTrajectoryTest, ClvRadiusGrowsOnePitchPerRevolution) {
                    kVelocityMS * kDurationS);
 }
 
-// Cuts a constant carrier of `frequency` through S7 and S8.
-std::vector<PitEdge> CutConstantCarrier(const DiscCutterConfig& config,
-                                        double frequency,
-                                        CutEdgeProfile profile = {}) {
+// Records a constant carrier of `frequency` through S7.
+RecordedEdgeBlock RecordConstantCarrier(double frequency,
+                                        std::int64_t samples = 20000) {
   CarrierPhaseBlock carrier;
-  for (std::int64_t m = 0; m < 20000; ++m) {
+  for (std::int64_t m = 0; m < samples; ++m) {
     const double t = static_cast<double>(m) / kModellingRateHz;
     carrier.phase_rad.push_back(2.0 * std::numbers::pi * frequency * t);
     carrier.frequency_hz.push_back(frequency);
@@ -107,7 +108,14 @@ std::vector<PitEdge> CutConstantCarrier(const DiscCutterConfig& config,
   RecordingLimiter limiter;
   RecordedEdgeBlock recorded;
   limiter.Process(carrier, &recorded);
-  DiscCutter cutter(config, profile);
+  return recorded;
+}
+
+// Cuts a constant carrier of `frequency` through S7 and S8 (perfect step).
+std::vector<PitEdge> CutConstantCarrier(const DiscCutterConfig& config,
+                                        double frequency) {
+  const RecordedEdgeBlock recorded = RecordConstantCarrier(frequency);
+  DiscCutter cutter(config);
   PitEdgeBlock cut;
   cutter.Process(recorded, &cut);
   EXPECT_EQ(cut.edges.size(), recorded.edges.size());
@@ -116,11 +124,108 @@ std::vector<PitEdge> CutConstantCarrier(const DiscCutterConfig& config,
     EXPECT_DOUBLE_EQ(cut.edges[i].radius_m,
                      cutter.Trajectory().RadiusAt(recorded.edges[i].time_s));
   }
-  // A later edge can still move back by half the bias.
   EXPECT_DOUBLE_EQ(cut.complete_until_m,
-                   cutter.Trajectory().ArcLengthAt(recorded.complete_until_s) -
-                       (0.5 * profile.length_bias_m));
+                   cutter.Trajectory().ArcLengthAt(recorded.complete_until_s));
   return cut.edges;
+}
+
+// Cuts `recorded` with `config` in blocks of `block_edges` edges, and
+// checks that every edge lies at or after the watermark of the block
+// before it.
+std::vector<PitEdge> CutInBlocks(const DiscCutterConfig& config,
+                                 const RecordedEdgeBlock& recorded,
+                                 std::size_t block_edges) {
+  DiscCutter cutter(config);
+  std::vector<PitEdge> edges;
+  double watermark = -1.0;
+  const auto take = [&](const PitEdgeBlock& block) {
+    for (const PitEdge& edge : block.edges) {
+      EXPECT_GE(edge.arc_length_m, watermark);
+      edges.push_back(edge);
+    }
+    watermark = block.complete_until_m;
+  };
+  for (std::size_t first = 0; first < recorded.edges.size();
+       first += block_edges) {
+    RecordedEdgeBlock block;
+    const std::size_t last =
+        std::min(recorded.edges.size(), first + block_edges);
+    block.edges.assign(
+        recorded.edges.begin() + static_cast<std::ptrdiff_t>(first),
+        recorded.edges.begin() + static_cast<std::ptrdiff_t>(last));
+    block.complete_until_s = last == recorded.edges.size()
+                                 ? recorded.complete_until_s
+                                 : recorded.edges[last].time_s;
+    PitEdgeBlock out;
+    cutter.Process(block, &out);
+    take(out);
+  }
+  PitEdgeBlock out;
+  cutter.Finish(&out);
+  take(out);
+  return edges;
+}
+
+DiscCutterConfig GaussianClv(double threshold, double fwhm_um = 0.6) {
+  DiscCutterConfig config = ClvConfig();
+  config.exposure_model = ExposureModel::kGaussianSpot;
+  config.cutting_spot_fwhm_um = fwhm_um;
+  config.exposure_threshold = threshold;
+  return config;
+}
+
+constexpr double kFwhmPerSigma = 2.3548200450309493;
+
+double NormalCdf(double z) {
+  return 0.5 * (1.0 + std::erf(z / std::sqrt(2.0)));
+}
+
+// Independent prediction (S8 note, "Cutting exposure"): a 50 % laser train
+// of period P, on for u ∈ [0, P/2), blurred by a Gaussian of standard
+// deviation s, has exposure
+//   E(u) = ½ + Σ_{n odd} (2/(nπ))·exp(−2π²s²n²/P²)·sin(2πnu/P).
+// The pit starts where E rises through the threshold, at u₀, and by
+// symmetry ends at P/2 − u₀, so its length is P/2 − 2u₀.
+double PredictedPitLength(double period, double sigma, double threshold) {
+  const auto exposure = [&](double u) {
+    double e = 0.5;
+    for (int n = 1; n < 400; n += 2) {
+      const double k = 2.0 * std::numbers::pi * n / period;
+      e += 2.0 / (n * std::numbers::pi) *
+           std::exp(-0.5 * k * k * sigma * sigma) * std::sin(k * u);
+    }
+    return e;
+  };
+  double low = -0.25 * period;
+  double high = 0.25 * period;
+  for (int i = 0; i < 200; ++i) {
+    const double mid = 0.5 * (low + high);
+    (exposure(mid) < threshold ? low : high) = mid;
+  }
+  return (0.5 * period) - (2.0 * 0.5 * (low + high));
+}
+
+// The amplitude of harmonic `n` of the pit pattern over the pits that
+// start in [first, last), measured from the edges: |(2/L)∫ p e^{−2πinx/P}|.
+double PitHarmonic(const std::vector<PitEdge>& edges, std::size_t first,
+                   std::size_t last, double period, int n) {
+  const double w = 2.0 * std::numbers::pi * n / period;
+  double re = 0.0;
+  double im = 0.0;
+  int pits = 0;
+  for (std::size_t i = first; i + 1 < last; ++i) {
+    if (edges[i].polarity != EdgePolarity::kPitStart) {
+      continue;
+    }
+    const double s = edges[i].arc_length_m;
+    const double e = edges[i + 1].arc_length_m;
+    // ∫_s^e e^{−iwx} dx = (sin(we) − sin(ws))/w + i(cos(we) − cos(ws))/w.
+    re += (std::sin(w * e) - std::sin(w * s)) / w;
+    im += (std::cos(w * e) - std::cos(w * s)) / w;
+    ++pits;
+  }
+  // One period per pit.
+  return 2.0 / (pits * period) * std::hypot(re, im);
 }
 
 // Plan Task 4.3 acceptance: the pit spatial frequency matches the IEC 60857
@@ -150,24 +255,133 @@ TEST(DiscCutterTest, CavPitSpatialFrequencyMatchesFigure18) {
               782.09, 0.01);
 }
 
-// At the ideal setting every pit is half a carrier period of track, v/(2f);
-// a length bias b lengthens every pit by b and shortens every land by b.
-TEST(DiscCutterTest, LengthBiasLengthensEveryPit) {
+// Plan Task 8.2: with the US 4,456,914 threshold of half the peak
+// exposure, a 50 % carrier is cut exactly where the laser switches: the
+// symmetric blur crosses ½ at every edge.
+TEST(DiscCutterTest, HalfThresholdLeavesFiftyPercentCarrierUnchanged) {
+  const RecordedEdgeBlock recorded = RecordConstantCarrier(8.1e6);
+  const std::vector<PitEdge> ideal = CutInBlocks(ClvConfig(), recorded, 64);
+  const std::vector<PitEdge> exposed =
+      CutInBlocks(GaussianClv(0.5), recorded, 64);
+  ASSERT_EQ(ideal.size(), exposed.size());
+  // The record's first and last few edges have a neighbour on one side
+  // only.
+  for (std::size_t i = 10; i + 10 < ideal.size(); ++i) {
+    ASSERT_NEAR(exposed[i].arc_length_m, ideal[i].arc_length_m, 1e-13) << i;
+    ASSERT_EQ(exposed[i].polarity, ideal[i].polarity);
+  }
+}
+
+// Plan Task 8.2 acceptance: the edge shifts and the pit pattern's 2nd
+// harmonic follow from the exposure model. A threshold below ½ lengthens
+// every pit of a constant carrier to the length the Fourier series
+// predicts; the duty cycle D then gives a 2nd harmonic of |sin 2πD|/π.
+TEST(DiscCutterTest, ThresholdSetsDutyCycleAndSecondHarmonic) {
   constexpr double kFrequencyHz = 8.1e6;
-  constexpr double kBiasM = 0.1e-6;
-  const std::vector<PitEdge> ideal =
-      CutConstantCarrier(ClvConfig(), kFrequencyHz);
-  const std::vector<PitEdge> biased =
-      CutConstantCarrier(ClvConfig(), kFrequencyHz, {.length_bias_m = kBiasM});
-  ASSERT_EQ(ideal.size(), biased.size());
-  const double half_period = kVelocityMS / (2.0 * kFrequencyHz);
-  for (std::size_t i = 1; i < ideal.size(); ++i) {
-    const double ideal_run = ideal[i].arc_length_m - ideal[i - 1].arc_length_m;
-    const double biased_run =
-        biased[i].arc_length_m - biased[i - 1].arc_length_m;
-    ASSERT_NEAR(ideal_run, half_period, 1e-12) << i;
-    const bool pit = ideal[i].polarity == EdgePolarity::kPitEnd;
-    ASSERT_NEAR(biased_run, half_period + (pit ? kBiasM : -kBiasM), 1e-12) << i;
+  const double period = kVelocityMS / kFrequencyHz;
+  const RecordedEdgeBlock recorded = RecordConstantCarrier(kFrequencyHz);
+  for (const double threshold : {0.3, 0.4, 0.6}) {
+    for (const double fwhm : {0.4, 0.6}) {
+      const std::vector<PitEdge> edges =
+          CutInBlocks(GaussianClv(threshold, fwhm), recorded, 100);
+      const double sigma = fwhm * 1e-6 / kFwhmPerSigma;
+      const double length = PredictedPitLength(period, sigma, threshold);
+      ASSERT_GT(edges.size(), 100U);
+      for (std::size_t i = 10; i + 10 < edges.size(); ++i) {
+        const double run = edges[i + 1].arc_length_m - edges[i].arc_length_m;
+        const bool pit = edges[i].polarity == EdgePolarity::kPitStart;
+        ASSERT_NEAR(run, pit ? length : period - length, 1e-12)
+            << threshold << " " << fwhm << " " << i;
+      }
+      const double duty = length / period;
+      EXPECT_NEAR(
+          PitHarmonic(edges, 10, edges.size() - 10, period, 2),
+          std::abs(std::sin(2.0 * std::numbers::pi * duty)) / std::numbers::pi,
+          1e-6)
+          << threshold << " " << fwhm;
+      // Threshold ½ would give D = ½ and no 2nd harmonic.
+      EXPECT_GT(std::abs(duty - 0.5), 0.005) << threshold << " " << fwhm;
+    }
+  }
+}
+
+// A long isolated pit is lengthened by 2s·Φ⁻¹(1 − threshold) (S8 note).
+TEST(DiscCutterTest, LongPitIsLengthenedByTheThresholdOffset) {
+  constexpr double kLengthM = 5e-6;
+  RecordedEdgeBlock recorded;
+  recorded.edges = {{.time_s = 1e-6, .polarity = EdgePolarity::kPitEnd},
+                    {.time_s = 2e-6, .polarity = EdgePolarity::kPitStart},
+                    {.time_s = 2e-6 + kLengthM / kVelocityMS,
+                     .polarity = EdgePolarity::kPitEnd},
+                    {.time_s = 4e-6, .polarity = EdgePolarity::kPitStart}};
+  recorded.complete_until_s = 5e-6;
+  for (const double threshold : {0.2, 0.5, 0.7}) {
+    const std::vector<PitEdge> edges =
+        CutInBlocks(GaussianClv(threshold), recorded, 1);
+    ASSERT_EQ(edges.size(), 4U);
+    const double sigma = 0.6e-6 / kFwhmPerSigma;
+    // Φ(z) = 1 − threshold.
+    double low = -10.0;
+    double high = 10.0;
+    for (int i = 0; i < 200; ++i) {
+      const double mid = 0.5 * (low + high);
+      (NormalCdf(mid) < 1.0 - threshold ? low : high) = mid;
+    }
+    const double bias = 2.0 * sigma * 0.5 * (low + high);
+    EXPECT_NEAR(edges[2].arc_length_m - edges[1].arc_length_m, kLengthM + bias,
+                1e-13)
+        << threshold;
+  }
+}
+
+// A pit shorter than the spot never reaches the threshold and is not cut;
+// its two edges vanish together.
+TEST(DiscCutterTest, PitTooShortForTheSpotIsNotCut) {
+  RecordedEdgeBlock recorded;
+  const double t = 2e-6;
+  const double length = 0.2e-6 / kVelocityMS;
+  recorded.edges = {{.time_s = 1e-6, .polarity = EdgePolarity::kPitStart},
+                    {.time_s = 1.5e-6, .polarity = EdgePolarity::kPitEnd},
+                    {.time_s = t, .polarity = EdgePolarity::kPitStart},
+                    {.time_s = t + length, .polarity = EdgePolarity::kPitEnd},
+                    {.time_s = 3e-6, .polarity = EdgePolarity::kPitStart},
+                    {.time_s = 3.5e-6, .polarity = EdgePolarity::kPitEnd}};
+  recorded.complete_until_s = 4e-6;
+  const std::vector<PitEdge> edges = CutInBlocks(GaussianClv(0.5), recorded, 2);
+  ASSERT_EQ(edges.size(), 4U);
+  EXPECT_EQ(edges[0].polarity, EdgePolarity::kPitStart);
+  EXPECT_EQ(edges[1].polarity, EdgePolarity::kPitEnd);
+  EXPECT_LT(edges[1].arc_length_m, t * kVelocityMS);
+  EXPECT_GT(edges[2].arc_length_m, (t + length) * kVelocityMS);
+}
+
+// The cut does not depend on how the input is split into blocks, for an FM
+// carrier whose pits and lands vary in length.
+TEST(DiscCutterTest, ExposureIsBlockSizeIndependent) {
+  CarrierPhaseBlock carrier;
+  double phase = 0.0;
+  for (std::int64_t m = 0; m < 40000; ++m) {
+    const double t = static_cast<double>(m) / kModellingRateHz;
+    const double f =
+        8.1e6 + (1.5e6 * std::sin(2.0 * std::numbers::pi * 1e6 * t));
+    carrier.phase_rad.push_back(phase);
+    carrier.frequency_hz.push_back(f);
+    carrier.slice_level.push_back(0.0);
+    phase += 2.0 * std::numbers::pi * f / kModellingRateHz;
+  }
+  RecordingLimiter limiter;
+  RecordedEdgeBlock recorded;
+  limiter.Process(carrier, &recorded);
+  const DiscCutterConfig config = GaussianClv(0.45);
+  const std::vector<PitEdge> whole =
+      CutInBlocks(config, recorded, recorded.edges.size());
+  for (const std::size_t block : {1U, 7U, 300U}) {
+    const std::vector<PitEdge> split = CutInBlocks(config, recorded, block);
+    ASSERT_EQ(split.size(), whole.size()) << block;
+    for (std::size_t i = 0; i < whole.size(); ++i) {
+      ASSERT_EQ(split[i].arc_length_m, whole[i].arc_length_m) << block;
+      ASSERT_EQ(split[i].polarity, whole[i].polarity) << block;
+    }
   }
 }
 

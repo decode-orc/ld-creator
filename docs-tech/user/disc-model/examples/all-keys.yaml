@@ -29,6 +29,25 @@ disc_cutter:
   format: cav
   start_radius_mm: 55.0
   track_pitch_um: 1.6667
+  exposure_model: perfect_step
+  # Used with exposure_model: gaussian_spot only.
+  cutting_spot_fwhm_um: 0.6
+  exposure_threshold: 0.5
+
+# Empty: the ideal disc, pits read as stripes. Pit geometry starts with
+# pit_width_um, which has no default; then pit_depth_nm (default 103.74,
+# the optimum), depth_transfer (1.0) and wall_angle_deg (0).
+disc_replicator: {}
+
+playback_mechanics:
+  eccentricity_um: 0.0
+  eccentricity_phase_deg: 0.0
+  time_base_error_us_pp: 0.0
+  time_base_error_hz: 30.0
+  time_base_error_phase_deg: 0.0
+  focus_error_um: 0.0
+  radial_tilt_mrad: 0.0
+  tangential_tilt_mrad: 0.0
 
 optical_readout:
   numerical_aperture: 0.40
@@ -53,6 +72,10 @@ diagnostics:
   taps:
     - stage: fm_phase_modulator
       path: "{output}/taps/phase"
+      first_frame: 10
+      frame_count: 1
+    - stage: playback_mechanics
+      path: "{output}/taps/scan"
       first_frame: 10
       frame_count: 1
 

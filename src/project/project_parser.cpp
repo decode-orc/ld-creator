@@ -29,6 +29,11 @@ const char* ToString(DiscFormat value) {
   return value == DiscFormat::kCav ? "cav" : "clv";
 }
 
+const char* ToString(ExposureModel value) {
+  return value == ExposureModel::kPerfectStep ? "perfect_step"
+                                              : "gaussian_spot";
+}
+
 const char* ToString(PlayerProfile /*value*/) { return "iec_reference"; }
 
 const char* ToString(MtfEqualiser value) {
@@ -45,11 +50,17 @@ const char* ToString(OutputMode value) {
 }
 
 const std::vector<std::string>& TapStageNames() {
-  static const std::vector<std::string> names = {
-      "cvbs_input",         "video_rate_converter", "group_delay_predistorter",
-      "video_pre_emphasis", "fm_phase_modulator",   "recording_limiter",
-      "disc_cutter",        "optical_readout",      "player_front_end",
-      "rf_capture"};
+  static const std::vector<std::string> names = {"cvbs_input",
+                                                 "video_rate_converter",
+                                                 "group_delay_predistorter",
+                                                 "video_pre_emphasis",
+                                                 "fm_phase_modulator",
+                                                 "recording_limiter",
+                                                 "disc_cutter",
+                                                 "playback_mechanics",
+                                                 "optical_readout",
+                                                 "player_front_end",
+                                                 "rf_capture"};
   return names;
 }
 
@@ -318,9 +329,10 @@ void ParseFmModulator(const YAML::Node& node, NodeReader* reader,
 void ParseDiscCutter(const YAML::Node& node, NodeReader* reader,
                      DiscCutterConfig* config) {
   const std::string path = "disc_cutter";
-  if (!reader->CheckMap(node, path,
-                        {"format", "start_radius_mm", "track_pitch_um",
-                         "linear_velocity_m_s"})) {
+  if (!reader->CheckMap(
+          node, path,
+          {"format", "start_radius_mm", "track_pitch_um", "linear_velocity_m_s",
+           "exposure_model", "cutting_spot_fwhm_um", "exposure_threshold"})) {
     return;
   }
   reader->Require(node, path, "format");
@@ -339,6 +351,64 @@ void ParseDiscCutter(const YAML::Node& node, NodeReader* reader,
     reader->ReadDouble(node, path, "linear_velocity_m_s", &velocity);
     config->linear_velocity_m_s = velocity;
   }
+  reader->ReadChoice<ExposureModel>(
+      node, path, "exposure_model",
+      {{"perfect_step", ExposureModel::kPerfectStep},
+       {"gaussian_spot", ExposureModel::kGaussianSpot}},
+      &config->exposure_model);
+  reader->ReadDouble(node, path, "cutting_spot_fwhm_um",
+                     &config->cutting_spot_fwhm_um);
+  reader->ReadDouble(node, path, "exposure_threshold",
+                     &config->exposure_threshold);
+}
+
+void ParseDiscReplicator(const YAML::Node& node, NodeReader* reader,
+                         DiscReplicatorConfig* config) {
+  const std::string path = "disc_replicator";
+  if (!reader->CheckMap(node, path,
+                        {"pit_width_um", "pit_depth_nm", "depth_transfer",
+                         "wall_angle_deg"}) ||
+      node.IsNull()) {
+    return;
+  }
+  if (node["pit_width_um"]) {
+    double width = 0.0;
+    reader->ReadDouble(node, path, "pit_width_um", &width);
+    config->pit_width_um = width;
+  }
+  if (node["pit_depth_nm"]) {
+    double depth = 0.0;
+    reader->ReadDouble(node, path, "pit_depth_nm", &depth);
+    config->pit_depth_nm = depth;
+  }
+  reader->ReadDouble(node, path, "depth_transfer", &config->depth_transfer);
+  reader->ReadDouble(node, path, "wall_angle_deg", &config->wall_angle_deg);
+}
+
+void ParsePlaybackMechanics(const YAML::Node& node, NodeReader* reader,
+                            PlaybackMechanicsConfig* config) {
+  const std::string path = "playback_mechanics";
+  if (!reader->CheckMap(
+          node, path,
+          {"eccentricity_um", "eccentricity_phase_deg", "time_base_error_us_pp",
+           "time_base_error_hz", "time_base_error_phase_deg", "focus_error_um",
+           "radial_tilt_mrad", "tangential_tilt_mrad"}) ||
+      node.IsNull()) {
+    return;
+  }
+  reader->ReadDouble(node, path, "eccentricity_um", &config->eccentricity_um);
+  reader->ReadDouble(node, path, "eccentricity_phase_deg",
+                     &config->eccentricity_phase_deg);
+  reader->ReadDouble(node, path, "time_base_error_us_pp",
+                     &config->time_base_error_us_pp);
+  reader->ReadDouble(node, path, "time_base_error_hz",
+                     &config->time_base_error_hz);
+  reader->ReadDouble(node, path, "time_base_error_phase_deg",
+                     &config->time_base_error_phase_deg);
+  reader->ReadDouble(node, path, "focus_error_um", &config->focus_error_um);
+  reader->ReadDouble(node, path, "radial_tilt_mrad", &config->radial_tilt_mrad);
+  reader->ReadDouble(node, path, "tangential_tilt_mrad",
+                     &config->tangential_tilt_mrad);
 }
 
 void ParseOpticalReadout(const YAML::Node& node, NodeReader* reader,
@@ -566,14 +636,17 @@ ProjectParseResult ParseProjectText(std::string_view text) {
     if (const YAML::Node node = root["fm_phase_modulator"]) {
       ParseFmModulator(node, &reader, &config.fm_phase_modulator);
     }
-    for (const char* reserved : {"recording_signal_combiner", "disc_replicator",
-                                 "playback_mechanics"}) {
-      if (const YAML::Node node = root[reserved]) {
-        ParseReservedBlock(node, reserved, &reader);
-      }
+    if (const YAML::Node node = root["recording_signal_combiner"]) {
+      ParseReservedBlock(node, "recording_signal_combiner", &reader);
     }
     if (const YAML::Node node = root["disc_cutter"]) {
       ParseDiscCutter(node, &reader, &config.disc_cutter);
+    }
+    if (const YAML::Node node = root["disc_replicator"]) {
+      ParseDiscReplicator(node, &reader, &config.disc_replicator);
+    }
+    if (const YAML::Node node = root["playback_mechanics"]) {
+      ParsePlaybackMechanics(node, &reader, &config.playback_mechanics);
     }
     if (const YAML::Node node = root["optical_readout"]) {
       ParseOpticalReadout(node, &reader, &config.optical_readout);

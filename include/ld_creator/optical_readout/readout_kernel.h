@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "ld_creator/dsp/edge_response_table.h"
+#include "ld_creator/optical_readout/readout_optics.h"
 
 namespace ld_creator {
 
@@ -58,6 +59,16 @@ class ReadoutLineSpread {
 // as an edge-response table at kEdgeTableSpacingM (S11 note, "Rendering").
 EdgeResponseTable MakeReadoutEdgeResponse(double numerical_aperture,
                                           double rim_intensity);
+
+// The readout kernel for any transfer model (S11 note, "Aberrations" and
+// "Pit cross-section"). For the reference model this is exactly
+// MakeReadoutEdgeResponse(NA, rim). Otherwise the kernel is the mirrored
+// line-spread function k(u) = LSF(−u), with
+//   LSF(u) = 2·∫₀^fc [Re H(ν)·cos(2πνu) − Im H(ν)·sin(2πνu)] dν
+// on the same nodes and window; it is the edge kernel because the spot at
+// x_s sees the pattern at x through LSF(x − x_s). The table is general
+// (not mirrored) when the model is not even along the track.
+EdgeResponseTable MakeReadoutEdgeResponse(const ReadoutTransferModel& model);
 
 // The pit contrast m that gives `hfmi` with these optics (S11 note,
 // "Setting m from the HFMI"): m = hfmi / ((4/π)·H(802 pits/mm)).

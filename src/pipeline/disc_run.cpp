@@ -98,13 +98,14 @@ ChainResult RunDiscChain(
   DiscCutter cutter(config.disc_cutter);
   const CuttingTrajectory& cutting = cutter.Trajectory();
   ExactCopyReplicator replicator;
-  LockedPlaybackMechanics mechanics(cutting);
+  PlaybackMechanics mechanics(cutting, config.playback_mechanics);
   const ISpotTrajectory& spot = mechanics.Trajectory();
   // S11–S13.
   const ReadoutExtent extent{
       .sample_count = ReadoutSampleCount(run.frame_count),
       .end_arc_length_m = cutting.ArcLengthAt(FrameTime(run.frame_count))};
-  LinearOpticalReadout readout(config.optical_readout, &spot, extent);
+  LinearOpticalReadout readout(ReadoutModelFor(config),
+                               ReadoutContrastFor(config), &spot, extent);
   std::unique_ptr<IPlayerFrontEnd> front_end;
   if (config.player_front_end.mtf_equaliser == MtfEqualiser::kInverse) {
     front_end = std::make_unique<InverseMtfEqualiser>(
@@ -136,7 +137,7 @@ ChainResult RunDiscChain(
   const CaptureChain capture_chain =
       MakeCaptureChain(config.rf_capture.profile);
   RfCapture capture(config.rf_capture.profile, capture_chain,
-                    level_for_contrast(readout.Contrast()),
+                    level_for_contrast(readout.Contrast() * readout.DcGain()),
                     std::move(analogue_taps));
 
   const auto time_range = [](std::int64_t first, std::int64_t end) {
@@ -170,8 +171,8 @@ ChainResult RunDiscChain(
                         kReadoutSamplesPerThreeFrames, 3},
                        10);
     auto* s11 = nodes.Add<StageNode<ScanBlock, ReadoutBlock>>(&readout, to_s12);
-    auto* to_s11 =
-        chain.Handoff(static_cast<IBlockConsumer<ScanBlock>*>(s11), 9);
+    auto* to_s11 = chain.UpstreamScanEdges(
+        static_cast<IBlockConsumer<ScanBlock>*>(s11), &spot, time_range, 9);
     auto* s10 =
         nodes.Add<StageNode<PitEdgeBlock, ScanBlock>>(&mechanics, to_s11);
     auto* to_s10 =

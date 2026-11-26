@@ -233,6 +233,160 @@ arccos, sine and cosine of `src/dsp/portable_math.cpp`, and the
 Gauss–Legendre rules with portable cosine, so the tables, and the RF, are
 the same on every host (HLD §2.3).
 
+### Aberrations (focus error and tilt)
+
+Plan Task 8.4. S10 gives a static focus error `Δz` and tilts. The spot is
+then aberrated, and the readout's transfer function becomes the normalised
+autocorrelation of the **generalised pupil** `P(η) = a(η)·exp(i·2π·W(η)/λ)`:
+
+```
+H(ν) = ∫ P(η)·P*(η − ν) dη / ∫ |P(η)|² dη
+```
+
+This is the Fourier transform of the spot's intensity, with the
+`e^{−2πiνx}` convention.
+
+**Derivation.** As in "Detection and transfer function", the zero order
+reaching pupil point η left the objective at η, and the first order
+diffracted into η left at η − ν. Each carries the aberration of its
+incident path, `W(η)` and `W(η − ν)`. Both then return to the same
+point η and share the return path's aberration, which cancels from their
+interference. The detector integrates the interference over the pupil.
+So W enters once, through the incident pupil, as the Gaussian does.
+
+**The aberration.** η is the pupil coordinate, normalised to the rim, with
+x along the track and y across it. By the sine condition, the ray in air
+has direction cosines `s = (NA·η, √(1 − NA²|η|²))`. With the nominal
+substrate (n = 1.525, d = 1.225 mm, Figure 1a):
+
+- **Defocus.** The information plane is `Δz` behind the focus inside the
+  substrate:
+
+  ```
+  W_d = Δz·(√(n² − NA²|η|²) − n)
+  ```
+
+- **Tilt.** The optical path through a plane plate for a ray at angle ψ to
+  its normal is `d·(n·cos ψ′ − cos ψ)`, with `sin ψ = n·sin ψ′` (Snell's
+  law), that is `d·(√(n² − 1 + c²) − c)` with `c = cos ψ = s·N`. The
+  objective is corrected for the untilted plate, so the tilt's aberration is
+
+  ```
+  W_t = d·(√(n² − 1 + c_N²) − c_N) − d·(√(n² − 1 + c_z²) − c_z)
+  ```
+
+  with N the tilted normal `(t_tan, t_rad, 1)/‖·‖` and `c_z = s_z`.
+
+The value and gradient of W at η = 0 are removed. A linear term in W only
+shifts the spot. Along the track the shift is a constant delay of the whole
+RF; across it, the tracking servo takes it up. At 10 mrad the removed
+shift is 4.2 µm, `d·t·(1 − 1/n)` to first order.
+
+**Checks.**
+
+- *Coma coefficient.* The part of `W_t` odd in the tilt's direction is
+  third-order coma, `−W₃₁·ρ²·η_t`, with
+  `W₃₁ = (d/2)·((n² − 1)/n³)·t·NA³`: 0.2315 λ at 10 mrad. A degree-5 fit of
+  the exact `W_t` gives 0.2297 λ for the cubic term, and the unit test
+  checks the leading order within 0.2 %. The even part is of order t², a
+  defocus 10⁴ times smaller.
+- *Defocus near the axis.* `W_d → −Δz·NA²ρ²/(2n)`, as the paraxial form.
+- *Symmetry.* Defocus and radial tilt are symmetric along the track, so H
+  is real. Only a tangential tilt makes H complex, and the spot asymmetric
+  along the track.
+
+**The edge kernel when H is complex.** The spot at `x_s` sees the pattern
+at `x` through `LSF(x − x_s)`, so the edge kernel is the mirrored line
+spread `k(u) = LSF(−u)`:
+
+```
+LSF(u) = 2∫₀^fc [Re H(ν)·cos(2πνu) − Im H(ν)·sin(2πνu)] dν
+```
+
+It is computed on the same 512 nodes and window as the reference kernel.
+The edge-response table is built without mirroring when H is complex; its
+Fourier transform is `H(ν)*`. The LSF is the line-integrated intensity of
+the aberrated spot, so it stays non-negative, and the m ≤ 1 limit of the
+linear model holds as before.
+
+**Quadrature.** `AberratedTransfer` integrates the lens of overlap in the
+frame of the shift. Along the shift it uses x = cos θ on each half (40
+points); across it, 32 Gauss–Legendre points over the chord. It equals the
+unaberrated H within 10⁻¹². Against an independent Cartesian integration
+(200 × 200 points, `std::` functions) it agrees within 2·10⁻⁷, for focus
+errors of 1.3 and −2.5 µm, tilts of 10 mrad and their combinations, from
+0.2 to 1.8 NA/λ. Every function is portable (HLD §2.3).
+
+**The change in the MTF, derived.** For a small aberration,
+`H_ab(ν) ≈ H(ν) − ½⟨Δ²⟩` (and `+ i⟨Δ⟩`). Here
+`Δ = 2π(W(η) − W(η − ν))/λ`, and `⟨·⟩` is the integral weighted by
+`a(η)·a(η − ν)`, normalised by `∫a²`. For focus errors of 0.05 µm the
+computed change equals this second-order term within 0.2 % (unit test;
+plan Task 8.4 acceptance). At the IEC limits, relative to the in-focus
+H at the 55 mm carrier:
+
+| Case | H at the 8.59 MHz carrier (55 mm) | Demodulated change at 3.58 MHz | Chroma–luma delay |
+|------|-----------------------------------|------------------------------------|-------------------|
+| Focus ±1.3 µm | −0.41 dB | −0.01 dB | 0 |
+| Focus 0.65 µm | −0.10 dB | 0.00 dB | 0 |
+| Radial tilt 10 mrad | −0.14 dB | −0.08 dB | 0 |
+| Tangential tilt 10 mrad | −0.29 dB | −0.27 dB | +23.2 ns |
+| Tilt 7.07 + 7.07 mrad | −0.22 dB | −0.18 dB | +16.6 ns |
+
+The demodulated change uses the narrow-band gain `(b + ā)/2` (open items),
+with the temporal transfer `H*`. The spot at `x_s` sees the pattern through
+`LSF(x − x_s)`, so a spatial frequency ν reaches the photocurrent as
+`H(ν)*`. The delay is the group delay, the slope of the gain's phase. The
+tangential tilt also advances the demodulated video as a whole, by about
+39 ns, which is the coma's phase slope about the carrier left after the
+spot's shift is removed. In the round trip ld-decode reads chroma–luma
+delays of +29.2 and +20.9 ns for the two tilts, and its line alignment
+absorbs the common advance ([metrics](../ntsc-round-trip-metrics.md),
+"Disc impairments"). Focus within §11.3.2 leaves the
+demodulated video almost unchanged, because it lowers the carrier and its
+sidebands nearly alike. Only the RF level falls.
+
+### Pit cross-section
+
+Plan Task 8.3. With a pit width set in S9, the readout is no longer a
+stripe. The two-dimensional transfer function is the radially symmetric
+`H(√(ν² + ν_y²))` in focus, or `AberratedTransfer(ν, ν_y)` otherwise. It is
+integrated across the track against the pit's cross-track spectrum Q, and
+multiplied by the walls' along-track transfer S (S9 note):
+
+```
+H_eff(ν) = S(ν) · ∫ H₂(ν, ν_y)·Q(ν_y) dν_y
+```
+
+The integral uses `ν_y = Y(1 − t²)` on each half (32 points), which makes
+the edge of H₂'s support smooth. It agrees with the S11 finite-width
+integral of "Assumptions" within 2·10⁻⁶. The pairing `H₂(ν, ν_y) + H₂(ν, −ν_y)`
+is `2·Re H₂` when the spot is symmetric along the track, and `2·H₂` when it
+is symmetric across it (no radial tilt). Both halves are integrated only
+when both tilts are set.
+
+The DC gain `G₀ = H_eff(0)` is below 1: it is the part of the spot's light
+that falls on a long pit. The far field passes the pattern's mean ½ with
+gain G₀, so the rendering becomes
+
+```
+i(τ) = 1 − m·[½·G₀ + M·d_left + Σ_window Δ_j·E(x_s(τ) − x_j)]
+```
+
+The mean photocurrent is `1 − m·G₀/2`, and S13 subtracts that mean. For the
+reference readout, G₀ = 1 exactly and the original code path is used, so
+the ideal disc's RF is unchanged bit for bit.
+
+**Cost.** Building the kernel evaluates H at 512 nodes:
+
+| Case | Cost per kernel |
+|------|-----------------|
+| Focus error or tilt | about 0.1 s |
+| Pit width, in focus | about 0.1 s |
+| Pit width with an aberration | about 1–2 s |
+
+A disc run builds the kernel once per pass.
+
 ## Parameters
 
 | Register row | Value |
@@ -246,12 +400,15 @@ the same on every host (HLD §2.3).
 | `S11.kernel_window` | LSF unchanged to ±10 µm, raised cosine to 0 at ±20 µm (declared) |
 | `S11.kernel_table_spacing` | 5 nm (declared) |
 | `S11.record_boundary` | pattern = its mean outside the record (declared) |
+| `S11.aberration_model` | generalised pupil, W on the incident path only; exact plate path; piston and tilt removed (derived/declared) |
+| `S11.aberration_quadrature` | 40 × 32 points per half lens; cross-track 32 points (declared) |
 
 ## Assumptions and approximations
 
 - **Linear model.** Pit edges add linearly. Error: unknown until the
   phase-pit model exists; plan Task 10.1 quantifies it.
-- **Pits as stripes across the track.** The model uses the one-dimensional
+- **Pits as stripes across the track** (the ideal setting; with S9 geometry,
+  "Pit cross-section" replaces it). The model uses the one-dimensional
   slice `H(νₓ, 0)`, which treats each pit as infinitely wide. A pit narrower
   than the spot (PTR: 0.8 µm against 0.87 µm) has a different effective
   transfer function. For the linear model the two-dimensional transfer is
@@ -266,8 +423,11 @@ the same on every host (HLD §2.3).
   the phase-pit model (plan Task 10.1) replaces both.
 - **Kernel window and far field.** Error 1.1e-4 in the transfer function
   above 110 cycles/mm (Rendering).
-- **Perfect focus, no tilt, no aberration.** The disc is at the Figure 1a
-  design point. Focus and tilt are Phase 8 work.
+- **Focus and tilt.** At the ideal setting the disc is at the Figure 1a
+  design point, in focus and untilted. With S10's focus error and tilt the
+  spot is aberrated as in "Aberrations". The objective is ideal for the
+  nominal substrate; its own aberrations and the substrate's tolerance are
+  not modelled.
 - **Adjacent tracks blank.** No crosstalk at the ideal setting (Phase 9).
 - **No noise** (Phase 9).
 - The edge-response table's interpolation error is below 10⁻¹⁰ per edge,
@@ -287,9 +447,12 @@ the same on every host (HLD §2.3).
 |-----|------|---------|-------|---------------|
 | `numerical_aperture` | float | 0.40 | 0.30–0.60 | 0.39–0.41 (§11.1.2) |
 | `rim_intensity` | float | 0.23 | 0.05–1.0 | 0.22–0.24 (§11.1.3) |
-| `hfmi` | float | the largest value with m ≤ 1 (0.27142 at nominal optics) | > 0, and m ≤ 1 | inside the Figure 18 band at the configured track pitch |
+| `hfmi` | float | the largest value with m ≤ 1 (0.27142 at nominal optics) | > 0, and m ≤ 1; unset with S9 pit geometry | inside the Figure 18 band at the configured track pitch |
 
-The wavelength is fixed at 632.8 nm (§11.1.1 gives no tolerance).
+The wavelength is fixed at 632.8 nm (§11.1.1 gives no tolerance). The focus
+error and tilt are `playback_mechanics` keys (S10); the pit geometry is in
+`disc_replicator` (S9), and with it the pit contrast follows from the depth
+instead of `hfmi`.
 
 ## Ideal setting
 
@@ -357,6 +520,32 @@ The carrier is 8.58 MHz, so the 3.58 MHz gain lies between the +2.7 dB
 (8.1 MHz) and +4.8 dB (9.3 MHz) predicted below. The estimate holds to
 0.06 dB even at a modulation index near 1.
 
+**Aberrations and pit cross-section** (`tests/unit/test_readout_optics.cpp`):
+
+- The unaberrated generalised-pupil integral is H within 10⁻¹², in any
+  direction.
+- The aberrated integral matches an independent integration within
+  2·10⁻⁷.
+- The plate's coma and the defocus have their leading-order forms.
+- The second-order MTF change holds for small focus errors.
+- Defocus lowers H at every frequency.
+- The tangentially tilted kernel's transform is `H*` within 1.1·10⁻⁴, with
+  an imaginary part above 0.01.
+- Rendered pit trains with focus error, tilt and pit geometry give the
+  fundamental `(2/π)·m·|H_eff|` within 1.1·10⁻⁴ and the mean
+  `1 − m·G₀/2`.
+
+`scripts/verify_stages.py` also checks one frame at CAV 55 mm with a 1.3 µm
+focus error and one with a 10 mrad tangential tilt. It compares the
+photocurrent's fundamental and 3rd harmonic at the three levels with
+`rf_analysis.readout_transfer_aberrated`, an independent integration of the
+note's pupil. The worst error is 4.4·10⁻⁷. The blanking fundamental falls
+from 0.14699 in focus to 0.13969 (−0.44 dB) with the focus error and to
+0.14149 (−0.33 dB) with the tilt. A third run with 0.8 µm, 45° pits is
+compared with `rf_analysis.readout_transfer_pit`, a separate integration
+of the S9 cross-section, within 2·10⁻⁸; the mean is `1 − m·G₀/2`. The
+blanking fundamental falls to 0.10290 (−3.1 dB).
+
 ## Diagnostic tap
 
 `optical_readout`: D8 as `float64` at Fr with a descriptor.
@@ -388,7 +577,10 @@ The carrier is 8.58 MHz, so the 3.58 MHz gain lies between the +2.7 dB
   Verification).** With the FM
   narrow-band approximation of Isailović eqs 6-17 and 6-18, a component at
   video frequency `f_m` demodulates with gain `(a + b)/2`, where `a` and `b`
-  are `H` at `f_c − f_m` and `f_c + f_m` relative to `H` at `f_c`. With this
+  are `H` at `f_c − f_m` and `f_c + f_m` relative to `H` at `f_c`. That form
+  holds for a real H. For a complex H (a tangentially tilted spot) the
+  lower sideband enters conjugated, and the gain is `(b + ā)/2`: its phase
+  is the demodulated video's phase shift. With this
   note's `H` at 55 mm and an 8.1 MHz carrier, the gain is +0.3 dB at 1 MHz,
   +1.0 dB at 2 MHz and +2.7 dB at 3.58 MHz (+4.8 dB at 3.58 MHz on a
   9.3 MHz carrier). At 145 mm it stays within −0.12 dB. So, without
@@ -400,4 +592,9 @@ The carrier is 8.58 MHz, so the 3.58 MHz gain lies between the +2.7 dB
   equaliser separates the two when they disagree
   ([S12](s12-player-front-end.md)).
 - The linear model cannot represent the upper part of the Figure 18 band
-  (above). Resolved by the phase-pit model (plan Task 10.1).
+  (above). With S9 pit geometry it predicts an HFMI below the band for
+  pits narrower than about 0.69 µm (S9 note). Both are to be resolved by
+  the phase-pit model (plan Task 10.1).
+- The objective's own aberrations, and a substrate thickness or index away
+  from the Figure 1a design point (spherical aberration), are not
+  modelled.

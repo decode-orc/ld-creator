@@ -50,6 +50,11 @@ items 5 and 6.
 
 ## Phase 8 (deterministic disc impairments)
 
+Phase 8 is implemented with the approximate figures below. The cutting
+spot, threshold, pit width, wall angle and depth transfer are keys, swept
+across these ranges, so the sources below would narrow the sweeps, not
+change the model.
+
 ### 4. Resist exposure constants (S8)
 
 - **Now:** recorder line argon 457.9 nm (Sony US 4,152,726; Philips

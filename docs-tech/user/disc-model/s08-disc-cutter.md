@@ -70,20 +70,11 @@ inner edge of the programme area.
 
 **Edge profile.** The cut edge is the exposure threshold contour of the
 cutting spot convolved with the laser's on/off signal. At the ideal setting
-each D4 edge maps to a perfect step at its position, with no length bias.
-The exposure model (spot profile, resist threshold, and the resulting pit
-length bias and edge slope) is Phase 8 work (plan Task 8.2). Its starting
-point is the 0.6 µm effective spot of BBC §3.6.
+(`exposure_model: perfect_step`) each D4 edge maps to a perfect step at its
+position, with no length bias.
 
-The implementation already has the hook for it. A length bias `b`
-(register `S8.length_bias`, 0 at the ideal setting) moves each pit start
-back by b/2 and each pit end forward by b/2. Every pit is then b longer
-and every land b shorter. The cutter's completion watermark is moved back by
-|b|/2 to match. |b| must stay below the shortest pit or land, so that the
-edges stay in order; at b = 0 this always holds.
-
-The form of that model is sourced (Isailović App. 2.2). The exposure along
-and across the track is
+The form of the exposure model is sourced (Isailović App. 2.2). The exposure
+along and across the track is
 
 ```
 E(u, v) = (1/s) ∫ I(u′) · h(u − u′, v) du′
@@ -94,8 +85,85 @@ the track speed. Two development thresholds bound the pit: resist starts to
 etch at E₂ and is cleared to full depth at E₁. The E₂ contour gives the
 pit's outer length and width, the E₁ contour its floor, and the gap between
 them the wall slope. In CAV, `E ∝ 1/s ∝ 1/R`, which is why the recorder
-raises the laser power with radius (§2.3.1.2, §2.6.1). Task 8.2 still needs
-values for `h`, E₁ and E₂.
+raises the laser power with radius (§2.3.1.2, §2.6.1).
+
+### Cutting exposure (`exposure_model: gaussian_spot`)
+
+Plan Task 8.2. The model takes the sourced form above with these choices.
+
+1. **Spot profile.** `h` is a circular Gaussian with full width at half
+   maximum `w`. The default is `w` = 0.6 µm, BBC §3.6's "effective spot size
+   of the 'cutting' laser … about 0.6 µm", read as the FWHM (a declared
+   reading, confirmed with the user). The standard deviation is
+   `σ = w / (2√(2 ln 2))` = 0.2548 µm.
+2. **One threshold.** The pit is where `E` exceeds one threshold `θ`, so
+   E₁ = E₂ and the cut has vertical walls. Wall slope is a pressed-pit
+   property, set in S9. The default is `θ = ½` of a long pit's exposure, the
+   rule of US 4,456,914: "one-half of the peak intensity is equal to the
+   threshold power level".
+3. **Constant exposure.** The recorder holds the exposure constant over the
+   disc (Isailović §2.3.1.2), and `E` is normalised so that a long laser-on
+   interval gives 1 at every radius. `θ` therefore does not depend on
+   radius. Within one pit `s` changes by less than 10⁻⁵ (CAV, 1 µm at
+   55 mm), which is neglected.
+4. **Track centre only.** The pit's length is the contour on the track's
+   centre line, v = 0. The cut's width, which the same contour gives
+   (`w·√(log₂(1/θ))`, equal to `w` at θ = ½), is not used: S11 reads the pit
+   as a stripe unless S9 sets a width.
+
+On the centre line the cross-track integral of the Gaussian factorises out,
+and with the laser switching at arc lengths `x_j` (σ_j = +1 on, −1 off),
+starting from state `E₀`:
+
+```
+E(u) = E₀ + Σ_j σ_j · Φ((u − x_j)/σ)
+```
+
+where Φ is the standard normal distribution function. Each laser edge `k`
+gives the crossing `E(u) = θ` between the midpoints to its neighbours, in the
+direction of its polarity. If `E` does not cross there, the pit or land is
+too short to develop, and both its edges vanish.
+
+**Consequences, derived.**
+
+- *Long, isolated pit.* Near its start `E = Φ((u − x)/σ)`, so the cut edge
+  is at `x + σ·Φ⁻¹(θ)`; near its end at `x − σ·Φ⁻¹(θ)`. The pit is
+  lengthened by
+
+  ```
+  b = 2σ·Φ⁻¹(1 − θ)
+  ```
+
+  0 at θ = ½, +64.0 nm at 0.45 and +129.1 nm at 0.4 (0.6 µm spot).
+- *50 % carrier.* A laser train of period `P` that is on half the time
+  has exposure
+
+  ```
+  E(u) = ½ + Σ_{n odd} (2/(nπ)) · exp(−2π²σ²n²/P²) · sin(2πnu/P)
+  ```
+
+  At θ = ½ the crossings fall exactly on the laser edges, by symmetry, so a
+  constant carrier is cut unchanged. At other θ the duty cycle becomes
+  `D = (P/2 − 2u₀)/P`, with `E(u₀) = θ`. The pit pattern then has a 2nd
+  harmonic of amplitude `|sin 2πD|/π`. At the 8.1 MHz blanking carrier at
+  55 mm (P = 1.2786 µm):
+
+  | θ | Pit length | Duty cycle | Long-pit bias | 2nd harmonic of the pattern |
+  |---|------------|------------|---------------|-----------------------------|
+  | 0.40 | 782.0 nm | 61.2 % | +129.1 nm | 0.205 |
+  | 0.45 | 709.5 nm | 55.5 % | +64.0 nm | 0.108 |
+  | 0.50 | 639.3 nm | 50.0 % | 0 | 0 |
+  | 0.55 | 569.1 nm | 44.5 % | −64.0 nm | 0.108 |
+  | 0.60 | 496.6 nm | 38.8 % | −129.1 nm | 0.205 |
+
+  Isailović §2.3.1.6 accepts 40–60 % at playback, so at 55 mm only
+  0.41 ≲ θ ≲ 0.59 is acceptable by that criterion. The photocurrent's 2nd
+  harmonic is `m·H(2V)·|sin 2πD|/π`. At 55 mm, 2V lies above the readout
+  cut-off (16.2 MHz against 13.1 MHz), so it is invisible there; at 145 mm
+  it passes.
+- *FM carrier at θ = ½.* A pit between longer and shorter neighbours sees
+  their exposure tails unequally, so its edges move. The exposure model
+  gives this intersymbol effect; it is not a free parameter.
 
 **Bound on the length bias.** A pit length bias `b` moves the duty cycle of
 a carrier of frequency `f` at track speed `v` by `b·f/v`. Isailović §2.3.1.6
@@ -103,7 +171,22 @@ accepts a playback duty cycle of 40–60 %, which bounds `|b| ≤ 0.1·v/f`. Tha
 is 0.13 µm for the 8.1 MHz blanking carrier at 55 mm (v = 10.36 m/s), the
 same order as the "approximately 0.1 µm" of edge distortion in §2.3.1.2.
 This is an acceptance limit on the whole recorded chain, not a value for the
-cutter alone.
+cutter alone. With the default spot it corresponds to θ between about 0.41
+and 0.59 (table above).
+
+**Implementation.** `DiscCutter` (`src/disc_cutter/`). Φ is tabulated as
+the edge response of the Gaussian over ±8σ, beyond which `1 − Φ < 7·10⁻¹⁶`
+and Φ is replaced by its step. The table has a spacing of about 2 nm and
+Hermite interpolation, so its error is `(h/σ)⁴·max|φ‴|/384`: 1.4·10⁻¹¹ of a
+long pit's exposure at 0.6 µm, and 1.8·10⁻⁸ at the smallest allowed spot,
+0.1 µm. That moves a crossing by less than 2·10⁻¹⁵ m. Each crossing is found by Newton's method from the
+isolated-edge crossing, with bisection when a step leaves the bracket, to
+10⁻¹⁵ m. A laser edge is resolved once every laser edge within 8σ of its
+bracket is known, which makes the cut independent of block size. The D5
+watermark is the start of the next bracket. A crossing pattern that would
+break the alternation of pit starts and ends stops the run with an error.
+With `perfect_step` the stage is unchanged from the ideal cutter, and its
+RF is byte-identical.
 
 ## Parameters
 
@@ -114,6 +197,10 @@ cutter alone.
 | `S8.track_pitch` | required; 1.4–2.0 µm |
 | `S8.linear_velocity` | required for CLV; 10.1–11.4 m/s |
 | `S8.frame_rate` | 30000/1001 Hz (fixed) |
+| `S8.edge_profile` | `perfect_step` (ideal) or `gaussian_spot` |
+| `S8.cutting_spot` | 0.6 µm FWHM (BBC §3.6) |
+| `S8.exposure_threshold` | ½ of a long pit's exposure (US 4,456,914) |
+| `S8.length_bias` | derived from the exposure model |
 
 **Why there are no defaults.** The standard gives ranges, not nominal values,
 for the format, radius, pitch and CLV velocity. Choosing a default would be an
@@ -127,7 +214,14 @@ inside §4.15.
 ## Assumptions and approximations
 
 - The cutter's spiral is perfect: constant pitch, no radial or tangential
-  error. Mastering errors are deterministic impairments for Phase 8.
+  error. The disc's eccentricity and time-base error are modelled at
+  playback (S10). They are referred to the spindle, so they include any
+  cutting error.
+- Cutting exposure: one threshold, centre line only, exposure constant
+  over the disc, Gaussian spot (above). Development nonlinearity (γ = 2–2.5,
+  RCA 1978) and the second threshold are not modelled: with one threshold
+  the cut is a contour of `E`, and a development curve only moves which
+  contour that is, which `θ` already sets.
 - The disc's turntable speed during cutting is exact (§4.7.1/§4.7.2 at the
   configured value).
 
@@ -147,12 +241,17 @@ inside §4.15.
 | `start_radius_mm` | float | Yes | 41.5–150 (clamping area outer radius §4.5.2 to disc radius §4.2) | the run must end at ≤ 145 mm (§4.12) |
 | `track_pitch_um` | float | Yes | 0.5–5.0 | 1.4–2.0 (§4.15) |
 | `linear_velocity_m_s` | float | CLV only | 5–20 | 10.1–11.4 (§4.7.2) |
+| `exposure_model` | string | No (`perfect_step`) | `perfect_step`, `gaussian_spot` | — |
+| `cutting_spot_fwhm_um` | float | No (0.6) | 0.1–2.0 | — |
+| `exposure_threshold` | float | No (0.5) | 0.05–0.95 | — |
 
-`linear_velocity_m_s` on a CAV project is a validation error.
+`linear_velocity_m_s` on a CAV project is a validation error. The exposure
+keys are used only with `gaussian_spot`.
 
 ## Ideal setting
 
-Perfect spiral and perfect edges at the configured format, radius and pitch.
+Perfect spiral and perfect edges (`perfect_step`) at the configured format,
+radius and pitch.
 
 ## Verification
 
@@ -166,8 +265,21 @@ Unit tests (`tests/unit/test_disc_cutter.cpp`, plan Task 4.3):
 - A constant 8.1 MHz carrier cut through S7 and S8 at 55 mm gives a CAV pit
   spatial frequency equal to the Figure 18 formula, 782.09 pits/mm, at every
   pit.
-- A length bias of 0.1 µm lengthens every pit and shortens every land by
-  0.1 µm.
+- Cutting exposure (plan Task 8.2 acceptance):
+  - At θ = ½ a constant 8.1 MHz carrier is cut where the laser switches,
+    within 10⁻¹³ m away from the record's ends.
+  - At θ = 0.3, 0.4 and 0.6, with spots of 0.4 and 0.6 µm, every pit and
+    land has the length the Fourier series predicts, within 10⁻¹² m. The
+    pattern's 2nd harmonic, measured from the edges, is `|sin 2πD|/π`
+    within 10⁻⁶.
+  - A 5 µm isolated pit is lengthened by `2σ·Φ⁻¹(1 − θ)` at θ = 0.2, 0.5
+    and 0.7.
+  - A 0.2 µm pit is not cut by a 0.6 µm spot, and both its edges vanish.
+  - The cut of an FM carrier is identical for blocks of 1, 7, 300 and all
+    edges.
+
+  The photocurrent's 2nd harmonic follows by the S11 verification:
+  `m·H(2V)` times the pattern's harmonic.
 
 **Independent check.** `scripts/verify_stages.py` (plan Task 6.2) checks the taps of real runs with tools written independently of the implementation ([scripts/README.md](../../../scripts/README.md)). Each `disc_cutter` (D5) edge is compared with
 the `recording_limiter` (D4) edge of the same index mapped through this
@@ -178,6 +290,14 @@ the largest arc-length difference is 2.2 × 10⁻¹⁶ m (a few ulp) and the
 largest radius difference 2.8 × 10⁻¹⁷ m, below 10⁻⁵ ps of track time
 against the 4 ps S7 budget.
 
+The cutting exposure is checked the same way. One frame at CAV 55 mm, with a
+0.6 µm spot and θ = 0.4, is recomputed from the D4 tap in NumPy (an erf
+sum over ±10 neighbours and bisection). All 567 057 edges are cut, none
+vanish, and the D5 edges agree with the recomputation within
+1.1 × 10⁻¹⁵ m. Each pit end moves out by 74.4 nm on average, a pit − land
+difference of 297.6 nm. That agrees with the table above (2 × 129 nm for a
+long pit, less for the shorter FM pits at sync).
+
 ## Diagnostic tap
 
 `disc_cutter`: D5 as binary records (`float64` arc length, `float64` radius,
@@ -185,13 +305,13 @@ against the 4 ps S7 budget.
 
 ## Open items
 
-- Values for the cutting-spot profile `h`, the thresholds E₁ and E₂, and
-  hence the pit length bias, width and edge slope (Phase 8). The model form
-  and a bound on the bias are now sourced (above), and so are the recorder's
-  NA, spot size and threshold rule (US 4,456,914). Approximate values
-  ([approximate figures](secondary-sources.md#approximate-figures-from-the-final-search)): recorder line argon 457.9 nm (Sony
-  US 4,152,726); AZ 1350J Dill constants at 436 nm (Kim 1984) and 404.7 nm
+- The spot profile and threshold are sourced only approximately: BBC's
+  0.6 µm is an "effective" size read as a FWHM; US 4,456,914 gives the
+  threshold rule but a "0.8 micron diameter" spot at NA 0.75, about 0.33 µm
+  FWHM if that is the Airy diameter. The sweep covers 0.3–0.8 µm. Resist
+  constants at the recorder's 457.9 nm line are still missing (Jacobs 1978;
+  [source acquisition](source-acquisition.md)). Approximate values
+  ([approximate figures](secondary-sources.md#approximate-figures-from-the-final-search)): AZ 1350J Dill constants at 436 nm (Kim 1984) and 404.7 nm
   (Dill & Shaw 1977); development nonlinearity γ = 2–2.5 (RCA 1978).
-  Wall steepness increases with development time (US 4,930,116). Still
-  missing: constants at 457.9 nm (Jacobs 1978;
-  [source acquisition](source-acquisition.md)).
+- The second development threshold (wall slope from the cut) is not
+  modelled. The pressed pit's wall slope is an S9 key instead.

@@ -11,8 +11,10 @@
 
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <string>
 
+#include "ld_creator/optical_readout/readout_optics.h"
 #include "ld_creator/project/number_format.h"
 
 namespace ld_creator {
@@ -137,13 +139,60 @@ std::string EmitResolvedProject(const ProjectConfig& config,
     yaml.Key("linear_velocity_m_s",
              FormatDouble(*config.disc_cutter.linear_velocity_m_s));
   }
+  yaml.Key("exposure_model", ToString(config.disc_cutter.exposure_model));
+  yaml.Key("cutting_spot_fwhm_um",
+           FormatDouble(config.disc_cutter.cutting_spot_fwhm_um));
+  yaml.Key("exposure_threshold",
+           FormatDouble(config.disc_cutter.exposure_threshold));
+  yaml.Line("");
+
+  const DiscReplicatorConfig& replicator = config.disc_replicator;
+  if (replicator.HasGeometry()) {
+    yaml.Block("disc_replicator");
+    yaml.Key("pit_width_um",
+             FormatDouble(replicator.pit_width_um.value_or(0.0)));
+    yaml.Key("pit_depth_nm", FormatDouble(MasterPitDepthNm(replicator)));
+    yaml.Key("depth_transfer", FormatDouble(replicator.depth_transfer));
+    yaml.Key("wall_angle_deg", FormatDouble(replicator.wall_angle_deg));
+  } else {
+    yaml.Line("# disc_replicator: exact copy, pits read as stripes (no pit");
+    yaml.Line("# geometry).");
+    yaml.Line("disc_replicator: {}");
+  }
+  yaml.Line("");
+
+  const PlaybackMechanicsConfig& mechanics = config.playback_mechanics;
+  yaml.Block("playback_mechanics");
+  yaml.Key("eccentricity_um", FormatDouble(mechanics.eccentricity_um));
+  yaml.Key("eccentricity_phase_deg",
+           FormatDouble(mechanics.eccentricity_phase_deg));
+  yaml.Key("time_base_error_us_pp",
+           FormatDouble(mechanics.time_base_error_us_pp));
+  yaml.Key("time_base_error_hz", FormatDouble(mechanics.time_base_error_hz));
+  yaml.Key("time_base_error_phase_deg",
+           FormatDouble(mechanics.time_base_error_phase_deg));
+  yaml.Key("focus_error_um", FormatDouble(mechanics.focus_error_um));
+  yaml.Key("radial_tilt_mrad", FormatDouble(mechanics.radial_tilt_mrad));
+  yaml.Key("tangential_tilt_mrad",
+           FormatDouble(mechanics.tangential_tilt_mrad));
   yaml.Line("");
 
   yaml.Block("optical_readout");
   yaml.Key("numerical_aperture",
            FormatDouble(config.optical_readout.numerical_aperture));
   yaml.Key("rim_intensity", FormatDouble(config.optical_readout.rim_intensity));
-  yaml.Key("hfmi", FormatDouble(config.optical_readout.hfmi.value_or(0.0)));
+  if (replicator.HasGeometry()) {
+    // Not a key here: with pit geometry the HFMI follows from it.
+    if (const std::optional<PitCrossSection> pit =
+            PitCrossSectionFromConfig(replicator)) {
+      yaml.Line("  # hfmi (predicted from disc_replicator): " +
+                FormatDouble(
+                    PredictedHfmi(config.optical_readout.numerical_aperture,
+                                  config.optical_readout.rim_intensity, *pit)));
+    }
+  } else {
+    yaml.Key("hfmi", FormatDouble(config.optical_readout.hfmi.value_or(0.0)));
+  }
   yaml.Line("");
 
   yaml.Block("player_front_end");

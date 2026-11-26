@@ -101,10 +101,12 @@ TEST(RoundTripTest, CarrierDiagnosticRoundTripRecoversLevelsAndCodes) {
   EXPECT_NE(results.find("Verdict: **confirmed**", reference),
             std::string::npos)
       << results.substr(reference);
-  // Plan Task 7.1 acceptance: every round-trip project validates against the
-  // generated video.
+  // Plan Task 7.1 acceptance: every round-trip project, and every committed
+  // A/B project of plan Phase 8, validates against the generated video.
   for (const char* name :
-       {"carrier", "cav_inner", "cav_outer", "clv", "cav_inner_equalised"}) {
+       {"carrier", "cav_inner", "cav_outer", "clv", "cav_inner_equalised",
+        "cav_inner_eccentric", "cav_inner_exposure", "cav_inner_pit_geometry",
+        "cav_inner_focus", "cav_inner_tilt", "cav_inner_impaired"}) {
     const fs::path project = fs::path(test::kSourceDir) / "tests" /
                              "functional" / "projects" /
                              ("ntsc_round_trip_" + std::string(name) + ".yaml");

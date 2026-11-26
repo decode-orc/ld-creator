@@ -625,6 +625,11 @@ Parameters come only from sourced or calibrated register rows.
   timing modulation is derived in the note.
 - **Acceptance:** the carrier modulation at the rotation rate measured from
   the tap matches the derivation.
+*Revised:* the player has no tangential correction (decided with the user),
+so the RF carries the whole time-base error. §4.19.1 binds before §4.18.1:
+at 55 mm CAV the 10 µs limit is reached at 51.8 µm. A new
+`playback_mechanics` tap (D7 with playback times) carries the measurement.
+A sinusoidal time-base error stands for "speed variation".
 
 ### Task 8.2 — Cutting exposure and pit length bias (S8)
 - Model the cutting-spot profile and resist threshold from the Task 1.4
@@ -632,17 +637,32 @@ Parameters come only from sourced or calibrated register rows.
   free parameter.
 - **Acceptance:** tap edge shifts match the model, and the 2nd-harmonic
   level matches its prediction.
+*Revised:* the spot is BBC's 0.6 µm read as the FWHM and the threshold is
+the half-peak rule of US 4,456,914 (decided with the user), on the track
+centre with one threshold. The unused length-bias hook was removed: the
+bias now follows from the threshold.
 
 ### Task 8.3 — Replication geometry (S9)
 - Pit depth, width and wall slope, and how faithfully replication copies
   them, from the Task 1.4 sources.
 - **Acceptance:** S11's predicted HFMI with this geometry is inside the
   Figure 18 limits.
+*Revised:* the width has no default, because the sources conflict (decided
+with the user). The geometry is applied in S11 through the pit's
+cross-section, and the depth sets the pit contrast in place of the HFMI
+key. The acceptance holds for widths of about 0.69 µm and more. In the
+linear model, narrower pits, including the 0.4 and 0.6 µm production
+widths, predict an HFMI below Figure 18. That is a limitation of the linear
+model, for Task 10.1.
 
 ### Task 8.4 — Focus and tilt (S10 → S11)
 - The spot changes with vertical deviation (§4.16) and the §11.3
   depth-of-focus and tilt limits.
 - **Acceptance:** the change in MTF matches the note's derivation.
+*Revised:* focus error and tilt are static (the servo follows the §4.16
+vertical deviation), and they cannot be combined with the S12 diagnostic
+equaliser. A tangential tilt makes the transfer complex, so the readout
+kernel became asymmetric.
 
 ### Task 8.5 — Results
 - Run A/B round trips for each effect, and for all of them together. Sweep

@@ -1,0 +1,25 @@
+# ld-creator A/B project for the NTSC round trip (plan Phase 8;
+# docs-tech/user/ntsc-round-trip-metrics.md, "Disc impairments"): the
+# ntsc_round_trip_cav_inner.yaml baseline with a tilt of 10 mrad, the IEC
+# 60857 §11.3.1 limit, split equally between radial and tangential (S10
+# note). Only the stage blocks differ from the baseline.
+
+project:
+  name: NtscRoundTripCavInnerTilt
+  version: "1.0"
+  description: CAV 55 mm with 10 mrad tilt, half radial and half tangential
+
+input:
+  video_path: "{output}/round_trip.cvbs"
+
+disc_cutter:
+  format: cav
+  start_radius_mm: 55.0
+  track_pitch_um: 1.6667
+
+playback_mechanics:
+  radial_tilt_mrad: 7.07
+  tangential_tilt_mrad: 7.07
+
+output:
+  rf_path: "{output}/cav_inner_tilt.s16"

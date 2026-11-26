@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Simon Inns
 """Stage-by-stage checks and RF occupancy survey, without ld-decode.
 
-Plan Tasks 6.2 and 6.3. Runs the pinned videosynth and ld-creator on the
+Plan Tasks 6.2 and 6.3, and the disc impairments of plan Phase 8. Runs the pinned videosynth and ld-creator on the
 projects in scripts/projects/, with diagnostic taps, into
 <build>/verification/, then checks each tap against its stage note using
 rf_analysis.py. Writes results.md and results.json there, and exits with
@@ -10,7 +10,8 @@ status 1 if any check fails.
 
     nix develop "git+file://$PWD" --command python3 -E scripts/verify_stages.py
 
-Options: --build-dir (default build), --skip-patterns (Task 6.2 only).
+Options: --build-dir (default build), --skip-patterns (no Task 6.3 survey),
+--skip-impairments (no Phase 8 checks).
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from pathlib import Path
 import numpy as np
 
 import rf_analysis as ra
+from scipy import special
 
 REPO = Path(__file__).resolve().parents[1]
 PROJECTS = REPO / "scripts" / "projects"
@@ -154,13 +156,15 @@ class Runner:
         run(["videosynth", "--project", project, "--output-root", self.out],
             self.log)
 
-    def disc(self, name, cvbs, frame, geometry, profile, stages) -> Run:
+    def disc(self, name, cvbs, frame, geometry, profile, stages, blocks=None,
+             cutter_keys=None) -> Run:
         directory = self.out / name
         (directory / "taps").mkdir(parents=True, exist_ok=True)
         taps = {s: directory / "taps" / s for s in stages}
         cutter = {"format": geometry.format,
                   "start_radius_mm": geometry.start_radius_m * 1e3,
-                  "track_pitch_um": geometry.track_pitch_m * 1e6}
+                  "track_pitch_um": geometry.track_pitch_m * 1e6,
+                  **(cutter_keys or {})}
         if geometry.format == "clv":
             cutter["linear_velocity_m_s"] = geometry.linear_velocity_m_s
         project = {
@@ -172,6 +176,7 @@ class Runner:
             "output": {"rf_path": str(directory / "rf.s16")},
             "diagnostics": {"taps": [{"stage": s, "path": str(p)}
                                      for s, p in taps.items()]},
+            **(blocks or {}),
         }
         # JSON is a subset of YAML, so the project is written as JSON.
         path = directory / "project.yaml"
@@ -337,11 +342,16 @@ def check_s8(r: Run):
             "max_time_equivalent_ps": float(dt.max()) * 1e12, "pass": passed}, passed
 
 
-def check_s11_depth(r: Run):
+def check_s11_depth(r: Run, transfer=None, contrast=None, dc_gain=1.0):
+    """Harmonics of D8 against (2/π)·m·|H(V)|; `transfer` replaces H.
+
+    With pit geometry, `contrast` is m and the mean is 1 − m·G₀/2.
+    """
+    transfer = transfer or ra.readout_transfer_spatial
     d3 = r.tap("fm_phase_modulator")
     d8 = r.tap("optical_readout")
     h802 = ra.readout_transfer_spatial(HFMI_REFERENCE_PER_M)
-    m = r.hfmi() / (4 / math.pi * h802)
+    m = contrast if contrast is not None else r.hfmi() / (4 / math.pi * h802)
     tolerance = 2 / math.pi * m * S11_TRANSFER_BOUND
     rows, ok = [], True
     for name, _, windows in level_windows():
@@ -353,13 +363,13 @@ def check_s11_depth(r: Run):
             tm = 0.5 * (t0 + t1)
             v = float(r.geometry.speed(tm))
             spatial = f / v
-            predicted1 = 2 / math.pi * m * ra.readout_transfer_spatial(spatial)
-            predicted3 = 2 / (3 * math.pi) * m * ra.readout_transfer_spatial(3 * spatial)
+            predicted1 = 2 / math.pi * m * transfer(spatial)
+            predicted3 = 2 / (3 * math.pi) * m * transfer(3 * spatial)
             ts, x = d8.window(t0, t1)
             amps, mean = ra.fit_harmonics(ts, x, f)
             worst["h1"] = max(worst["h1"], amps[1] - predicted1, key=abs)
             worst["h3"] = max(worst["h3"], amps[3] - predicted3, key=abs)
-            worst["mean"] = max(worst["mean"], mean - (1 - m / 2), key=abs)
+            worst["mean"] = max(worst["mean"], mean - (1 - m * dc_gain / 2), key=abs)
             if sample is None:
                 sample = (float(r.geometry.radius(tm)) * 1e3, v, f, spatial,
                           predicted1, amps[1], predicted3, amps[3])
@@ -377,6 +387,122 @@ def check_s11_depth(r: Run):
                      "worst_mean_error": worst["mean"],
                      "tolerance": tolerance, "pass": passed})
     return rows, ok
+
+
+# --- Disc impairments (plan Phase 8) -----------------------------------------
+
+# Phase 8 verification settings: each at (or just inside) its IEC limit.
+ECCENTRICITY_UM = 51.7  # IEC 60857 §4.19.1 binds first at 55 mm (S10 note)
+CUTTING_SPOT_UM = 0.6  # BBC RD 1986/01 §3.6, as FWHM
+EXPOSURE_THRESHOLD = 0.4  # off the US 4,456,914 half-peak rule, so edges move
+FOCUS_UM = 1.3  # IEC 60857 §11.3.2 at 110 mm diameter
+TANGENTIAL_TILT_MRAD = 10.0  # IEC 60857 §11.3.1
+PIT_WIDTH_UM = 0.8  # PTR 33
+WALL_ANGLE_DEG = 45.0  # US 4,230,915
+
+
+def check_s10_eccentricity(r: Run, eccentricity_m: float):
+    """Playback timing of D7 against D4 (S10 note, plan Task 8.1).
+
+    The carrier is read at f·(dt/dτ); for successive pit starts the ratio
+    Δt/Δτ − 1 is fitted with a sinusoid at the rotation rate, whose
+    amplitude the note derives as e/r. The playback time error τ − t swings
+    by 2r·asin(e/r)/v peak to peak.
+    """
+    d4 = r.tap("recording_limiter").records
+    d7 = r.tap("playback_mechanics").records
+    same = d4.size == d7.size and bool(np.all(d4["polarity"] == d7["polarity"]))
+    t = d4["time_s"]
+    tau = d7["playback_time_s"]
+    starts = d4["polarity"] == 1
+    ts, taus = t[starts], tau[starts]
+    ratio = np.diff(ts) / np.diff(taus) - 1
+    mid = 0.5 * (taus[1:] + taus[:-1])
+    w = 2 * math.pi / ra.NTSC_FRAME_PERIOD_S
+    design = np.column_stack([np.ones_like(mid), np.cos(w * mid), np.sin(w * mid)])
+    coefficients, *_ = np.linalg.lstsq(design, ratio, rcond=None)
+    amplitude = float(math.hypot(coefficients[1], coefficients[2]))
+    radius = float(r.geometry.radius(0.0))
+    predicted = eccentricity_m / radius
+    error = tau - t
+    swing = float(error.max() - error.min())
+    predicted_swing = 2 * radius * math.asin(eccentricity_m / radius) / float(r.geometry.speed(0.0))
+    passed = (same and abs(amplitude / predicted - 1) <= 0.01
+              and abs(swing / predicted_swing - 1) <= 0.01)
+    return {"edges": int(d7.size), "same_edges": same,
+            "modulation": amplitude, "predicted_modulation": predicted,
+            "carrier_shift_hz": amplitude * BLANKING_HZ,
+            "level_shift_ire": amplitude * BLANKING_HZ / HZ_PER_IRE,
+            "swing_us": swing * 1e6, "predicted_swing_us": predicted_swing * 1e6,
+            "pass": passed}, passed
+
+
+def exposure_crossings(x, sign, base, sigma, threshold, reach=10):
+    """Pit edges of the Gaussian exposure model (S8 note), in numpy.
+
+    For laser edge k, E(u) = p(u) + Σ_j σ_j·(Φ((u − x_j)/s) − H(u − x_j))
+    over the `reach` neighbours on each side, where p is the laser pattern;
+    the crossing of E with the threshold between the midpoints to the
+    neighbours is found by bisection. Returns the crossing (NaN if none).
+    """
+    n = x.size
+    state_after = base + np.cumsum(sign)
+    state_before = state_after - sign
+    index = np.arange(n)[:, None] + np.arange(-reach, reach + 1)[None, :]
+    valid = (index >= 0) & (index < n)
+    index = np.clip(index, 0, n - 1)
+    xj, sj = x[index], np.where(valid, sign[index], 0.0)
+    low = np.concatenate([[x[0] - 8 * sigma], 0.5 * (x[1:] + x[:-1])])
+    high = np.concatenate([0.5 * (x[1:] + x[:-1]), [x[-1] + 8 * sigma]])
+
+    def exposure(u):
+        z = (u[:, None] - xj) / sigma
+        blur = 0.5 * (1 + special.erf(z / math.sqrt(2))) - (z >= 0)
+        pattern = np.where(u < x, state_before, state_after)
+        return pattern + np.sum(sj * blur, axis=1)
+
+    rising = sign > 0
+    g_low = np.where(rising, 1, -1) * (exposure(low) - threshold)
+    g_high = np.where(rising, 1, -1) * (exposure(high) - threshold)
+    crosses = (g_low < 0) & (g_high >= 0)
+    lo, hi = low.copy(), high.copy()
+    for _ in range(64):
+        mid = 0.5 * (lo + hi)
+        g = np.where(rising, 1, -1) * (exposure(mid) - threshold)
+        lo = np.where(g < 0, mid, lo)
+        hi = np.where(g < 0, hi, mid)
+    return np.where(crosses, 0.5 * (lo + hi), np.nan)
+
+
+def check_s8_exposure(r: Run, fwhm_m: float, threshold: float):
+    """D5 against the exposure model recomputed from D4 (plan Task 8.2)."""
+    d4 = r.tap("recording_limiter").records
+    d5 = r.tap("disc_cutter").records
+    x = r.geometry.arc_length(d4["time_s"])
+    sign = d4["polarity"].astype(float)
+    base = 1.0 if sign[0] < 0 else 0.0
+    sigma = fwhm_m / (2 * math.sqrt(2 * math.log(2)))
+    predicted = exposure_crossings(x, sign, base, sigma, threshold)
+    kept = ~np.isnan(predicted)
+    count_ok = int(kept.sum()) == d5.size
+    if count_ok:
+        error = d5["arc_length_m"] - predicted[kept]
+        polarity_ok = bool(np.all(d5["polarity"] == d4["polarity"][kept]))
+    else:
+        error = np.array([np.inf])
+        polarity_ok = False
+    shift = predicted[kept] - x[kept]
+    # Interior edges only (the record's first and last have one neighbour).
+    worst = float(np.abs(error[10:-10]).max())
+    passed = count_ok and polarity_ok and worst <= 1e-12
+    pits = d5["polarity"] == 1
+    lengths = np.diff(d5["arc_length_m"])
+    return {"edges": int(d5.size), "dropped": int((~kept).sum()),
+            "max_error_m": worst,
+            "mean_pit_shift_nm": float(np.mean(np.where(sign[kept] > 0, -shift, shift))) * 1e9,
+            "mean_pit_minus_land_nm": float(np.mean(lengths[pits[:-1]]) -
+                                            np.mean(lengths[~pits[:-1]])) * 1e9,
+            "pass": passed}, passed
 
 
 def narrowband_gain_db(carrier_hz, video_hz, speed):
@@ -532,6 +658,29 @@ def report(results) -> str:
                 f"| {r['player_above_nyquist_outer_db']:.1f} dB | {r['residual_ddd_inner_db']:.1f} dB "
                 f"| {r['residual_ddd_outer_db']:.1f} dB | {r['residual_ideal_outer_db']:.1f} dB "
                 f"| {r['ddd_rejection_outer_db']:.1f} dB | {r['ideal_rejection_outer_db']:.1f} dB |")
+    imp = results.get("impairments")
+    if imp:
+        s10, s8 = imp["s10"], imp["s8"]
+        lines += ["", "## Disc impairments (plan Phase 8)", "",
+                  f"S10, eccentricity {ECCENTRICITY_UM} µm at {INNER_MM} mm (CAV): carrier modulation "
+                  f"at the rotation rate {s10['modulation']:.4e} (derived e/r "
+                  f"{s10['predicted_modulation']:.4e}), {s10['carrier_shift_hz'] / 1e3:.2f} kHz at "
+                  f"blanking ({s10['level_shift_ire']:.2f} IRE); timing swing "
+                  f"{s10['swing_us']:.3f} µs p-p (derived {s10['predicted_swing_us']:.3f}). "
+                  f"Pass: {'yes' if s10['pass'] else 'NO'}.", "",
+                  f"S8, Gaussian spot {CUTTING_SPOT_UM} µm FWHM, threshold {EXPOSURE_THRESHOLD}: "
+                  f"{s8['edges']} edges, {s8['dropped']} dropped; largest difference from the "
+                  f"independent exposure crossings {s8['max_error_m']:.2e} m; each pit end moved "
+                  f"out by {s8['mean_pit_shift_nm']:.1f} nm on average, mean pit − land "
+                  f"{s8['mean_pit_minus_land_nm']:.1f} nm. Pass: {'yes' if s8['pass'] else 'NO'}.", "",
+                  "S11 with focus error, tilt and pit geometry, against the transfer recomputed in "
+                  "`rf_analysis.readout_transfer_aberrated` and `readout_transfer_pit`:", "",
+                  "| Run | Level | Fundamental: predicted | measured | worst error | Pass |",
+                  "|---|---|---|---|---|---|"]
+        for r in imp["s11"]:
+            lines.append(f"| {r['run']} | {r['level']} | {r['predicted_fundamental']:.5f} "
+                         f"| {r['measured_fundamental']:.5f} | {r['worst_fundamental_error']:+.1e} "
+                         f"| {'yes' if r['pass'] else 'NO'} |")
     lines += ["", "## Summary", ""]
     for name, passed in results["checks"]:
         lines.append(f"- {name}: {'pass' if passed else 'FAIL'}")
@@ -542,6 +691,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--build-dir", type=Path, default=REPO / "build")
     parser.add_argument("--skip-patterns", action="store_true")
+    parser.add_argument("--skip-impairments", action="store_true")
     args = parser.parse_args()
 
     runner = Runner(args.build_dir.resolve())
@@ -590,6 +740,51 @@ def main() -> int:
             results["s11_gain"] += check_s11_video_gain(r)
     results["checks"].append(("S7 edges within 4 ps of φ = (k + ½)π; S8 track position", all_ok))
     results["checks"].append(("S11 modulation depth against radius", depth_ok))
+
+    if not args.skip_impairments:
+        print("ld-creator: disc impairments (plan Phase 8)", flush=True)
+        results["impairments"] = {}
+        ecc = runner.disc("cav_055_eccentric", vits, 0, cav(INNER_MM), "domesday_duplicator",
+                          ["recording_limiter", "playback_mechanics"],
+                          blocks={"playback_mechanics": {"eccentricity_um": ECCENTRICITY_UM}})
+        results["impairments"]["s10"], ok = check_s10_eccentricity(ecc, ECCENTRICITY_UM * 1e-6)
+        results["checks"].append(("S10 eccentricity: carrier modulation e/r and timing swing", ok))
+        expo = runner.disc("cav_055_exposure", vits, 0, cav(INNER_MM), "domesday_duplicator",
+                           ["recording_limiter", "disc_cutter"],
+                           cutter_keys={"exposure_model": "gaussian_spot",
+                                        "cutting_spot_fwhm_um": CUTTING_SPOT_UM,
+                                        "exposure_threshold": EXPOSURE_THRESHOLD})
+        results["impairments"]["s8"], ok = check_s8_exposure(
+            expo, CUTTING_SPOT_UM * 1e-6, EXPOSURE_THRESHOLD)
+        results["checks"].append(("S8 cutting exposure: edges against the model", ok))
+        results["impairments"]["s11"] = []
+        focus_ok = True
+        for name, mechanics in (("focus", {"focus_error_um": FOCUS_UM}),
+                                ("tangential_tilt",
+                                 {"tangential_tilt_mrad": TANGENTIAL_TILT_MRAD})):
+            run_ = runner.disc(f"cav_055_{name}", vits, 0, cav(INNER_MM), "domesday_duplicator",
+                               ["fm_phase_modulator", "optical_readout"],
+                               blocks={"playback_mechanics": mechanics})
+            aberration = ra.pupil_aberration(mechanics.get("focus_error_um", 0.0) * 1e-6, 0.0,
+                                             mechanics.get("tangential_tilt_mrad", 0.0) * 1e-3)
+            rows, ok = check_s11_depth(
+                run_, lambda v, a=aberration: abs(ra.readout_transfer_aberrated(v, a)))
+            results["impairments"]["s11"] += rows
+            focus_ok &= ok
+        results["checks"].append(("S11 focus and tilt: modulation depth against the aberrated MTF",
+                                  focus_ok))
+        geometry = runner.disc("cav_055_pit_geometry", vits, 0, cav(INNER_MM), "domesday_duplicator",
+                               ["fm_phase_modulator", "optical_readout"],
+                               blocks={"disc_replicator": {"pit_width_um": PIT_WIDTH_UM,
+                                                           "wall_angle_deg": WALL_ANGLE_DEG}})
+        depth = ra.READOUT_WAVELENGTH_M / (4 * ra.SUBSTRATE_INDEX)
+        run_m = depth * math.tan(math.radians(WALL_ANGLE_DEG))
+        pit_h = lambda v: abs(ra.readout_transfer_pit(v, PIT_WIDTH_UM * 1e-6, run_m))
+        rows, ok = check_s11_depth(geometry, pit_h, contrast=1.0,
+                                   dc_gain=ra.readout_transfer_pit(0.0, PIT_WIDTH_UM * 1e-6, run_m))
+        results["impairments"]["s11"] += rows
+        results["checks"].append(("S11 pit geometry: modulation depth against the pit transfer",
+                                  ok))
 
     if not args.skip_patterns:
         print("videosynth: test patterns", flush=True)

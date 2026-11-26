@@ -31,7 +31,18 @@ relates to the model, and the keys reserved for later phases.
   1.4–2.0 µm the figure gives no band, so `hfmi` is out of tolerance there.
 - The disc-cutter tolerance on `start_radius_mm` (§4.12, the run ends at
   ≤ 145 mm) depends on the input's frame count, so it is checked when the
-  input is opened, with the S8 radius equations.
+  input is opened, with the S8 radius equations. So are the S10 tolerances
+  that depend on radius (§4.18.1 with §4.19.1 for the eccentricity and
+  time-base error, §11.3.2 for the focus error), at the run's first and
+  last radius ([S10](s10-playback-mechanics.md)).
+- `disc_replicator.pit_width_um` turns the pit geometry on, and has no
+  default (the sources disagree; [S9](s09-disc-replicator.md)). With it,
+  `optical_readout.hfmi` is not a key: the HFMI is predicted from the
+  geometry, and its Figure 18 tolerance is reported under
+  `disc_replicator.pit_width_um`.
+- A tolerance that combines keys is reported under each key that
+  contributes: the §11.3.1 tilt under both tilt keys (when non-zero), and the
+  §4.19.1 total under `playback_mechanics.time_base_error_us_pp`.
 - Implementation constants that are part of the model, such as the modelling
   rate `Fm`, are fixed in the code, listed as `fixed` in the register, and
   covered by `resolved.ld_creator_version`.
@@ -45,7 +56,13 @@ relates to the model, and the keys reserved for later phases.
 - **Effective frame count.** `input.frame_count` is written as the number of
   frames read, so the resolved project does not depend on the file's length.
 - **Exact numbers.** Doubles are written in shortest round-trip form, so
-  every value, including the computed `hfmi`, reads back bit for bit.
+  every value, including the computed `hfmi`, reads back bit for bit. The
+  default pit depth is formed in nm (λ/(4n) × 10⁹) and written as
+  `pit_depth_nm`, so the resolved project reproduces it exactly.
+- **No pit geometry.** `disc_replicator: {}` is written, with a comment,
+  when the pits are read as stripes; with geometry, the predicted HFMI is
+  written as a comment in `optical_readout`, since `hfmi` is not a key
+  then.
 - **Measured capture level.** A disc run writes the capture level its first
   pass measured, `resolved.capture_peak_to_peak` and
   `resolved.capture_scale` ([S13](s13-rf-capture.md), "Level"). They are a
@@ -57,15 +74,15 @@ relates to the model, and the keys reserved for later phases.
 | Block or key | Phase | Purpose |
 |--------------|-------|---------|
 | `recording_signal_combiner.*` | audio, EFM | PWM sources and levels |
-| `disc_cutter` exposure keys | 8 | cutting-spot profile, resist threshold |
-| `disc_replicator.*` | 8 | pit geometry and replication fidelity; disc defects |
-| `playback_mechanics.*` | 8 | eccentricity, time-base error, focus, tilt |
+| `disc_replicator` defect keys | later | dropouts (S9 note, open items) |
 | `<stage>.seed` | 9 | a separate seed for each stage with a random process |
 | `optical_readout.model` | 10 | `linear` or `phase_pit` |
 | `player_front_end.profile` values | 9 | real player responses |
 
-The three reserved blocks are accepted when empty; any key in them is an
-error until the phase that adds it.
+The reserved `recording_signal_combiner` block is accepted when empty; any
+key in it is an error until the phase that adds it. The Phase 8 keys of
+`disc_cutter`, `disc_replicator` and `playback_mechanics` are implemented
+and defined in the published reference.
 
 ## Examples
 

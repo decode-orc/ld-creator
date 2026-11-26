@@ -230,6 +230,15 @@ result with `scripts/cvbs_compare.py` against
 verdicts are in that document; the discrepancies, their evidence and their
 classification are in `docs-tech/user/ld-decode-findings.md`.
 
+Disc impairments are tested by A/B round trips (`--variants`, `--sweep`). An
+impaired project differs from its baseline only in the impairment's keys.
+The committed ones are `ntsc_round_trip_cav_inner_<effect>.yaml`; sweep
+points are generated into the build tree. Each is judged by how much every
+paired frame's measurement changed from the baseline's, against the
+measurement's threshold, so the baseline's own unattributed differences
+cancel. The functional test validates the committed A/B projects but does
+not run them (about two minutes each).
+
 `tests/functional/test_round_trip.cpp` runs the loop on the carrier
 diagnostic (about 35 s). It skips when videosynth, ld-decode or the analysis
 Python (NumPy, SciPy) is missing. It asserts the comparator's own check,

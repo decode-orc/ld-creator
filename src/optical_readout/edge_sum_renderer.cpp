@@ -31,11 +31,13 @@ constexpr double kPatternMean = 0.5;
 
 EdgeSumRenderer::EdgeSumRenderer(const EdgeResponseTable* response,
                                  const ISpotTrajectory* trajectory,
-                                 double contrast, ReadoutExtent extent)
+                                 double contrast, ReadoutExtent extent,
+                                 double dc_gain)
     : response_(response),
       trajectory_(trajectory),
       contrast_(contrast),
-      extent_(extent) {
+      extent_(extent),
+      mean_term_(kPatternMean * dc_gain) {
   assert(response_ != nullptr);
   assert(trajectory_ != nullptr);
 }
@@ -46,8 +48,8 @@ void EdgeSumRenderer::Accept(const ScanBlock& scan) {
       // The pattern before the first edge is the state that edge leaves.
       const double first_state =
           edge.polarity == EdgePolarity::kPitEnd ? 1.0 : 0.0;
-      // The record starts at arc length 0 (or at the first edge, if a pit
-      // length bias moves that edge before it).
+      // The record starts at arc length 0 (or at the first edge, if the
+      // cutting exposure moves that edge before it).
       window_.push_back({.arc_length_m = std::min(0.0, edge.arc_length_m),
                          .delta = first_state - kPatternMean});
       pattern_ = first_state;
@@ -116,7 +118,7 @@ double EdgeSumRenderer::SampleAt(double spot_m) {
     }
     sum += step.delta * response(offset);
   }
-  return 1.0 - (contrast_ * (kPatternMean + sum));
+  return 1.0 - (contrast_ * (mean_term_ + sum));
 }
 
 }  // namespace ld_creator

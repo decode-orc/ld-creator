@@ -73,11 +73,16 @@ enum class EdgeRecordLayout {
   kRecordedEdge,
   // D5: arc_length_m, radius_m, polarity (17 bytes).
   kPitEdge,
+  // D7: playback_time_s, arc_length_m, polarity (17 bytes): each edge with
+  // the playback time at which the spot reaches it.
+  kScanEdge,
 };
 
+class ISpotTrajectory;
+
 // Writes packed little-endian edge records to "<base>.edges" and on Finish()
-// a YAML descriptor. Only edges whose first field (time for D4, arc length
-// for D5) lies in [range_begin, range_end) are written.
+// a YAML descriptor. Only edges whose first field (time for D4 and D7, arc
+// length for D5) lies in [range_begin, range_end) are written.
 //
 // Thread safety and ownership as SampledTapWriter.
 class EdgeTapWriter {
@@ -88,6 +93,8 @@ class EdgeTapWriter {
 
   void Write(std::span<const RecordedEdge> edges);
   void Write(std::span<const PitEdge> edges);
+  // kScanEdge: the playback time of each edge from `trajectory`.
+  void Write(std::span<const PitEdge> edges, const ISpotTrajectory& trajectory);
   void Finish();
 
  private:

@@ -11,6 +11,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <span>
 #include <string>
@@ -21,6 +22,7 @@
 #include "ld_creator/diagnostics/tap_writer.h"
 #include "ld_creator/pipeline/block_chain.h"
 #include "ld_creator/pipeline/run_setup.h"
+#include "ld_creator/playback_mechanics/spot_trajectory.h"
 #include "ld_creator/project/sha256.h"
 
 namespace ld_creator {
@@ -137,6 +139,31 @@ class EdgeTapNode final : public IBlockConsumer<Block> {
   IBlockConsumer<Block>* downstream_;
 };
 
+// Writes the passing D7 edges with their playback times (kScanEdge), then
+// forwards them unchanged. Borrows `trajectory`.
+class ScanTapNode final : public IBlockConsumer<ScanBlock> {
+ public:
+  ScanTapNode(std::unique_ptr<EdgeTapWriter> writer,
+              const ISpotTrajectory* trajectory,
+              IBlockConsumer<ScanBlock>* downstream)
+      : writer_(std::move(writer)),
+        trajectory_(trajectory),
+        downstream_(downstream) {}
+  void Consume(ScanBlock&& block) override {
+    writer_->Write(std::span(block.edges), *trajectory_);
+    downstream_->Consume(std::move(block));
+  }
+  void Close() override {
+    writer_->Finish();
+    downstream_->Close();
+  }
+
+ private:
+  std::unique_ptr<EdgeTapWriter> writer_;
+  const ISpotTrajectory* trajectory_;
+  IBlockConsumer<ScanBlock>* downstream_;
+};
+
 // A sampled stream's tap description. The stream has
 // samples_per_frame_numerator / samples_per_frame_denominator samples per
 // frame; frame f starts at the first sample at or after f frame periods.
@@ -243,6 +270,35 @@ class ChainBuilder {
                       .frame_count = config.frame_count},
           layout, span.first, span.second);
       consumer = nodes_.Add<EdgeTapNode<Block>>(std::move(writer), consumer);
+    }
+    return Handoff(consumer, boundary);
+  }
+
+  // Puts the declared playback_mechanics taps (D7 with playback times,
+  // frames by playback time) in front of `downstream`, then a thread
+  // handoff if boundary `boundary` has one.
+  IBlockConsumer<ScanBlock>* UpstreamScanEdges(
+      IBlockConsumer<ScanBlock>* downstream, const ISpotTrajectory* trajectory,
+      const std::function<std::pair<double, double>(std::int64_t,
+                                                    std::int64_t)>& range,
+      std::size_t boundary) {
+    IBlockConsumer<ScanBlock>* consumer = downstream;
+    for (const TapConfig& config : run_.config.taps) {
+      if (config.stage != "playback_mechanics") {
+        continue;
+      }
+      const std::pair<double, double> span =
+          range(config.first_frame, config.first_frame + config.frame_count);
+      auto writer = std::make_unique<EdgeTapWriter>(
+          sinks_, config.path,
+          TapIdentity{.stage = "playback_mechanics",
+                      .representation = "D7",
+                      .unit = "s",
+                      .first_frame = config.first_frame,
+                      .frame_count = config.frame_count},
+          EdgeRecordLayout::kScanEdge, span.first, span.second);
+      consumer =
+          nodes_.Add<ScanTapNode>(std::move(writer), trajectory, consumer);
     }
     return Handoff(consumer, boundary);
   }

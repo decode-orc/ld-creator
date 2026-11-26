@@ -26,6 +26,7 @@ the playback rate tracks the recording. Mechanical imperfections of the disc
 
 S10 gives the spot's position on the track as a function of playback time
 `τ`: arc length `x_s(τ)` and radial offset `ρ(τ)` from the track centre.
+It also states the static focus error and tilt under which S11 reads.
 
 At the ideal setting the player is locked to the disc and tracks perfectly:
 
@@ -35,41 +36,189 @@ x_s(τ) = x(τ)      (the S8 cutting trajectory, evaluated at τ)
 ```
 
 So playback time equals recording time, and the photocurrent at `τ` is the
-pit pattern that was cut at `t = τ`.
+pit pattern that was cut at `t = τ`. This is exact for an ideal disc read by
+a locked player.
 
-This is exact for an ideal disc read by a locked player. §4.19 bounds the
-time-base error of a real disc, and §4.18 its eccentricity; both are
-deterministic impairments for Phase 8 (plan Task 8.1), and §4.19 gives the
-limits directly in time.
+### Player model for the impairments
+
+**Decision** (plan Task 8.1, confirmed with the user). The spindle turns at
+the nominal angular velocity, and the player has no tangential correction.
+This is the measurement condition of §4.18 and §4.19, which are measured
+"at playback speed" and "at nominal velocity" with the optical stylus. The
+RF therefore carries the disc's whole time-base error, as a capture from a
+player without tangential correction would. A decoder's time-base
+correction has to remove it.
+
+The alternative was the residual after a tangential servo. Isailović
+Fig. 3-47 shows about 70 dB of open-loop gain at 30 Hz, so 10 µs would leave
+about 3 ns. That would make the effect too small to measure, and would add
+an unsourced servo model.
+
+The radial servo tracks perfectly (`ρ = 0`), and so does the focus servo,
+down to the static focus error below. Servo dynamics are an HLD §1.1
+non-goal.
+
+### Eccentricity
+
+The track is a spiral cut about its own centre. On the player the centre
+sits a distance `e` from the spindle axis. The spot stays at a fixed place
+in the player, on the track (radial servo), at radius `r` from the track
+centre. Seen from the disc, the spindle axis is at `e` from the track
+centre, at disc angle `ψ`. In the triangle formed by the spindle, the track
+centre and the spot, the law of sines gives the angle `γ` between the spot
+and the nominal direction, seen from the track centre:
+
+```
+r·sin γ = e·sin ψ   ⇒   γ = asin((e/r)·sin ψ)
+```
+
+The track point under the spot is therefore `r·γ` further along the track
+than on a centred disc:
+
+```
+x_s(τ) = x(τ) + r(τ)·asin((e/r(τ))·sin(2π·(n(τ) + φ_e)))
+```
+
+Here `n(τ) = (r(τ) − r₀)/p` is the number of revolutions (the radius gains
+one pitch per revolution, in CAV and CLV alike) and `φ_e` is the offset's
+phase in turns (`eccentricity_phase_deg`/360). The unit test checks the
+formula against the triangle solved directly with atan2, within 10⁻¹² m.
+
+**Track speed and carrier modulation.** To first order in `e/r`,
+
+```
+dx_s/dτ = v·(1 + (e/r)·cos ψ)
+```
+
+A carrier recorded at frequency `f` is read at `f·(dx_s/dτ)/v`. So every
+frequency in the RF, the carrier and the line rate alike, is modulated at
+the rotation rate with relative amplitude `e/r`. At 55 mm and
+e = 51.7 µm this is 9.40·10⁻⁴: ±7.61 kHz on the 8.1 MHz blanking carrier,
+or ±0.63 IRE at 12.14 kHz/IRE.
+
+**Time-base error.** The edge cut at `t` is read when `x_s(τ) = x(t)`, so
+`τ − t ≈ −r·asin((e/r)·sin ψ)/v`. Its swing is
+
+```
+TBE_pp = 2r·asin(e/r)/v
+```
+
+This is 9.65 µs for e = 50 µm at 55 mm (CAV), Isailović's "10 µs" for a
+radial deviation of 100 µm. In CAV, `v = 2π·fr·r`, so `TBE_pp ≈ e/(π·fr·r)`
+falls with radius.
+
+**Limits.** §4.18.1 allows a radial deviation of 160 µm per revolution,
+`2e ≤ 160 µm`. §4.19.1 allows a time-base error of 10 µs p-p at 55 mm (CAV
+and CLV) and 4 µs (CAV) or 10 µs (CLV) at 145 mm. In CAV, §4.19.1 binds
+first: 10 µs at 55 mm is reached at e = 51.8 µm, and 4 µs at 145 mm at
+e = 54.7 µm, both below §4.18.1's 80 µm. A CAV disc with the full §4.18.1
+eccentricity would fail §4.19.1 at every radius. The A/B runs use 51.7 µm
+at 55 mm and 54.6 µm at 145 mm.
+
+### Time-base error
+
+A sinusoidal time-base error of `A` µs p-p at frequency `f_w` and phase `φ_w`:
+
+```
+t′(τ) = τ + (A/2)·sin(2π·(f_w·τ + φ_w))
+x_s(τ) = x(t′) + r(t′)·asin((e/r(t′))·sin(2π·(n(t′) + φ_e)))
+```
+
+The spot reads at playback time `τ` the track point cut at `t′`. This is
+the §4.19 tangential deviation in its own terms: a time error, whatever its
+cause (cutting speed error, spindle speed error, or the eccentricity of
+another track centre). Its rate modulation is `π·f_w·A`: 9.3·10⁻⁴ for 9.9 µs
+at 30 Hz, about the same as the eccentricity at its limit.
+
+**§4.19.1 as implemented (declared).** The standard gives each limit "at 30
+Hz roll-off with 12 dB/octave" at two radii. ld-creator reads it as follows:
+
+- A component of p-p `A_i` at `f_i` counts as `A_i·w(f_i)`, with `w = 1` up
+  to the corner and `(corner/f)²` above.
+- The weighted components add: the eccentricity at the rotation rate
+  `v/(2πr)` plus the sinusoid.
+- Between 55 and 145 mm both the limit and the corner (CLV: 30 Hz to
+  10 Hz) are interpolated linearly in radius, and held beyond.
+- The total is checked at the run's first and last radius.
+
+The standard states the limit only at the two radii, so the interpolation
+is a modelling choice. It matters only between them.
+
+### Focus and tilt
+
+The disc's information plane is at the Figure 1a design point, so the
+reference objective is corrected for the nominal substrate. The player's
+focus servo holds the spot within a static `focus_error_um` of the plane,
+measured in the substrate. The disc is read at a static tilt: radial, which
+tilts the normal across the track, and tangential, along it. S11 turns
+these into the spot's aberration (S11 note, "Aberrations").
+
+- §11.3.2 depth of focus: CAV ±1.3 µm at 110 mm diameter to ±2.5 µm at
+  290 mm, interpolated linearly in radius (declared, as above); CLV
+  ±1.3 µm.
+- §11.3.1: the optical axis within 10 mrad of the normal, checked on the
+  combined tilt √(radial² + tangential²). Amendment 2 §4.16.4 allows the
+  disc a radial tilt of ±1° (17.5 mrad), but the disc's parameters are
+  specified only within the §11.3.1 condition. So §11.3.1 is the tolerance,
+  and larger tilts need `allow_out_of_tolerance`.
+- The vertical deviation of §4.16 is followed by the focus servo. The
+  servo's residual is the static focus error, and its dynamics are not
+  modelled.
 
 ## Parameters
 
 | Register row | Value |
 |--------------|-------|
+| `S10.lock` | playback time = recording time (ideal) |
+| `S10.player_model` | nominal spindle speed, no tangential correction (declared) |
+| `S10.eccentricity` | 0 (ideal); ≤ 80 µm (§4.18.1) and within §4.19.1 |
+| `S10.eccentricity_phase` | 0 |
+| `S10.time_base_error` | 0 µs p-p at 30 Hz, phase 0 (ideal) |
+| `S10.time_base_error_limit` | §4.19.1 table; weighting and interpolation declared |
+| `S10.focus_error` | 0 (ideal); within §11.3.2 |
+| `S10.tilt` | 0 radial, 0 tangential (ideal); total ≤ 10 mrad (§11.3.1) |
 | `S10.radial_deviation_limit` | 160 µm per revolution (§4.18.1) |
-| `S10.time_base_error_limit` | §4.19.1 table |
 | `S10.adjacent_track_shift_limit` | ±25 ns (§4.19.2, CAV) |
-
-These are limits for later impairments, not settings of the ideal stage.
 
 ## Assumptions and approximations
 
-- Perfect lock and perfect tracking. The player's servo dynamics are not
-  modelled (HLD §1.1 non-goal); only their residual errors will be, within
-  the §4 and §12 limits.
+- Perfect radial tracking and no tangential correction (above). With
+  tracking error the radial offset `ρ(τ)` would matter only to crosstalk
+  (Phase 9).
+- The eccentric arc offset is exact for a circular track. Over one
+  revolution the spiral's radius changes by one pitch (1.7 µm in 55 mm, or
+  3·10⁻⁵), which `r(t)` follows.
+- The eccentricity's phase is fixed to the disc, as `n(t)` is. In CAV,
+  consecutive tracks have the same phase, so §4.19.2's adjacent-track shift
+  is zero: `x_s` is continuous.
+- Focus and tilt are static over the run.
 
 ## Input/output contract
 
-- **In:** D6. **Out:** D7 — D6 plus the spot trajectory `x_s(τ)`, `ρ(τ)`.
+- **In:** D6. **Out:** D7 — D6 plus the spot trajectory `x_s(τ)`, `ρ(τ)`,
+  and the focus error and tilt for S11.
 
 ## Project YAML block
 
-None in the ideal scope. The block name `playback_mechanics` is reserved for
-Phase 8 keys.
+`playback_mechanics` (all keys optional; the defaults are the ideal player):
+
+| Key | Type | Default | Range | IEC tolerance |
+|-----|------|---------|-------|---------------|
+| `eccentricity_um` | float | 0 | 0–200 | §4.18.1 and §4.19.1 (above) |
+| `eccentricity_phase_deg` | float | 0 | −360–360 | — |
+| `time_base_error_us_pp` | float | 0 | 0–50 | with the eccentricity, §4.19.1 |
+| `time_base_error_hz` | float | 30 | 0.1–2000 | — |
+| `time_base_error_phase_deg` | float | 0 | −360–360 | — |
+| `focus_error_um` | float | 0 | −10–10 | §11.3.2 |
+| `radial_tilt_mrad` | float | 0 | −50–50 | §11.3.1 (total) |
+| `tangential_tilt_mrad` | float | 0 | −50–50 | §11.3.1 (total) |
+
+The ranges keep `x_s` strictly increasing: the rate modulation is at most
+`π·2000 Hz·50 µs` = 0.31, and `e/r` is at most 0.5 %.
 
 ## Ideal setting
 
-`x_s(τ) = x(τ)`, `ρ = 0`.
+`x_s(τ) = x(τ)`, `ρ = 0`, in focus, no tilt.
 
 ## Verification
 
@@ -78,30 +227,68 @@ trajectory equals the S8 trajectory at every τ for CAV and CLV; the S8
 trajectory's inverse `TimeAtArcLength` and speed `SpeedAt` are checked
 against `ArcLengthAt`.
 
+Impairment unit tests (`tests/unit/test_playback_mechanics.cpp`):
+
+- With no timing error the trajectory is the locked one, exactly.
+- The eccentric offset equals the triangle solved directly (atan2) within
+  10⁻¹² m, for CAV at 55 and 144 mm and for CLV.
+- `TurnsAt` gains one pitch of radius per revolution, and `RadialSpeedAt`
+  is `dr/dt`.
+- `SpeedAt` is the derivative of `ArcLengthAt` within 10⁻⁷, and the
+  Newton inverse returns τ within 10⁻¹⁵ s, with eccentricity and
+  time-base error together.
+- 50 µm at 55 mm gives a 9.65 µs p-p time-base error, equal to
+  `2r·asin(e/r)/v` within 2 ns.
+- A 10 µs p-p, 30 Hz time-base error moves the disc time sinusoidally.
+- Plan Task 8.1 acceptance: the carrier's read frequency, measured from
+  the playback times of the pit edges over one revolution, has relative
+  modulation `e/r` within 0.2 %, at 55 and 145 mm.
+
+**Independent check.** `scripts/verify_stages.py` runs one frame at CAV 55 mm with
+e = 51.7 µm and compares the `playback_mechanics` (D7) tap with the
+`recording_limiter` (D4) tap. The ratio Δt/Δτ − 1 of successive pit starts,
+fitted with a sinusoid at the rotation rate, has amplitude 9.3999·10⁻⁴,
+against the derived `e/r` = 9.4000·10⁻⁴: 7.61 kHz at blanking, 0.63 IRE.
+The playback time error swings by 9.984 µs p-p, against 9.984 µs derived.
+
 ## Implementation
 
-`LockedPlaybackMechanics` (`src/playback_mechanics/`) passes the edges on
-and converts the D6 arc-length watermark to the playback time at which the
-spot reaches it, through the trajectory's inverse. S11 and S12 read the
-trajectory through `ISpotTrajectory` (arc length, speed and inverse), which
-the Phase 8 impairments implement with their own trajectories. For CAV the
-inverse is the root of x = a·t + b·t²/2 in the form
-t = 2x / (a + √(a² + 2bx)), which does not cancel.
+`LockedPlaybackMechanics` and `PlaybackMechanics` (`src/playback_mechanics/`)
+pass the edges on and convert the D6 arc-length watermark to the playback
+time at which the spot reaches it, through the trajectory's inverse. S11
+and S12 read the trajectory through `ISpotTrajectory` (arc length, speed and
+inverse).
+
+- **Locked trajectory.** For CAV the inverse is the root of
+  x = a·t + b·t²/2 in the form t = 2x / (a + √(a² + 2bx)), which does not
+  cancel.
+- **Impaired trajectory.** `ImpairedSpotTrajectory` evaluates the formulas
+  above, with portable sine, arctangent and square root, so the RF is the
+  same on every host. Its inverse is Newton's method from the locked
+  inverse. It converges in 3–4 steps and stops at a step of 4·10⁻¹⁶ of τ.
+- **Choice of trajectory.** `MakeSpotTrajectory` chooses the locked
+  trajectory when there is no timing error, so the ideal disc's RF is
+  byte-identical to before.
 
 ## Diagnostic tap
 
-None at the ideal setting.
+`playback_mechanics`: D7, the edges the spot reads, as binary records
+(`float64` playback time, `float64` arc length, `int8` polarity) with a
+descriptor. The playback time of each edge is the trajectory's inverse at
+its arc length, so its difference from the edge's D4 time is the time-base
+error there. Frames are selected by playback time.
 
 ## Open items
 
-- None for the ideal disc. Impairment shapes within the §4.18 and §4.19
-  limits are Phase 8 work. Isailović 1985 §3.5 and App. 3.3
-  ([Isailović 1985](secondary-sources.md#isailović-videodisc-and-optical-memory-systems-1985)) give the dominant shape: eccentricity
-  `R(t) = R + ΔR·cos ω_d t` at the rotation rate, with timing error
-  `ΔR/(ωR)` (10 µs for 100 µm at 55 mm, matching §4.19) and higher-frequency
-  error falling about 12 dB per octave (also §4.19). Approximate shape above
-  the rotation rate ([approximate figures](secondary-sources.md#approximate-figures-from-the-final-search)): the tangential
-  loop gives 70 dB at 30 Hz and about 1.6 kHz bandwidth (Isailović
-  Fig. 3-47); residuals about 80 ns from sync and 5 ns from burst after an
-  electronic TBC (US 4,468,709); a 60 Hz line from the vertical interval
-  (US 4,425,583). Magnitudes at harmonics of 30 Hz are not given.
+- Time-base error at harmonics of the rotation rate. Isailović §3.5 and
+  App. 3.3 give the dominant shape, eccentricity at the rotation rate, and
+  a fall of about 12 dB per octave above it (also §4.19). Magnitudes at
+  harmonics are not given. The sinusoidal key can place one component at
+  any frequency within the §4.19.1 envelope. Approximate shape
+  ([approximate figures](secondary-sources.md#approximate-figures-from-the-final-search)):
+  - residuals of about 80 ns from sync and 5 ns from burst after an
+    electronic TBC (US 4,468,709);
+  - a 60 Hz line from the vertical interval (US 4,425,583).
+- Servo residuals (radial tracking error, focus error that changes over
+  time) and a player with tangential correction, if a source gives their
+  spectra.

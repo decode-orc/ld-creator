@@ -10,21 +10,59 @@
 #include "ld_creator/optical_readout/optical_readout.h"
 
 #include <cassert>
+#include <optional>
 
 #include "ld_creator/optical_readout/readout_kernel.h"
 
 namespace ld_creator {
+
+namespace {
+
+// The readout's DC gain G₀ = H(0): exactly 1 for the reference stripes.
+double DcGainOf(const ReadoutTransferModel& model) {
+  return model.IsReference() ? 1.0 : model(0.0).re;
+}
+
+}  // namespace
+
+ReadoutTransferModel ReadoutModelFor(const ProjectConfig& config) {
+  return {config.optical_readout.numerical_aperture,
+          config.optical_readout.rim_intensity,
+          PitCrossSectionFromConfig(config.disc_replicator),
+          ReadoutAberration::FromConfig(config.playback_mechanics)};
+}
+
+double ReadoutContrastFor(const ProjectConfig& config) {
+  if (const std::optional<PitCrossSection> pit =
+          PitCrossSectionFromConfig(config.disc_replicator)) {
+    return PitDepthContrast(pit->floor_phase_rad);
+  }
+  assert(config.optical_readout.hfmi.has_value());
+  return PitContrast(config.optical_readout.hfmi.value_or(0.0),
+                     config.optical_readout.numerical_aperture,
+                     config.optical_readout.rim_intensity);
+}
 
 LinearOpticalReadout::LinearOpticalReadout(const OpticalReadoutConfig& config,
                                            const ISpotTrajectory* trajectory,
                                            ReadoutExtent extent)
     : contrast_(PitContrast(config.hfmi.value_or(0.0),
                             config.numerical_aperture, config.rim_intensity)),
+      dc_gain_(1.0),
       response_(MakeReadoutEdgeResponse(config.numerical_aperture,
                                         config.rim_intensity)),
       renderer_(&response_, trajectory, contrast_, extent) {
   assert(config.hfmi.has_value());
 }
+
+LinearOpticalReadout::LinearOpticalReadout(const ReadoutTransferModel& model,
+                                           double contrast,
+                                           const ISpotTrajectory* trajectory,
+                                           ReadoutExtent extent)
+    : contrast_(contrast),
+      dc_gain_(DcGainOf(model)),
+      response_(MakeReadoutEdgeResponse(model)),
+      renderer_(&response_, trajectory, contrast_, extent, dc_gain_) {}
 
 void LinearOpticalReadout::Process(const ScanBlock& input,
                                    ReadoutBlock* output) {

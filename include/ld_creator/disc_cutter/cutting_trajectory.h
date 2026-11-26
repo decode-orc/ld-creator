@@ -36,6 +36,16 @@ class CuttingTrajectory {
   // Track speed dx/dt in m/s: 2π·fr·r(t) for CAV, v for CLV.
   [[nodiscard]] double SpeedAt(double time_s) const;
 
+  // Revolutions since t = 0, (r(t) − r₀)/p: the radius gains one pitch per
+  // revolution. CAV: fr·t; CLV: v·t / (π·(r(t) + r₀)), the form that does
+  // not cancel.
+  [[nodiscard]] double TurnsAt(double time_s) const;
+
+  // dr/dt in m/s: p·fr for CAV, p·v/(2π·r(t)) for CLV.
+  [[nodiscard]] double RadialSpeedAt(double time_s) const;
+
+  [[nodiscard]] double StartRadius() const { return start_radius_m_; }
+
   // The inverse of ArcLengthAt for x ≥ 0: the time at which the spot reaches
   // arc length `arc_length_m`. CAV solves the quadratic in the form that
   // does not cancel, t = 2x / (a + √(a² + 2·b·x)), a = 2π·fr·r₀,

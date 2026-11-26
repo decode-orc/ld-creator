@@ -11,17 +11,27 @@
 
 #include "ld_creator/dsp/edge_response_table.h"
 #include "ld_creator/optical_readout/edge_sum_renderer.h"
+#include "ld_creator/optical_readout/readout_optics.h"
 #include "ld_creator/pipeline/stage_interfaces.h"
 #include "ld_creator/playback_mechanics/spot_trajectory.h"
 #include "ld_creator/project/project_config.h"
 
 namespace ld_creator {
 
+// The readout's transfer model for a project: the configured optics, the
+// pressed pit's cross-section (S9) and the focus and tilt (S10).
+ReadoutTransferModel ReadoutModelFor(const ProjectConfig& config);
+
+// The pit contrast m for a project (S11 note): from the configured HFMI
+// for pits read as stripes, or from the pit depth with disc_replicator
+// geometry (S9 note).
+double ReadoutContrastFor(const ProjectConfig& config);
+
 // S11 optical_readout, linear model: D7 → D8 at Fr = 80 MHz,
-//   i(τ) = 1 − m·Σ σ_k·ESF(x_s(τ) − x_k)
+//   i(τ) = 1 − m·[½·G₀ + Σ σ_k·ESF(x_s(τ) − x_k)]
 // rendered as in EdgeSumRenderer with the readout kernel
-// (MakeReadoutEdgeResponse) and m from the configured HFMI (S11 note). The
-// D7 block is passed on with D8 for S12.
+// (MakeReadoutEdgeResponse) and m from the configured HFMI or pit depth
+// (S11 note). The D7 block is passed on with D8 for S12.
 //
 // Construction builds the edge-response table (about 0.1 s). Block-size
 // independent. Ownership: borrows `trajectory`. Thread safety: one thread
@@ -32,14 +42,20 @@ class LinearOpticalReadout final : public IOpticalReadout {
   LinearOpticalReadout(const OpticalReadoutConfig& config,
                        const ISpotTrajectory* trajectory, ReadoutExtent extent);
 
+  // Any transfer model, with contrast m.
+  LinearOpticalReadout(const ReadoutTransferModel& model, double contrast,
+                       const ISpotTrajectory* trajectory, ReadoutExtent extent);
+
   void Process(const ScanBlock& input, ReadoutBlock* output) override;
   void Finish(ReadoutBlock* output) override;
 
   [[nodiscard]] double Contrast() const { return contrast_; }
   [[nodiscard]] const EdgeResponseTable& Response() const { return response_; }
+  [[nodiscard]] double DcGain() const { return dc_gain_; }
 
  private:
   double contrast_;
+  double dc_gain_;
   EdgeResponseTable response_;
   EdgeSumRenderer renderer_;
 };
