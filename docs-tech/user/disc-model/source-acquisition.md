@@ -89,6 +89,15 @@ change the model.
 
 ## Phase 9 (noise, crosstalk, timing)
 
+Phase 9 implements items 7 and 8 with the figures below: crosstalk from the
+linear readout of the neighbouring tracks, checked against the scaled
+Kondo and Satoh levels (S11 note, "Adjacent tracks"), and surface noise
+shaped by the readout model with its level from Badger & Allen (S9 note,
+"Surface noise"). Both levels are keys, so the sources below would confirm
+the model's shapes and narrow the typical values, not change the model.
+Item 9 stays open; the time-base error remains the single sinusoid of
+Phase 8.
+
 ### 7. Crosstalk
 
 - **Now:** about −40 to −50 dB relative to the on-track signal at 1.67 µm,

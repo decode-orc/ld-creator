@@ -99,6 +99,36 @@ TEST(ResolvedProjectTest, RoundTripsEveryNonDefaultValueExactly) {
   EXPECT_EQ(EmitResolvedProject(reloaded, 9, Record()), emitted);
 }
 
+TEST(ResolvedProjectTest, RoundTripsTheNoiseAndCrosstalkKeys) {
+  const std::string text =
+      "input: {video_path: /m/in.cvbs}\n"
+      "disc_cutter: {format: cav, start_radius_mm: 55, track_pitch_um: "
+      "1.6667}\n"
+      "disc_replicator: {pit_width_um: 0.8, noise_cnr_db: 58.25, seed: 9}\n"
+      "playback_mechanics: {tracking_offset_um: 0.07}\n"
+      "optical_readout: {adjacent_tracks: recorded}\n"
+      "player_front_end: {profile: bbc_vlp830, noise_cnr_db: 71, seed: 4}\n"
+      "output: {rf_path: /m/out.s16}\n";
+  const std::string emitted = EmitResolvedProject(Load(text), 9, Record());
+  const ProjectConfig reloaded = Load(emitted);
+  EXPECT_EQ(reloaded.disc_replicator.noise_cnr_db, 58.25);
+  EXPECT_EQ(reloaded.disc_replicator.seed, 9);
+  EXPECT_EQ(reloaded.playback_mechanics.tracking_offset_um, 0.07);
+  EXPECT_EQ(reloaded.optical_readout.adjacent_tracks,
+            AdjacentTracks::kRecorded);
+  EXPECT_EQ(reloaded.player_front_end.profile, PlayerProfile::kBbcVlp830);
+  EXPECT_EQ(reloaded.player_front_end.noise_cnr_db, 71.0);
+  EXPECT_EQ(reloaded.player_front_end.seed, 4);
+  EXPECT_EQ(EmitResolvedProject(reloaded, 9, Record()), emitted);
+
+  // Without noise the seeds are still written, with their defaults.
+  const std::string ideal = EmitResolvedProject(Load(kMinimal), 1, Record());
+  EXPECT_NE(ideal.find("# No surface noise"), std::string::npos);
+  EXPECT_NE(ideal.find("# No detector noise"), std::string::npos);
+  EXPECT_NE(ideal.find("  seed: 0\n"), std::string::npos);
+  EXPECT_NE(ideal.find("  adjacent_tracks: blank\n"), std::string::npos);
+}
+
 TEST(ResolvedProjectTest, WritesComputedHfmiAndEffectiveFrameCount) {
   const std::string emitted = EmitResolvedProject(Load(kMinimal), 42, Record());
 

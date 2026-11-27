@@ -52,13 +52,14 @@ Run a subset with `--baselines`, for example `--baselines carrier cav_inner`.
 
 ## Disc impairments: A/B runs
 
-An impaired disc is judged against the ideal disc it was made from, not against the truth alone. Its project differs from a baseline's only in the impairment's keys (see [Disc model](disc-model.md#disc-impairments)). The comparator measures both decodes against the truth and reports, for each measurement, how much every frame changed from the baseline's decode. The A/B verdict is **confirmed** when every paired frame changed by no more than the measurement's threshold. Differences the baseline already has (for example the chroma differences the ideal disc shows) cancel.
+An impaired disc is judged against the ideal disc it was made from, not against the truth alone. Its project differs from a baseline's only in the impairment's keys (see [Disc model](disc-model.md#disc-impairments)). Crosstalk and tracking offset need pit geometry, so those runs are judged against the same pits without them instead. The comparator measures both decodes against the truth and reports, for each measurement, how much every frame changed from the baseline's decode. The A/B verdict is **confirmed** when every paired frame changed by no more than the measurement's threshold. Differences the baseline already has (for example the chroma differences the ideal disc shows) cancel.
 
 | Option | Runs |
 |--------|------|
-| `--variants` | The committed A/B projects `ntsc_round_trip_cav_inner_<effect>.yaml`: eccentricity, cutting exposure, pit geometry, focus, tilt, and all of them together, each at its IEC limit or sourced default |
+| `--variants` | The committed A/B projects `ntsc_round_trip_cav_inner_<effect>.yaml`: eccentricity, cutting exposure, pit geometry, focus, tilt, and all of them together, each at its IEC limit or sourced default; surface noise, detector noise, the `bbc_vlp830` player, crosstalk, and those together, at typical settings |
 | `--variants cav_inner_focus cav_inner_tilt` | The named ones only |
-| `--sweep` | Each effect swept towards its IEC limit, at several radii. Every sweep point is written as a project file into `build/round_trip/sweep/`, and is kept with its resolved project and RF |
+| `--sweep` | Each effect swept towards its IEC limit, at several radii: surface noise down to the IEC 60857 §12.2.2 minimum, crosstalk across the track-pitch range and with a tracking offset. Every sweep point is written as a project file into `build/round_trip/sweep/`, and is kept with its resolved project and RF |
+| `--sweep sweep_surface_noise_54p8` | The named sweep points only |
 
 The baselines an A/B run needs are run with it. For example:
 
@@ -67,7 +68,35 @@ nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py \
     --baselines cav_inner cav_outer clv --variants --sweep --no-reference
 ```
 
-`results.md` then has an "A/B" section for every variant, with the change in each measurement and the verdict. Each run takes about two minutes, so the full sweep takes about an hour.
+`results.md` then has an "A/B" section for every variant, with the change in each measurement and the verdict. Each run takes about two minutes, and those with surface noise or crosstalk two to three times as long, so the full sweep takes a few hours.
+
+## Viewing a round trip
+
+The round trip measures; to look at the pictures in decode-orc instead, run the end-to-end script:
+
+```bash
+nix develop "git+file://$PWD" --command python3 -E -B scripts/end_to_end.py
+```
+
+It makes a short programme of stills (SMPTE bars, two photographs, tartan, green-magenta edges, multiburst, the luma and chroma zone plates, and a grey step) and moving clips (scrolling colour bars, and film with 2:3 pulldown), and plays it from five discs, whose projects are in the repository's `scripts/projects/end_to_end/`:
+
+| Disc | What it shows |
+|------|---------------|
+| `ideal_cav` | The ideal disc, CAV, at the inner radius |
+| `ideal_clv` | The ideal disc, CLV, at the slowest IEC speed, where the pits are shortest |
+| `outer_cav` | The ideal disc, CAV, at the outer radius, where the track is fastest |
+| `domestic_player` | A typical pressed disc on a domestic player: realistic pits, surface noise at 60 dB, crosstalk from the neighbouring tracks, and the `bbc_vlp830` player with detector noise |
+| `worst_case` | The same with eccentricity, focus error and tilt at their IEC limits, a tracking offset, and surface noise just inside the IEC 60857 §12.2.2 limit |
+
+Everything goes into `build/end_to_end/`:
+
+| File | Contents |
+|------|----------|
+| `programme.cvbs` | The original |
+| `<disc>.s16`, `<disc>_decoded.cvbs` | Each disc's RF and the video ld-decode recovered from it |
+| `results.md` | The comparator's measurements of each decode |
+
+Open the CVBS files in decode-orc, for example `orc-gui build/end_to_end/programme.cvbs` and `orc-gui build/end_to_end/domestic_player_decoded.cvbs`; the script prints the command for each. `--discs domestic_player` runs one disc only, and `--reuse` rescores the decodes without running the tools again.
 
 ## Pinned tool versions
 

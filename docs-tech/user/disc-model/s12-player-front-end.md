@@ -4,7 +4,9 @@
 
 The photodiode current is amplified by the player's preamplifier and brought
 out as the RF signal (on a player modified for capture, at its RF test
-point). A real preamplifier has a finite bandwidth and adds noise. Players
+point). A real preamplifier has a finite bandwidth, and the photodiode,
+the preamplifier and the laser add noise that does not come from the disc.
+Players
 also boost the high frequencies that the readout spot attenuates (aperture
 or MTF compensation), because otherwise the FM sidebands come out unequal
 and the demodulated video depends on radius.
@@ -42,6 +44,12 @@ and the demodulated video depends on radius.
   The equalised RF then goes to the VDEM assembly's filters and the video
   demodulator (block diagram, PDF p. 94). **So the DdD captures before the
   player's equaliser.**
+- BBC RD 1986/01 §3.3: the player's noise is dominated by the disc; the
+  photodiode and preamplifier noise is 10–20 dB below it. Isailović §6.3:
+  He-Ne laser noise is white within 10 dB from dc to 20 MHz. Ojima et al.
+  (Hitachi), *Appl. Opt.* 25 (1986) 1404: diode-laser RIN below
+  −132.2 dB/Hz in a practical player, about 18 dB below disc noise
+  ([secondary sources](secondary-sources.md)).
 - ld-decode's command line (interface only): `-m/--MTF`, "mtf compensation
   multiplier", and `--MTF_offset`. Its help states that NTSC uses a readout
   MTF model. So by default ld-decode expects RF that has **not** been
@@ -65,6 +73,98 @@ decoder's MTF compensation.
 At the ideal setting, §11.2's "adequate bandwidth" is taken literally: flat,
 unity gain, noiseless. Any other gain is absorbed by the capture level
 setting in S13, so unity costs nothing.
+
+With a player profile or detector noise, S12 is
+
+```
+D9 = P ∗ (D9′ + n − μ) + μ
+```
+
+where D9′ is the reference preamplifier's output (D8) or the diagnostic
+equaliser's, n the detector noise, P the profile's response and μ the
+photocurrent's mean `1 − m·ΣG/2` (S11). P has unity gain at DC, so the mean
+is unchanged; it is removed before filtering only so that the zero padding
+at the run's ends adds no step.
+
+### Detector noise (`noise_cnr_db` set)
+
+Plan Task 9.1. The photodiode, its preamplifier and the laser add noise that
+does not depend on the disc. It is modelled as white Gaussian noise added
+to the photocurrent at the preamplifier's input, so a profile shapes it as
+it shapes the signal. Sample k of the 80 MHz stream gets
+`σ·GaussianSequence(seed)(k)` (the S11 note's generator, addressed by the
+readout sample index), so the noise does not depend on block size or
+threads.
+
+`noise_cnr_db` uses the same reference as the disc's surface noise (S9
+note): the ideal disc's carrier, amplitude A = 0.13571, against the noise in
+30 kHz. For white noise of one-sided density N₀, CNR = (A²/2)/(N₀·30 kHz),
+and samples of variance σ² at Fr have N₀ = 2σ²/Fr, so
+
+```
+σ² = (A²/2)·Fr / (2·30 kHz·10^(CNR/10))
+```
+
+(3.5·10⁻³ at 60 dB). Unlike the surface noise it does not fall with the
+readout MTF or change with radius, and it extends to the 40 MHz Nyquist
+frequency, where the S13 filter removes it. BBC §3.3 puts it 10–20 dB below
+the disc's noise, so with a surface-noise key of 60 dB a detector key of
+70–80 dB is in proportion.
+
+### Player profiles
+
+Plan Task 9.3. `profile: bbc_vlp830` is the response of a domestic player's
+photodiodes and preamplifier that BBC RD 1986/01 §3.2.2 measured with a
+modulated infra-red laser shone at the diodes (Fig. 8). The
+`iec_reference` profile stays the default: it is the §11.2 measurement
+system, and the DdD's own player, the LD-V4300D, has no documented
+response (Open items).
+
+**Digitising.** The figure in the specification submodule is a 292 × 152
+pixel scan, attenuation in dB against log frequency from 10 kHz to about
+28 MHz. In each pixel column the curve's centre was taken as the
+darkness-weighted centroid of its pixels; the axes were calibrated on the
+tick marks (4.71 pixels per dB; 74 pixels per decade, with 100 kHz, 1 MHz
+and 10 MHz at columns 109, 183 and 257); the points were averaged over ±1
+column and referred to the mean level from 0.2 to 5 MHz (register
+`S12.vlp830_points`). Reading error: about ±0.2 dB on the flat part and
+±0.7 dB on the roll-off, where one column is 3 % of frequency.
+
+| MHz | 1 | 2 | 4 | 6 | 8 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 |
+|-----|---|---|---|---|---|----|----|----|----|----|----|----|----|----|----|----|----|----|----|----|
+| dB | 0.0 | −0.1 | −0.1 | −0.2 | −0.3 | −0.3 | −0.5 | −0.6 | −0.9 | −1.2 | −1.8 | −2.4 | −3.4 | −4.1 | −5.4 | −6.8 | −7.4 | −8.7 | −9.4 | −10.8 |
+
+(3, 5, 7 and 9 MHz read −0.1, −0.1, −0.2 and −0.3 dB.)
+
+**Fit.** The figure gives the magnitude only. The response is taken as
+**minimum phase** (register `S12.vlp830_fit`, declared): a photodiode and a
+transistor amplifier are passive and active RC networks with no delay
+elements, whose responses are minimum phase. An all-pole response with a
+real pole and a pole pair, normalised to unity at DC,
+
+```
+P(f) = 1 / ((1 + jf/f_r)·(1 + jf/(f₀·Q) − (f/f₀)²))
+f_r = 13.17 MHz,   f₀ = 16.63 MHz,   Q = 1.139
+```
+
+fits the 24 points from 1 to 24 MHz by least squares in dB within 0.13 dB
+rms and 0.42 dB worst, inside the reading error
+(`scripts/fit_vlp830_response.py`). One pole pair alone leaves 0.55 dB rms;
+more poles do not improve the fit. At the FM band the profile attenuates
+by 0.23 dB at 8.1 MHz and 0.62 dB at 12 MHz, with a group delay rising from
+22.4 to 26.9 ns, so it slightly narrows the RF and delays it by about 22 ns.
+
+The figure's fall below about 50 kHz (−6.5 dB at 12 kHz) is not modelled:
+the FM signal has no content there, the DdD AC-couples at 3.18 kHz (S13),
+and a profile without it keeps the mean that S13 subtracts.
+
+**Realisation** (register `S12.profile_realisation`): P is sampled at
+2^15 frequencies across Fr, tapered to zero between 36 and 40 MHz and
+transformed to an FIR, which keeps the taps whose discarded mass is below
+10⁻⁹ of the total, as the S13 filter does
+(`src/dsp/response_fir.cpp`, `DesignResponseFir`). The FIR matches P within
+10⁻⁶ to 35 MHz. D9 carries no signal above 35.7 MHz, so the taper changes
+only the detector noise there, which S13 removes.
 
 ### No equaliser (`mtf_equaliser: none`, the ideal)
 
@@ -114,6 +214,14 @@ so `i_eq` leaves the range [1 − m, 1]. That is correct for an electrical
 signal after the preamplifier. S13 sets its level from this signal (its
 blanking-carrier reference is taken after S12).
 
+**Not with noise or a changed readout.** The equaliser inverts the
+nominal, noiseless stripe readout. With the S9 pit geometry or surface
+noise, an S10 focus error, tilt or tracking offset, or detector noise, the
+project is rejected. An exact inverse of a noisy readout would amplify the
+noise without bound near the cut-off, and the equaliser does not read D8,
+so noise would vanish. It can be combined with a player profile, which
+then filters the equalised RF.
+
 **Implementation.** Dividing D8 by `H` is ill-conditioned near the cut-off,
 where `H → 0`. Because S11's linear model is a sum of edge responses, S12
 computes `i_eq` from the D7 edges and trajectory with the edge-sum renderer
@@ -157,25 +265,35 @@ carrier-diagnostic baseline ([metrics](../ntsc-round-trip-metrics.md)).
 
 | Register row | Value |
 |--------------|-------|
-| `S12.profile` | `iec_reference` (flat, unity, noiseless preamplifier) |
+| `S12.profile` | `iec_reference` (flat, unity, noiseless preamplifier); `bbc_vlp830` |
+| `S12.vlp830_points` | BBC Fig. 8, digitised (table above) |
+| `S12.vlp830_fit` | minimum phase; f_r = 13.17 MHz, f₀ = 16.63 MHz, Q = 1.139 (fitted) |
+| `S12.profile_realisation` | FIR from 2^15 samples, taper 36–40 MHz, truncation 10⁻⁹ (declared) |
+| `S12.noise_cnr` | none (noiseless, the ideal); same reference as `S9.noise_reference` |
+| `S12.seed` | 0 |
 | `S12.mtf_equaliser` | `none` (declared: test-point RF); `inverse` is diagnostic |
 | `S12.equaliser_kernel` | Kaiser-windowed sinc, A = 122 dB, W = 20 µm, fe = fc − Δν/2 (declared) |
 
 ## Assumptions and approximations
 
-- Flat, noiseless preamplifier. Error against a real player: player-specific;
-  this is what plan Task 9.3 adds.
+- Flat, noiseless preamplifier at the ideal setting. Error against a real
+  player: player-specific. `bbc_vlp830` is one measured player, digitised
+  with the reading error above and taken as minimum phase.
+- Detector noise, when set, is white and Gaussian at the preamplifier's
+  input. Real photodiode noise has shot and thermal parts and laser noise
+  has its own spectrum (Isailović §6.3: white within 10 dB to 20 MHz); no
+  LaserVision measurement of its spectrum is available.
 - Test-point RF is unequalised. For the reference player this is sourced:
   the LD-V4300D's TP1-1 comes before its RF EQ AMP (Sources). It is also
   the input ld-decode's own MTF compensation implies. The response of the
   pickup's OEIC up to the optical cut-off is not documented, so it is
   modelled as flat.
-- The diagnostic equaliser tracks the scanning speed exactly and has unlimited gain
-  below the cut-off. This is exact for a noiseless disc. With noise
-  (Phase 9), unlimited gain near the cut-off amplifies noise without bound,
-  so Phase 9 must give the equaliser a gain limit with a stated reason.
-- Real players use a fixed or burst-controlled cosine equaliser, which is
-  not modelled here (plan Task 9.3).
+- The diagnostic equaliser tracks the scanning speed exactly and has
+  unlimited gain below the cut-off. This is exact for a noiseless disc,
+  and it is not used with noise (above).
+- Real players use a fixed or burst-controlled cosine equaliser after the
+  test point (the LD-V4300D's RF EQ AMP), which is not part of test-point
+  RF and is not modelled.
 
 ## Input/output contract
 
@@ -188,11 +306,12 @@ carrier-diagnostic baseline ([metrics](../ntsc-round-trip-metrics.md)).
 
 | Key | Type | Default | Values |
 |-----|------|---------|--------|
-| `profile` | string | `iec_reference` | `iec_reference` |
-| `mtf_equaliser` | string | `none` | `none`, `inverse` (diagnostic) |
+| `profile` | string | `iec_reference` | `iec_reference`, `bbc_vlp830` |
+| `mtf_equaliser` | string | `none` | `none`, `inverse` (diagnostic; not with noise, pit geometry, focus error, tilt or tracking offset) |
+| `noise_cnr_db` | float | unset: no detector noise | 20–100 |
+| `seed` | integer | 0 | 0 or more |
 
-Further profiles (for example `bbc_vlp830`, from BBC Fig. 8) are added with
-their sources in plan Task 9.3.
+IEC 60857 sets no tolerance on the player's noise or response.
 
 ## Ideal setting
 
@@ -211,15 +330,31 @@ their sources in plan Task 9.3.
   equals H within 1.1e-4; S11 note). The edge response peaks at the Gibbs
   value 1.0895 of the `Si` form.
 
+Profiles and noise (`tests/unit/test_player_front_end.cpp`):
+
+- The fit is within 0.45 dB of each digitised point and 0.13 dB rms, and
+  the FIR realises it within 10⁻⁶ to 35 MHz.
+- The streamed FIR equals direct convolution for any block split.
+- A 12 MHz tone through `bbc_vlp830` has amplitude `|P(12 MHz)|` within
+  10⁻⁶ and keeps its mean.
+- Detector noise has the calibrated variance (within four standard
+  errors), no correlation between samples, and does not depend on the block
+  size.
+
+**Independent check** (`scripts/verify_stages.py`). One frame at CAV 55 mm
+with `noise_cnr_db` = 60: the noise in D9 (D9 − D8) has the calibrated
+density within 0.001 dB and is flat within 0.03 dB in 2 MHz bands to
+35 MHz. With `bbc_vlp830`, the transfer measured from D8 to D9 matches P
+from 6 to 11 MHz within 0.007 dB, with a group delay of 21–26 ns.
+
 ## Diagnostic tap
 
-`player_front_end`: D9 as `float64` at Fr with a descriptor. With `none`
-it is identical to the S11 tap.
+`player_front_end`: D9 as `float64` at Fr with a descriptor. With the
+reference profile, no noise and no equaliser it is identical to the S11
+tap.
 
 ## Open items
 
-- Digitising BBC Fig. 8 into a documented response, with the digitising
-  method and its reading error (plan Task 9.3).
 - The frequency response of the LD-V4300D's pickup OEIC (PA0037). No
   datasheet has been found. Pickup OEICs of the period suggest a −3 dB
   point of roughly 15–25 MHz (Sharp, 1997: 18–21 MHz;
@@ -227,5 +362,7 @@ it is identical to the S11 tap.
   measurable in Task 10.2. The discrete FTSB stage after it has no
   intended filter; its AC coupling (C9 into the load) is far below the FM
   band.
-- Other players' test points (plan Task 9.3), from their service manuals.
-- Gain limit for the diagnostic equaliser once noise exists (Phase 9).
+- Other players' test-point responses, from their service manuals; BBC
+  Fig. 8 is the only measured response found. Its phase is not measured.
+- The detector noise's spectrum and level in a real player (BBC §3.3 gives
+  only its level against the disc's).

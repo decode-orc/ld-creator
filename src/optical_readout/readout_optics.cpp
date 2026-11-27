@@ -268,12 +268,14 @@ double AlongTrackWallTransfer(const PitCrossSection& pit, double along_per_m) {
 ReadoutTransferModel::ReadoutTransferModel(double numerical_aperture,
                                            double rim_intensity,
                                            std::optional<PitCrossSection> pit,
-                                           ReadoutAberration aberration)
+                                           ReadoutAberration aberration,
+                                           double cross_track_offset_m)
     : numerical_aperture_(numerical_aperture),
       rim_intensity_(rim_intensity),
       cutoff_per_m_(2.0 * numerical_aperture / kReadoutWavelengthM),
       pit_(pit),
       aberration_(aberration),
+      cross_track_offset_m_(cross_track_offset_m),
       pupil_(numerical_aperture, aberration) {}
 
 ComplexValue ReadoutTransferModel::TwoDimensional(double along_per_m,
@@ -322,12 +324,29 @@ ComplexValue ReadoutTransferModel::operator()(double along_per_m) const {
     // two equal (S11 note, "Aberrations").
     ComplexValue pair;
     const ComplexValue upper = TwoDimensional(along, across);
-    if (aberration_.IsSymmetricAlongTrack()) {
-      pair = {.re = 2.0 * upper.re, .im = 0.0};
-    } else if (aberration_.radial_tilt_rad == 0.0) {
-      pair = 2.0 * upper;
+    if (cross_track_offset_m_ == 0.0) {
+      if (aberration_.IsSymmetricAlongTrack()) {
+        pair = {.re = 2.0 * upper.re, .im = 0.0};
+      } else if (aberration_.radial_tilt_rad == 0.0) {
+        pair = 2.0 * upper;
+      } else {
+        pair = upper + TwoDimensional(along, -across);
+      }
     } else {
-      pair = upper + TwoDimensional(along, -across);
+      // The offset track: H₂(ν, ν_y)·e^(iθ) + H₂(ν, −ν_y)·e^(−iθ),
+      // θ = 2π·ν_y·y₀. Along-track symmetry makes H₂(ν, −ν_y) = H₂(ν, ν_y)*,
+      // so the pair is 2·Re(H₂·e^(iθ)); across-track symmetry makes it
+      // 2·cos θ·H₂.
+      const SinCosValue rotor = SinCosTurns(across * cross_track_offset_m_);
+      const ComplexValue turn{.re = rotor.cos, .im = rotor.sin};
+      if (aberration_.IsSymmetricAlongTrack()) {
+        pair = {.re = 2.0 * (upper * turn).re, .im = 0.0};
+      } else if (aberration_.radial_tilt_rad == 0.0) {
+        pair = (2.0 * rotor.cos) * upper;
+      } else {
+        pair =
+            (upper * turn) + (TwoDimensional(along, -across) * Conjugate(turn));
+      }
     }
     // dν_y = 2Yt dt; the node map's Jacobian is ½.
     sum = sum + ((rule.weights[i] * 0.5 * 2.0 * reach * t *

@@ -3,7 +3,7 @@
 A disc run (`output.mode: disc`, the default) turns the video recording into the RF a capture device would record from a LaserDisc mastered with it. Each physical step between the two is a stage of its own, with its settings in a block of the [project file](../reference/project-file.md).
 
 !!! warning "Partly implemented"
-    The disc carries video only. By default every stage runs at its ideal setting. The deterministic impairments below can be turned on: cutting exposure, pit geometry, eccentricity, time-base error, focus error and tilt. There is no noise, no crosstalk from neighbouring tracks and no dropout. Audio, EFM and PAL are planned.
+    The disc carries video only. By default every stage runs at its ideal setting. The impairments below can be turned on: cutting exposure, pit geometry, surface noise, eccentricity, time-base error, focus error, tilt, tracking offset, crosstalk from the neighbouring tracks, a measured player's response and detector noise. There are no dropouts yet. Audio, EFM and PAL are planned.
 
 ## What a disc run does
 
@@ -15,16 +15,21 @@ The RF keeps the readout loss of a real player's RF test point: at the inner CAV
 
 ## Disc impairments
 
-Each impairment is off until its keys are set, so a project that leaves them out describes the ideal disc. Every value is checked against its IEC 60857 tolerance where the standard sets one. Key details are in the [project file reference](../reference/project-file.md).
+Each impairment is off until its keys are set, so a project that leaves them out describes the ideal disc. Every value is checked against its IEC 60857 tolerance where the standard sets one. Key details are in the [project file reference](../reference/project-file.md). The noise is random but reproducible: each process that adds noise has its own `seed` key, so the same project always gives the same RF, and turning one effect on does not change another's noise.
 
 | Effect | Keys | What changes in the RF | IEC limit |
 |--------|------|------------------------|-----------|
 | [Cutting exposure](../mastering-process/disc-cutting.md#cutting-exposure) | `disc_cutter.exposure_model: gaussian_spot`, `cutting_spot_fwhm_um`, `exposure_threshold` | Each pit is where a Gaussian cutting spot's exposure exceeds the resist threshold. A threshold below 0.5 lengthens pits and shortens lands by the same amount, which adds a carrier 2nd harmonic. At 0.5 only pits shorter or longer than their neighbours move | none |
 | [Pit geometry](../mastering-process/replication.md#pit-geometry) | `disc_replicator.pit_width_um`, `pit_depth_nm`, `depth_transfer`, `wall_angle_deg` | A pit narrower than the spot reflects less of it, and its walls soften its edges. The readout's response changes shape, and the depth sets the modulation | the predicted HFMI inside Figure 18 |
+| [Surface noise](../mastering-process/replication.md#surface-noise) | `disc_replicator.noise_cnr_db`, `seed` | Noise from the disc's surface roughness, fixed to the disc and read through the spot, so it falls with the readout response and is lower in density where the track moves faster | predicted video SNR ≥ 30 dB, §12.2.2 |
 | [Eccentricity](../mastering-process/playback-mechanics.md#eccentricity-and-time-base-error) | `playback_mechanics.eccentricity_um`, `eccentricity_phase_deg` | The track passes the spot faster on one side of the disc than the other, once per revolution. The carrier frequency and the line rate swing by ±e/r, which at 55 mm and 51.7 µm is ±0.094 % (±0.63 IRE at blanking), and the time base swings by 2r·asin(e/r)/v p-p | §4.18.1, §4.19.1 |
 | [Time-base error](../mastering-process/playback-mechanics.md#eccentricity-and-time-base-error) | `time_base_error_us_pp`, `time_base_error_hz`, `time_base_error_phase_deg` | A sinusoidal error in the time at which each part of the track is read | §4.19.1 |
 | [Focus error](../mastering-process/playback-mechanics.md#focus-error-and-tilt) | `focus_error_um` | A defocused spot: the readout's response falls, more at high spatial frequencies | §11.3.2 |
 | [Tilt](../mastering-process/playback-mechanics.md#focus-error-and-tilt) | `radial_tilt_mrad`, `tangential_tilt_mrad` | Coma from reading through the tilted substrate. A tangential tilt makes the spot asymmetric along the track, which delays and slightly changes the shape of the RF | §11.3.1 |
+| [Tracking offset](../mastering-process/playback-mechanics.md#tracking-offset) | `tracking_offset_um` (needs pit geometry) | The spot sits off the track's centre: the signal falls slightly and the crosstalk changes | none |
+| [Crosstalk](../mastering-process/optical-readout.md#crosstalk) | `optical_readout.adjacent_tracks: recorded` (needs pit geometry) | The neighbouring revolutions are read through the spot's tails, at about −46 to −80 dB each; on CAV discs a faint copy of the previous and next frames | none |
+| [Player profile](../mastering-process/player-front-end.md#player-profile) | `player_front_end.profile: bbc_vlp830` | A measured player's photodiode and preamplifier response: −0.23 dB at 8.1 MHz, about 22 ns of delay | none |
+| [Detector noise](../mastering-process/player-front-end.md#detector-noise) | `player_front_end.noise_cnr_db`, `seed` | White noise from the photodiode, preamplifier and laser, the same at every radius | none |
 
 The player has no tangential correction: the spindle turns at the nominal speed, as when §4.18 and §4.19 are measured, so the RF carries the disc's whole time-base error. A decoder's time-base correction has to remove it.
 
@@ -40,11 +45,11 @@ The RF is captured by a modelled Domesday Duplicator by default, or by an `ideal
 | `player_front_end.mtf_equaliser: inverse` | `-m 0`: the RF is already compensated |
 | `output.mode: carrier_diagnostic` | `-m 0`: there is no readout |
 
-The `inverse` equaliser is a diagnostic. It removes the readout's loss up to 84 % of the optical cut-off, so comparing it with a default run shows whether a fault lies in the readout model or in the decoder's compensation of it.
+The `inverse` equaliser is a diagnostic. It removes the readout's loss up to 84 % of the optical cut-off, so comparing it with a default run shows whether a fault lies in the readout model or in the decoder's compensation of it. It cannot be combined with noise, pit geometry, focus error, tilt or tracking offset.
 
 ## Run time
 
-The readout and the capture filter dominate. A run takes about a second per frame with eight threads, and the RF is byte-identical for any `--threads`. The cutting exposure and the impaired trajectory add about 10–30 %. Pit geometry together with focus error or tilt adds a few seconds at the start of each pass, to compute the readout's response.
+The readout and the capture filter dominate. A run takes about a second per frame with eight threads, and the RF is byte-identical for any `--threads`. The cutting exposure and the impaired trajectory add about 10–30 %. Pit geometry together with focus error or tilt adds a few seconds at the start of each pass, to compute the readout's response. Surface noise about doubles a run's time, and crosstalk makes it about 2.6 times as long; detector noise and the player profile add little.
 
 ## Diagnostic taps
 

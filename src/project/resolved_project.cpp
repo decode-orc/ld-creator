@@ -147,18 +147,22 @@ std::string EmitResolvedProject(const ProjectConfig& config,
   yaml.Line("");
 
   const DiscReplicatorConfig& replicator = config.disc_replicator;
+  yaml.Block("disc_replicator");
   if (replicator.HasGeometry()) {
-    yaml.Block("disc_replicator");
     yaml.Key("pit_width_um",
              FormatDouble(replicator.pit_width_um.value_or(0.0)));
     yaml.Key("pit_depth_nm", FormatDouble(MasterPitDepthNm(replicator)));
     yaml.Key("depth_transfer", FormatDouble(replicator.depth_transfer));
     yaml.Key("wall_angle_deg", FormatDouble(replicator.wall_angle_deg));
   } else {
-    yaml.Line("# disc_replicator: exact copy, pits read as stripes (no pit");
-    yaml.Line("# geometry).");
-    yaml.Line("disc_replicator: {}");
+    yaml.Line("  # Exact copy, pits read as stripes (no pit geometry).");
   }
+  if (replicator.noise_cnr_db) {
+    yaml.Key("noise_cnr_db", FormatDouble(*replicator.noise_cnr_db));
+  } else {
+    yaml.Line("  # No surface noise (noise_cnr_db unset).");
+  }
+  yaml.Key("seed", std::to_string(replicator.seed));
   yaml.Line("");
 
   const PlaybackMechanicsConfig& mechanics = config.playback_mechanics;
@@ -175,6 +179,7 @@ std::string EmitResolvedProject(const ProjectConfig& config,
   yaml.Key("radial_tilt_mrad", FormatDouble(mechanics.radial_tilt_mrad));
   yaml.Key("tangential_tilt_mrad",
            FormatDouble(mechanics.tangential_tilt_mrad));
+  yaml.Key("tracking_offset_um", FormatDouble(mechanics.tracking_offset_um));
   yaml.Line("");
 
   yaml.Block("optical_readout");
@@ -193,11 +198,19 @@ std::string EmitResolvedProject(const ProjectConfig& config,
   } else {
     yaml.Key("hfmi", FormatDouble(config.optical_readout.hfmi.value_or(0.0)));
   }
+  yaml.Key("adjacent_tracks", ToString(config.optical_readout.adjacent_tracks));
   yaml.Line("");
 
   yaml.Block("player_front_end");
   yaml.Key("profile", ToString(config.player_front_end.profile));
   yaml.Key("mtf_equaliser", ToString(config.player_front_end.mtf_equaliser));
+  if (config.player_front_end.noise_cnr_db) {
+    yaml.Key("noise_cnr_db",
+             FormatDouble(*config.player_front_end.noise_cnr_db));
+  } else {
+    yaml.Line("  # No detector noise (noise_cnr_db unset).");
+  }
+  yaml.Key("seed", std::to_string(config.player_front_end.seed));
   yaml.Line("");
 
   yaml.Block("rf_capture");

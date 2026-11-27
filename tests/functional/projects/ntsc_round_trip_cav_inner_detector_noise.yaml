@@ -1,0 +1,25 @@
+# ld-creator A/B project for the NTSC round trip (plan Phase 9;
+# docs-tech/user/ntsc-round-trip-metrics.md, "Noise, crosstalk and the
+# player"): the ntsc_round_trip_cav_inner.yaml baseline with the player's
+# detector noise at 70 dB carrier-to-noise ratio in 30 kHz, 10 dB below a
+# typical disc's noise (BBC RD 1986/01 §3.3; S12 note). Only the stage
+# blocks differ from the baseline.
+
+project:
+  name: NtscRoundTripCavInnerDetectorNoise
+  version: "1.0"
+  description: CAV 55 mm with detector noise at 70 dB CNR
+
+input:
+  video_path: "{output}/round_trip.cvbs"
+
+disc_cutter:
+  format: cav
+  start_radius_mm: 55.0
+  track_pitch_um: 1.6667
+
+player_front_end:
+  noise_cnr_db: 70
+
+output:
+  rf_path: "{output}/cav_inner_detector_noise.s16"

@@ -198,5 +198,40 @@ class SpectrumTest(unittest.TestCase):
         self.assertAlmostEqual(hi, 5.98e6, delta=2e3)
 
 
+class NoiseTest(unittest.TestCase):
+    def test_white_noise_video_snr_has_the_textbook_form(self):
+        # No de-emphasis (t₁ = t₂): σ_f² = 2·N₀·B³/(3·A²) for white N₀.
+        n0, amplitude = 1e-14, 0.1
+        snr = ra.predicted_video_snr_db(8.1e6, amplitude, lambda f: np.full_like(f, n0),
+                                        t1_s=100e-9, t2_s=100e-9)
+        sigma = math.sqrt(2 * n0 * ra.VIDEO_BAND_HZ ** 3 / (3 * amplitude ** 2))
+        self.assertAlmostEqual(snr, 20 * math.log10(1.7e6 * 100 / 140 / sigma), places=6)
+
+    def test_roughness_density_gives_the_cnr(self):
+        table = ra.RoughnessTable(points=61)
+        rho = ra.roughness_density(60.0, table)
+        density = 2 * rho * table(ra.HFMI_REFERENCE_PER_M) / ra.NOISE_REFERENCE_SPEED_M_S
+        carrier = 0.5 * ra.reference_carrier_amplitude() ** 2
+        self.assertAlmostEqual(10 * math.log10(carrier / (density * 30e3)), 60.0, places=9)
+
+    def test_offset_transfer_is_even_and_falls_off_track(self):
+        on = ra.readout_transfer_pit(700e3, 0.8e-6)
+        self.assertEqual(ra.readout_transfer_pit(700e3, 0.8e-6, offset_m=0.0), on)
+        a = ra.readout_transfer_pit(700e3, 0.8e-6, offset_m=0.1e-6)
+        b = ra.readout_transfer_pit(700e3, 0.8e-6, offset_m=-0.1e-6)
+        self.assertAlmostEqual(a, b, places=14)
+        self.assertLess(a, on)
+        self.assertLess(abs(ra.readout_transfer_pit(700e3, 0.8e-6, offset_m=1.6667e-6)),
+                        0.01 * on)
+
+    def test_vlp830_fit_follows_the_digitised_figure(self):
+        # S12 note, "Player profiles": BBC Fig. 8, dB re mid-band.
+        points = {1: 0.0, 5: -0.1, 10: -0.3, 13: -0.9, 15: -1.8, 17: -3.4, 20: -6.8,
+                  24: -10.8}
+        for mhz, db in points.items():
+            fitted = 20 * math.log10(abs(ra.vlp830_response(mhz * 1e6)))
+            self.assertLess(abs(fitted - db), 0.45, mhz)
+
+
 if __name__ == "__main__":
     unittest.main()

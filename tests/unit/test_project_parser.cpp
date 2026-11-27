@@ -218,6 +218,8 @@ TEST(ProjectParserTest, ParsesTheImpairmentBlocks) {
       "  pit_depth_nm: 120\n"
       "  depth_transfer: 0.9\n"
       "  wall_angle_deg: 45\n"
+      "  noise_cnr_db: 58.5\n"
+      "  seed: 17\n"
       "playback_mechanics:\n"
       "  eccentricity_um: 40\n"
       "  eccentricity_phase_deg: 90\n"
@@ -227,6 +229,13 @@ TEST(ProjectParserTest, ParsesTheImpairmentBlocks) {
       "  focus_error_um: 1.0\n"
       "  radial_tilt_mrad: 3\n"
       "  tangential_tilt_mrad: -4\n"
+      "  tracking_offset_um: -0.05\n"
+      "optical_readout:\n"
+      "  adjacent_tracks: recorded\n"
+      "player_front_end:\n"
+      "  profile: bbc_vlp830\n"
+      "  noise_cnr_db: 72\n"
+      "  seed: 3\n"
       "output:\n"
       "  rf_path: \"{output}/out.s16\"\n");
   EXPECT_EQ(config.disc_cutter.exposure_model, ExposureModel::kGaussianSpot);
@@ -245,6 +254,13 @@ TEST(ProjectParserTest, ParsesTheImpairmentBlocks) {
   EXPECT_EQ(mechanics.focus_error_um, 1.0);
   EXPECT_EQ(mechanics.radial_tilt_mrad, 3.0);
   EXPECT_EQ(mechanics.tangential_tilt_mrad, -4.0);
+  EXPECT_EQ(mechanics.tracking_offset_um, -0.05);
+  EXPECT_EQ(config.disc_replicator.noise_cnr_db, 58.5);
+  EXPECT_EQ(config.disc_replicator.seed, 17);
+  EXPECT_EQ(config.optical_readout.adjacent_tracks, AdjacentTracks::kRecorded);
+  EXPECT_EQ(config.player_front_end.profile, PlayerProfile::kBbcVlp830);
+  EXPECT_EQ(config.player_front_end.noise_cnr_db, 72.0);
+  EXPECT_EQ(config.player_front_end.seed, 3);
 }
 
 TEST(ProjectParserTest, ImpairmentBlocksDefaultToTheIdealDisc) {
@@ -253,14 +269,22 @@ TEST(ProjectParserTest, ImpairmentBlocksDefaultToTheIdealDisc) {
   EXPECT_FALSE(config.disc_replicator.HasGeometry());
   EXPECT_FALSE(config.playback_mechanics.HasTimingError());
   EXPECT_FALSE(config.playback_mechanics.HasAberration());
+  EXPECT_EQ(config.playback_mechanics.tracking_offset_um, 0.0);
+  EXPECT_FALSE(config.disc_replicator.noise_cnr_db.has_value());
+  EXPECT_EQ(config.disc_replicator.seed, 0);
+  EXPECT_EQ(config.optical_readout.adjacent_tracks, AdjacentTracks::kBlank);
+  EXPECT_EQ(config.player_front_end.profile, PlayerProfile::kIecReference);
+  EXPECT_FALSE(config.player_front_end.noise_cnr_db.has_value());
+  EXPECT_EQ(config.player_front_end.seed, 0);
 }
 
 TEST(ProjectParserTest, RejectsUnknownKeysInImpairmentBlocks) {
   for (const char* block : {"disc_replicator", "playback_mechanics"}) {
     const ProjectParseResult result =
-        ParseProjectText(kRequired + block + ":\n  seed: 1\n");
-    EXPECT_TRUE(HasError(
-        result, std::string(block) + " contains unsupported key 'seed'"))
+        ParseProjectText(kRequired + block + ":\n  dropout_rate: 1\n");
+    EXPECT_TRUE(HasError(result, std::string(block) +
+                                     " contains unsupported key "
+                                     "'dropout_rate'"))
         << block;
   }
   const ProjectParseResult model = ParseProjectText(

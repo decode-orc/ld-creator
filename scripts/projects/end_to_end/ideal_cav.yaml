@@ -1,0 +1,22 @@
+# ld-creator project for scripts/end_to_end.py: the ideal disc, CAV, from the
+# inner programme radius. Reads the programme that
+# ntsc_programme_videosynth.yaml generates (114 frames, 30 of them lead-in).
+# Every key not shown takes its ideal default.
+
+project:
+  name: NtscEndToEndIdealCav
+  version: "1.0"
+  description: Ideal NTSC CAV disc from 55 mm
+
+input:
+  video_path: "{output}/programme.cvbs"
+
+disc_cutter:
+  format: cav
+  # IEC 60857 §4.11: the programme area starts at >= 55 mm.
+  start_radius_mm: 55.0
+  # (145 - 55) mm / 54 000 frames.
+  track_pitch_um: 1.6667
+
+output:
+  rf_path: "{output}/ideal_cav.s16"

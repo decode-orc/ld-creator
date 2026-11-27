@@ -12,11 +12,16 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <memory>
 #include <numbers>
+#include <utility>
 #include <vector>
 
+#include "ld_creator/dsp/response_fir.h"
 #include "ld_creator/optical_readout/optical_readout.h"
 #include "ld_creator/optical_readout/readout_kernel.h"
+#include "ld_creator/optical_readout/readout_noise.h"
 #include "ld_creator/optical_readout/readout_transfer.h"
 #include "ld_creator/player_front_end/player_front_end.h"
 #include "pit_train.h"
@@ -149,6 +154,160 @@ TEST(InverseMtfEqualiserTest, RestoresThePitPatternsFundamental) {
                 2e-6 / s11.Transfer(1.0 / period))
         << pits_per_mm;
   }
+}
+
+// BBC RD 1986/01 Fig. 8, digitised (S12 note, "Player profiles"): dB
+// relative to the mid-band level, 1 to 24 MHz.
+struct Figure8Point {
+  double mhz;
+  double db;
+};
+constexpr Figure8Point kFigure8[] = {
+    {1, 0.0},   {2, -0.1},  {3, -0.1},  {4, -0.1},  {5, -0.1},  {6, -0.2},
+    {7, -0.2},  {8, -0.3},  {9, -0.3},  {10, -0.3}, {11, -0.5}, {12, -0.6},
+    {13, -0.9}, {14, -1.2}, {15, -1.8}, {16, -2.4}, {17, -3.4}, {18, -4.1},
+    {19, -5.4}, {20, -6.8}, {21, -7.4}, {22, -8.7}, {23, -9.4}, {24, -10.8}};
+
+double Decibels(ComplexValue value) {
+  return 20.0 * std::log10(Magnitude(value));
+}
+
+TEST(PlayerProfileTest, Vlp830FitFollowsTheDigitisedFigure) {
+  double squares = 0.0;
+  for (const Figure8Point& point : kFigure8) {
+    const double error = Decibels(Vlp830Response(point.mhz * 1e6)) - point.db;
+    EXPECT_NEAR(error, 0.0, 0.45) << point.mhz;
+    squares += error * error;
+  }
+  EXPECT_LT(std::sqrt(squares / std::size(kFigure8)), 0.13);
+  EXPECT_EQ(Vlp830Response(0.0).re, 1.0);
+}
+
+TEST(PlayerProfileTest, Vlp830FirRealisesTheResponse) {
+  const FirFilter fir = DesignVlp830Fir();
+  double worst = 0.0;
+  for (double f = 0.0; f <= 35e6; f += 0.25e6) {
+    const ComplexValue error =
+        fir.ResponseAt(f, kReadoutRateHz) - Vlp830Response(f);
+    worst = std::max(worst, Magnitude(error));
+  }
+  EXPECT_LT(worst, 1e-6);
+}
+
+// The streamed FIR equals direct convolution with zero padding, for any
+// block split.
+TEST(StreamingFirTest, EqualsDirectConvolutionForAnyBlockSplit) {
+  const FirFilter fir{.taps = {0.5, -0.25, 1.0, 0.125, 2.0}, .first_index = -2};
+  std::vector<double> input(203);
+  for (std::size_t i = 0; i < input.size(); ++i) {
+    input[i] = std::sin(0.37 * static_cast<double>(i)) +
+               (0.01 * static_cast<double>(i));
+  }
+  std::vector<double> direct(input.size(), 0.0);
+  for (std::size_t n = 0; n < input.size(); ++n) {
+    for (std::size_t k = 0; k < fir.taps.size(); ++k) {
+      const std::int64_t index = static_cast<std::int64_t>(n) -
+                                 fir.first_index - static_cast<std::int64_t>(k);
+      if (index >= 0 && index < static_cast<std::int64_t>(input.size())) {
+        direct[n] += fir.taps[k] * input[static_cast<std::size_t>(index)];
+      }
+    }
+  }
+  for (const std::size_t block :
+       {std::size_t{1}, std::size_t{7}, std::size_t{500}}) {
+    StreamingFir streaming(fir);
+    std::vector<double> output;
+    for (std::size_t first = 0; first < input.size(); first += block) {
+      const std::size_t count = std::min(block, input.size() - first);
+      streaming.Process(std::span(input).subspan(first, count), &output);
+    }
+    streaming.Finish(&output);
+    ASSERT_EQ(output.size(), direct.size()) << block;
+    for (std::size_t n = 0; n < direct.size(); ++n) {
+      EXPECT_NEAR(output[n], direct[n], 1e-12) << block << " " << n;
+    }
+  }
+}
+
+// Feeds `samples` constant-level samples with a sinusoid through `front_end`
+// in blocks of `block`.
+std::vector<double> RunFrontEnd(IPlayerFrontEnd* front_end,
+                                const std::vector<double>& input,
+                                std::size_t block) {
+  std::vector<double> output;
+  PhotocurrentBlock out;
+  for (std::size_t first = 0; first < input.size(); first += block) {
+    ReadoutBlock in;
+    in.photocurrent.first_sample = static_cast<std::int64_t>(first);
+    const std::size_t count = std::min(block, input.size() - first);
+    in.photocurrent.level.assign(
+        input.begin() + static_cast<std::ptrdiff_t>(first),
+        input.begin() + static_cast<std::ptrdiff_t>(first + count));
+    front_end->Process(in, &out);
+    output.insert(output.end(), out.level.begin(), out.level.end());
+  }
+  front_end->Finish(&out);
+  output.insert(output.end(), out.level.begin(), out.level.end());
+  return output;
+}
+
+TEST(ProfiledFrontEndTest, DetectorNoiseIsWhiteAtTheCalibratedLevel) {
+  PlayerFrontEndConfig config;
+  config.noise_cnr_db = 60.0;
+  config.seed = 11;
+  const std::vector<double> input(200000, 0.75);
+  ProfiledFrontEnd front_end(config, 0.75,
+                             std::make_unique<ReferenceFrontEnd>());
+  const std::vector<double> output = RunFrontEnd(&front_end, input, 4096);
+  ASSERT_EQ(output.size(), input.size());
+  double squares = 0.0;
+  double lag = 0.0;
+  for (std::size_t n = 0; n < output.size(); ++n) {
+    const double value = output[n] - 0.75;
+    squares += value * value;
+    if (n > 0) {
+      lag += value * (output[n - 1] - 0.75);
+    }
+  }
+  const double sigma = DetectorNoiseSigma(60.0);
+  const auto count = static_cast<double>(output.size());
+  // Four standard errors: √(2/N) relative for the variance, 1/√N for the
+  // normalised lag.
+  EXPECT_NEAR(squares / count / (sigma * sigma), 1.0, 0.013);
+  EXPECT_NEAR(lag / squares, 0.0, 0.009);
+
+  ProfiledFrontEnd again(config, 0.75, std::make_unique<ReferenceFrontEnd>());
+  EXPECT_EQ(RunFrontEnd(&again, input, 333), output);
+}
+
+TEST(ProfiledFrontEndTest, Vlp830ProfileFiltersAboutTheMean) {
+  PlayerFrontEndConfig config;
+  config.profile = PlayerProfile::kBbcVlp830;
+  std::vector<double> input(40000);
+  constexpr double kFrequency = 12.0e6;
+  for (std::size_t n = 0; n < input.size(); ++n) {
+    input[n] = 0.6 + (0.1 * std::cos(2.0 * std::numbers::pi * kFrequency *
+                                     static_cast<double>(n) / kReadoutRateHz));
+  }
+  ProfiledFrontEnd small_blocks(config, 0.6,
+                                std::make_unique<ReferenceFrontEnd>());
+  const std::vector<double> output = RunFrontEnd(&small_blocks, input, 97);
+  ProfiledFrontEnd large_blocks(config, 0.6,
+                                std::make_unique<ReferenceFrontEnd>());
+  EXPECT_EQ(RunFrontEnd(&large_blocks, input, 40000), output);
+  ASSERT_EQ(output.size(), input.size());
+  std::vector<double> values;
+  std::vector<double> times;
+  double mean = 0.0;
+  for (std::size_t n = 2000; n < 38000; ++n) {
+    values.push_back(output[n] - 0.6);
+    times.push_back(static_cast<double>(n) / kReadoutRateHz);
+    mean += output[n];
+  }
+  mean /= static_cast<double>(values.size());
+  const test::SinusoidFit fit = test::FitSinusoid(values, times, kFrequency);
+  EXPECT_NEAR(fit.amplitude, 0.1 * Magnitude(Vlp830Response(kFrequency)), 1e-6);
+  EXPECT_NEAR(mean, 0.6, 1e-5);
 }
 
 }  // namespace

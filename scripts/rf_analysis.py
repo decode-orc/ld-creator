@@ -505,14 +505,16 @@ def readout_transfer_aberrated(cycles_per_m: float, aberration, numerical_apertu
 
 def readout_transfer_pit(cycles_per_m: float, width_m: float, wall_run_m: float = 0.0,
                          floor_phase_rad: float = math.pi,
-                         numerical_aperture: float = 0.40) -> float:
+                         numerical_aperture: float = 0.40, offset_m: float = 0.0) -> float:
     """H_eff(ν) for a pit of half-depth width w (S9 note, "Pit geometry").
 
-    S(ν)·∫ H(√(ν² + η²))·Q(η) dη in focus, with Q the cross-track spectrum of
-    the contrast profile q (1 on the floor, (1 − cos φf)/(1 − cos φ) on the
-    walls) and S the along-track transfer of one wall's contrast rise. Each
-    integral is a separate Gauss–Legendre sum (scipy quadrature across the
-    track).
+    S(ν)·∫ H(√(ν² + η²))·Q(η)·cos(2πη·y₀) dη in focus, with Q the cross-track
+    spectrum of the contrast profile q (1 on the floor, (1 − cos φf)/(1 − cos φ)
+    on the walls), S the along-track transfer of one wall's contrast rise and
+    y₀ the pit track's centre across the track relative to the spot (S11
+    note, "Adjacent tracks": a neighbour at one pitch, or a tracking offset).
+    Each integral is a separate Gauss–Legendre sum (scipy quadrature across
+    the track).
     """
     fc = 2 * numerical_aperture / READOUT_WAVELENGTH_M
     nu = abs(cycles_per_m)
@@ -533,13 +535,123 @@ def readout_transfer_pit(cycles_per_m: float, width_m: float, wall_run_m: float 
     reach = math.sqrt(fc * fc - nu * nu)
     across, _ = integrate.quad(
         lambda eta: readout_transfer_spatial(math.hypot(nu, eta), numerical_aperture) *
-        q_spectrum(eta), 0, reach, epsabs=1e-12, limit=200)
+        q_spectrum(eta) * math.cos(2 * math.pi * eta * offset_m), 0, reach,
+        epsabs=1e-13, limit=400)
     wall = 1.0
     if s > 0:
         u = s * (f - 0.5)
         slope = phi * np.sin(phi * f) / (s * (1 - math.cos(phi)))
         wall = 0.5 * s * float(np.sum(ww * slope * np.cos(2 * math.pi * nu * u)))
     return 2 * across * wall
+
+
+# ---------------------------------------------------------------------------
+# Noise (S9 note, "Surface noise"; S11 note, "Disc noise"; S12 note,
+# "Detector noise")
+# ---------------------------------------------------------------------------
+
+# The noise keys' reference: the ideal disc's carrier at 802 pits/mm read at
+# 10.1 m/s (IEC 60857 §12.3.1, §4.7.2), noise in 30 kHz (Amendment 2 §13.1.5,
+# Figure 25).
+NOISE_REFERENCE_SPEED_M_S = 10.1
+NOISE_BANDWIDTH_HZ = 30e3
+HFMI_REFERENCE_PER_M = 802e3
+VIDEO_BAND_HZ = 4.2e6  # NTSC luminance (SMPTE 170M), unweighted
+
+
+def roughness_spectrum(cycles_per_m: float, numerical_aperture: float = 0.40) -> float:
+    """R(ν) = ∫ H(√(ν² + η²))² dη: 2-D white roughness seen through the spot.
+
+    Adaptive quadrature across the track, of the in-focus H recomputed here.
+    """
+    fc = 2 * numerical_aperture / READOUT_WAVELENGTH_M
+    nu = abs(cycles_per_m)
+    if nu >= fc:
+        return 0.0
+    reach = math.sqrt(fc * fc - nu * nu)
+    value, _ = integrate.quad(
+        lambda eta: readout_transfer_spatial(math.hypot(nu, eta), numerical_aperture) ** 2,
+        0, reach, epsabs=1e-3, epsrel=1e-10, limit=200)
+    return 2 * value
+
+
+class RoughnessTable:
+    """R(ν) on a grid, read back by cubic interpolation (R is smooth below fc)."""
+
+    def __init__(self, numerical_aperture: float = 0.40, points: int = 241):
+        self.fc = 2 * numerical_aperture / READOUT_WAVELENGTH_M
+        # ν = fc·(1 − t²) clusters points where R approaches zero.
+        t = np.linspace(0.0, 1.0, points)
+        nu = self.fc * (1 - t * t)
+        self.nu = nu[::-1]
+        self.values = np.array([roughness_spectrum(v, numerical_aperture) for v in self.nu])
+        from scipy.interpolate import CubicSpline
+        self.spline = CubicSpline(self.nu, self.values)
+
+    def __call__(self, cycles_per_m):
+        nu = np.abs(np.asarray(cycles_per_m, dtype=float))
+        out = np.where(nu < self.fc, self.spline(np.minimum(nu, self.fc)), 0.0)
+        return np.maximum(out, 0.0)
+
+
+def reference_carrier_amplitude() -> float:
+    """(2/π)·H(802 pits/mm) at the IEC reference optics, pit contrast 1."""
+    return 2 / math.pi * readout_transfer_spatial(HFMI_REFERENCE_PER_M)
+
+
+def roughness_density(cnr_db: float, roughness=roughness_spectrum) -> float:
+    """ρ with P(ν) = ρ·R(ν) the two-sided spatial density, from the CNR.
+
+    The one-sided temporal density at the reference is 2ρ·R(802/mm)/v_ref, and
+    the CNR is (A²/2)/(density·30 kHz).
+    """
+    carrier = 0.5 * reference_carrier_amplitude() ** 2
+    return carrier * NOISE_REFERENCE_SPEED_M_S / (
+        2 * float(roughness(HFMI_REFERENCE_PER_M)) * NOISE_BANDWIDTH_HZ * 10 ** (cnr_db / 10))
+
+
+def surface_noise_density(frequency_hz, speed_m_s: float, cnr_db: float, roughness):
+    """One-sided temporal density of the surface noise, 2ρ·R(f/v)/v."""
+    rho = roughness_density(cnr_db, roughness)
+    return 2 * rho * roughness(np.asarray(frequency_hz) / speed_m_s) / speed_m_s
+
+
+def detector_noise_density(cnr_db: float) -> float:
+    """One-sided density of the white detector noise, (A²/2)/(30 kHz·CNR)."""
+    return 0.5 * reference_carrier_amplitude() ** 2 / (NOISE_BANDWIDTH_HZ * 10 ** (cnr_db / 10))
+
+
+def predicted_video_snr_db(carrier_hz: float, carrier_amplitude: float, noise_density,
+                           t1_s: float = 320e-9, t2_s: float = 120e-9,
+                           deviation_hz: float = 1.7e6) -> float:
+    """Unweighted video SNR of an FM carrier with additive noise (high CNR).
+
+    The quadrature noise phase-modulates the carrier: frequency noise
+    density f²·[S(fc + f) + S(fc − f)]/A² at video frequency f, de-emphasised
+    by |(1 + jωt₂)/(1 + jωt₁)|² and integrated to 4.2 MHz; the signal is
+    100 IRE, 100/140 of the sync-to-white deviation.
+    """
+    f = np.linspace(0.0, VIDEO_BAND_HZ, 4001)
+    w1, w2 = 2 * np.pi * f * t1_s, 2 * np.pi * f * t2_s
+    de_emphasis = (1 + w2 * w2) / (1 + w1 * w1)
+    density = f * f * de_emphasis * (noise_density(carrier_hz + f) +
+                                      noise_density(carrier_hz - f)) / carrier_amplitude ** 2
+    variance = integrate.simpson(density, x=f)
+    return 20 * math.log10(deviation_hz * 100 / 140 / math.sqrt(variance))
+
+
+# BBC RD 1986/01 Fig. 8, fitted (S12 note, "Player profiles";
+# scripts/fit_vlp830_response.py).
+VLP830_REAL_POLE_HZ = 13.17e6
+VLP830_PAIR_HZ = 16.63e6
+VLP830_PAIR_Q = 1.139
+
+
+def vlp830_response(frequency_hz):
+    """1/((1 + jf/f_r)·(1 + jf/(f₀Q) − (f/f₀)²))."""
+    f = np.asarray(frequency_hz, dtype=float)
+    pair = f / VLP830_PAIR_HZ
+    return 1 / ((1 + 1j * f / VLP830_REAL_POLE_HZ) * (1 - pair * pair + 1j * pair / VLP830_PAIR_Q))
 
 
 # ---------------------------------------------------------------------------

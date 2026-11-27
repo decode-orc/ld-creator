@@ -704,6 +704,108 @@ No A/B discrepancy is a model finding: every impaired stage matches its
 note by the unit tests and the independent checks. None is a decoder
 finding: no real capture has been compared for these effects.
 
+### Noise, crosstalk and the player (plan Task 9.4)
+
+Each Phase 9 effect is judged by an A/B round trip, as in Task 8.5.
+Crosstalk and tracking offset need the S9 pit geometry, so they are judged
+against the same pits without them (`cav_inner_pit_geometry`, or a sweep
+reference at the same pitch, radius or format); the rest against the ideal
+baseline.
+
+**What the RF carries** (S9, S11 and S12 notes, checked independently
+before the runs by `scripts/verify_stages.py`):
+
+| Effect | Setting | Change in the RF | Expected in the decode |
+|--------|---------|------------------|------------------------|
+| Surface noise ([S9](disc-model/s09-disc-replicator.md)) | 60 dB (typical) to the §12.2.2 limit | Noise shaped by the readout MTF, fixed to the disc | Video SNR at blanking for a flat receiver: 35.2 dB at 55 mm for 60 dB; 30 dB at the limit. Random changes in every frame's measurements, no mean change |
+| Detector noise ([S12](disc-model/s12-player-front-end.md)) | 70 and 60 dB | White noise to 40 MHz | As above, smaller |
+| Player profile `bbc_vlp830` | Fig. 8 | −0.23 dB at the carrier, −0.62 dB at 12 MHz, 22–27 ns delay | A small chroma change and a common delay, which line alignment removes |
+| Crosstalk ([S11](disc-model/s11-optical-readout.md)) | 0.8 µm pits, 1.4–2.0 µm pitch, 55 and 145 mm, CLV | Each neighbour −46 to −72 dB | A faint copy of the neighbouring frames (CAV); no judged measurement changes |
+| Tracking offset | 0.1, 0.2 µm, with crosstalk | Signal −0.19 / −0.75 dB; crosstalk changes | As crosstalk |
+
+**Run.** `scripts/round_trip.py --baselines cav_inner cav_outer clv
+--no-reference --variants cav_inner_noise cav_inner_detector_noise
+cav_inner_player cav_inner_crosstalk cav_inner_noisy --sweep <the Phase 9
+points>`, ld-creator `eccd260` with the working tree, videosynth `cd9e698`,
+ld-decode `8.0.0pre1+git.d6055b3`. The three baselines and
+`cav_inner_pit_geometry` reproduce their Phase 8 RF hashes (`ebb415c9…`,
+`8378714e…`, `c136539e…`, `ee88367c…`), so the Phase 9 code leaves the
+ideal and Phase 8 discs unchanged. Every run pairs 97 decoded frames with
+the truth, and every VBI code (V1–V3) is unchanged in every run.
+
+**Results.** Mean / largest single-frame change, as in Task 8.5; "L" is the
+largest change of any level (L1–L5) in any frame, in IRE.
+
+| Run | Against | A/B verdict | Refuted (mean / largest frame change) | L (IRE) | C1 % | F1 3.58 dB | F3g % | F3d ns | RF SHA-256 (first 16) |
+|---|---|---|---|---|---|---|---|---|---|
+| `cav_inner_noise` | cav_inner | refuted | C1 -0.50 / -3.05; C2 +0.20 / +4.06; C3a -0.48 / -13.71; C3p +0.19 / -7.16; F3g -1.12 / -6.00; F3d +0.31 / -43.47 | 0.68 | -0.50 | -0.08 | -1.12 | +0.3 | `583e96667f3dab86` |
+| `cav_inner_detector_noise` | cav_inner | refuted | C2 +0.01 / +1.72; C3a +0.04 / -3.57; C3p -0.05 / +2.41; F3d -0.15 / -16.88 | 0.22 | +0.06 | -0.00 | +0.03 | -0.1 | `07162dae166cdcad` |
+| `cav_inner_player` | cav_inner | confirmed | — | 0.10 | +0.66 | +0.03 | +0.41 | -2.4 | `4717d5c78000ac86` |
+| `cav_inner_pit_geometry` | cav_inner | refuted | C3a -1.08 / -3.79; C3p +0.11 / +1.56; F3g -1.62 / -2.08 | 0.19 | -1.72 | -0.20 | -1.62 | +0.2 | `ee88367c6f3e7dba` |
+| `cav_inner_crosstalk` | cav_inner_pit_geometry | refuted | C3a -0.01 / -2.19; C3p +0.02 / +1.58 | 0.10 | -0.30 | -0.02 | -0.15 | +0.0 | `b4ed23873e39f2ca` |
+| `cav_inner_noisy` | cav_inner_pit_geometry | refuted | L1 +0.00 / -1.01; C1 -1.19 / -4.77; C2 +0.48 / +6.97; C3a -1.01 / -18.93; C3p +0.43 / +12.67; F1 3 -0.03 / -0.66; F1 3.58 -0.15 / -0.84; F3g -2.00 / -10.57; F3d -4.63 / -84.02 | 1.01 | -1.19 | -0.15 | -2.00 | -4.6 | `24f5ddbb99d5cf33` |
+| `sweep_surface_noise_70` | cav_inner | refuted | C2 +0.07 / +1.46; C3a -0.06 / +4.58; C3p -0.00 / +2.41; F3d +0.06 / -15.95 | 0.24 | -0.03 | -0.02 | -0.24 | +0.1 | `e9d3fd5ac442962a` |
+| `sweep_surface_noise_65` | cav_inner | refuted | C2 +0.19 / +2.25; C3a -0.24 / -8.05; C3p +0.17 / +4.72; F3g -0.59 / -3.61; F3d -0.03 / -25.11 | 0.45 | -0.24 | -0.04 | -0.59 | -0.0 | `c1ce477ae8cfd505` |
+| `sweep_surface_noise_57` | cav_inner | refuted | C1 -0.97 / -4.71; C2 +0.11 / +5.30; C3a -0.95 / -19.64; C3p +0.13 / -10.83; F1 3 -0.02 / -0.62; F1 3.58 -0.13 / -0.66; F3g -1.82 / -8.80; F3d -0.04 / -61.24 | 0.95 | -0.97 | -0.13 | -1.82 | -0.0 | `46e4a5fe5f61b88d` |
+| `sweep_surface_noise_54p8` | cav_inner | refuted | L1 +0.00 / -1.24; L2 +0.23 / +1.21; C1 -1.51 / -6.44; C2 +0.05 / -6.83; C3a -1.47 / -25.32; C3p +0.07 / -13.72; F1 2 -0.02 / -0.54; F1 3 -0.03 / -0.79; F1 3.58 -0.19 / -0.87; F3g -2.51 / -11.55; F3d -0.45 / -85.60 | 1.24 | -1.51 | -0.19 | -2.51 | -0.4 | `b4d219d4bd775238` |
+| `sweep_surface_noise_145mm` | cav_outer | refuted | L1 +0.01 / -2.08; L2 +0.60 / +1.71; C1 -3.33 / -8.27; C2 +0.27 / -12.35; C3a -2.62 / -29.52; C3p -0.14 / -21.21; F1 1 -0.02 / -0.52; F1 2 -0.11 / -1.13; F1 3 -0.25 / -1.38; F1 3.58 -0.40 / -1.29; F3g -1.85 / -9.38; F3d -0.71 / -76.38 | 2.08 | -3.33 | -0.40 | -1.85 | -0.7 | `e25e3d899d1dd707` |
+| `sweep_surface_noise_clv` | clv | refuted | L1 -0.00 / +1.18; C1 -1.80 / -6.12; C2 +0.49 / +7.90; C3a -1.28 / -22.45; C3p +0.27 / +13.62; F1 2 -0.02 / +0.65; F1 3 -0.06 / -0.73; F1 3.58 -0.12 / -0.90; F3g -0.88 / -8.26; F3d +4.74 / -64.52 | 1.18 | -1.80 | -0.12 | -0.88 | +4.7 | `83bb6f572eb180db` |
+| `sweep_detector_noise_60` | cav_inner | refuted | C1 -0.41 / -2.89; C2 +0.23 / +6.00; C3a -0.34 / -10.96; C3p +0.07 / -9.02; F1 2 +0.27 / +0.65; F1 3 -0.03 / -0.80; F1 3.58 -0.04 / -0.65; F3g -0.44 / -4.84; F3d -0.94 / -50.28 | 0.74 | -0.41 | -0.04 | -0.44 | -0.9 | `98eac8413c58e5ba` |
+| `sweep_pits_pitch_1p4` | cav_inner | refuted | C3a -0.97 / -3.62; C3p +0.18 / +1.62 | 0.19 | -1.56 | -0.20 | -1.46 | +0.2 | `f9dcb41de59a3dec` |
+| `sweep_crosstalk_pitch_1p4` | sweep_pits_pitch_1p4 | refuted | C3a +0.02 / +2.63; C3p +0.08 / +1.45 | 0.12 | -0.56 | -0.02 | -0.28 | +0.1 | `6dd6e33ea9c42f59` |
+| `sweep_pits_pitch_2` | cav_inner | refuted | C1 -1.82 / -2.15; C3a -1.14 / -3.30; C3p +0.03 / +1.22; F3g -1.67 / -2.38 | 0.21 | -1.82 | -0.20 | -1.67 | +0.0 | `03aee790870b6e3c` |
+| `sweep_crosstalk_pitch_2` | sweep_pits_pitch_2 | refuted | C3p +0.09 / +1.29 | 0.12 | +0.35 | +0.02 | +0.21 | -0.1 | `f8832898790513a1` |
+| `sweep_pits_145mm` | cav_outer | confirmed | — | 0.09 | +0.10 | +0.01 | +0.07 | +0.2 | `8729973d267f4c75` |
+| `sweep_crosstalk_145mm` | sweep_pits_145mm | refuted | C3a +0.72 / +2.30 | 0.09 | +0.69 | +0.05 | +0.72 | -0.1 | `921f3b7980c2cb9f` |
+| `sweep_pits_clv` | clv | refuted | C1 +2.96 / +3.09; C2 +0.17 / +1.01; C3a +0.79 / +3.79; C3p +0.17 / +1.79 | 0.43 | +2.96 | +0.05 | +0.75 | +0.8 | `c4a44de629cc8309` |
+| `sweep_crosstalk_clv` | sweep_pits_clv | refuted | C3a +0.06 / -2.31; C3p +0.04 / +1.68 | 0.15 | +0.07 | +0.00 | +0.05 | -0.3 | `7c8d16589d726155` |
+| `sweep_crosstalk_offset_0p1` | cav_inner_pit_geometry | refuted | C2 -0.20 / -1.11; C3p -0.13 / -1.39 | 0.12 | -0.28 | -0.01 | -0.07 | +0.6 | `ded5d65d3027114f` |
+| `sweep_crosstalk_offset_0p2` | cav_inner_pit_geometry | refuted | C3a +0.35 / +2.55; C3p -0.04 / -1.37 | 0.12 | +0.14 | +0.05 | +0.47 | +0.0 | `141974889bf7589b` |
+
+**Against the predictions.**
+
+- **Reading the verdicts under noise.** The A/B rule refutes a measurement
+  when any single frame moves beyond its threshold. Noise moves every
+  frame's measurements at random, so with noise the rule judges the noise
+  itself: the refutations of the noise runs are single-frame changes (F3d
+  up to −86 ns, C3a up to −25 % at the 55 mm limit) whose means stay small.
+  The mean change is the measure of a systematic effect there.
+- **Surface noise.** Levels stay within 1.24 IRE in any frame down to the
+  §12.2.2 limit at 55 mm (2.08 IRE at the 145 mm limit), and the VBI codes
+  decode in every frame. One systematic change: the mean chroma level falls
+  as the noise rises, C1 −0.50 % at 60 dB and −1.51 % at the 55 mm limit,
+  −3.33 % at the 145 mm limit and −1.80 % on CLV, with F3g following.
+  No mean change was predicted: the noise is zero-mean and independent of
+  the picture. Unattributed (U7).
+- **Detector noise.** At 70 dB, 10 dB below a typical disc's noise, only
+  single-frame scatter (means within 0.15 %); at 60 dB, C1 −0.41 %, as the
+  surface noise at a similar level.
+- **Player profile.** Confirmed: C1 +0.66 %, F3g +0.41 %; the 22 ns delay
+  disappears in line alignment (F3d −2.4 ns, within ±15 ns).
+- **Crosstalk.** At every pitch, radius and format the mean changes are
+  within 0.7 % (C1) and 0.6 ns (F3d); the refutations are the C3a/C3p
+  single-frame scatter of U4. A tracking offset of 0.1–0.2 µm adds nothing
+  beyond it. The crosstalk at −46 to −72 dB is below what these
+  measurements resolve, as predicted.
+- **Pit-geometry references.** At pitch 1.4 and 2.0 µm and at 55 mm they
+  reproduce Phase 8's U6 (C1 −1.6 to −1.8 %); at 145 mm nothing changes.
+  On CLV the same pits raise C1 by 2.96 % (recorded under U6).
+- **Together** (`cav_inner_noisy`, against the pits): the surface noise's
+  pattern, C1 −1.19 %, with the scatter.
+
+**Triage.**
+
+| Refuted (A/B) | Runs | Class | Evidence |
+|---------------|------|-------|----------|
+| Every measurement, single frames | noise runs | Noise | The RF's noise matches its independent prediction; single-frame changes are the decoded noise. Not a discrepancy |
+| C1, F3g (mean) | surface and detector noise | Unattributed (U7) | The RF's noise is right and zero-mean, yet the decoded chroma falls with it; where in the decode is not settled |
+| C3a, C3p (single frames) | crosstalk, tracking offset, pit references | Unattributed (U4) | As Task 8.5: frame-by-frame scatter under small RF changes |
+| C1, C3a, F3g | pit references (55 mm, CLV) | Unattributed (U6) | As Task 8.5; the sign on CLV is opposite to CAV 55 mm |
+
+No A/B discrepancy is a model finding: each Phase 9 stage matches its note
+by the unit tests and the independent checks. None is a decoder finding:
+no real capture has been compared for these effects.
+
 ## Triage classes
 
 | Class | Meaning |
@@ -713,4 +815,5 @@ finding: no real capture has been compared for these effects.
 | Decoder finding | Every stage conforms to its note, the RF is shown to carry the right signal, and real-disc evidence shows that the RF resembles a real disc where the failure arises (a real capture decoded with the same settings settles the same way, or the decoder's behaviour is wrong on real discs too). Recorded with the evidence in `ld-decode-findings.md` |
 | Unattributed | Every stage conforms to its note and the RF carries the IEC 60857 signal, but the decoder disagrees, and nothing yet shows whether ld-creator's IEC-nominal disc or the decoder's calibration departs from real discs. The decoder is calibrated on real discs, not on the standard, so conformance to the standard alone does not make the decoder wrong. Held open, with the evidence and what would settle it, in `ld-decode-findings.md` |
 | Disc effect | (A/B runs, plan Phase 8.) The impaired RF carries the change by its stage notes, predicted from them, and the decoder reads it within the prediction's accuracy. The decoder reproduces the disc; the IEC tolerance allows a change beyond the measurement's threshold |
+| Noise | (A/B runs with noise, plan Phase 9.) Single-frame changes beyond a threshold that come from the decoded noise, with the RF's noise shown to match its prediction. Not a discrepancy; such runs are judged by their mean changes |
 | Measurement | The comparator, or the truth it compares against, is wrong. Fix the comparator, and check it against the truth-against-truth and +2 IRE tests (Task 7.2); a truth that departs from its standard is reported against videosynth and shown by a bisection run with the truth corrected |

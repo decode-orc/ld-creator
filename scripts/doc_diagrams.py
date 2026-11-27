@@ -766,6 +766,110 @@ def readout_transfer() -> str:
     return svg.write()
 
 
+# ---------------------------------------------------------------------------
+# Noise, crosstalk and the player (S9, S11, S12)
+# ---------------------------------------------------------------------------
+
+def surface_noise() -> str:
+    """S9/S11: the surface noise's density against frequency at two radii."""
+    table = rf_analysis.RoughnessTable()
+    carrier = 0.5 * rf_analysis.reference_carrier_amplitude() ** 2
+    svg = Svg(720, 380, "Surface noise spectrum")
+    plot = Plot(svg, 80, 30, 600, 250, (0, 20), (-100, -40))
+    plot.axes(range(0, 21, 2), range(-100, -39, 10), "Frequency (MHz)",
+              "Noise in 30 kHz (dB re carrier)")
+    lo, hi = 7.6, 9.3
+    svg.rect(plot.x(lo), plot.y0, plot.x(hi) - plot.x(lo), plot.h, fill=GREEN, opacity=0.1)
+    svg.text(plot.x((lo + hi) / 2), plot.y0 - 6, "carrier", anchor="middle", size=11,
+             fill=GREEN)
+    fc = 2 * 0.40 / rf_analysis.READOUT_WAVELENGTH_M
+    for radius, colour, dash in ((0.055, BLUE, None), (0.145, ORANGE, "6 3")):
+        v = 2 * math.pi * radius / rf_analysis.NTSC_FRAME_PERIOD_S
+        # Up to the cut-off fc·v, or the plot's −100 dB floor.
+        freqs = np.linspace(0.05e6, min(20e6, 0.999 * fc * v), 240)
+        density = rf_analysis.surface_noise_density(freqs, v, 60.0, table)
+        level = 10 * np.log10(np.maximum(density * 30e3 / carrier, 1e-30))
+        keep = level >= -100
+        plot.curve(freqs[keep] / 1e6, level[keep], stroke=colour, width=2.5, dash=dash)
+    detector = 10 * math.log10(rf_analysis.detector_noise_density(70.0) * 30e3 / carrier)
+    plot.curve([0, 20], [detector, detector], stroke=PURPLE, width=2.0, dash="2 3")
+    cutoff = fc * 2 * math.pi * 0.055 / rf_analysis.NTSC_FRAME_PERIOD_S / 1e6
+    svg.line(plot.x(cutoff), plot.y(-100), plot.x(cutoff), plot.y(-40), stroke=MUTED,
+             dash="3 3")
+    svg.text(plot.x(cutoff) + 4, plot.y(-96), "cut-off at 55 mm", size=11, fill=MUTED)
+    legend(svg, plot.x(14.3), plot.y(-78), [
+        ("surface noise, CAV 55 mm", BLUE, None),
+        ("surface noise, CAV 145 mm", ORANGE, "6 3"),
+        ("detector noise, 70 dB", PURPLE, "2 3"),
+    ])
+    svg.text(80, 335, "Surface noise at noise_cnr_db = 60, relative to the reference carrier. "
+             "Read through the spot, it falls", size=12)
+    svg.text(80, 353, "towards the readout cut-off; the faster track at 145 mm spreads it "
+             "over a wider band, lower at low frequencies.", size=12)
+    return svg.write()
+
+
+def crosstalk() -> str:
+    """S11: each neighbour's crosstalk against track pitch, at two radii."""
+    depth = rf_analysis.READOUT_WAVELENGTH_M / (4 * rf_analysis.SUBSTRATE_INDEX)
+    width, wall = 0.8e-6, depth * math.tan(math.radians(45))
+    pitches = np.linspace(1.3, 2.1, 41)
+    svg = Svg(720, 380, "Crosstalk against track pitch")
+    plot = Plot(svg, 80, 30, 600, 250, (1.3, 2.1), (-80, -30))
+    plot.axes([1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2.0, 2.1], range(-80, -29, 10),
+              "Track pitch (µm)", "Crosstalk of one neighbour (dB)",
+              xfmt=lambda t: f"{t:.1f}")
+    svg.rect(plot.x(1.4), plot.y0, plot.x(2.0) - plot.x(1.4), plot.h, fill=GREEN, opacity=0.08)
+    svg.text(plot.x(1.7), plot.y0 - 6, "IEC 60857 §4.15: 1.4–2.0 µm", anchor="middle",
+             size=11, fill=GREEN)
+    for radius, colour, dash in ((0.055, BLUE, None), (0.145, ORANGE, "6 3")):
+        v = 2 * math.pi * radius / rf_analysis.NTSC_FRAME_PERIOD_S
+        nu = 8.1e6 / v
+        on = rf_analysis.readout_transfer_pit(nu, width, wall)
+        level = [20 * math.log10(max(abs(rf_analysis.readout_transfer_pit(
+            nu, width, wall, offset_m=p * 1e-6) / on), 1e-4)) for p in pitches]
+        plot.curve(pitches, np.maximum(level, -80), stroke=colour, width=2.5, dash=dash)
+    legend(svg, plot.x(1.83), plot.y(-34), [
+        ("blanking carrier, CAV 55 mm", BLUE, None),
+        ("blanking carrier, CAV 145 mm", ORANGE, "6 3"),
+    ])
+    svg.text(80, 335, "0.8 µm pits with 45° walls, read on the track centre. The spot's "
+             "side-lobes make the level rise", size=12)
+    svg.text(80, 353, "and fall with pitch rather than fall steadily; the dips are where a "
+             "neighbour's signal cancels.", size=12)
+    return svg.write()
+
+
+# BBC RD 1986/01 Fig. 8 as digitised (scripts/fit_vlp830_response.py).
+FIGURE_8_POINTS = [
+    (1, 0.0), (2, -0.1), (3, -0.1), (4, -0.1), (5, -0.1), (6, -0.2), (7, -0.2), (8, -0.3),
+    (9, -0.3), (10, -0.3), (11, -0.5), (12, -0.6), (13, -0.9), (14, -1.2), (15, -1.8),
+    (16, -2.4), (17, -3.4), (18, -4.1), (19, -5.4), (20, -6.8), (21, -7.4), (22, -8.7),
+    (23, -9.4), (24, -10.8),
+]
+
+
+def vlp830_response() -> str:
+    """S12: the bbc_vlp830 profile against the digitised BBC Fig. 8."""
+    freqs = np.linspace(0.0, 30e6, 301)
+    response = 20 * np.log10(np.abs(rf_analysis.vlp830_response(freqs)))
+    svg = Svg(720, 360, "Player profile bbc_vlp830")
+    plot = Plot(svg, 80, 30, 600, 240, (0, 30), (-16, 2))
+    plot.axes(range(0, 31, 5), range(-16, 3, 4), "Frequency (MHz)", "Response (dB)")
+    svg.rect(plot.x(3.9), plot.y0, plot.x(13.5) - plot.x(3.9), plot.h, fill=GREEN, opacity=0.08)
+    svg.text(plot.x(8.7), plot.y0 - 6, "FM signal: carrier and sidebands", anchor="middle",
+             size=11, fill=GREEN)
+    plot.curve(freqs / 1e6, response, stroke=BLUE, width=2.5)
+    for mhz, db in FIGURE_8_POINTS:
+        svg.circle(plot.x(mhz), plot.y(db), 3.0, fill=PANEL, stroke=ORANGE, width=1.5)
+    legend(svg, plot.x(1.0), plot.y(-10), [("fitted response (minimum phase)", BLUE, None)])
+    svg.circle(plot.x(1.0) + 13, plot.y(-10) + 14, 3.0, fill=PANEL, stroke=ORANGE, width=1.5)
+    svg.text(plot.x(1.0) + 32, plot.y(-10) + 18, "BBC RD 1986/01 Fig. 8, digitised", size=12)
+    svg.text(80, 340, "A real pole at 13.17 MHz and a pole pair at 16.63 MHz (Q 1.14): "
+             "−0.23 dB at 8.1 MHz, about 22 ns of delay.", size=12)
+    return svg.write()
+
+
 FIGURES = {
     "group-delay.svg": group_delay,
     "pre-emphasis.svg": pre_emphasis,
@@ -780,6 +884,9 @@ FIGURES = {
     "focus-and-tilt.svg": focus_and_tilt,
     "readout-spot.svg": readout_spot,
     "readout-transfer.svg": readout_transfer,
+    "surface-noise.svg": surface_noise,
+    "crosstalk.svg": crosstalk,
+    "vlp830-response.svg": vlp830_response,
 }
 
 

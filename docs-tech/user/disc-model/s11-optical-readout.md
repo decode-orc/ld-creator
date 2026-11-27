@@ -33,9 +33,19 @@ photodiode, whose current follows the pit pattern blurred by the spot.
   cut-off at 55 mm is 13.2 MHz (NA 0.4, λ 0.63 µm, 30 Hz). §3.4, App. 3.2
   and §6.3.2: the MTF's unequal attenuation of the FM sidebands changes the
   demodulated signal, depending on radius in CAV.
+- Crosstalk ([secondary sources](secondary-sources.md)): Kondo (1993),
+  780 nm, NA 0.5: −40 dB at 1.4 µm spacing, about −50 to −55 dB at
+  1.65 µm; Satoh et al. (1990): about −40 dB at the carrier at 1.16 µm
+  pitch, and "not monotonic in pitch" (side-lobes). Scaled by `λ/NA` to
+  LaserVision, about −40 to −50 dB on the track. PTR 33 p. 187: crosstalk
+  < −30 dB, −50 dB measured for 1 µm tracks. IEC 60857 §4.7.2 (Figure 4
+  notes) lets CLV discs hold the angular velocity constant in short
+  stretches "to minimize the effect of cross-talk from adjacent tracks".
+- Disc noise: see the S9 note, "Surface noise" (Isailović §6.5, BBC Fig.
+  9(f), Badger & Allen).
 - To confirm (not yet read; [secondary sources](secondary-sources.md)): H.H.
   Hopkins, JOSA 69 (1979) 4–24; Bouwhuis et al. 1985, chapter "Read-out of
-  optical discs".
+  optical discs"; Velzel, *Appl. Opt.* 17 (1978) 2029 (crosstalk).
 
 ## Model and equations
 
@@ -377,6 +387,138 @@ The mean photocurrent is `1 − m·G₀/2`, and S13 subtracts that mean. For the
 reference readout, G₀ = 1 exactly and the original code path is used, so
 the ideal disc's RF is unchanged bit for bit.
 
+### Adjacent tracks (crosstalk)
+
+Plan Task 9.2. The spot's tails reach the neighbouring tracks, one track
+pitch p (S8) either side, and their pits add a weak copy of the
+neighbours' signal: crosstalk. With `adjacent_tracks: recorded` the readout
+reads the run's own neighbouring revolutions. Crosstalk needs the S9 pit
+geometry: pits read as stripes span every track, so there is no separate
+neighbour to read.
+
+**Transfer.** A pit track centred at `y₀` across the track, relative to the
+spot, is read through
+
+```
+H(ν; y₀) = S(ν) · ∫ H₂(ν, ν_y)·Q(ν_y)·e^(2πi·ν_y·y₀) dν_y
+```
+
+(derivation: the spot at the origin reads `∫ I(u, y)·q(y − y₀) dy` along the
+track; writing q through its spectrum Q gives the factor `e^(2πi ν_y y₀)`).
+The followed track has `y₀ = −δ` for a tracking offset δ (S10, positive
+outward), the inner neighbour `−p − δ` and the outer `+p − δ`. Pairing ν_y
+with −ν_y as before: a spot symmetric along the track gives
+`2·Re(H₂·e^(iθ))`, one symmetric across it `2·cos θ·H₂`, θ = 2πν_y·y₀.
+Without radial tilt the two neighbours have the same transfer; a radial
+tilt (positive outward) throws the coma's light to one side.
+
+**Which pits.** A neighbour is the spiral one revolution in or out. The
+point beside the spot on it is at the same disc angle, at arc length
+`X_k(x)` = `CuttingTrajectory::NeighbourArcLength(x, k)` for k = ∓1: in CAV
+`x(t ± 1/fr)`, in CLV the time at which the radius is `r ± p`. Over the
+kernel's ±20 µm the tracks are taken as straight and parallel: their
+curvature moves a track by at most 3.6 nm (20 µm at 55 mm), and the
+neighbour's arc length differs from the followed track's by `p/r`
+(3·10⁻⁵). The eccentricity and time-base error of S10 move the spot along
+the spiral and do not change its neighbours.
+
+```
+i(τ) = 1 − m·[½·Σ_k G_k + Σ_k (M_k·d_left,k + Σ_j Δ_j·E_k(X_k(x_s) − x_j))]
+```
+
+for k over the followed track and its neighbours, each with its own kernel
+E_k (from `H(ν; y₀)`, same window and table as the followed track's) and
+DC gain `G_k = H(0; y₀)`. Every track reads the same pit pattern along the
+spiral; the record's ends are padded with its mean as before
+(`S11.record_boundary`), so the first revolution's inner neighbour and the
+last revolution's outer one contribute only their mean, `½·m·G_k`: about
+−3.8·10⁻³ each at 1.67 µm. The capture's mean (S13) includes them.
+
+In CAV one revolution is one frame, so the neighbour beside any line is the
+same line of the previous or next frame: crosstalk is line-locked, a faint
+copy of the neighbouring frames' picture in place. In CLV the revolution
+time changes with radius, so the neighbour's lines slide past the
+followed track's.
+
+**Levels.** The crosstalk of each neighbour at the blanking carrier,
+`|H(ν; p)/H(ν; 0)|`, with 0.8 µm pits and 45° walls at the optimum depth
+(vertical walls differ by 0.3 dB or less):
+
+| Radius (CAV) | ν (cycles/mm) | p = 1.4 µm | 1.6667 µm | 2.0 µm |
+|--------------|---------------|-----------|-----------|--------|
+| 55 mm | 782 | −46.0 dB | −56.6 dB | −62.8 dB |
+| 145 mm | 297 | −50.0 dB | −52.3 dB | −72.0 dB |
+
+The two neighbours together are 6 dB higher where they are in phase. These
+are within the −40 to −55 dB that Kondo and Satoh give scaled to
+LaserVision. As Satoh notes, they are not monotonic: the spot's side-lobes
+make H(ν; y₀) oscillate in y₀. A tracking offset therefore does not simply
+raise the crosstalk. At 55 mm and 1.6667 µm, with the offset towards the
+outer neighbour:
+
+| Offset | Followed track | Nearer neighbour | Farther neighbour | Both |
+|--------|----------------|------------------|-------------------|------|
+| 0 | 0 dB | −56.6 dB | −56.6 dB | −50.6 dB |
+| 0.05 µm | −0.05 dB | −53.1 dB | −67.5 dB | −51.6 dB |
+| 0.1 µm | −0.19 dB | −51.7 dB | −60.5 dB | −55.7 dB |
+| 0.2 µm | −0.75 dB | −52.2 dB | −47.7 dB | −55.5 dB |
+
+("Both" adds the two in phase, as for identical frames in CAV; H(ν; y₀) can
+be negative, so they partly cancel.) Kondo's "about 4 dB per 0.1 µm"
+comes from a different spot and pitch; this model does not reproduce a
+steady rate.
+
+**Kernel accuracy.** The neighbour kernels' transforms match `H(ν; y₀)`
+within 1.6·10⁻⁵ from 110 cycles/mm at pitches 1.4–2.0 µm (unit test), a few
+per cent of the crosstalk at its weakest. The offset transfer itself equals
+an independent Simpson integration within 10⁻¹².
+
+**Cost.** Three tracks are read for every sample, and the samples wait one
+revolution for the outer neighbour's edges, which keeps about two
+revolutions of edges (about 18 MB) in memory. A run with crosstalk takes
+about 2.6 times as long as one without.
+
+### Disc noise
+
+Plan Task 9.1. The disc's surface noise (S9 note, "Surface noise") is
+rendered here, because it is read through the spot. Its spectrum along the
+track is `ρ·R(ν)`, `R(ν) = ∫ |H₂(ν, ν_y)|² dν_y`, with the run's optics
+(numerical aperture, rim intensity, focus and tilt): roughness is read as it
+is, whatever the pits' shape, so the pit geometry and tracking offset do not
+enter.
+
+**Rendering.** The noise is generated on a grid fixed to the disc, every
+δ = 0.25 µm along the track (register `S11.noise_rendering`):
+
+```
+n(x) = √(ρ·δ) · Σ_j g_j · k(x − j·δ)
+```
+
+with `g_j` independent standard normal values and k the zero-phase kernel
+whose transform is √R. A sum of `g_j·k(x − jδ)` has the average spectrum
+`|K(ν)|²/δ`; it is stationary because K is zero above
+`1/(2δ)` = 2 000 cycles/mm, beyond the cut-off and the window's spread.
+So n has the spectrum `ρ·R(ν)`. The value at the spot's position is added
+to i(τ).
+
+- **Kernel.** `k(u) = 2∫₀^fc √R(ν)·cos(2πνu) dν` on the readout kernel's
+  512 nodes (√R behaves as `(fc − ν)^1.75` at the cut-off, smooth in the
+  node map's t), windowed: unchanged to ±5 µm, raised cosine to zero at
+  ±10 µm. Its transform matches √R within 1.2·10⁻⁴ of √R(0) from
+  110 cycles/mm (unit test), so the noise spectrum is right to well under
+  0.01 dB wherever the FM signal has content. R has a weaker corner at
+  ν = 0 than H (a `ν²·ln ν` term), so a shorter window suffices.
+- **Generator** (register `S11.noise_generator`): `g_j` is
+  `GaussianSequence(seed)(j)` (`src/dsp/counter_noise.cpp`), addressed by
+  the grid index: SplitMix64 (Steele, Lea & Flood 2014) at stream positions
+  2j + 1 and 2j + 2 from the mixed seed, then Box–Muller with the portable
+  logarithm and cosine. A value depends only on the seed and j, so the noise
+  is independent of block size, thread count and host (HLD §2.3), and
+  belongs to the place on the disc: a run that starts elsewhere reads the
+  same disc.
+- **Cost.** 80 grid points per sample. A run with surface noise takes about
+  twice as long as one without.
+
 **Cost.** Building the kernel evaluates H at 512 nodes:
 
 | Case | Cost per kernel |
@@ -402,6 +544,10 @@ A disc run builds the kernel once per pass.
 | `S11.record_boundary` | pattern = its mean outside the record (declared) |
 | `S11.aberration_model` | generalised pupil, W on the incident path only; exact plate path; piston and tilt removed (derived/declared) |
 | `S11.aberration_quadrature` | 40 × 32 points per half lens; cross-track 32 points (declared) |
+| `S11.adjacent_tracks` | `blank` (ideal); `recorded` reads the neighbouring revolutions (needs S9 pit width) |
+| `S11.neighbour_geometry` | same disc angle on the spiral, tracks straight and parallel over ±20 µm (declared) |
+| `S11.noise_rendering` | grid 0.25 µm; kernel √R unchanged to ±5 µm, raised cosine to 0 at ±10 µm (declared) |
+| `S11.noise_generator` | SplitMix64 + Box–Muller, addressed by grid index (declared) |
 
 ## Assumptions and approximations
 
@@ -428,8 +574,14 @@ A disc run builds the kernel once per pass.
   spot is aberrated as in "Aberrations". The objective is ideal for the
   nominal substrate; its own aberrations and the substrate's tolerance are
   not modelled.
-- **Adjacent tracks blank.** No crosstalk at the ideal setting (Phase 9).
-- **No noise** (Phase 9).
+- **Adjacent tracks.** Blank at the ideal setting. With
+  `adjacent_tracks: recorded`, the neighbouring revolutions are read
+  linearly through the offset transfer; only the two nearest neighbours are
+  read. The next ones, at 2p, are at least 12 dB below the nearest at 55 mm
+  (−63 dB at 1.4 µm) and below −86 dB at 145 mm in the table's cases. The
+  measured LaserVision crosstalk is not known (open items).
+- **No noise** at the ideal setting. The disc's surface noise is rendered
+  here when S9 sets it; detector noise is added in S12.
 - The edge-response table's interpolation error is below 10⁻¹⁰ per edge,
   so below 10⁻⁸ in `i` (Rendering).
 - **The record's ends** are padded with the pattern's mean (Rendering).
@@ -448,6 +600,7 @@ A disc run builds the kernel once per pass.
 | `numerical_aperture` | float | 0.40 | 0.30–0.60 | 0.39–0.41 (§11.1.2) |
 | `rim_intensity` | float | 0.23 | 0.05–1.0 | 0.22–0.24 (§11.1.3) |
 | `hfmi` | float | the largest value with m ≤ 1 (0.27142 at nominal optics) | > 0, and m ≤ 1; unset with S9 pit geometry | inside the Figure 18 band at the configured track pitch |
+| `adjacent_tracks` | string | `blank` | `blank`, `recorded` (needs `disc_replicator.pit_width_um`) | — |
 
 The wavelength is fixed at 632.8 nm (§11.1.1 gives no tolerance). The focus
 error and tilt are `playback_mechanics` keys (S10); the pit geometry is in
@@ -456,7 +609,10 @@ instead of `hfmi`.
 
 ## Ideal setting
 
-IEC §11 reference optics, m = 1, adjacent tracks blank, no noise.
+IEC §11 reference optics, m = 1, adjacent tracks blank, no noise. A run
+with neither crosstalk nor surface noise is rendered by
+`LinearOpticalReadout`, so the ideal disc's RF does not depend on those
+settings' code.
 
 ## Verification
 
@@ -546,9 +702,36 @@ compared with `rf_analysis.readout_transfer_pit`, a separate integration
 of the S9 cross-section, within 2·10⁻⁸; the mean is `1 − m·G₀/2`. The
 blanking fundamental falls to 0.10290 (−3.1 dB).
 
+**Adjacent tracks and noise** (`tests/unit/test_adjacent_tracks.cpp`,
+`tests/unit/test_readout_noise.cpp`):
+
+- The neighbour is one pitch out or in at the same angle, in CAV and CLV.
+- `H(ν; y₀)` equals an independent Simpson integration within 10⁻¹²;
+  mirroring a radial tilt mirrors the neighbours.
+- Plan Task 9.2 acceptance, rendered: on a spiral whose pattern repeats each
+  revolution (so the neighbours are in phase, as in CAV with a still
+  picture), the crosstalk's fundamental equals
+  `(2/π)·m·(H(ν_in; −p) + H(ν_out; +p))` within 10⁻⁶ relative, in phase
+  with the followed track's, and the mean moves by `−½·m·(G_in + G_out)`.
+- The surface noise: see the S9 note.
+
+**Independent check** (`scripts/verify_stages.py`). Three CAV frames at
+55 mm with 0.8 µm, 45° pits are read with and without
+`adjacent_tracks: recorded`. In CAV the neighbours of the middle frame are
+the frames either side, so the difference must equal the followed track's
+own photocurrent one frame earlier plus one frame later, filtered by
+`C(ν) = H(ν; p)/H(ν; 0)` (equal for both neighbours without radial tilt).
+The transfer measured between them is compared with C from
+`rf_analysis.readout_transfer_pit` at offset p, from 6 to 11 MHz, including
+a zero of C near 9 MHz: within 0.3 % relative. The mean moves by
+−7.585·10⁻³, as predicted. The round trips through ld-decode are in the
+[metrics document](../ntsc-round-trip-metrics.md), "Noise, crosstalk and
+the player".
+
 ## Diagnostic tap
 
-`optical_readout`: D8 as `float64` at Fr with a descriptor.
+`optical_readout`: D8 as `float64` at Fr with a descriptor. With crosstalk
+or surface noise it carries them.
 
 ## Open items
 
@@ -598,3 +781,9 @@ blanking fundamental falls to 0.10290 (−3.1 dB).
 - The objective's own aberrations, and a substrate thickness or index away
   from the Figure 1a design point (spherical aberration), are not
   modelled.
+- Measured LaserVision crosstalk against pitch and tracking offset, in CAV
+  and CLV (Velzel 1978, paywalled; or from captures, plan Task 10.2). The
+  linear model's crosstalk depends on the pit width, which S9 leaves
+  unsourced.
+- The phase-pit model (plan Task 10.1) will need the crosstalk and the
+  noise rendered through it.

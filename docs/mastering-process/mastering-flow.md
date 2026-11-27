@@ -61,10 +61,10 @@ flowchart TB
 | 6 | [Signal combination](signal-combination.md) | Will add the audio and EFM signals by pulse-width modulation; passes the video through unchanged for now | The combiner that mixes sound into the carrier | — |
 | 7 | [Recording limiter](recording-limiter.md) | Turns the carrier into on/off laser switching times, one at each zero crossing | The limiter that drives the recorder's laser modulator | — |
 | 8 | [Disc cutting](disc-cutting.md) | Places each edge on the spiral track at the CAV or CLV speed; can model the cutting spot's exposure | The laser beam recorder exposing photoresist on a rotating glass master | `disc_cutter` |
-| 9 | [Replication](replication.md) | Copies the master's pit map to the pressed disc; can give the pits a width, depth and wall slope | Electroforming the stampers and pressing the discs | `disc_replicator` |
-| 10 | [Playback mechanics](playback-mechanics.md) | Moves the reading spot along the track; can add eccentricity, time-base error, focus error and tilt | The player's spindle, tracking and focus servos, and the disc's mechanical faults | `playback_mechanics` |
-| 11 | [Optical readout](optical-readout.md) | Blurs the pits through the IEC reference optics into a photodiode signal | The player's laser pickup | `optical_readout` |
-| 12 | [Player front end](player-front-end.md) | Amplifies the photodiode signal to the RF a capture is taken from | The photodiode preamplifier and the RF test point | `player_front_end` |
+| 9 | [Replication](replication.md) | Copies the master's pit map to the pressed disc; can give the pits a width, depth and wall slope, and the disc surface noise | Electroforming the stampers and pressing the discs | `disc_replicator` |
+| 10 | [Playback mechanics](playback-mechanics.md) | Moves the reading spot along the track; can add eccentricity, time-base error, focus error, tilt and a tracking offset | The player's spindle, tracking and focus servos, and the disc's mechanical faults | `playback_mechanics` |
+| 11 | [Optical readout](optical-readout.md) | Blurs the pits through the IEC reference optics into a photodiode signal; can read the neighbouring tracks (crosstalk) | The player's laser pickup | `optical_readout` |
+| 12 | [Player front end](player-front-end.md) | Amplifies the photodiode signal to the RF a capture is taken from; can use a measured player's response and add detector noise | The photodiode preamplifier and the RF test point | `player_front_end` |
 | 13 | [RF capture](rf-capture.md) | Filters, levels and digitises the RF at 40 MHz | The Domesday Duplicator capture device | `rf_capture` |
 | 14 | [RF file](rf-file.md) | Writes the samples as `.s16`, with a resolved project beside them | The capture file that ld-decode reads | `output` |
 
@@ -78,13 +78,18 @@ By default every process runs at its **ideal setting**: a disc nominal in every 
 |--------|---------|
 | Cutting-spot exposure and resist threshold | [Disc cutting](disc-cutting.md#cutting-exposure) |
 | Pit width, depth and wall slope | [Replication](replication.md#pit-geometry) |
+| Disc surface noise | [Replication](replication.md#surface-noise) |
 | Eccentricity and time-base error | [Playback mechanics](playback-mechanics.md#eccentricity-and-time-base-error) |
 | Focus error and tilt | [Playback mechanics](playback-mechanics.md#focus-error-and-tilt) |
+| Tracking offset | [Playback mechanics](playback-mechanics.md#tracking-offset) |
+| Crosstalk from the adjacent tracks | [Optical readout](optical-readout.md#crosstalk) |
+| A measured player's response | [Player front end](player-front-end.md#player-profile) |
+| Detector noise | [Player front end](player-front-end.md#detector-noise) |
 
-Every value is checked against its IEC 60857 tolerance where the standard sets one. A summary of the effects and how to use them is in [Disc model](../user-manual/disc-model.md#disc-impairments).
+Every value is checked against its IEC 60857 tolerance where the standard sets one. The noise is random but reproducible: each process with noise has a `seed` key, so the same project always gives the same RF. A summary of the effects and how to use them is in [Disc model](../user-manual/disc-model.md#disc-impairments).
 
 !!! note "Not yet modelled"
-    Analogue audio, EFM digital audio and PAL are planned. So are the random effects of a real disc: noise, crosstalk from neighbouring tracks and dropouts. To test a decoder against those today, add them in videosynth, so that the reference you compare against already contains them.
+    Analogue audio, EFM digital audio and PAL are planned. So are dropouts from disc defects, and timing errors from the player's servos beyond a single sinusoid. To test a decoder against dropouts today, add them in videosynth, so that the reference you compare against already contains them.
 
 ## Looking inside the flow
 

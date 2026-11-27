@@ -140,6 +140,12 @@ amendment to it.
 | S9.wall_angle | Wall angle from the normal | 0 | design 45–50°, acceptable 30–65° (US 4,230,915) | deg | [S9](s09-disc-replicator.md) | unsourced-ideal | `disc_replicator.wall_angle_deg` |
 | S9.depth_contrast | Pit contrast from depth | m = (1 − cos φ)/2, φ = 4πnd/λ; wall contrast (1 − cos φf)/(1 − cos φ) | — | — | [S9](s09-disc-replicator.md): linear term of the reflected field, normalised to m = 1 at λ/(4n) | derived | fixed |
 | S9.wall_symmetrisation | Along-track wall kernel | symmetric part of r′ | edge shift ≤ 16 nm (65°, 72 % depth); 0 at λ/(4n) | — | [S9](s09-disc-replicator.md) | declared | fixed |
+| S9.noise_cnr | Surface noise, as carrier-to-noise ratio in 30 kHz of the reference carrier | none (noiseless) | typical discs 58–63 (Badger & Allen 1982); predicted video SNR ≥ 30 dB (§12.2.2) | dB | [S9](s09-disc-replicator.md), Surface noise | sourced (range) | `disc_replicator.noise_cnr_db` |
+| S9.noise_reference | Reference of the noise keys | ideal disc's carrier (m = 1, stripes, §11 optics) at 802 pits/mm read at 10.1 m/s, A = 0.13571; noise in 30 kHz | — | — | §12.3.1, §4.7.2; Amd 2 §13.1.5 Figure 25 (RBW 30 kHz); bandwidth of Badger & Allen inferred | declared | fixed |
+| S9.noise_model | Surface noise model | isotropic 2-D white roughness, Gaussian, fixed to the disc, read linearly: P(ν) = ρ·R(ν), R = ∫\|H₂\|² dν_y | — | — | [S9](s09-disc-replicator.md); Isailović 1985 §6.3, §6.5; BBC Fig. 9(f) | declared | fixed |
+| S9.seed | Surface-noise seed | 0 | — | — | Plan Phase 9 | declared | `disc_replicator.seed` |
+| S9.video_snr_band | Predicted video SNR | 0–4.2 MHz, unweighted, de-emphasised (S4), flat receiver, 100 IRE signal | — | — | [S9](s09-disc-replicator.md); SMPTE 170M (4.2 MHz) | declared | — |
+| S9.video_snr_limit | Video signal-to-noise ratio at blanking | ≥ 30, unweighted | — | dB | §12.2.2 | sourced | — |
 | S9.dropout_length_limit | Maximum dropout length | 100 | — | µs | §12.2.1 | sourced | — |
 
 ## S10 — Playback mechanics
@@ -154,6 +160,7 @@ amendment to it.
 | S10.time_base_weighting | §4.19.1 reading | components weighted by (corner/f)² above the corner and added; limit and corner linear in radius between 55 and 145 mm; checked at the run's ends | — | — | [S10](s10-playback-mechanics.md) | declared | — |
 | S10.focus_error | Static focus error in the substrate | 0 | §11.3.2 (linear in radius for CAV, declared) | µm | [S10](s10-playback-mechanics.md) | declared | `playback_mechanics.focus_error_um` |
 | S10.tilt | Static radial and tangential tilt | 0, 0 | total ≤ 10 mrad (§11.3.1) | mrad | [S10](s10-playback-mechanics.md) | declared | `playback_mechanics.radial_tilt_mrad`, `.tangential_tilt_mrad` |
+| S10.tracking_offset | Static offset of the spot from the track centre, positive outward | 0 | no IEC limit; range ±0.5 µm (declared) | µm | [S10](s10-playback-mechanics.md), Tracking offset | declared | `playback_mechanics.tracking_offset_um` |
 | S10.newton_inverse | Inverse of the impaired trajectory | Newton from the locked inverse; stop at 4·10⁻¹⁶ of τ or 8 steps | — | — | [S10](s10-playback-mechanics.md) | declared | fixed |
 | S10.radial_deviation_limit | Radial deviation per revolution | ≤ 160 | — | µm | §4.18.1 | sourced | — |
 | S10.radial_hf_limit | Radial deviation above 2.2 kHz | ±0.1 | — | µm | §4.18.2 | sourced | — |
@@ -180,7 +187,11 @@ amendment to it.
 | S11.mtf_at_reference | H at 802 pits/mm | 0.21317 | < 10⁻¹² (quadrature, checked against the uniform-pupil closed form) | — | [S11](s11-optical-readout.md) | derived | fixed |
 | S11.hfmi | HFMI of the modelled disc | 0.27142 (m = 1) | inside Figure 18 | — | [S11](s11-optical-readout.md) | derived | `optical_readout.hfmi` |
 | S11.readout_rate | Readout rate Fr | 80 | exact | MHz | [S11](s11-optical-readout.md): band limit 35.7 MHz < 40 MHz | derived | fixed |
-| S11.adjacent_tracks | Adjacent-track content | blank | — | — | [S11](s11-optical-readout.md) | declared | fixed |
+| S11.adjacent_tracks | Adjacent-track content | `blank`; `recorded` reads the neighbouring revolutions through H(ν; ∓p − δ) (needs S9.pit_width) | — | — | [S11](s11-optical-readout.md), Adjacent tracks | declared | `optical_readout.adjacent_tracks` |
+| S11.neighbour_geometry | Neighbour beside the spot | same disc angle one revolution in or out; tracks straight and parallel over ±20 µm | curvature ≤ 3.6 nm; arc scale p/r ≈ 3·10⁻⁵ | — | [S11](s11-optical-readout.md), Adjacent tracks | declared | fixed |
+| S11.neighbour_kernel | Neighbour kernels | as S11.kernel_window, from H(ν; y₀) | transfer within 1.6·10⁻⁵ from 110 cycles/mm | — | [S11](s11-optical-readout.md) | declared | fixed |
+| S11.noise_rendering | Surface noise rendering | grid δ = 0.25 µm; kernel √R unchanged to ±5 µm, raised cosine to 0 at ±10 µm; scale √(ρδ) | transform within 1.2·10⁻⁴ of √R(0) from 110 cycles/mm | — | [S11](s11-optical-readout.md), Disc noise | declared | fixed |
+| S11.noise_generator | Noise values | SplitMix64 (Steele, Lea & Flood 2014) at positions 2j + 1, 2j + 2 from the mixed seed; Box–Muller with portable log and cos; addressed by index | — | — | [S11](s11-optical-readout.md), Disc noise | declared | fixed |
 | S11.kernel_window | Readout kernel window | LSF unchanged to ±10 µm, raised cosine to 0 at ±20 µm; far field from the pattern's mean | transfer within 1.1 × 10⁻⁴ of H from 110 cycles/mm | — | [S11](s11-optical-readout.md), Rendering | declared | fixed |
 | S11.kernel_table_spacing | Edge-response table spacing | 5 | interpolation < 10⁻¹⁰ per edge | nm | [S11](s11-optical-readout.md), Rendering | declared | fixed |
 | S11.line_spread_quadrature | LSF quadrature | ν = fc(1 − t²), 32 panels × 16-point Gauss–Legendre | — | — | [S11](s11-optical-readout.md), Rendering | declared | fixed |
@@ -197,6 +208,12 @@ amendment to it.
 |----|------|-------|-----------|------|--------|--------|-------------|
 | S12.profile | Preamplifier response | `iec_reference` (flat, unity, noiseless) | — | — | §11.2 | sourced | `player_front_end.profile` |
 | S12.mtf_equaliser | MTF equaliser | `none` (test-point RF); diagnostic `inverse`: G = 1/H(f/v) below fc·v, 0 above | — | — | [S12](s12-player-front-end.md); ld-decode `-m/--MTF` (decoder compensates); Isailović 1985 §3.4 | declared | `player_front_end.mtf_equaliser` |
+| S12.vlp830_points | BBC Fig. 8, digitised | 24 points, 1–24 MHz (S12 note table) | ±0.2 dB flat, ±0.7 dB roll-off (reading) | dB | BBC RD 1986/01 §3.2.2, Fig. 8; [S12](s12-player-front-end.md) | sourced | — |
+| S12.vlp830_fit | `bbc_vlp830` response | minimum phase; real pole 13.17 MHz, pole pair 16.63 MHz, Q 1.139; unity at DC; below 100 kHz not modelled | 0.13 dB rms, 0.42 dB worst against the points | — | `scripts/fit_vlp830_response.py`; [S12](s12-player-front-end.md) | calibrated | `player_front_end.profile: bbc_vlp830` |
+| S12.profile_realisation | Profile FIR at Fr | 2^15 response samples, smooth step 36–40 MHz, truncation 10⁻⁹ | within 10⁻⁶ to 35 MHz | — | [S12](s12-player-front-end.md) | declared | fixed |
+| S12.noise_cnr | Detector noise, as carrier-to-noise ratio in 30 kHz of the reference carrier (S9.noise_reference) | none (noiseless) | 10–20 dB below the disc's noise (BBC §3.3) | dB | [S12](s12-player-front-end.md), Detector noise | declared | `player_front_end.noise_cnr_db` |
+| S12.noise_model | Detector noise | white Gaussian at the preamplifier input, σ per Fr sample | — | — | [S12](s12-player-front-end.md) | declared | fixed |
+| S12.seed | Detector-noise seed | 0 | — | — | Plan Phase 9 | declared | `player_front_end.seed` |
 | S12.equaliser_kernel | `inverse` kernel | Kaiser-windowed sinc, A = 122 dB (β = 0.1102(A − 8.7)), W = 20 µm, fe = fc − Δν/2, Δν = (A − 7.95)/(14.36 · 2W) | 1 ± 10⁻⁶ to 0.843·fc; < 10⁻⁶ from fc | — | Kaiser 1974; [S12](s12-player-front-end.md) | declared | fixed |
 
 ## S13 — RF capture
@@ -241,7 +258,10 @@ DdD = DomesdayDuplicator repository, commit `0f015fa0c5d7`.
 | S8.cutting_spot, S8.exposure_threshold | Implemented with sourced defaults; the spot is an "effective" size read as FWHM, and the recorder's resist constants at 457.9 nm are missing: Jacobs (Applied Optics 1978); Pasman et al. (SPIE 529, 1985); Bouwhuis et al. (1985), Mastering chapter |
 | S9.copy, S9.depth_transfer, S9.wall_angle, S9.pit_width | Mechanisms sourced (Isailović 1985 §2.3, §6.2: edge blur by metallization, bump shape); single values need Bouwhuis et al. (1985), Legierse & Pasman (1989), or measurement of a pressed disc. The linear readout cannot meet Figure 18 below about 0.69 µm width (plan Task 10.1) |
 | S10.time_base_error (spectrum) | Magnitudes at harmonics of the rotation rate; a source for servo residuals |
+| S9.noise_cnr, S9.noise_model | The level comes from one source with an inferred bandwidth, and the shape from the readout model; a measured noise density against frequency and radius (Heemskerk 1978, or captures in plan Task 10.2) |
+| S11.adjacent_tracks | Measured LaserVision crosstalk against pitch and tracking offset (Velzel 1978, or captures) |
 | S11.model (linear) | Plan Task 10.1, with Hopkins (JOSA 1979) or Bouwhuis et al. (1985), "Read-out of optical discs" |
+| S12.vlp830_fit | Fig. 8 gives the magnitude only; a measured phase, or the LD-V4300D pickup's response |
 | S13 quantiser transition points | The ADS825 datasheet (TI SBAS069B) gives no per-code transitions, only DNL and INL bounds, so the declared `Q` stands; a measured ADC (code histogram) would resolve it |
 | S13.filter_fit (one board) | Fitted to one board's measurement; the physical cause of the nominal model's 0.5–2.9 dB gap is unknown. A network-analyser measurement of a second board would show whether the fit is typical |
 

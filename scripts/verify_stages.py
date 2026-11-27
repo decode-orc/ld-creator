@@ -157,7 +157,7 @@ class Runner:
             self.log)
 
     def disc(self, name, cvbs, frame, geometry, profile, stages, blocks=None,
-             cutter_keys=None) -> Run:
+             cutter_keys=None, frames=1) -> Run:
         directory = self.out / name
         (directory / "taps").mkdir(parents=True, exist_ok=True)
         taps = {s: directory / "taps" / s for s in stages}
@@ -170,11 +170,11 @@ class Runner:
         project = {
             "project": {"name": name, "description": "plan Task 6 verification run"},
             "input": {"video_path": str(cvbs), "first_frame": frame,
-                      "frame_count": 1},
+                      "frame_count": frames},
             "disc_cutter": cutter,
             "rf_capture": {"profile": profile},
             "output": {"rf_path": str(directory / "rf.s16")},
-            "diagnostics": {"taps": [{"stage": s, "path": str(p)}
+            "diagnostics": {"taps": [{"stage": s, "path": str(p), "frame_count": frames}
                                      for s, p in taps.items()]},
             **(blocks or {}),
         }
@@ -583,6 +583,168 @@ def fmt(x, digits=3):
     return f"{x:.{digits}f}"
 
 
+# --- Noise, crosstalk and the player front end (plan Phase 9) ----------------
+
+SURFACE_CNR_DB = 55.0  # puts the predicted video SNR at 55 mm near §12.2.2's 30 dB
+DETECTOR_CNR_DB = 60.0
+TRACKING_OFFSET_UM = 0.1
+NOISE_BAND_TOLERANCE_DB = 0.3  # about four standard errors of a 1 MHz band average
+VIDEO_SNR_TOLERANCE_DB = 0.3
+CROSSTALK_TOLERANCE = 0.03  # relative, on the neighbour-to-track transfer ratio
+VLP830_TOLERANCE_DB = 0.01
+
+
+def check_surface_noise(clean: Run, noisy: Run, roughness, cnr_db):
+    """The noise in D8 (noisy − clean) against 2ρ·R(f/v)/v, in 1 MHz bands."""
+    d = noisy.tap("optical_readout").samples - clean.tap("optical_readout").samples
+    f, psd = ra.power_spectrum(d, 80e6, segment=1 << 14)
+    v = float(clean.geometry.speed(0.5 * ra.NTSC_FRAME_PERIOD_S))
+    predicted = ra.surface_noise_density(f, v, cnr_db, roughness)
+    rows, ok = [], True
+    for low in np.arange(1e6, 13e6, 1e6):
+        sel = (f >= low) & (f < low + 1e6) & (predicted > 0)
+        error = 10 * math.log10(psd[sel].mean() / predicted[sel].mean())
+        passed = abs(error) <= NOISE_BAND_TOLERANCE_DB
+        ok &= passed
+        rows.append({"run": noisy.name, "band_mhz": low / 1e6, "speed_m_s": v,
+                     "predicted_db": 10 * math.log10(predicted[sel].mean()),
+                     "error_db": error, "pass": passed})
+    return rows, ok
+
+
+def blanking_samples(rate_hz):
+    """Sample indices of the blanking windows of level_windows() at `rate_hz`."""
+    windows = [w for name, _, ws in level_windows() if name == "blanking" for w in ws]
+    return np.concatenate([np.arange(math.ceil(t0 * rate_hz), math.floor(t1 * rate_hz))
+                           for t0, t1 in windows])
+
+
+def check_video_snr(clean: Run, noisy: Run, roughness, cnr_db):
+    """IEC 60857 §12.2.2: the demodulated noise at blanking against the prediction.
+
+    Both photocurrents are demodulated (analytic signal, 1–18 MHz); the
+    difference of their instantaneous frequencies is the frequency noise. It is
+    de-emphasised by (1 + jωt₂)/(1 + jωt₁) and band-limited to 4.2 MHz, and
+    its rms over the blank VBI lines is compared with 100 IRE.
+    """
+    rate = 80e6
+    clean_f = ra.instantaneous_frequency(clean.tap("optical_readout").samples, rate,
+                                         (1e6, 18e6))
+    noisy_f = ra.instantaneous_frequency(noisy.tap("optical_readout").samples, rate,
+                                         (1e6, 18e6))
+    noise = noisy_f - clean_f
+    spectrum = np.fft.rfft(noise)
+    f = np.fft.rfftfreq(noise.size, 1 / rate)
+    spectrum *= (1 + 2j * np.pi * f * S4_T2_S) / (1 + 2j * np.pi * f * S4_T1_S)
+    spectrum[f > ra.VIDEO_BAND_HZ] = 0
+    video = np.fft.irfft(spectrum, noise.size)
+    n = blanking_samples(rate)
+    n = n[n < video.size]
+    sigma = float(np.sqrt(np.mean(video[n] ** 2)))
+    measured = 20 * math.log10(DEVIATION_HZ * 100 / 140 / sigma)
+    carrier = float(np.mean(clean_f[n]))
+    v = float(clean.geometry.speed(0.5 * ra.NTSC_FRAME_PERIOD_S))
+    amplitude = 2 / math.pi * ra.readout_transfer_spatial(carrier / v)
+    predicted = ra.predicted_video_snr_db(
+        carrier, amplitude, lambda x: ra.surface_noise_density(x, v, cnr_db, roughness))
+    passed = abs(measured - predicted) <= VIDEO_SNR_TOLERANCE_DB
+    return {"run": noisy.name, "cnr_db": cnr_db, "carrier_mhz": carrier / 1e6,
+            "speed_m_s": v, "measured_db": measured, "predicted_db": predicted,
+            "pass": passed}, passed
+
+
+def fractional_shift(x, shift_samples):
+    """x delayed by a (fractional) number of samples, by FFT phase rotation."""
+    spectrum = np.fft.rfft(x)
+    k = np.fft.rfftfreq(x.size)
+    return np.fft.irfft(spectrum * np.exp(-2j * np.pi * k * shift_samples), x.size)
+
+
+def check_crosstalk(blank: Run, recorded: Run, width_m, wall_run_m):
+    """Plan Task 9.2: the crosstalk of the middle frame against its neighbours.
+
+    In CAV the neighbour at the same disc angle is the track read one frame
+    earlier (inner) or later (outer). In the linear readout its crosstalk is
+    that frame's pattern through H(ν; ±p), so against the followed track's
+    own photocurrent one frame either side it has the transfer
+    C = H(ν; ±p)/H(ν; 0) (equal for both neighbours without radial tilt).
+    """
+    rate = 80e6
+    a = blank.tap("optical_readout").samples
+    b = recorded.tap("optical_readout").samples
+    per_frame = 8008000 / 3
+    first = math.ceil(per_frame)
+    last = math.floor(2 * per_frame)
+    shifted = (fractional_shift(a - a.mean(), per_frame) +
+               fractional_shift(a - a.mean(), -per_frame))
+    x = shifted[first:last]
+    y = (b - a)[first:last]
+    mean = float(y.mean())
+    f, h, pxx = ra.transfer_function(x, y - mean, rate, segment=1 << 14)
+    v = float(blank.geometry.speed(1.5 * ra.NTSC_FRAME_PERIOD_S))
+    pitch = blank.geometry.track_pitch_m
+    rows, ok = [], True
+    # C changes fast near its zeros, so the prediction is weighted over the
+    # same bins as the measurement.
+    half_width = 50e3
+    for mhz in (6.0, 7.0, 8.0, 9.0, 10.0, 11.0):
+        nu = mhz * 1e6 / v
+        sel = np.abs(f - mhz * 1e6) <= half_width
+        ratio = np.zeros_like(f)
+        for k in np.nonzero(sel)[0]:
+            on = ra.readout_transfer_pit(f[k] / v, width_m, wall_run_m)
+            ratio[k] = ra.readout_transfer_pit(f[k] / v, width_m, wall_run_m,
+                                               offset_m=pitch) / on
+        predicted = float(np.real(ra.band_average_response(f, ratio, pxx, mhz * 1e6,
+                                                           half_width)))
+        measured = ra.band_average_response(f, h, pxx, mhz * 1e6, half_width)
+        error = abs(measured - predicted) / abs(predicted)
+        passed = error <= CROSSTALK_TOLERANCE
+        ok &= passed
+        rows.append({"mhz": mhz, "cycles_per_mm": nu / 1e3,
+                     "predicted_db": 20 * math.log10(abs(predicted)),
+                     "measured_db": 20 * math.log10(abs(measured)),
+                     "predicted": predicted, "measured_re": float(np.real(measured)),
+                     "relative_error": error, "pass": passed})
+    g = ra.readout_transfer_pit(0.0, width_m, wall_run_m, offset_m=pitch)
+    mean_predicted = -0.5 * 1.0 * 2 * g
+    mean_ok = abs(mean - mean_predicted) <= 1e-5
+    return {"rows": rows, "mean": mean, "mean_predicted": mean_predicted,
+            "pass": ok and mean_ok}, ok and mean_ok
+
+
+def check_detector_noise(clean: Run, noisy: Run, cnr_db):
+    """White detector noise in D9 at (A²/2)/(30 kHz·CNR), flat to 35 MHz."""
+    d = noisy.tap("player_front_end").samples - clean.tap("player_front_end").samples
+    f, psd = ra.power_spectrum(d, 80e6, segment=1 << 12)
+    expected = ra.detector_noise_density(cnr_db)
+    sel = (f > 1e6) & (f < 35e6)
+    worst = float(np.max(np.abs(10 * np.log10(
+        [psd[sel & (f >= lo) & (f < lo + 2e6)].mean() / expected
+         for lo in np.arange(1e6, 35e6, 2e6)]))))
+    level = 10 * math.log10(psd[sel].mean() / expected)
+    passed = abs(level) <= 0.05 and worst <= NOISE_BAND_TOLERANCE_DB
+    return {"level_error_db": level, "worst_band_error_db": worst, "pass": passed}, passed
+
+
+def check_vlp830(r: Run):
+    """S12 bbc_vlp830: D8 → D9 transfer against the fitted Fig. 8 response."""
+    x = r.tap("optical_readout").samples
+    y = r.tap("player_front_end").samples
+    f, h, pxx = ra.transfer_function(x, y, 80e6, segment=1 << 15)
+    rows, ok = [], True
+    for mhz in (6.0, 8.0, 9.0, 10.0, 11.0):
+        measured = ra.band_average_response(f, h, pxx, mhz * 1e6, 0.25e6)
+        expected = complex(ra.vlp830_response(mhz * 1e6))
+        error_db = 20 * math.log10(abs(measured) / abs(expected))
+        delay = ra.group_delay_at(f, h, pxx, mhz * 1e6, 0.5e6)
+        passed = abs(error_db) <= VLP830_TOLERANCE_DB
+        ok &= passed
+        rows.append({"mhz": mhz, "expected_db": 20 * math.log10(abs(expected)),
+                     "error_db": error_db, "group_delay_ns": delay * 1e9, "pass": passed})
+    return rows, ok
+
+
 def report(results) -> str:
     lines = ["# Stage checks and RF occupancy (plan Tasks 6.2, 6.3)", "",
              f"ld-creator `{results['versions']['ld-creator']}`, "
@@ -681,6 +843,47 @@ def report(results) -> str:
             lines.append(f"| {r['run']} | {r['level']} | {r['predicted_fundamental']:.5f} "
                          f"| {r['measured_fundamental']:.5f} | {r['worst_fundamental_error']:+.1e} "
                          f"| {'yes' if r['pass'] else 'NO'} |")
+    noise = results.get("noise")
+    if noise:
+        lines += ["", "## Noise, crosstalk and the player front end (plan Phase 9)", "",
+                  f"S11 surface noise at CNR {SURFACE_CNR_DB:g} dB: the A/B difference of the "
+                  "photocurrent against 2ρ·R(f/v)/v (`rf_analysis.surface_noise_density`), "
+                  "1 MHz bands:", "",
+                  "| Run | v (m/s) | Band (MHz) | Predicted density | Error | Pass |",
+                  "|---|---|---|---|---|---|"]
+        for r in noise["surface"]:
+            lines.append(f"| {r['run']} | {r['speed_m_s']:.3f} | {r['band_mhz']:g}–"
+                         f"{r['band_mhz'] + 1:g} | {r['predicted_db']:.1f} dB/Hz "
+                         f"| {r['error_db']:+.2f} dB | {'yes' if r['pass'] else 'NO'} |")
+        v = noise["video_snr"]
+        lines += ["", f"Video SNR at blanking (IEC 60857 §12.2.2), {v['run']}, carrier "
+                  f"{v['carrier_mhz']:.4f} MHz at {v['speed_m_s']:.3f} m/s: measured "
+                  f"{v['measured_db']:.2f} dB, predicted {v['predicted_db']:.2f} dB. "
+                  f"Pass: {'yes' if v['pass'] else 'NO'}."]
+        x = noise["crosstalk"]
+        lines += ["", "S11 crosstalk, middle of three CAV frames at 55 mm, 0.8 µm pits: the "
+                  "A/B difference against the followed track one frame either side:", "",
+                  "| f (MHz) | cycles/mm | C predicted | C measured | Relative error | Pass |",
+                  "|---|---|---|---|---|---|"]
+        for r in x["rows"]:
+            lines.append(f"| {r['mhz']:g} | {r['cycles_per_mm']:.1f} | {r['predicted_db']:.1f} dB "
+                         f"| {r['measured_db']:.1f} dB | {r['relative_error']:.3f} "
+                         f"| {'yes' if r['pass'] else 'NO'} |")
+        lines += ["", f"Mean change {x['mean']:.3e} (predicted {x['mean_predicted']:.3e})."]
+        worst = max((r["worst_fundamental_error"] for r in noise["tracking_offset"]), key=abs)
+        lines += ["", f"S11 tracking offset {TRACKING_OFFSET_UM} µm, 0.8 µm pits: worst fundamental "
+                  f"error {worst:+.1e} against `readout_transfer_pit` with the offset (blanking "
+                  f"fundamental {noise['tracking_offset'][1]['measured_fundamental']:.5f}). Pass: "
+                  f"{'yes' if all(r['pass'] for r in noise['tracking_offset']) else 'NO'}."]
+        d = noise["detector"]
+        lines += ["", f"S12 detector noise at CNR {DETECTOR_CNR_DB:g} dB: level "
+                  f"{d['level_error_db']:+.3f} dB from the calibration, worst 2 MHz band "
+                  f"{d['worst_band_error_db']:.2f} dB. Pass: {'yes' if d['pass'] else 'NO'}.",
+                  "", "S12 `bbc_vlp830`: D8 → D9 against the fitted Fig. 8 response:", "",
+                  "| f (MHz) | Fit | Error | Group delay | Pass |", "|---|---|---|---|---|"]
+        for r in noise["vlp830"]:
+            lines.append(f"| {r['mhz']:g} | {r['expected_db']:+.3f} dB | {r['error_db']:+.4f} dB "
+                         f"| {r['group_delay_ns']:.1f} ns | {'yes' if r['pass'] else 'NO'} |")
     lines += ["", "## Summary", ""]
     for name, passed in results["checks"]:
         lines.append(f"- {name}: {'pass' if passed else 'FAIL'}")
@@ -692,6 +895,7 @@ def main() -> int:
     parser.add_argument("--build-dir", type=Path, default=REPO / "build")
     parser.add_argument("--skip-patterns", action="store_true")
     parser.add_argument("--skip-impairments", action="store_true")
+    parser.add_argument("--skip-noise", action="store_true")
     args = parser.parse_args()
 
     runner = Runner(args.build_dir.resolve())
@@ -785,6 +989,76 @@ def main() -> int:
         results["impairments"]["s11"] += rows
         results["checks"].append(("S11 pit geometry: modulation depth against the pit transfer",
                                   ok))
+
+    if not args.skip_noise:
+        print("ld-creator: noise, crosstalk and player front end (plan Phase 9)", flush=True)
+        noise = results["noise"] = {"surface": []}
+        print("rf_analysis: roughness spectrum table", flush=True)
+        roughness = ra.RoughnessTable()
+        surface_ok = True
+        for name, radius in (("055", INNER_MM), ("145", OUTER_MM)):
+            clean = runner.disc(f"cav_{name}_clean", vits, 0, cav(radius), "domesday_duplicator",
+                                ["optical_readout"])
+            noisy = runner.disc(f"cav_{name}_surface_noise", vits, 0, cav(radius),
+                                "domesday_duplicator", ["optical_readout"],
+                                blocks={"disc_replicator": {"noise_cnr_db": SURFACE_CNR_DB}})
+            rows, ok = check_surface_noise(clean, noisy, roughness, SURFACE_CNR_DB)
+            noise["surface"] += rows
+            surface_ok &= ok
+            if name == "055":
+                noise["video_snr"], ok = check_video_snr(clean, noisy, roughness,
+                                                         SURFACE_CNR_DB)
+                results["checks"].append(("S11 surface noise: video SNR at blanking against the "
+                                          "prediction (§12.2.2)", ok))
+        results["checks"].append(("S11 surface noise: density against 2ρ·R(f/v)/v at 55 and "
+                                  "145 mm", surface_ok))
+
+        print("videosynth: test patterns (crosstalk frames)", flush=True)
+        runner.videosynth(PROJECTS / "patterns_videosynth.yaml")
+        patterns = runner.out / "patterns.cvbs"
+        depth = ra.READOUT_WAVELENGTH_M / (4 * ra.SUBSTRATE_INDEX)
+        wall_run = depth * math.tan(math.radians(WALL_ANGLE_DEG))
+        pits = {"pit_width_um": PIT_WIDTH_UM, "wall_angle_deg": WALL_ANGLE_DEG}
+        blank = runner.disc("cav_055_pits_3frames", patterns, 0, cav(INNER_MM),
+                            "domesday_duplicator", ["optical_readout"],
+                            blocks={"disc_replicator": pits}, frames=3)
+        recorded = runner.disc("cav_055_crosstalk_3frames", patterns, 0, cav(INNER_MM),
+                               "domesday_duplicator", ["optical_readout"],
+                               blocks={"disc_replicator": pits,
+                                       "optical_readout": {"adjacent_tracks": "recorded"}},
+                               frames=3)
+        noise["crosstalk"], ok = check_crosstalk(blank, recorded, PIT_WIDTH_UM * 1e-6, wall_run)
+        results["checks"].append(("S11 crosstalk: neighbour transfer H(ν; p)/H(ν; 0) and mean",
+                                  ok))
+
+        offset = runner.disc("cav_055_tracking_offset", vits, 0, cav(INNER_MM),
+                             "domesday_duplicator", ["fm_phase_modulator", "optical_readout"],
+                             blocks={"disc_replicator": pits,
+                                     "playback_mechanics": {"tracking_offset_um":
+                                                            TRACKING_OFFSET_UM}})
+        offset_m = TRACKING_OFFSET_UM * 1e-6
+        rows, ok = check_s11_depth(
+            offset, lambda v: abs(ra.readout_transfer_pit(v, PIT_WIDTH_UM * 1e-6, wall_run,
+                                                          offset_m=offset_m)),
+            contrast=1.0,
+            dc_gain=ra.readout_transfer_pit(0.0, PIT_WIDTH_UM * 1e-6, wall_run,
+                                            offset_m=offset_m))
+        noise["tracking_offset"] = rows
+        results["checks"].append(("S11 tracking offset: modulation depth against the offset "
+                                  "transfer", ok))
+
+        clean = runner.disc("cav_055_front_end_clean", vits, 0, cav(INNER_MM),
+                            "domesday_duplicator", ["optical_readout", "player_front_end"])
+        noisy = runner.disc("cav_055_detector_noise", vits, 0, cav(INNER_MM),
+                            "domesday_duplicator", ["optical_readout", "player_front_end"],
+                            blocks={"player_front_end": {"noise_cnr_db": DETECTOR_CNR_DB}})
+        noise["detector"], ok = check_detector_noise(clean, noisy, DETECTOR_CNR_DB)
+        results["checks"].append(("S12 detector noise: white at the calibrated level", ok))
+        vlp = runner.disc("cav_055_vlp830", vits, 0, cav(INNER_MM), "domesday_duplicator",
+                          ["optical_readout", "player_front_end"],
+                          blocks={"player_front_end": {"profile": "bbc_vlp830"}})
+        noise["vlp830"], ok = check_vlp830(vlp)
+        results["checks"].append(("S12 bbc_vlp830: D8 → D9 against the fitted response", ok))
 
     if not args.skip_patterns:
         print("videosynth: test patterns", flush=True)

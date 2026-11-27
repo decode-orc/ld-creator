@@ -165,6 +165,27 @@ these into the spot's aberration (S11 note, "Aberrations").
   servo's residual is the static focus error, and its dynamics are not
   modelled.
 
+The tilts' signs: a positive radial tilt tilts the disc normal outward
+(towards larger radius), and a positive tangential tilt along the track
+(S11 note, "Aberrations"). They matter only together with the neighbouring
+tracks (S11 note, "Adjacent tracks").
+
+### Tracking offset
+
+Plan Task 9.2. The radial servo holds the spot on the track, but with a
+static offset `tracking_offset_um`, positive outward. The offset moves the
+spot towards one neighbour and away from the other, so it changes the
+crosstalk, and it moves the spot off its own pits, so it lowers the
+signal. S11 applies it through the pit track's position across the
+spot (S11 note, "Adjacent tracks").
+
+With pits read as stripes, which span every track, the offset has no
+effect, so the key needs `disc_replicator.pit_width_um`. IEC 60857 sets no
+limit on a static offset; Amendment 1 §12.1.4.5 bounds the servo's noise
+(≤ 0.03 µm rms tracking error, 2.2–100 kHz) for a measurement, which is not
+a static offset. The range, ±0.5 µm, keeps the spot nearer its own track
+than a neighbour at the smallest pitch.
+
 ## Parameters
 
 | Register row | Value |
@@ -177,14 +198,15 @@ these into the spot's aberration (S11 note, "Aberrations").
 | `S10.time_base_error_limit` | §4.19.1 table; weighting and interpolation declared |
 | `S10.focus_error` | 0 (ideal); within §11.3.2 |
 | `S10.tilt` | 0 radial, 0 tangential (ideal); total ≤ 10 mrad (§11.3.1) |
+| `S10.tracking_offset` | 0 (ideal); no IEC limit (declared range ±0.5 µm) |
 | `S10.radial_deviation_limit` | 160 µm per revolution (§4.18.1) |
 | `S10.adjacent_track_shift_limit` | ±25 ns (§4.19.2, CAV) |
 
 ## Assumptions and approximations
 
-- Perfect radial tracking and no tangential correction (above). With
-  tracking error the radial offset `ρ(τ)` would matter only to crosstalk
-  (Phase 9).
+- Radial tracking is perfect apart from the static `tracking_offset_um`,
+  and there is no tangential correction (above). A tracking error that
+  changes over time (the servo's residual) is not modelled.
 - The eccentric arc offset is exact for a circular track. Over one
   revolution the spiral's radius changes by one pitch (1.7 µm in 55 mm, or
   3·10⁻⁵), which `r(t)` follows.
@@ -195,8 +217,8 @@ these into the spot's aberration (S11 note, "Aberrations").
 
 ## Input/output contract
 
-- **In:** D6. **Out:** D7 — D6 plus the spot trajectory `x_s(τ)`, `ρ(τ)`,
-  and the focus error and tilt for S11.
+- **In:** D6. **Out:** D7 — D6 plus the spot trajectory `x_s(τ)`, and the
+  focus error, tilt and tracking offset for S11.
 
 ## Project YAML block
 
@@ -212,13 +234,14 @@ these into the spot's aberration (S11 note, "Aberrations").
 | `focus_error_um` | float | 0 | −10–10 | §11.3.2 |
 | `radial_tilt_mrad` | float | 0 | −50–50 | §11.3.1 (total) |
 | `tangential_tilt_mrad` | float | 0 | −50–50 | §11.3.1 (total) |
+| `tracking_offset_um` | float | 0 | −0.5–0.5; needs `disc_replicator.pit_width_um` | — |
 
 The ranges keep `x_s` strictly increasing: the rate modulation is at most
 `π·2000 Hz·50 µs` = 0.31, and `e/r` is at most 0.5 %.
 
 ## Ideal setting
 
-`x_s(τ) = x(τ)`, `ρ = 0`, in focus, no tilt.
+`x_s(τ) = x(τ)`, on the track centre, in focus, no tilt.
 
 ## Verification
 
@@ -250,6 +273,13 @@ e = 51.7 µm and compares the `playback_mechanics` (D7) tap with the
 fitted with a sinusoid at the rotation rate, has amplitude 9.3999·10⁻⁴,
 against the derived `e/r` = 9.4000·10⁻⁴: 7.61 kHz at blanking, 0.63 IRE.
 The playback time error swings by 9.984 µs p-p, against 9.984 µs derived.
+
+Tracking offset (`tests/unit/test_adjacent_tracks.cpp`): the offset lowers
+the transfer, equally either way across a symmetric spot. Independently,
+`scripts/verify_stages.py` reads one frame at CAV 55 mm with 0.8 µm, 45°
+pits and a 0.1 µm offset and compares the fundamental and 3rd harmonic with
+`rf_analysis.readout_transfer_pit` at that offset: within 2·10⁻⁸; the
+blanking fundamental falls from 0.10290 on the track to 0.10070.
 
 ## Implementation
 
@@ -289,6 +319,7 @@ error there. Frames are selected by playback time.
   - residuals of about 80 ns from sync and 5 ns from burst after an
     electronic TBC (US 4,468,709);
   - a 60 Hz line from the vertical interval (US 4,425,583).
-- Servo residuals (radial tracking error, focus error that changes over
+- Servo residuals (radial tracking error and focus error that change over
   time) and a player with tangential correction, if a source gives their
-  spectra.
+  spectra. A static tracking offset is modelled; its typical size in a
+  player is not sourced.

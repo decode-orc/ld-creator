@@ -52,6 +52,14 @@ class CuttingTrajectory {
   // b = 2π·fr²·p.
   [[nodiscard]] double TimeAtArcLength(double arc_length_m) const;
 
+  // The arc length of the point at the same disc angle `turns` revolutions
+  // further out (negative: further in), on the neighbouring track (S11
+  // note, "Adjacent tracks"). CAV: x(t + turns/fr). CLV: the time at which
+  // the radius is r(t) + turns·p, t′ = π·(r′ − r₀)·(r′ + r₀)/(p·v), the form
+  // that does not cancel, then x = v·t′. Before the start of the spiral the
+  // result is negative. O(1).
+  [[nodiscard]] double NeighbourArcLength(double arc_length_m, int turns) const;
+
  private:
   DiscFormat format_;
   double start_radius_m_;

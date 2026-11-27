@@ -1,0 +1,194 @@
+/*
+ * File:        readout_noise.cpp
+ * Module:      optical_readout
+ * Purpose:     Disc surface noise and detector noise: spectra, calibration
+ *              and the predicted video signal-to-noise ratio
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * SPDX-FileCopyrightText: 2026 Simon Inns
+ */
+
+#include "ld_creator/optical_readout/readout_noise.h"
+
+#include <cmath>
+#include <cstddef>
+#include <numbers>
+#include <optional>
+#include <vector>
+
+#include "ld_creator/dsp/gauss_legendre.h"
+#include "ld_creator/dsp/portable_math.h"
+#include "ld_creator/optical_readout/readout_kernel.h"
+#include "ld_creator/optical_readout/readout_transfer.h"
+
+namespace ld_creator {
+
+namespace {
+
+// IEC 60857-1986 11.1.2, 11.1.3: the reference optics.
+constexpr double kReferenceNumericalAperture = 0.40;
+constexpr double kReferenceRimIntensity = 0.23;
+
+// Cross-track quadrature of R(ν): points on each half.
+constexpr std::size_t kRoughnessAcrossOrder = 32;
+
+// The kernel's frequency nodes, as the readout kernel's (S11 note,
+// "Rendering").
+constexpr std::size_t kKernelPanels = 32;
+constexpr std::size_t kKernelOrder = 16;
+
+// The video band of the predicted signal-to-noise ratio (register
+// S9.video_snr_band): NTSC luminance to 4.2 MHz (SMPTE 170M), unweighted.
+constexpr double kVideoBandHz = 4.2e6;
+constexpr std::size_t kVideoBandOrder = 64;
+
+// S5: the deviation spans sync tip (−40 IRE) to white (+100 IRE), so
+// 100 IRE is 100/140 of it.
+constexpr double kHundredIreFraction = 100.0 / 140.0;
+
+constexpr double kNsPerSecond = 1e9;
+constexpr double kLnTen = 2.302585092994046;
+
+double DecibelsToPower(double db) { return PortableExp(0.1 * db * kLnTen); }
+
+}  // namespace
+
+double ReferenceCarrierAmplitude() {
+  return 2.0 / std::numbers::pi *
+         ReadoutTransfer(kHfmiReferenceFrequencyPerM,
+                         kReferenceNumericalAperture, kReferenceRimIntensity,
+                         kReadoutWavelengthM);
+}
+
+double RoughnessSpectrum(const ReadoutTransferModel& model,
+                         double along_per_m) {
+  const double cutoff = model.CutoffPerM();
+  const double along = std::abs(along_per_m);
+  if (along >= cutoff) {
+    return 0.0;
+  }
+  static const GaussLegendreRule rule =
+      MakeGaussLegendreRule(kRoughnessAcrossOrder);
+  const double reach = std::sqrt((cutoff * cutoff) - (along * along));
+  const bool symmetric = model.Aberration().IsSymmetricAlongTrack() ||
+                         model.Aberration().radial_tilt_rad == 0.0;
+  double sum = 0.0;
+  for (std::size_t i = 0; i < kRoughnessAcrossOrder; ++i) {
+    const double t = 0.5 * (rule.nodes[i] + 1.0);
+    const double across = reach * (1.0 - (t * t));
+    const double upper = Magnitude(model.TwoDimensional(along, across));
+    double pair = 2.0 * upper * upper;
+    if (!symmetric) {
+      const double lower = Magnitude(model.TwoDimensional(along, -across));
+      pair = (upper * upper) + (lower * lower);
+    }
+    // dν_y = 2Yt dt; the node map's Jacobian is ½.
+    sum += rule.weights[i] * 0.5 * 2.0 * reach * t * pair;
+  }
+  return sum;
+}
+
+double RoughnessDensity(double cnr_db) {
+  const ReadoutTransferModel reference(kReferenceNumericalAperture,
+                                       kReferenceRimIntensity, std::nullopt,
+                                       ReadoutAberration{});
+  const double amplitude = ReferenceCarrierAmplitude();
+  const double carrier_power = 0.5 * amplitude * amplitude;
+  return carrier_power * kNoiseReferenceSpeedMS /
+         (2.0 * RoughnessSpectrum(reference, kHfmiReferenceFrequencyPerM) *
+          kNoiseBandwidthHz * DecibelsToPower(cnr_db));
+}
+
+EdgeResponseTable MakeRoughnessKernel(const ReadoutTransferModel& model) {
+  const double cutoff = model.CutoffPerM();
+  const GaussLegendreRule rule = MakeGaussLegendreRule(kKernelOrder);
+  const double panel = 1.0 / static_cast<double>(kKernelPanels);
+  std::vector<double> frequency;
+  std::vector<double> weight;
+  for (std::size_t p = 0; p < kKernelPanels; ++p) {
+    for (std::size_t q = 0; q < kKernelOrder; ++q) {
+      const double t =
+          panel * (static_cast<double>(p) + (0.5 * (rule.nodes[q] + 1.0)));
+      const double nu = cutoff * (1.0 - (t * t));
+      // dν = fc·2t·dt; the factor 2 of k = 2∫…; panel Jacobian ½·panel.
+      frequency.push_back(nu);
+      weight.push_back(2.0 * cutoff * 2.0 * t * 0.5 * panel * rule.weights[q] *
+                       std::sqrt(RoughnessSpectrum(model, nu)));
+    }
+  }
+  const auto transform = [&](double u) {
+    double sum = 0.0;
+    for (std::size_t i = 0; i < frequency.size(); ++i) {
+      sum += weight[i] * CosTurns(frequency[i] * u);
+    }
+    return sum;
+  };
+  const auto kernel = [&transform](double u) {
+    const double magnitude = std::abs(u);
+    if (magnitude <= kNoiseKernelCoreM) {
+      return transform(u);
+    }
+    const double into_taper =
+        (magnitude - kNoiseKernelCoreM) / kNoiseKernelTaperM;
+    if (into_taper >= 1.0) {
+      return 0.0;
+    }
+    return transform(u) * 0.5 * (1.0 + CosTurns(0.5 * into_taper));
+  };
+  return {kernel, kNoiseKernelCoreM + kNoiseKernelTaperM, kEdgeTableSpacingM};
+}
+
+double DetectorNoiseSigma(double cnr_db) {
+  const double amplitude = ReferenceCarrierAmplitude();
+  const double density = 0.5 * amplitude * amplitude /
+                         (kNoiseBandwidthHz * DecibelsToPower(cnr_db));
+  return std::sqrt(density * kReadoutRateHz * 0.5);
+}
+
+double PredictedVideoSnrDb(const ProjectConfig& config, double speed_m_s) {
+  const OpticalReadoutConfig& optics = config.optical_readout;
+  // The reference player: in focus, on the track.
+  const ReadoutTransferModel carrier_model(
+      optics.numerical_aperture, optics.rim_intensity,
+      PitCrossSectionFromConfig(config.disc_replicator), ReadoutAberration{});
+
+  const ReadoutTransferModel noise_model(optics.numerical_aperture,
+                                         optics.rim_intensity, std::nullopt,
+                                         ReadoutAberration{});
+  // The pit contrast as the readout uses it; an unvalidated project's
+  // unset HFMI is its default, the largest with m ≤ 1.
+  const std::optional<PitCrossSection> pit =
+      PitCrossSectionFromConfig(config.disc_replicator);
+  const double contrast =
+      pit ? PitDepthContrast(pit->floor_phase_rad)
+          : PitContrast(optics.hfmi.value_or(MaximumHfmi(
+                            optics.numerical_aperture, optics.rim_intensity)),
+                        optics.numerical_aperture, optics.rim_intensity);
+  const double carrier_hz = config.fm_phase_modulator.blanking_hz;
+  const double amplitude = contrast * 2.0 / std::numbers::pi *
+                           Magnitude(carrier_model(carrier_hz / speed_m_s));
+  const double density =
+      RoughnessDensity(config.disc_replicator.noise_cnr_db.value_or(0.0));
+  const auto one_sided = [&](double frequency_hz) {
+    return 2.0 * density *
+           RoughnessSpectrum(noise_model, frequency_hz / speed_m_s) / speed_m_s;
+  };
+  const double t1 = config.video_pre_emphasis.t1_ns / kNsPerSecond;
+  const double t2 = config.video_pre_emphasis.t2_ns / kNsPerSecond;
+  static const GaussLegendreRule rule = MakeGaussLegendreRule(kVideoBandOrder);
+  double variance = 0.0;
+  for (std::size_t i = 0; i < kVideoBandOrder; ++i) {
+    const double f = 0.5 * kVideoBandHz * (rule.nodes[i] + 1.0);
+    const double w1 = kTwoPi * f * t1;
+    const double w2 = kTwoPi * f * t2;
+    const double de_emphasis = (1.0 + (w2 * w2)) / (1.0 + (w1 * w1));
+    variance += rule.weights[i] * f * f * de_emphasis *
+                (one_sided(carrier_hz + f) + one_sided(carrier_hz - f));
+  }
+  variance *= 0.5 * kVideoBandHz / (amplitude * amplitude);
+  const double hundred_ire =
+      config.fm_phase_modulator.deviation_hz * kHundredIreFraction;
+  return 10.0 * PortableLog(hundred_ire * hundred_ire / variance) / kLnTen;
+}
+
+}  // namespace ld_creator

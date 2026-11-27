@@ -41,7 +41,8 @@ In scope:
   stage by stage (§3).
 - **Disc and RF-domain impairments**: effects of mastering, replication,
   disc mechanics, readout optics, the player front end and the capture
-  device, each added as a separate, deterministic, documented stage setting.
+  device, each added as a separate, documented stage setting. Random
+  effects (noise) are reproducible: they are seeded from the project.
   This includes **physical dropouts** (disc defects), which belong to
   ld-creator as an RF-domain impairment so that a decoder's RF dropout
   detection can be measured.
@@ -162,7 +163,7 @@ project is reported as not yet runnable, with a failure status.
 
 ---
 
-## 3. Signal model — *implemented for NTSC video on the ideal disc, with deterministic disc impairments*
+## 3. Signal model — *implemented for NTSC video on the ideal disc, with disc impairments, noise and crosstalk*
 
 ### 3.1 Pipeline
 
@@ -184,8 +185,8 @@ parameter.
 | S8 | `disc_cutter` | Laser beam recorder: time → track position (§4.7, §4.15); cutting exposure | implemented (perfect step; Gaussian-spot exposure) |
 | S9 | `disc_replicator` | Master → stamper → pressed disc | implemented (exact copy; optional pit cross-section) |
 | S10 | `playback_mechanics` | Spindle and tracking: playback time → track position; focus and tilt | implemented (locked; eccentricity, time-base error, static focus error and tilt) |
-| S11 | `optical_readout` | §11.1 reference optics: pits → photocurrent | implemented (linear model; aberrated pupil; pit cross-section) |
-| S12 | `player_front_end` | Photodiode, preamplifier (§11.2); diagnostic MTF equaliser | implemented |
+| S11 | `optical_readout` | §11.1 reference optics: pits → photocurrent | implemented (linear model; aberrated pupil; pit cross-section; crosstalk; surface noise) |
+| S12 | `player_front_end` | Photodiode, preamplifier (§11.2); diagnostic MTF equaliser | implemented (with detector noise and the `bbc_vlp830` profile) |
 | S13 | `rf_capture` | Capture device (DomesdayDuplicator by default) | implemented |
 | S14 | `rf_sample_writer` | `.s16` and resolved project | implemented |
 
@@ -213,10 +214,26 @@ byte-identical to the ideal disc's. The impairments are:
 - S10: eccentricity, time-base error, focus error and tilt, the last two
   read by S11.
 
-The stochastic impairments of plan Phase 9 are to implement the same
-interfaces. S11 passes its D7 input on with D8 in a
-`ReadoutBlock`, because S12's diagnostic equaliser recomputes the RF from the
-edges; that keeps the two streams on one thread boundary.
+The noise and crosstalk (plan Phase 9) follow the same rule:
+
+- S9: the disc's surface noise, rendered by S11 through the spot;
+- S10: a static tracking offset, read by S11;
+- S11: the neighbouring tracks (crosstalk), read through the spot's tails;
+- S12: detector noise and the `bbc_vlp830` player profile.
+
+Random values come from a counter-based generator addressed by the noise
+grid index (S11) or the readout sample index (S12), seeded from each
+stage's `seed` key, so they do not depend on block size, thread count or
+host, and turning one effect on does not change another's noise. A run
+with crosstalk or surface noise uses `MultiTrackOpticalReadout`, which
+renders the followed track, its neighbours (found on the spiral through
+`CuttingTrajectory::NeighbourArcLength`) and the noise; S12 wraps the
+reference preamplifier or equaliser in `ProfiledFrontEnd`. With none of
+them set, the original stages run and the ideal disc's RF is unchanged.
+
+S11 passes its D7 input on with D8 in a `ReadoutBlock`, because S12's
+diagnostic equaliser recomputes the RF from the edges; that keeps the two
+streams on one thread boundary.
 
 ### 3.2 Video path
 
@@ -345,7 +362,7 @@ Implemented modules are marked ✔; the rest are planned.
 | ✔ cvbs_input | `src/cvbs_input/` | S1: read `.cvbs` and `.meta`, convert to IRE |
 | audio_input | `src/audio_input/` | Read WAV channel pairs |
 | efm_input | `src/efm_input/` | Read `.efm` t-values and `.efm.meta` frame index |
-| ✔ dsp | `src/dsp/` | Host-independent transcendental functions and complex arithmetic, FFT, Gauss–Legendre rules, edge-response tables, Kaiser window, Cholesky solver, monotone cubic, FIR response, Hermite phase interpolation |
+| ✔ dsp | `src/dsp/` | Host-independent transcendental functions and complex arithmetic, FFT, Gauss–Legendre rules, edge-response tables, Kaiser window, Cholesky solver, monotone cubic, FIR response, FIR design from a response and streaming FIR, Hermite phase interpolation, counter-based Gaussian noise |
 | ✔ video_rate_converter | `src/video_rate_converter/` | S2 |
 | ✔ group_delay_predistorter | `src/group_delay_predistorter/` | S3 |
 | ✔ video_pre_emphasis | `src/video_pre_emphasis/` | S4 |
@@ -356,8 +373,8 @@ Implemented modules are marked ✔; the rest are planned.
 | ✔ disc_cutter | `src/disc_cutter/` | S8: cutting trajectory and cutter, Gaussian-spot exposure |
 | ✔ disc_replicator | `src/disc_replicator/` | S9: exact copy |
 | ✔ playback_mechanics | `src/playback_mechanics/` | S10: spot trajectories (locked; eccentricity and time-base error) |
-| ✔ optical_readout | `src/optical_readout/` | S11: transfer function, aberrated pupil and pit cross-section (`readout_optics`), line-spread kernel, edge-sum renderer |
-| ✔ player_front_end | `src/player_front_end/` | S12: reference front end, inverse MTF equaliser |
+| ✔ optical_readout | `src/optical_readout/` | S11: transfer function, aberrated pupil, pit cross-section and cross-track offset (`readout_optics`), line-spread kernel, edge-sum renderer, multi-track renderer with neighbours and noise, noise spectra and calibration (`readout_noise`) |
+| ✔ player_front_end | `src/player_front_end/` | S12: reference front end, inverse MTF equaliser, profiled front end (detector noise, `bbc_vlp830`) |
 | ✔ rf_capture | `src/rf_capture/` | S13: capture filters, level, decimation, quantisers |
 | ✔ rf_sample_writer | `src/rf_sample_writer/` | S14 |
 | ✔ diagnostics | `src/diagnostics/` | Byte sinks and diagnostic tap writers |
@@ -389,7 +406,11 @@ the projects in `scripts/projects/` into `build/verification/`. It checks:
 - S11 modulation depth and demodulated gain against radius;
 - the disc impairments: the S10 carrier modulation and timing swing from
   the D7 tap, the S8 exposure crossings recomputed from D4, and S11 with
-  focus error and tilt against an independent aberrated transfer.
+  focus error and tilt against an independent aberrated transfer;
+- noise and crosstalk: the surface noise's density and the demodulated
+  video SNR at blanking against independent predictions, the crosstalk's
+  transfer against the followed track one frame either side, the tracking
+  offset, the detector noise's level, and the `bbc_vlp830` response.
 
 It then surveys each test pattern's instantaneous-frequency range, occupied
 bandwidth and residual above the capture Nyquist frequency. The results are
@@ -440,7 +461,9 @@ differ only in the impairment's keys:
   the build tree with `--sweep`.
 
 Each A/B run is judged by how much every paired frame's measurement
-changed from the baseline's, against the measurement's threshold. The
+changed from the baseline's, against the measurement's threshold (runs
+with noise by their mean changes; crosstalk and tracking offset against
+the same pit geometry without them). The
 baseline's own unattributed differences therefore cancel. Results are in the
 metrics document, "Disc impairments".
 

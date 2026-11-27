@@ -128,7 +128,23 @@ The combined radial and tangential tilt, √(radial² + tangential²), exceeds 1
 
 ### `player_front_end.mtf_equaliser = inverse cannot be combined with …`
 
-The diagnostic equaliser inverts the nominal readout only. Pit geometry, a focus error or tilt changes the readout, so it would no longer be inverted. Use `mtf_equaliser: none`.
+The diagnostic equaliser inverts the nominal, noiseless readout only. Pit geometry, a focus error, tilt or tracking offset changes the readout, so it would no longer be inverted. The equaliser rebuilds the RF from the pit edges, so noise (`disc_replicator.noise_cnr_db`, `player_front_end.noise_cnr_db`) would be lost, and an exact inverse would amplify it without bound near the cut-off. Use `mtf_equaliser: none`.
+
+### `optical_readout.adjacent_tracks = recorded needs disc_replicator.pit_width_um`
+
+Pits read as stripes span every track, so there is no separate neighbouring track to read. Set `disc_replicator.pit_width_um` to give the pits a width.
+
+### `playback_mechanics.tracking_offset_um needs disc_replicator.pit_width_um`
+
+As above: with pits read as stripes, the spot's position across the track has no effect. Set a pit width, or leave the offset at 0.
+
+### `disc_replicator.noise_cnr_db = … (predicted video signal-to-noise ratio … dB at … m/s) is outside the IEC 60857 §12.2.2 minimum of 30 dB`
+
+The surface noise is stronger than the standard allows a disc: the video signal-to-noise ratio it predicts at the run's slower end (the inner radius for CAV) is below 30 dB. At 55 mm (CAV) the key must be at least 54.8 dB, at 145 mm 45.9 dB, and on a 10.1 m/s CLV disc 55.3 dB. List `disc_replicator.noise_cnr_db` in `allow_out_of_tolerance` to run a noisier disc.
+
+### `… .seed = … must be 0 or more`
+
+Seeds are non-negative integers.
 
 ### `diagnostics.taps[…].stage = '…' does not run with output.mode = carrier_diagnostic`
 

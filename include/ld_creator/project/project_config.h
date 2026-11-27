@@ -127,6 +127,12 @@ struct DiscReplicatorConfig {
   double depth_transfer = 1.0;
   // Register S9.wall_angle: wall angle from the disc normal; 0 is vertical.
   double wall_angle_deg = 0.0;
+  // Register S9.noise_cnr: the disc's surface noise, as the carrier-to-noise
+  // ratio in 30 kHz of the reference carrier (S9 note, "Surface noise").
+  // Unset means a noiseless disc (the ideal setting).
+  std::optional<double> noise_cnr_db;
+  // Register S9.seed: the seed of the surface noise.
+  std::int64_t seed = 0;
 
   [[nodiscard]] bool HasGeometry() const { return pit_width_um.has_value(); }
 };
@@ -154,6 +160,9 @@ struct PlaybackMechanicsConfig {
   // (tangential).
   double radial_tilt_mrad = 0.0;
   double tangential_tilt_mrad = 0.0;
+  // Register S10.tracking_offset: the spot's static offset from the track
+  // centre, positive outward (S10 note, "Tracking offset").
+  double tracking_offset_um = 0.0;
 
   [[nodiscard]] bool HasTimingError() const {
     return eccentricity_um != 0.0 || time_base_error_us_pp != 0.0;
@@ -162,6 +171,16 @@ struct PlaybackMechanicsConfig {
     return focus_error_um != 0.0 || radial_tilt_mrad != 0.0 ||
            tangential_tilt_mrad != 0.0;
   }
+};
+
+// What the readout spot sees beside the track it follows (S11 note,
+// "Adjacent tracks"; register S11.adjacent_tracks).
+enum class AdjacentTracks {
+  // Ideal: nothing is read from the neighbouring tracks.
+  kBlank,
+  // The neighbouring revolutions of the run are read through the spot's
+  // tails: crosstalk.
+  kRecorded,
 };
 
 // `optical_readout` block (S11).
@@ -175,9 +194,17 @@ struct OpticalReadoutConfig {
   // With disc_replicator geometry it must be unset: validation then
   // predicts it from the geometry (S9 note).
   std::optional<double> hfmi;
+  // Register S11.adjacent_tracks.
+  AdjacentTracks adjacent_tracks = AdjacentTracks::kBlank;
 };
 
-enum class PlayerProfile { kIecReference };
+// The player's photodiode and preamplifier response (S12 note).
+enum class PlayerProfile {
+  // IEC 60857-1986 11.2: flat, unity gain.
+  kIecReference,
+  // BBC RD 1986/01 Fig. 8: a domestic player's measured response.
+  kBbcVlp830,
+};
 enum class MtfEqualiser { kNone, kInverse };
 
 // `player_front_end` block (S12).
@@ -186,6 +213,12 @@ struct PlayerFrontEndConfig {
   PlayerProfile profile = PlayerProfile::kIecReference;
   // Register S12.mtf_equaliser: test-point RF, unequalised.
   MtfEqualiser mtf_equaliser = MtfEqualiser::kNone;
+  // Register S12.noise_cnr: the photodiode and preamplifier noise, as the
+  // carrier-to-noise ratio in 30 kHz of the reference carrier (S12 note,
+  // "Detector noise"). Unset means noiseless (the ideal setting).
+  std::optional<double> noise_cnr_db;
+  // Register S12.seed: the seed of the detector noise.
+  std::int64_t seed = 0;
 };
 
 enum class CaptureProfile { kDomesdayDuplicator, kIdeal };
@@ -256,6 +289,7 @@ struct ProjectConfig {
 // Text forms used in the project file.
 const char* ToString(DiscFormat value);
 const char* ToString(ExposureModel value);
+const char* ToString(AdjacentTracks value);
 const char* ToString(PlayerProfile value);
 const char* ToString(MtfEqualiser value);
 const char* ToString(CaptureProfile value);

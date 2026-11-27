@@ -1,0 +1,22 @@
+# ld-creator project for scripts/end_to_end.py: the ideal disc, CAV, at the
+# outer edge of the programme area, where the track is fastest. Reads the
+# programme that ntsc_programme_videosynth.yaml generates (114 frames, 30 of
+# them lead-in). Every key not shown takes its ideal default.
+
+project:
+  name: NtscEndToEndOuterCav
+  version: "1.0"
+  description: Ideal NTSC CAV disc ending at 145 mm
+
+input:
+  video_path: "{output}/programme.cvbs"
+
+disc_cutter:
+  format: cav
+  # 114 tracks of 1.6667 um end at 144.990 mm, inside the 145 mm limit of
+  # IEC 60857 §4.11.
+  start_radius_mm: 144.80
+  track_pitch_um: 1.6667
+
+output:
+  rf_path: "{output}/outer_cav.s16"

@@ -33,18 +33,32 @@ With pit geometry, the depth of modulation follows from the cross-section, so `o
 !!! warning
     ld-creator's readout model predicts an HFMI below the Figure 18 band for pits narrower than about 0.69 µm: 0.105 at 0.4 µm and 0.151 at 0.6 µm. That is a limitation of the linear readout model. To run such widths, list `disc_replicator.pit_width_um` in `allow_out_of_tolerance`.
 
+### Surface noise
+
+A pressed disc's surfaces are not perfectly smooth. The fine roughness of the substrate and its reflective layer gives the reflected light a small random phase, so the photodiode signal carries noise everywhere, on pits and on land alike. In a real player this is the main source of noise. Set `noise_cnr_db` to give the disc this noise.
+
+ld-creator treats the roughness as a fine random pattern fixed to the disc, the same in every direction, and reads it through the spot like the pits. So the noise falls with the readout response towards the optical cut-off, as the BBC measured on a blank silvered disc (RD 1986/01 Fig. 9f):
+
+![The surface noise's spectrum at the inner and outer radius, and white detector noise](images/surface-noise.svg)
+
+- **The key.** `noise_cnr_db` is a carrier-to-noise ratio in a 30 kHz bandwidth, the IEC 60857 spectrum convention. It is measured on a fixed reference: the ideal disc's 8.1 MHz carrier at 802 pits/mm, the HFMI reference frequency, read at 10.1 m/s. One value therefore describes one disc at any radius. Typical discs are 58–63 dB (Badger & Allen, Pioneer, 1982).
+- **What changes in the RF.** Noise is added, fixed to its place on the disc; `seed` chooses which disc. Because the noise is fixed to the track, its density in time falls as the track speeds up, so the outer radius of a CAV disc is cleaner than the inner one. The noise does not depend on the pits, so a disc whose carrier is weaker, for example with narrow pits, has a lower carrier-to-noise ratio at the same key.
+- **The IEC limit.** IEC 60857 §12.2.2 requires an unweighted video signal-to-noise ratio of at least 30 dB at blanking. ld-creator predicts it at the run's slower end. At a key of 60 dB the prediction is 35.2 dB at 55 mm and 44.1 dB at 145 mm (CAV). The limit is reached at 54.8 dB at 55 mm, 45.9 dB at 145 mm and 55.3 dB on a 10.1 m/s CLV disc.
+
+The noise is off by default: the ideal disc is noiseless.
+
 ## Settings
 
 | Block | Keys |
 |-------|------|
-| [`disc_replicator`](../reference/project-file.md#disc_replicator) | `pit_width_um`, `pit_depth_nm`, `depth_transfer`, `wall_angle_deg`. Empty for the ideal disc |
+| [`disc_replicator`](../reference/project-file.md#disc_replicator) | `pit_width_um`, `pit_depth_nm`, `depth_transfer`, `wall_angle_deg`; `noise_cnr_db`, `seed`. Empty for the ideal disc |
 
-Pit geometry takes a few seconds at the start of each pass to compute the readout's response.
+Pit geometry takes a few seconds at the start of each pass to compute the readout's response. Surface noise roughly doubles a run's time.
 
 ## Checking it
 
-There is no separate tap: the pit edges are those of the `disc_cutter` tap. The geometry's effect appears in the `optical_readout` [tap](../reference/diagnostic-taps.md).
+There is no separate tap: the pit edges are those of the `disc_cutter` tap. The geometry's and the noise's effects appear in the `optical_readout` [tap](../reference/diagnostic-taps.md). Running the same project with and without `noise_cnr_db` and subtracting the two taps gives the noise alone.
 
 ## Technical detail
 
-[S9 developer note](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/s09-disc-replicator.md){target="_blank"}: the pit contrast, the cross-track integration and the HFMI prediction.
+[S9 developer note](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/s09-disc-replicator.md){target="_blank"}: the pit contrast, the cross-track integration, the HFMI prediction, and the surface noise's model, calibration and video signal-to-noise ratio.

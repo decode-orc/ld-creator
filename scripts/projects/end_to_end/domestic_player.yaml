@@ -1,0 +1,39 @@
+# ld-creator project for scripts/end_to_end.py: a typical pressed disc on a
+# domestic player: Gaussian-spot exposure, 0.8 um pits with 45 degree walls,
+# surface noise at a typical 60 dB, the neighbouring tracks read as crosstalk,
+# the BBC-measured player response and detector noise 15 dB below the disc's.
+# Reads the programme that ntsc_programme_videosynth.yaml generates (114
+# frames, 30 of them lead-in). Every key not shown takes its ideal default.
+
+project:
+  name: NtscEndToEndDomesticPlayer
+  version: "1.0"
+  description: Typical NTSC CAV disc on a domestic player, 55 mm
+
+input:
+  video_path: "{output}/programme.cvbs"
+
+disc_cutter:
+  format: cav
+  start_radius_mm: 55.0
+  track_pitch_um: 1.6667
+  exposure_model: gaussian_spot
+
+disc_replicator:
+  pit_width_um: 0.8
+  wall_angle_deg: 45
+  # Typical discs are 58-63 dB (Badger & Allen, Pioneer, 1982).
+  noise_cnr_db: 60
+  seed: 1
+
+optical_readout:
+  adjacent_tracks: recorded
+
+player_front_end:
+  profile: bbc_vlp830
+  # BBC RD 1986/01 §3.3: 10-20 dB below the disc's noise.
+  noise_cnr_db: 75
+  seed: 2
+
+output:
+  rf_path: "{output}/domestic_player.s16"

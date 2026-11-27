@@ -273,7 +273,10 @@ to it, with no measuring pass. It is not a disc.
 ## Assumptions and approximations
 
 - **Noiseless.** The ADC clock interference the guide describes, ADC noise
-  and amplifier noise are Phase 9 work.
+  and amplifier noise are not modelled; the noise in a capture comes from
+  the disc (S9, S11) and the player (S12). The 10-bit quantisation is
+  modelled, and at the 75 % level it is far below them (about 85 dB
+  carrier-to-noise in 30 kHz).
 - **Amplifier bandwidth as one pole** at the datasheet's typical
   gain-bandwidth product over the noise gain. The datasheet gives no
   minimum. Because the level is set by

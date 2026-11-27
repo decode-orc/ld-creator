@@ -155,6 +155,119 @@ records the stripe approximation as the linear model's largest known
 error. The phase-pit model (plan Task 10.1) replaces both. Until then, such widths are run with
 `allow_out_of_tolerance: [disc_replicator.pit_width_um]`.
 
+### Surface noise (`disc_replicator.noise_cnr_db` set)
+
+Plan Task 9.1. The pressed disc's surfaces are not perfectly smooth: the
+substrate and its reflective layer carry a fine random roughness (PTR 33
+pp. 178–179: pressing surface roughness ≤ 0.01 µm). The reflected light
+picks up a small random phase from it, so the photocurrent carries noise
+wherever the spot is, on pits and on land alike.
+
+Sources:
+
+- Isailović 1985 §6.2.1, §6.3 and §6.5: disc noise dominates a player's
+  noise; it is approximately Gaussian and white before the readout MTF, and
+  surface roughness is a signal-independent phase noise. Photodiode noise is
+  10–20 dB below it, and He-Ne laser noise is white within 10 dB from dc to
+  20 MHz ([secondary sources](secondary-sources.md)).
+- BBC RD 1986/01 Fig. 9(f): the replayed spectrum of a flat silvered disc
+  with no pits falls from about 5 MHz at about 2 dB/MHz towards the readout
+  cut-off: noise filtered by the spot's MTF.
+- Badger & Allen (Pioneer), AES preprint 1935 (1982): "typical discs have
+  peak to unweighted peak video carrier to noise ratios (VCNR) between 58 and
+  63 db, producing a video signal to noise ratio between 38 and 43 db".
+  They state no bandwidth; IEC 60857 Amendment 2 Figure 25 gives RF spectra
+  in "RBW 30 kHz", and 60 dB in 30 kHz is about 35 dB in 10 MHz, which is
+  Isailović §6.5.1's figure, so 30 kHz is taken as their bandwidth
+  ([secondary sources](secondary-sources.md), inferred).
+
+**Model.** In the linear readout (S11), a small change in the disc's
+reflectance is read exactly like a pit: through the spot's two-dimensional
+transfer function H₂. The roughness is taken as two-dimensional white noise,
+the same in every direction, with a correlation length far below the spot
+(register `S9.noise_model`, declared). Read along the track, its spectrum in
+the photocurrent is then
+
+```
+P(ν) = ρ·R(ν),   R(ν) = ∫ |H₂(ν, ν_y)|² dν_y
+```
+
+with ν the spatial frequency along the track and ρ a constant of the disc.
+R falls with ν to zero at the optical cut-off, as BBC Fig. 9(f) shows. The
+noise is fixed to the disc: reading the same place twice gives the same
+noise, and the seed (`disc_replicator.seed`) chooses which disc. S11 renders
+it (S11 note, "Disc noise").
+
+Read at track speed v, the one-sided density in time is
+
+```
+S(f) = 2ρ·R(f/v) / v
+```
+
+so the noise density falls as 1/v. At a given spatial frequency the carrier
+is unchanged, so there the carrier-to-noise ratio rises with the track speed,
+by 4.2 dB from 55 to 145 mm in CAV. At the blanking carrier, whose spatial
+frequency falls with radius, a key of 60 dB gives 60.1 dB at 55 mm and
+63.9 dB at 145 mm.
+
+**The key.** `noise_cnr_db` is the carrier-to-noise ratio in 30 kHz of the
+**ideal disc's** carrier (pit contrast 1, pits as stripes, the IEC §11
+reference optics) at the HFMI reference frequency, 802 pits/mm, read at
+10.1 m/s: the blanking carrier of the slowest CLV disc, 8.1 MHz (register
+`S9.noise_reference`). The reference carrier's amplitude is
+`A = (2/π)·H(802 pits/mm)` = 0.13571, so
+
+```
+ρ = (A²/2)·v_ref / (2·R_ref(802 pits/mm)·B·10^(CNR/10)),   B = 30 kHz
+```
+
+with R_ref from the reference optics. ρ then describes the disc, whatever
+the run's radius, speed, pits or optics. A disc whose own carrier is
+weaker, for example with narrow pits, has a lower CNR at the same key,
+because the noise does not depend on the pits. The ideal disc has no noise;
+Badger & Allen's 58–63 dB is the range of typical discs.
+
+### Video signal-to-noise ratio
+
+IEC 60857 §12.2.2 requires an unweighted video signal-to-noise ratio of at
+least 30 dB at blanking. With noise far below the carrier, the noise's
+quadrature part phase-modulates the carrier, and the demodulated frequency
+noise has the density `f²·[S(f_c + f) + S(f_c − f)]/A_c²` at video frequency
+f. De-emphasised and integrated over the video band:
+
+```
+σ_f² = ∫₀^B f²·|D(f)|²·[S(f_c + f) + S(f_c − f)] / A_c² df
+SNR = 20·log10(Δ₁₀₀ / σ_f)
+```
+
+with f_c the blanking carrier (S5), A_c its amplitude
+`m·(2/π)·|H_eff(f_c/v)|` through the run's pits and optics in focus, D the
+de-emphasis `(1 + jωt₂)/(1 + jωt₁)` of the S4 time constants, Δ₁₀₀ = 100/140
+of the S5 deviation (100 IRE), and B = 4.2 MHz (register
+`S9.video_snr_band`: NTSC luminance, SMPTE 170M; unweighted, declared). The
+receiver is flat: a decoder that compensates the readout MTF reweights the
+two sidebands' noise, so its SNR differs. For white noise and no
+de-emphasis this is the textbook `σ_f² = 2N₀B³/(3A²)`.
+
+Predicted on the ideal disc at `noise_cnr_db` = 60:
+
+| Disc | v (m/s) | Video SNR | White noise at the carrier's density | Key for 30 dB |
+|------|---------|-----------|--------------------------------------|---------------|
+| CAV 55 mm | 10.36 | 35.2 dB | 40.3 dB | 54.8 dB |
+| CAV 145 mm | 27.30 | 44.1 dB | 44.1 dB | 45.9 dB |
+| CLV 10.1 m/s | 10.10 | 34.7 dB | 40.2 dB | 55.3 dB |
+| CLV 11.4 m/s | 11.40 | 37.1 dB | 40.6 dB | 52.9 dB |
+
+Badger & Allen's 38–43 dB for 58–63 dB lies within this spread, as their
+"VCNR vary slightly depending on disc format and the track radius" allows.
+At the inner radii the lower sideband's noise, where R is larger, dominates
+the f²-weighted sum, so the SNR there is about 5 dB below what white noise
+at the carrier's density would give; at 145 mm R is nearly flat across the
+sidebands. The validator predicts the SNR at the run's slower end and
+reports `noise_cnr_db` out of tolerance below 30 dB (the last column).
+`rf_analysis.predicted_video_snr_db`, written separately, gives the same
+values.
+
 **Disc defects.** Physical dropouts (inclusions, scratches, pin-holes in the
 reflective layer) are disc defects and belong to this stage or S11 as an
 RF-domain impairment, so that a decoder's RF dropout detection can be
@@ -172,6 +285,11 @@ measured (decision recorded in HLD §1.1). They are later work.
 | `S9.depth_transfer` | 1 |
 | `S9.wall_angle` | 0° |
 | `S9.depth_contrast` | m = (1 − cos φ)/2, φ = 4πnd/λ (derived) |
+| `S9.noise_cnr` | none (noiseless, the ideal); typical discs 58–63 dB (Badger & Allen) |
+| `S9.noise_reference` | ideal disc's carrier at 802 pits/mm and 10.1 m/s, noise in 30 kHz (§12.3.1, §4.7.2, Amendment 2 Figure 25) |
+| `S9.noise_model` | isotropic two-dimensional white roughness, fixed to the disc, Gaussian (declared) |
+| `S9.seed` | 0 |
+| `S9.video_snr_band` | 0–4.2 MHz, unweighted, de-emphasised, flat receiver (declared) |
 
 The substrate values are the design point of the IEC §11 reference
 objective. Focus and tilt (plan Task 8.4) are referred to that design point,
@@ -187,6 +305,11 @@ so the substrate itself stays fixed (S11 note, "Aberrations").
 - Linear contrast across the walls, q = (1 − cos φf)/(1 − cos φ), and the
   symmetrised wall kernel along the track. Error: an edge shift of at most
   16 nm at 65° and 72 % depth, 0 at the optimum depth.
+- Surface noise, when set, is white, isotropic and Gaussian, the same over
+  the whole disc, and read linearly, like the pits. Its density against
+  frequency and radius has not been measured on a LaserVision disc (open
+  items); the shape follows from the readout model and BBC Fig. 9(f)'s
+  trend, and the level from Badger & Allen's range.
 
 ## Input/output contract
 
@@ -202,11 +325,14 @@ so the substrate itself stays fixed (S11 note, "Aberrations").
 | `pit_depth_nm` | float | 103.74 (λ/(4n)) | 20–300 | — |
 | `depth_transfer` | float | 1.0 | 0.5–1.0 | — |
 | `wall_angle_deg` | float | 0 | 0–70, with `s` below the width | — |
+| `noise_cnr_db` | float | unset: no surface noise | 20–100 | predicted video SNR ≥ 30 dB at the run's slower end (§12.2.2) |
+| `seed` | integer | 0 | 0 or more | — |
 
-With geometry, `optical_readout.hfmi` must be unset. The predicted HFMI
+`noise_cnr_db` and `seed` do not need the pit geometry. With geometry,
+`optical_readout.hfmi` must be unset. The predicted HFMI
 replaces it, and the resolved project records it as a comment. The
-geometry cannot be combined with the S12 diagnostic inverse equaliser,
-which inverts the stripe readout only.
+geometry and the surface noise cannot be combined with the S12 diagnostic
+inverse equaliser, which inverts the noiseless stripe readout only.
 
 ## Ideal setting
 
@@ -245,9 +371,34 @@ harmonic at sync tip, blanking and white with
 cross-section above independently, with SciPy quadrature across the track.
 The worst difference is 2·10⁻⁸, and the mean is `1 − m·G₀/2`.
 
+Surface-noise unit tests (`tests/unit/test_readout_noise.cpp`,
+`tests/unit/test_project_validator.cpp`):
+
+- R equals an independent Simpson integration of H² across the track
+  within 10⁻⁶, and falls to zero at the cut-off.
+- ρ gives the configured CNR at the reference, exactly.
+- Rendered noise has the density `2ρ·R(f/v)/v` within ±0.4 dB in 1 MHz
+  bands to 12 MHz (64 averaged periodograms), and depends only on the seed
+  and the position.
+- The predicted video SNR moves 1 dB per dB of the key and is better at the
+  outer radius; the validator applies §12.2.2 at the run's slower end.
+
+**Independent check** (plan Task 9.1 acceptance; `scripts/verify_stages.py`).
+One frame at CAV 55 and 145 mm is read with and without `noise_cnr_db` =
+55, and the difference of the photocurrents is the noise. Its density in
+1 MHz bands, and the video SNR demodulated from it on the blank VBI lines at
+blanking, are compared with `rf_analysis`'s independent R (SciPy quadrature
+of H²), density and SNR formula. The density agrees within 0.05 dB in
+every band from 1 to 13 MHz at both radii, and the video SNR at 55 mm is
+30.24 dB measured against 30.23 dB predicted, at the §12.2.2 limit. The
+round trips through ld-decode are in the
+[metrics document](../ntsc-round-trip-metrics.md), "Noise, crosstalk and the
+player".
+
 ## Diagnostic tap
 
-None: D6 equals D5. The geometry's effect is in the `optical_readout` tap.
+None: D6 equals D5. The geometry's and the noise's effects are in the
+`optical_readout` tap.
 
 ## Open items
 
@@ -278,6 +429,10 @@ None: D6 equals D5. The geometry's effect is in the `optical_readout` tap.
   photopolymerisation process (PTR 40, 1982); DiscoVision's by moulding
   from nickel stampers (US 4,500,392). The model does not yet distinguish
   them.
+- The surface noise's measured density against frequency and radius
+  (Heemskerk, *Appl. Opt.* 17(13) 2007 (1978), paywalled; or from a
+  capture's noise floor at several radii, plan Task 10.2), and whether it
+  is isotropic. Badger & Allen's bandwidth is inferred.
 - Dropout statistics. Isailović §6.2.2, §6.5.2 and §6.6 give their shape:
   lengths of one to two pits from mastering and up to about six from plastic
   inclusions; count against duration fitted by `a·e^(−bx)`, `a/x²` or

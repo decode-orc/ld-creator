@@ -34,10 +34,12 @@ disc_cutter:
   cutting_spot_fwhm_um: 0.6
   exposure_threshold: 0.5
 
-# Empty: the ideal disc, pits read as stripes. Pit geometry starts with
-# pit_width_um, which has no default; then pit_depth_nm (default 103.74,
-# the optimum), depth_transfer (1.0) and wall_angle_deg (0).
-disc_replicator: {}
+# The ideal disc, pits read as stripes and no surface noise. Pit geometry
+# starts with pit_width_um, which has no default; then pit_depth_nm
+# (default 103.74, the optimum), depth_transfer (1.0) and wall_angle_deg
+# (0). Surface noise starts with noise_cnr_db, which has no default.
+disc_replicator:
+  seed: 0
 
 playback_mechanics:
   eccentricity_um: 0.0
@@ -48,6 +50,8 @@ playback_mechanics:
   focus_error_um: 0.0
   radial_tilt_mrad: 0.0
   tangential_tilt_mrad: 0.0
+  # Needs disc_replicator.pit_width_um when not 0.
+  tracking_offset_um: 0.0
 
 optical_readout:
   numerical_aperture: 0.40
@@ -55,10 +59,14 @@ optical_readout:
   # The default: the largest HFMI with pit contrast m = 1 at these optics,
   # (4/pi) * H(802 pits/mm), as the resolved project writes it.
   hfmi: 0.2714159045659349
+  # recorded needs disc_replicator.pit_width_um.
+  adjacent_tracks: blank
 
+# Detector noise starts with noise_cnr_db, which has no default.
 player_front_end:
   profile: iec_reference
   mtf_equaliser: none
+  seed: 0
 
 rf_capture:
   profile: domesday_duplicator

@@ -114,3 +114,12 @@ Decisions taken in Phase 8, with the user:
 | Does the modelled player correct the once-per-revolution time-base error? | No. The spindle turns at the nominal speed with no tangential correction, as when §4.18 and §4.19 are measured. The RF carries the disc's whole time-base error | [S10](s10-playback-mechanics.md) |
 | What is the cutting spot when the exposure model is on? | BBC RD 1986/01 §3.6's 0.6 µm, read as the Gaussian FWHM, with US 4,456,914's half-peak threshold. Swept 0.3–0.8 µm | [S8](s08-disc-cutter.md) |
 | Does the pit geometry have a default width? | No. The sources give 0.4, 0.6 and 0.8 µm, so `pit_width_um` is required to set any geometry; the sweep covers the range | [S9](s09-disc-replicator.md) |
+
+Decisions taken in Phase 9, with the user:
+
+| Question | Decision | Recorded in |
+|----------|----------|-------------|
+| How is crosstalk switched on? | With `optical_readout.adjacent_tracks: recorded`, which needs the S9 pit width (stripes span every track). A static `playback_mechanics.tracking_offset_um` is added, since crosstalk depends on it | [S11](s11-optical-readout.md), [S10](s10-playback-mechanics.md) |
+| How is the noise level given? | As the carrier-to-noise ratio in 30 kHz of the ideal disc's carrier at a fixed reference (802 pits/mm, 10.1 m/s), so one key means one disc at any radius; the 1/speed trend follows from the model | [S9](s09-disc-replicator.md) |
+| Can noise be combined with the diagnostic inverse equaliser? | No: a validation error. The equaliser stays a noiseless diagnostic, with no gain limit to choose | [S12](s12-player-front-end.md) |
+| How does BBC Fig. 8 become a player profile? | Digitised with a stated reading error, fitted by a low-order response taken as minimum phase: `bbc_vlp830`, off by default | [S12](s12-player-front-end.md) |

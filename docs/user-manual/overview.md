@@ -13,4 +13,4 @@ The result is written as an RF sample file that ld-decode can read directly. See
 The video path's processes, from the programme input to the RF file, are described one by one in the [Mastering flow](../mastering-process/mastering-flow.md).
 
 !!! note
-    ld-creator can simulate deterministic disc effects (see [Disc model](disc-model.md#disc-impairments)), but does not yet add noise, dropouts or other random defects. Generate those with videosynth so that the original signal — the reference you compare against — already contains them.
+    ld-creator can simulate disc and player effects, including noise and crosstalk (see [Disc model](disc-model.md#disc-impairments)), but does not yet add dropouts from disc defects. Generate those with videosynth so that the original signal — the reference you compare against — already contains them.

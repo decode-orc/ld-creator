@@ -8,7 +8,7 @@ The player spins the disc, and its servos keep the reading spot focused and on t
 
 ## What ld-creator does
 
-This step decides which point of the track is under the reading spot at each moment of playback. It also passes the focus and tilt to the [optical readout](optical-readout.md).
+This step decides which point of the track is under the reading spot at each moment of playback. It also passes the focus, tilt and tracking offset to the [optical readout](optical-readout.md).
 
 At the ideal setting the player is locked to the disc: playback time equals recording time, and the spot follows the track exactly as it was cut.
 
@@ -36,15 +36,21 @@ The reading spot is focused through the 1.2 mm substrate. If the information pla
 - A **focus error** blurs the spot, lowering the readout's response a little, more at high spatial frequencies. IEC 60857 §11.3.2 allows ±1.3 µm at the inner radius (CAV) and ±2.5 µm at the outer.
 - A **tilt** makes light cross the substrate at a slant, which gives the spot a comet-shaped aberration (coma). Tilt across the track (radial) and along it (tangential) are set separately. A tangential tilt makes the spot lopsided along the track, so it delays the RF slightly as well as blurring it. §11.3.1 allows a combined tilt of 10 mrad.
 
-Both are static over a run. Focus changes during playback, the vertical deviation of §4.16, are followed by the player's focus servo and are not modelled. The [optical readout](optical-readout.md) page shows how much each one changes the response.
+Both are static over a run. Focus changes during playback, the vertical deviation of §4.16, are followed by the player's focus servo and are not modelled. The [optical readout](optical-readout.md) page shows how much each one changes the response. A positive radial tilt tilts the disc normal outward.
+
+### Tracking offset
+
+The tracking servo keeps the spot on the track, but a real player holds it slightly off the centre. `tracking_offset_um` sets a static offset, positive outward. It moves the spot off its own pits, so the signal falls slightly (−0.19 dB at 0.1 µm with 0.8 µm pits), and towards one neighbour and away from the other, which changes the [crosstalk](optical-readout.md#crosstalk).
+
+Pits read as stripes span every track, so the offset needs [pit geometry](replication.md#pit-geometry). IEC 60857 sets no limit on it; the range is ±0.5 µm.
 
 ## Settings
 
 | Block | Keys |
 |-------|------|
-| [`playback_mechanics`](../reference/project-file.md#playback_mechanics) | `eccentricity_um`, `eccentricity_phase_deg`, `time_base_error_us_pp`, `time_base_error_hz`, `time_base_error_phase_deg`, `focus_error_um`, `radial_tilt_mrad`, `tangential_tilt_mrad`. All 0 by default |
+| [`playback_mechanics`](../reference/project-file.md#playback_mechanics) | `eccentricity_um`, `eccentricity_phase_deg`, `time_base_error_us_pp`, `time_base_error_hz`, `time_base_error_phase_deg`, `focus_error_um`, `radial_tilt_mrad`, `tangential_tilt_mrad`, `tracking_offset_um`. All 0 by default |
 
-Focus error and tilt cannot be combined with the diagnostic `player_front_end.mtf_equaliser: inverse`, which inverts the nominal readout only.
+Focus error, tilt and tracking offset cannot be combined with the diagnostic `player_front_end.mtf_equaliser: inverse`, which inverts the nominal readout only.
 
 ## Checking it
 
@@ -52,4 +58,4 @@ The `playback_mechanics` [diagnostic tap](../reference/diagnostic-taps.md) write
 
 ## Technical detail
 
-[S10 developer note](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/s10-playback-mechanics.md){target="_blank"}: the eccentric geometry, the reading of §4.19.1, and the limits.
+[S10 developer note](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/s10-playback-mechanics.md){target="_blank"}: the eccentric geometry, the reading of §4.19.1, the limits and the tracking offset.

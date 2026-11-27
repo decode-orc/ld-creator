@@ -1,0 +1,22 @@
+# ld-creator project for scripts/end_to_end.py: the ideal disc, CLV, at the
+# slowest speed IEC 60857 allows, which gives the shortest pits. Reads the
+# programme that ntsc_programme_videosynth.yaml generates (114 frames, 30 of
+# them lead-in). Every key not shown takes its ideal default.
+
+project:
+  name: NtscEndToEndIdealClv
+  version: "1.0"
+  description: Ideal NTSC CLV disc at 10.1 m/s from 55 mm
+
+input:
+  video_path: "{output}/programme.cvbs"
+
+disc_cutter:
+  format: clv
+  start_radius_mm: 55.0
+  track_pitch_um: 1.6667
+  # IEC 60857 §4.7.2: 10.1-11.4 m/s.
+  linear_velocity_m_s: 10.1
+
+output:
+  rf_path: "{output}/ideal_clv.s16"

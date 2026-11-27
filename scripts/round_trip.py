@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Simon Inns
 """NTSC round trip: videosynth → ld-creator → ld-decode → comparator.
 
-Plan Tasks 7.2, 7.4 and 8.5. Runs the committed projects in
+Plan Tasks 7.2, 7.4, 8.5 and 9.4. Runs the committed projects in
 tests/functional/projects/ into the build tree only, decodes each RF with
 the pinned ld-decode, and compares the result with the videosynth truth by
 docs-tech/user/ntsc-round-trip-metrics.md (scripts/cvbs_compare.py). Each
@@ -11,7 +11,7 @@ IEC 60857 alone, to show whether the RF itself carries the right signal.
 
     nix develop "git+file://$PWD" --command python3 -E scripts/round_trip.py
 
-A/B runs (plan Phase 8): `--variants` runs the committed impairment
+A/B runs (plan Phases 8 and 9): `--variants` runs the committed impairment
 projects and `--sweep` the sweep points generated from SWEEPS into
 <output>/sweep/ (each with its resolved project). Each is compared with
 its baseline frame by frame: an A/B difference is confirmed when every
@@ -81,6 +81,10 @@ class Variant:
     blocks: dict
     # Key paths the setting takes outside their IEC tolerance.
     allow: tuple = ()
+    # Another run (a committed variant or an earlier sweep point) to judge
+    # against instead of the baseline, when the effect needs a setting the
+    # baseline lacks (crosstalk needs the pit geometry).
+    reference: str = ""
 
 
 # Plan Tasks 8.1–8.4: one committed project per effect, at its IEC limit
@@ -110,6 +114,34 @@ VARIANTS = {
                                                      "tangential_tilt_mrad": 7.07}}),
     )
 }
+
+# Plan Phase 9 (Tasks 9.1–9.3): one committed project per effect, at a
+# typical setting, and all of them together.
+PITS = {"pit_width_um": 0.8, "wall_angle_deg": 45}
+SURFACE_CNR_DB = 60  # Badger & Allen 1982: typical discs 58–63 dB
+DETECTOR_CNR_DB = 70  # BBC RD 1986/01 §3.3: 10–20 dB below the disc's noise
+VARIANTS.update({
+    v.name: v for v in (
+        Variant("cav_inner_noise", f"CAV 55 mm, surface noise {SURFACE_CNR_DB} dB CNR",
+                "cav_inner", {"disc_replicator": {"noise_cnr_db": SURFACE_CNR_DB}}),
+        Variant("cav_inner_detector_noise",
+                f"CAV 55 mm, detector noise {DETECTOR_CNR_DB} dB CNR",
+                "cav_inner", {"player_front_end": {"noise_cnr_db": DETECTOR_CNR_DB}}),
+        Variant("cav_inner_player", "CAV 55 mm, player profile bbc_vlp830",
+                "cav_inner", {"player_front_end": {"profile": "bbc_vlp830"}}),
+        Variant("cav_inner_crosstalk", "CAV 55 mm, 0.8 µm pits, adjacent tracks recorded",
+                "cav_inner", {"disc_replicator": dict(PITS),
+                              "optical_readout": {"adjacent_tracks": "recorded"}},
+                reference="cav_inner_pit_geometry"),
+        Variant("cav_inner_noisy", "CAV 55 mm, 0.8 µm pits, every Phase 9 effect together",
+                "cav_inner", {"disc_replicator": {**PITS, "noise_cnr_db": SURFACE_CNR_DB},
+                              "optical_readout": {"adjacent_tracks": "recorded"},
+                              "player_front_end": {"profile": "bbc_vlp830",
+                                                   "noise_cnr_db": DETECTOR_CNR_DB}},
+                reference="cav_inner_pit_geometry"),
+    )
+})
+
 
 def _tag(value: float) -> str:
     """A sweep value in a file name, without '.' (which would read as a suffix)."""
@@ -155,6 +187,40 @@ SWEEPS = [
             {"playback_mechanics": {"radial_tilt_mrad": 10}}),
     Variant("sweep_tangential_tilt_10", "Tangential tilt 10 mrad, CAV 55 mm", "cav_inner",
             {"playback_mechanics": {"tangential_tilt_mrad": 10}}),
+    # Plan Task 9.4: surface noise down to the §12.2.2 minimum (the predicted
+    # video SNR at blanking reaches 30 dB at the run's slower end).
+    *(Variant(f"sweep_surface_noise_{_tag(c)}", f"Surface noise {c:g} dB CNR, CAV 55 mm",
+              "cav_inner", {"disc_replicator": {"noise_cnr_db": c}})
+      for c in (70, 65, 57, 54.8)),
+    Variant("sweep_surface_noise_145mm", "Surface noise 46 dB CNR, CAV 145 mm (§12.2.2 limit)",
+            "cav_outer", {"disc_replicator": {"noise_cnr_db": 46}}),
+    Variant("sweep_surface_noise_clv", "Surface noise 55.4 dB CNR, CLV 10.1 m/s (§12.2.2 limit)",
+            "clv", {"disc_replicator": {"noise_cnr_db": 55.4}}),
+    Variant("sweep_detector_noise_60", "Detector noise 60 dB CNR, CAV 55 mm", "cav_inner",
+            {"player_front_end": {"noise_cnr_db": 60}}),
+    # Crosstalk against the same pits without it, across the §4.15 pitch
+    # range, at 145 mm and on CLV, and with a tracking offset.
+    *(x for pitch in (1.4, 2.0) for x in (
+        Variant(f"sweep_pits_pitch_{_tag(pitch)}", f"0.8 µm pits, pitch {pitch:g} µm, CAV 55 mm",
+                "cav_inner", {"disc_cutter": {"track_pitch_um": pitch},
+                              "disc_replicator": dict(PITS)}),
+        Variant(f"sweep_crosstalk_pitch_{_tag(pitch)}",
+                f"Crosstalk, 0.8 µm pits, pitch {pitch:g} µm, CAV 55 mm", "cav_inner",
+                {"disc_cutter": {"track_pitch_um": pitch}, "disc_replicator": dict(PITS),
+                 "optical_readout": {"adjacent_tracks": "recorded"}},
+                reference=f"sweep_pits_pitch_{_tag(pitch)}"))),
+    *(x for base, tag in (("cav_outer", "145mm"), ("clv", "clv")) for x in (
+        Variant(f"sweep_pits_{tag}", f"0.8 µm pits, {BASELINES[base].title}", base,
+                {"disc_replicator": dict(PITS)}),
+        Variant(f"sweep_crosstalk_{tag}", f"Crosstalk, 0.8 µm pits, {BASELINES[base].title}",
+                base, {"disc_replicator": dict(PITS),
+                       "optical_readout": {"adjacent_tracks": "recorded"}},
+                reference=f"sweep_pits_{tag}"))),
+    *(Variant(f"sweep_crosstalk_offset_{_tag(d)}",
+              f"Crosstalk with tracking offset {d:g} µm, 0.8 µm pits, CAV 55 mm", "cav_inner",
+              {"disc_replicator": dict(PITS), "optical_readout": {"adjacent_tracks": "recorded"},
+               "playback_mechanics": {"tracking_offset_um": d}},
+              reference="cav_inner_pit_geometry") for d in (0.1, 0.2)),
 ]
 
 
@@ -325,8 +391,9 @@ def main(argv=None) -> int:
                         help="skip the reference IEC demodulator")
     parser.add_argument("--variants", nargs="*", choices=sorted(VARIANTS),
                         help="committed A/B projects to run (none named: all)")
-    parser.add_argument("--sweep", action="store_true",
-                        help="run the generated sweep points (plan Task 8.5)")
+    parser.add_argument("--sweep", nargs="*", choices=[v.name for v in SWEEPS],
+                        help="generated sweep points to run (plan Tasks 8.5 and 9.4; "
+                             "none named: all)")
     parser.add_argument("--reuse", action="store_true",
                         help="keep an existing decode and its RF instead of rerunning "
                              "ld-creator and ld-decode (to rescore)")
@@ -337,8 +404,23 @@ def main(argv=None) -> int:
     variants = []
     if args.variants is not None:
         variants += [VARIANTS[n] for n in (args.variants or sorted(VARIANTS))]
-    if args.sweep:
-        variants += SWEEPS
+    if args.sweep is not None:
+        variants += [v for v in SWEEPS if not args.sweep or v.name in args.sweep]
+    # A run judged against another runs after it; a reference that was not
+    # asked for is added.
+    ordered = []
+
+    def place(v):
+        if v in ordered:
+            return
+        if v.reference:
+            place(VARIANTS.get(v.reference) or
+                  next(x for x in SWEEPS if x.name == v.reference))
+        ordered.append(v)
+
+    for v in variants:
+        place(v)
+    variants = ordered
     baselines = list(args.baselines)
     for v in variants:
         if v.baseline not in baselines:
@@ -389,6 +471,7 @@ def main(argv=None) -> int:
                     "metrics": ref.summaries(), "table": cc.markdown_table(ref)}
                 print(f"{b.title}, reference demodulator: {ref.verdict()}")
         ab = {}
+        runs = {}
         sweep_dir = out / "sweep"
         sweep_dir.mkdir(exist_ok=True)
         for v in variants:
@@ -412,13 +495,15 @@ def main(argv=None) -> int:
                 log.run(ld_decode, cwd=rf.parent)
             comparison = cc.compare(truth, cc.read_cvbs(decoded.with_suffix(".cvbs")))
             data = comparison.to_json()
-            rows = ab_compare(results[v.baseline], data)
+            judged_against = v.reference or v.baseline
+            rows = ab_compare(results.get(judged_against) or runs[judged_against], data)
+            runs[v.name] = data
             judged = [r["verdict"] for r in rows if r["threshold"] is not None]
             verdict = "refuted" if ("refuted" in judged or "no data" in judged) else "confirmed"
             resolved = rf.parent / (rf.stem + ".resolved.yaml")
             sha = next((line.split('"')[1] for line in resolved.read_text().splitlines()
                         if line.strip().startswith("rf_sha256")), "")
-            ab[v.name] = {"title": v.title, "baseline": v.baseline,
+            ab[v.name] = {"title": v.title, "baseline": judged_against,
                           "project": str(project.relative_to(REPO) if project.is_relative_to(REPO)
                                          else project.relative_to(out)),
                           "rf_sha256": sha, "pairs": len(data["pairs"]),

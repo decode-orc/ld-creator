@@ -56,10 +56,10 @@ A path without a root is relative to the project file's directory; an absolute p
 | [`video_pre_emphasis`](#video_pre_emphasis) | No | S4 | IEC 60857 §9.2.4 pre-emphasis |
 | [`fm_phase_modulator`](#fm_phase_modulator) | No | S5 | IEC 60857 §9.2 video carrier |
 | [`disc_cutter`](#disc_cutter) | Yes | S8 | Disc format and geometry; cutting exposure |
-| [`disc_replicator`](#disc_replicator) | No | S9 | Pressed pit geometry |
-| [`playback_mechanics`](#playback_mechanics) | No | S10 | Eccentricity, time-base error, focus and tilt |
-| [`optical_readout`](#optical_readout) | No | S11 | IEC 60857 §11 readout optics |
-| [`player_front_end`](#player_front_end) | No | S12 | Player RF path |
+| [`disc_replicator`](#disc_replicator) | No | S9 | Pressed pit geometry; the disc's surface noise |
+| [`playback_mechanics`](#playback_mechanics) | No | S10 | Eccentricity, time-base error, focus, tilt and tracking offset |
+| [`optical_readout`](#optical_readout) | No | S11 | IEC 60857 §11 readout optics; crosstalk |
+| [`player_front_end`](#player_front_end) | No | S12 | Player RF path: profile, diagnostic equaliser, detector noise |
 | [`rf_capture`](#rf_capture) | No | S13 | Capture device |
 | [`output`](#output) | Yes | S14 | RF file and mode |
 | [`diagnostics`](#diagnostics) | No | — | Diagnostic taps |
@@ -68,7 +68,7 @@ A path without a root is relative to the project file's directory; an absolute p
 
 The video rate converter (S2) and recording limiter (S7) have no settings and no block. `recording_signal_combiner` (S6) is reserved: it may be present but empty, and any key in it is an error until the stage gains settings.
 
-Leaving out `disc_replicator` and `playback_mechanics`, and the `disc_cutter` exposure keys, gives the ideal disc: perfect pit edges, pits read as stripes across the track, and a player locked to the disc that tracks and focuses perfectly. Each impairment is off until its keys are set.
+Leaving out `disc_replicator` and `playback_mechanics`, the `disc_cutter` exposure keys and the `optical_readout` and `player_front_end` impairment keys gives the ideal disc: perfect pit edges, pits read as stripes across the track, no noise and no crosstalk, read by a noiseless IEC reference player locked to the disc that tracks and focuses perfectly. Each impairment is off until its keys are set.
 
 ## `project`
 
@@ -146,7 +146,7 @@ The two spot keys are used only with `gaussian_spot`. The standard gives no tole
 
 ## `disc_replicator`
 
-The pressed pit's cross-section. Without `pit_width_um` the block must be empty: the pressed disc is then an exact copy and the readout treats each pit as a stripe across the track.
+The pressed pit's cross-section and the disc's surface noise. Without `pit_width_um` there is no pit geometry: the pressed disc is an exact copy and the readout treats each pit as a stripe across the track. The noise keys work with or without it.
 
 | Key | Type | Required | Default | Range | IEC tolerance |
 |-----|------|----------|---------|-------|---------------|
@@ -154,10 +154,14 @@ The pressed pit's cross-section. Without `pit_width_um` the block must be empty:
 | `pit_depth_nm` | float | No | λ/(4n) = 103.74 (the readout optimum) | 20–300 | — |
 | `depth_transfer` | float | No | 1.0 | 0.5–1.0 | — |
 | `wall_angle_deg` | float | No | 0 (vertical) | 0–70 | — |
+| `noise_cnr_db` | float | No | — (no noise) | 20–100 | the video signal-to-noise ratio it predicts must be at least 30 dB at the run's slower end (IEC 60857 §12.2.2) |
+| `seed` | integer | No | 0 | 0 or more | — |
 
 `pit_width_um` is the width at half depth. It has no default, because the sources give 0.4, 0.6 and 0.8 µm. `pit_depth_nm` is the master's (stamper's) depth, and `depth_transfer` is the fraction of it that the pressed disc keeps. The walls' horizontal run, depth × tan(angle), must be less than the width.
 
 With pit geometry, `optical_readout.hfmi` must not be set. The pit contrast follows from the depth, and the HFMI from the whole cross-section. The resolved project writes the predicted HFMI as a comment.
+
+`noise_cnr_db` sets the disc's surface noise as a carrier-to-noise ratio in 30 kHz. It is measured on a fixed reference, the ideal disc's carrier at 802 pits/mm read at 10.1 m/s (8.1 MHz), so the same value describes the same disc at any radius: the noise is fixed to the disc, and the carrier-to-noise ratio of a run's own carrier follows from its radius, speed and pits. Typical discs are 58–63 dB. `seed` chooses the noise; the same seed gives the same disc. A key of 60 dB predicts a video signal-to-noise ratio of 35.2 dB at 55 mm (CAV) and 44.1 dB at 145 mm; the §12.2.2 limit of 30 dB is reached at 54.8 dB at 55 mm, 45.9 dB at 145 mm and 55.3 dB on a 10.1 m/s CLV disc.
 
 !!! warning
     In the linear readout model, pits narrower than about 0.69 µm predict an HFMI below the Figure 18 band (0.105 at 0.4 µm, 0.151 at 0.6 µm). To run them, list `disc_replicator.pit_width_um` in `allow_out_of_tolerance`. The phase-pit readout model is planned to remove this limitation.
@@ -176,6 +180,7 @@ The player's view of the disc. Every default is the ideal player.
 | `focus_error_um` | float | 0 | −10 to 10 | within the IEC 60857 §11.3.2 depth of focus |
 | `radial_tilt_mrad` | float | 0 | −50 to 50 | √(radial² + tangential²) ≤ 10 mrad (IEC 60857 §11.3.1) |
 | `tangential_tilt_mrad` | float | 0 | −50 to 50 | as `radial_tilt_mrad` |
+| `tracking_offset_um` | float | 0 | −0.5 to 0.5; needs `disc_replicator.pit_width_um` | — |
 
 `eccentricity_um` is the offset of the track's centre from the spindle axis, so the radial deviation per revolution is twice it. The spindle turns at the nominal angular velocity and the player has no tangential correction, so the RF carries the whole time-base error. The phase is the disc angle of the offset at the start of the run.
 
@@ -190,7 +195,11 @@ The time-base error is checked against §4.19.1 at the run's first and last radi
 
 `focus_error_um` is the information plane's distance behind (+) or in front of (−) the spot's focus, in the substrate. The depth of focus for CAV is ±1.3 µm at 55 mm and ±2.5 µm at 145 mm, linear between, and ±1.3 µm for CLV. Tilt is the angle between the disc normal and the optical axis, across the track (radial) and along it (tangential).
 
-The focus error and tilt are static. Changing focus during playback, the vertical deviation of IEC 60857 §4.16, is followed by the player's focus servo and is not modelled. Neither focus error nor tilt can be combined with `player_front_end.mtf_equaliser: inverse`, and nor can pit geometry. That diagnostic equaliser inverts the nominal readout only.
+The focus error and tilt are static. Changing focus during playback, the vertical deviation of IEC 60857 §4.16, is followed by the player's focus servo and is not modelled. A positive radial tilt tilts the disc normal outward.
+
+`tracking_offset_um` is a static offset of the spot from the track's centre, positive outward. It lowers the signal and changes the crosstalk from the neighbouring tracks (`optical_readout.adjacent_tracks`). Pits read as stripes span every track, so it needs `disc_replicator.pit_width_um`. IEC 60857 sets no limit on it.
+
+None of focus error, tilt, tracking offset, pit geometry or noise can be combined with `player_front_end.mtf_equaliser: inverse`. That diagnostic equaliser inverts the nominal, noiseless readout only.
 
 ## `optical_readout`
 
@@ -199,15 +208,22 @@ The focus error and tilt are static. Changing focus during playback, the vertica
 | `numerical_aperture` | float | 0.40 | 0.30–0.60 | 0.39–0.41 (IEC 60857 §11.1.2) |
 | `rim_intensity` | float | 0.23 | 0.05–1.0 | 0.22–0.24 (IEC 60857 §11.1.3) |
 | `hfmi` | float | the largest value the optics allow (0.27142 at the default optics) | above 0, and at most the largest value the optics allow; not allowed with `disc_replicator` pit geometry | inside the IEC 60857 Figure 18 band at `disc_cutter.track_pitch_um` |
+| `adjacent_tracks` | string | `blank` | `blank`: nothing is read from the neighbouring tracks. `recorded`: the run's neighbouring revolutions are read through the spot's tails (crosstalk); needs `disc_replicator.pit_width_um` | — |
 
 The readout model gives HFMI = m·(4/π)·H(802 pits/mm), where H is the optics' transfer function and m the pit contrast, which cannot exceed 1. The default is m = 1. The Figure 18 band runs from 0.16–0.40 at 1.4 µm to 0.18–0.42 at 2.0 µm, linearly in between; at other pitches it is undefined, so `hfmi` is out of tolerance there. The resolved project records the computed default.
+
+With `adjacent_tracks: recorded`, the neighbours are the spiral one revolution in and out, at `disc_cutter.track_pitch_um`, beside the spot at the same disc angle. On a CAV disc they are the previous and next frames, so the crosstalk is a faint copy of those frames' picture in place; on a CLV disc it slides. The first revolution has no inner neighbour and the last no outer one. A run with crosstalk takes about 2.6 times as long, and one with surface noise about twice as long.
 
 ## `player_front_end`
 
 | Key | Type | Default | Values |
 |-----|------|---------|--------|
-| `profile` | string | `iec_reference` | `iec_reference`: flat, unity gain, noiseless (IEC 60857 §11.2) |
+| `profile` | string | `iec_reference` | `iec_reference`: flat, unity gain (IEC 60857 §11.2). `bbc_vlp830`: the photodiode and preamplifier response of a domestic player measured by BBC RD 1986/01 (Fig. 8): −0.23 dB at 8.1 MHz, −3 dB near 17 MHz, about 22 ns of delay |
 | `mtf_equaliser` | string | `none` | `none`: the unequalised signal at a player's RF test point, as real captures carry. `inverse`: a diagnostic that removes the readout's frequency response up to 84 % of the optical cut-off, tapering to nothing at the cut-off; decode it with ld-decode `-m 0` |
+| `noise_cnr_db` | float | — (no noise) | 20–100: white noise from the photodiode, preamplifier and laser, as a carrier-to-noise ratio in 30 kHz on the same reference as `disc_replicator.noise_cnr_db`. A real player's is 10–20 dB below the disc's noise |
+| `seed` | integer | 0 | 0 or more: chooses the detector noise |
+
+IEC 60857 sets no tolerance for the player. `mtf_equaliser: inverse` cannot be combined with noise.
 
 ## `rf_capture`
 
@@ -260,7 +276,7 @@ allow_out_of_tolerance:
 
 Key paths whose values may lie outside their IEC tolerance, but still inside their range. Each must be one of the keys with a tolerance above:
 
-`group_delay_predistorter.enabled`, `group_delay_predistorter.delay_ns`, `video_pre_emphasis.t1_ns`, `video_pre_emphasis.t2_ns`, `fm_phase_modulator.blanking_hz`, `fm_phase_modulator.deviation_hz`, `disc_cutter.start_radius_mm`, `disc_cutter.track_pitch_um`, `disc_cutter.linear_velocity_m_s`, `disc_replicator.pit_width_um`, `playback_mechanics.eccentricity_um`, `playback_mechanics.time_base_error_us_pp`, `playback_mechanics.focus_error_um`, `playback_mechanics.radial_tilt_mrad`, `playback_mechanics.tangential_tilt_mrad`, `optical_readout.numerical_aperture`, `optical_readout.rim_intensity`, `optical_readout.hfmi`.
+`group_delay_predistorter.enabled`, `group_delay_predistorter.delay_ns`, `video_pre_emphasis.t1_ns`, `video_pre_emphasis.t2_ns`, `fm_phase_modulator.blanking_hz`, `fm_phase_modulator.deviation_hz`, `disc_cutter.start_radius_mm`, `disc_cutter.track_pitch_um`, `disc_cutter.linear_velocity_m_s`, `disc_replicator.pit_width_um`, `playback_mechanics.eccentricity_um`, `playback_mechanics.time_base_error_us_pp`, `playback_mechanics.focus_error_um`, `playback_mechanics.radial_tilt_mrad`, `playback_mechanics.tangential_tilt_mrad`, `disc_replicator.noise_cnr_db`, `optical_readout.numerical_aperture`, `optical_readout.rim_intensity`, `optical_readout.hfmi`.
 
 Listing any other path, or a path twice, is an error. Listing a key whose value is within tolerance is a warning, so a stale entry is noticed.
 
@@ -270,7 +286,7 @@ Each run writes `<rf_path>` with `.s16` replaced by `.resolved.yaml`. It is a va
 
 - contains every block and key, with its effective value, in the order of this page;
 - gives every path as an absolute path, `input.frame_count` as the number of frames read, and `optical_readout.hfmi` as its computed value (as a comment, when `disc_replicator` sets pit geometry);
-- writes `disc_replicator: {}` when there is no pit geometry, and `disc_replicator.pit_depth_nm` as its effective value when there is;
+- leaves out the keys that have no default and are unset (`disc_replicator.pit_width_um`, the `noise_cnr_db` keys), with a comment, writes `disc_replicator.pit_depth_nm` as its effective value when there is pit geometry, and always writes the seeds;
 - writes numbers in their shortest exact form, so every value reads back bit for bit;
 - ends with a `resolved:` block.
 

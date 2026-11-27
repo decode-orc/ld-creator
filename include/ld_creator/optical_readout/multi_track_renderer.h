@@ -1,0 +1,121 @@
+/*
+ * File:        multi_track_renderer.h
+ * Module:      optical_readout
+ * Purpose:     Renders the photocurrent from the followed track, its
+ *              neighbours and the disc's surface noise
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * SPDX-FileCopyrightText: 2026 Simon Inns
+ */
+
+#pragma once
+
+#include <cstdint>
+#include <deque>
+#include <optional>
+#include <vector>
+
+#include "ld_creator/disc_cutter/cutting_trajectory.h"
+#include "ld_creator/dsp/counter_noise.h"
+#include "ld_creator/dsp/edge_response_table.h"
+#include "ld_creator/optical_readout/edge_sum_renderer.h"
+#include "ld_creator/pipeline/pit_edges.h"
+#include "ld_creator/pipeline/sampled_signal.h"
+#include "ld_creator/playback_mechanics/spot_trajectory.h"
+
+namespace ld_creator {
+
+// One track the spot reads: the followed track (turns = 0) or a
+// neighbour (turns = ∓1, inner and outer), with its edge kernel and DC
+// gain G = H_k(0) (S11 note, "Adjacent tracks").
+struct ReadTrack {
+  const EdgeResponseTable* response = nullptr;
+  int turns = 0;
+  double dc_gain = 1.0;
+};
+
+// The disc's surface noise as the readout renders it (S11 note, "Disc
+// noise"): n(x) = c·Σ_j g_j·k(x − j·δ) with g_j = GaussianSequence(seed)(j),
+// δ = kNoiseGridSpacingM, c = √(ρ·δ) and k the roughness kernel, read
+// through `kernel->Slope()`.
+struct SurfaceNoise {
+  const EdgeResponseTable* kernel = nullptr;
+  double scale = 0.0;
+  std::uint64_t seed = 0;
+};
+
+// The linear readout of several tracks with optional surface noise:
+//
+//   i(τ) = 1 − m·[½·Σ_k G_k + Σ_k (M_k·d_left,k + Σ_j Δ_j·E_k(X_k − x_j))]
+//          + n(x_s(τ)),
+//
+// with X_k = x_s(τ) for the followed track and the arc length of the same
+// disc angle on the neighbour (CuttingTrajectory::NeighbourArcLength)
+// otherwise. Every track evaluates the same pit pattern d = p − ½ along the
+// spiral, with the record's ends padded with its mean as in
+// EdgeSumRenderer, so a neighbour outside the record adds only its mean.
+// One buffer of steps is shared; it holds about two revolutions when both
+// neighbours are read.
+//
+// Streaming: sample n is produced once every edge up to max_k X_k + W_k is
+// known (one revolution ahead with the outer neighbour); the rest in
+// Finish(). Block-size independent: a sample's value depends only on the
+// steps and the noise's (seed, grid index), never on when it is produced.
+// O(Σ_k edges within ±W_k + grid points within the noise window) per sample.
+//
+// Ownership: borrows the tables, `cutting` and `trajectory`, which must
+// outlive the renderer. Thread safety: one thread at a time.
+class MultiTrackRenderer {
+ public:
+  MultiTrackRenderer(std::vector<ReadTrack> tracks,
+                     const CuttingTrajectory* cutting,
+                     const ISpotTrajectory* trajectory, double contrast,
+                     ReadoutExtent extent, std::optional<SurfaceNoise> noise);
+
+  void Process(const ScanBlock& scan, PhotocurrentBlock* output);
+  void Finish(PhotocurrentBlock* output);
+
+ private:
+  struct Step {
+    double arc_length_m;
+    double delta;
+  };
+  struct TrackState {
+    ReadTrack track;
+    // Index of the first step not yet folded into `left`.
+    std::int64_t next = 0;
+    double left = 0.0;
+  };
+
+  void Accept(const ScanBlock& scan);
+  void Render(double limit_m, PhotocurrentBlock* output);
+  [[nodiscard]] double PositionOf(const TrackState& state, double spot_m) const;
+  double TrackSum(TrackState* state, double position_m);
+  double NoiseAt(double spot_m);
+  void DropUnusedSteps();
+
+  std::vector<TrackState> tracks_;
+  const CuttingTrajectory* cutting_;
+  const ISpotTrajectory* trajectory_;
+  double contrast_;
+  ReadoutExtent extent_;
+  double mean_term_ = 0.0;
+  double reach_ahead_m_ = 0.0;
+  bool has_noise_;
+  SurfaceNoise noise_;
+  GaussianSequence noise_values_;
+
+  std::deque<Step> steps_;
+  // Absolute index of steps_.front().
+  std::int64_t first_step_ = 0;
+  double pattern_ = 0.5;
+  bool started_ = false;
+  double watermark_m_ = 0.0;
+  std::int64_t next_sample_ = 0;
+
+  // Noise values g_j for j = first_grid_ … first_grid_ + size − 1.
+  std::deque<double> grid_;
+  std::int64_t first_grid_ = 0;
+};
+
+}  // namespace ld_creator

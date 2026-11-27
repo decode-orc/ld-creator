@@ -1,0 +1,144 @@
+# videosynth project for scripts/end_to_end.py: an NTSC CAV programme of
+# pictures to look at, rather than measure: a 30-frame lead-in, then 44
+# frames of stills (SMPTE bars, two photographs, tartan, green-magenta edges,
+# multiburst, the two zone plates and a grey step) and two moving clips
+# (scrolling bars, and the film counter with 2:3 pulldown).
+# Every programme frame carries its picture number, which the script uses to
+# pair each decoded frame with its original. The LaserVision VITS are on
+# lines 19, 20, 282 and 283, as on a real disc. No impairments: the disc
+# effects come only from ld-creator. Generated into the build tree.
+
+project:
+  name: LdCreatorNtscEndToEnd
+  version: "1.0"
+  description: NTSC CAV programme of stills and moving clips for viewing
+
+cvbs_presets:
+  video_standard_preset: NTSC
+  # Signed: the VBI burst on the broad pulses dips below sync tip.
+  sample_encoding_preset: CVBS_S16_4FSC
+  signal_state_preset: STANDARD_STABLE_LOCKED
+
+laserdisc:
+  disc_type: CAV
+  vbi_burst: true
+
+line_injections:
+  placement: laserdisc
+  vits:
+    - vits_type: virs
+      target_lines: [19, 282]
+    - vits_type: ntc7-composite
+      target_lines: [20]
+    - vits_type: ntc7-combination
+      target_lines: [283]
+
+output:
+  video_path: "{output}/programme.cvbs"
+
+sections:
+  - name: LeadIn
+    type: progressive
+    source: "{bundled}/exr/720x486/BLACK.exr"
+    duration_frames: 30
+    laserdisc:
+      area: lead_in
+      codes:
+        - code_type: lead_in
+        # IEC 60857 §10.2.3: FM picture number 0 throughout the lead-in.
+        - code_type: fm_picture_number
+        - code_type: fm_white_flag
+
+  - name: SmpteBars
+    type: progressive
+    source: "{bundled}/exr/720x486/SMPTE_BARS_001.exr"
+    duration_frames: 6
+    horizontal_resample: bandlimited
+    laserdisc:
+      area: programme_area
+      codes:
+        - code_type: picture_number
+          start_value: 1
+        - code_type: fm_picture_number
+          start_value: 1
+        - code_type: fm_white_flag
+
+  - name: Butterfly
+    type: progressive
+    source: "{bundled}/exr/720x486/PHOTO_BUTTERFLY.exr"
+    duration_frames: 6
+    horizontal_resample: bandlimited
+    laserdisc: &programme
+      area: programme_area
+      codes:
+        - code_type: picture_number
+        - code_type: fm_picture_number
+        - code_type: fm_white_flag
+
+  - name: Galtstroms
+    type: progressive
+    source: "{bundled}/exr/720x486/PHOTO_GALTSTROMS.exr"
+    duration_frames: 6
+    horizontal_resample: bandlimited
+    laserdisc: *programme
+
+  - name: Tartan
+    type: progressive
+    source: "{bundled}/exr/720x486/TARTAN.exr"
+    duration_frames: 6
+    horizontal_resample: bandlimited
+    laserdisc: *programme
+
+  - name: GreenMagentaEdges
+    type: progressive
+    source: "{bundled}/exr/720x486/GREEN_MAGENTA_EDGES.exr"
+    duration_frames: 4
+    horizontal_resample: bandlimited
+    laserdisc: *programme
+
+
+  - name: Multiburst
+    type: progressive
+    source: "{bundled}/exr/720x486/MULTIBURST.exr"
+    duration_frames: 4
+    horizontal_resample: bandlimited
+    laserdisc: *programme
+
+  - name: LumaZonePlate
+    type: progressive
+    source: "{bundled}/exr/720x486/LUMA_ZONE_PLATE.exr"
+    duration_frames: 4
+    horizontal_resample: bandlimited
+    laserdisc: *programme
+
+  - name: ChromaZonePlate
+    type: progressive
+    source: "{bundled}/exr/720x486/CHROMA_ZONE_PLATE.exr"
+    duration_frames: 4
+    horizontal_resample: bandlimited
+    laserdisc: *programme
+
+  - name: GreyStep
+    type: progressive
+    source: "{bundled}/exr/720x486/GREY_10H_STEP.exr"
+    duration_frames: 4
+    horizontal_resample: bandlimited
+    laserdisc: *programme
+
+  # 75 % bars scrolling left 4 pixels per frame: moving chroma.
+  - name: MovingBars
+    type: progressive
+    source: "{bundled}/mkv/720x486/MOVING_BARS_75.mkv"
+    duration_frames: 20
+    laserdisc: *programme
+
+  # 24000/1001 film with 2:3 pulldown: four film frames fill five frames.
+  # CAV picture numbers count film frames here, one per film frame.
+  - name: FilmCounter
+    type: progressive
+    source: "{bundled}/mkv/720x486/FILM_COUNTER_24P.mkv"
+    duration_frames: 20
+    cadence:
+      pattern: "2:3"
+      phase: A
+    laserdisc: *programme

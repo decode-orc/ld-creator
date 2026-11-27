@@ -13,13 +13,14 @@ keeps Python's bytecode cache out of the source tree.
 
 | File | Contents |
 |------|----------|
-| `rf_analysis.py` | The tools: tap reader, `.s16` reader, analytic-signal instantaneous frequency, phase-slope frequency over a window, sinusoid and harmonic fits, sub-sample level and phase crossings, Welch spectra, transfer functions and group delay, occupied band, the readout transfer H(ν), the aberrated readout transfer (focus and tilt) and the S8 disc geometry |
+| `rf_analysis.py` | The tools: tap reader, `.s16` reader, analytic-signal instantaneous frequency, phase-slope frequency over a window, sinusoid and harmonic fits, sub-sample level and phase crossings, Welch spectra, transfer functions and group delay, occupied band, the readout transfer H(ν), the aberrated readout transfer (focus and tilt), the pit transfer at a cross-track offset (crosstalk, tracking offset), the surface-noise spectrum and calibration, the detector-noise density, the predicted video signal-to-noise ratio, the `bbc_vlp830` response and the S8 disc geometry |
 | `test_rf_analysis.py` | Self-tests on synthetic signals (plan Task 6.1) |
-| `verify_stages.py` | Stage-by-stage checks and the RF occupancy survey (plan Tasks 6.2 and 6.3), and the disc-impairment checks (plan Phase 8) |
-| `projects/` | The videosynth projects `verify_stages.py` runs |
+| `verify_stages.py` | Stage-by-stage checks and the RF occupancy survey (plan Tasks 6.2 and 6.3), the disc-impairment checks (plan Phase 8), and the noise, crosstalk and player checks (plan Phase 9) |
+| `projects/` | The videosynth projects `verify_stages.py` runs; `projects/end_to_end/` holds the programme and disc projects `end_to_end.py` runs |
 | `cvbs_compare.py` | The round-trip comparator: CVBS reader, IEC 60857 §10 VBI decoders, frame alignment and the measurements of `docs-tech/user/ntsc-round-trip-metrics.md` |
 | `test_cvbs_compare.py` | Self-tests of the comparator on synthetic lines |
-| `round_trip.py` | The round-trip runner: videosynth, ld-creator, ld-decode, the reference demodulator and the comparator (plan Tasks 7.2 and 7.4), and the disc-impairment A/B runs and sweeps (plan Task 8.5) |
+| `round_trip.py` | The round-trip runner: videosynth, ld-creator, ld-decode, the reference demodulator and the comparator (plan Tasks 7.2 and 7.4), and the A/B runs and sweeps of the disc impairments, noise and crosstalk (plan Tasks 8.5 and 9.4) |
+| `end_to_end.py` | Runs a programme of stills and moving clips through videosynth, ld-creator and ld-decode on five discs, for viewing: leaves the original and decoded CVBS side by side for decode-orc, with the comparator's measurements of each |
 | `reference_demod.py` | A reference NTSC demodulator written from IEC 60857 alone: FM demodulation, de-emphasis, the §9.1.7 playback equaliser and the inverse readout transfer; writes CVBS the comparator scores |
 | `test_reference_demod.py` | Self-tests of the reference demodulator on synthetic FM |
 | `vits_measure.py` | Absolute VITS measurements without a truth file: burst level and timing, VIRS, the NTC-7 composite and combination lines, found by content. Measures a decoded `.cvbs`, or raw RF through a line-locked IEC 60857 demodulation with an optional FM sideband fit; used on real captures |
@@ -27,6 +28,7 @@ keeps Python's bytecode cache out of the source tree.
 | `test_vits_measure.py` | Self-tests of both on synthetic lines and synthetic FM |
 | `capture_survey.py` | Cuts, decodes and measures the same excerpt of several captures (and ld-creator RF) and tabulates them side by side, for the multi-disc comparison of `docs-tech/user/ld-decode-findings.md` ("Other discs") |
 | `fit_ddd_filter.py` | Fits the DomesdayDuplicator anti-alias filter's effective component values to the measured board (register S13.filter_fit); prints the values the model uses and the residuals |
+| `fit_vlp830_response.py` | Fits the `bbc_vlp830` player profile to the digitised BBC RD 1986/01 Fig. 8 (register S12.vlp830_fit); holds the digitised points and describes how they were read; prints the poles and the residuals |
 | `doc_diagrams.py` | Draws the SVG figures of the published site's Mastering Process pages (`docs/mastering-process/images/`) from the stage notes' equations and the readout functions in `rf_analysis.py`; `--check` fails if a committed figure is stale. The one script that writes into the source tree: its output is documentation, not generated media |
 
 ## Independence
@@ -64,6 +66,8 @@ Options:
   uses `<dir>/ld-creator` and writes to `<dir>/verification/`.
 - `--skip-patterns`: leave out the occupancy survey (Task 6.3).
 - `--skip-impairments`: leave out the disc-impairment checks (Phase 8).
+- `--skip-noise`: leave out the noise, crosstalk and player checks
+  (Phase 9).
 
 The script does the following:
 
@@ -91,6 +95,20 @@ The script does the following:
        a separate integration of the aberrated pupil.
      - S9 pit geometry (0.8 µm, 45° walls). The photocurrent's harmonics
        and mean against `rf_analysis.readout_transfer_pit`.
+   - Noise, crosstalk and the player (Phase 9), each as an A/B pair of runs
+     whose taps are subtracted:
+     - S9/S11 surface noise at 55 dB, at 55 and 144.99 mm: the noise's
+       density in 1 MHz bands against `rf_analysis.surface_noise_density`,
+       and the video SNR demodulated on the blank VBI lines (IEC 60857
+       §12.2.2) against `rf_analysis.predicted_video_snr_db`.
+     - S11 crosstalk on three CAV frames of the test patterns at 55 mm with
+       0.8 µm pits: the difference against the followed track's own
+       photocurrent one frame either side, whose transfer must be
+       `H(ν; p)/H(ν; 0)` from `rf_analysis.readout_transfer_pit`.
+     - S11 tracking offset 0.1 µm: harmonics against the offset transfer.
+     - S12 detector noise at 60 dB: its level and flatness; and the
+       `bbc_vlp830` profile: the D8 → D9 transfer against the fitted
+       response.
 4. It runs videosynth on `projects/patterns_videosynth.yaml`, and each
    legal-range pattern (100 % bars and the full-range ramp are left out)
    through ld-creator three times: at 55 mm and 144.99 mm with the
@@ -99,7 +117,7 @@ The script does the following:
 
 The results go to `<dir>/verification/results.md` and `results.json`, and
 the tool commands and their output to `runs.log`. The exit status is 1 if
-any check fails. A full run takes about a minute.
+any check fails. A full run takes a few minutes.
 
 The recorded results are in the stage notes' Verification sections
 (`docs-tech/user/disc-model/s03…s11`) and in
@@ -122,13 +140,17 @@ Options:
   is the MTF bisection run of the metrics document, run by name.
 - `--no-reference`: skip the reference demodulator.
 - `--threads <n>`: ld-creator's thread count; the RF does not depend on it.
-- `--variants [<name>…]`: the committed disc-impairment A/B projects
+- `--variants [<name>…]`: the committed A/B projects
   (`ntsc_round_trip_cav_inner_<effect>.yaml`); all of them when none is
   named.
-- `--sweep`: the sweep points of `SWEEPS`, each written as a project into
-  `<output>/sweep/` and run there.
+- `--sweep [<name>…]`: the sweep points of `SWEEPS`, each written as a
+  project into `<output>/sweep/` and run there; all of them when none is
+  named.
 
-A/B runs also run the baselines they compare with. Each A/B run is scored
+A/B runs also run the baselines they compare with. A run whose effect needs
+a setting the baseline lacks (crosstalk and tracking offset need the pit
+geometry) is judged against the run its `reference` names, which is run
+first. Each A/B run is scored
 like a baseline, then compared with its baseline frame by frame. A
 measurement's A/B verdict is confirmed when every paired frame changed by no
 more than the measurement's threshold.
@@ -173,6 +195,39 @@ python3 -E -B scripts/reference_demod.py <rf.s16> <truth.cvbs> <out.cvbs> \
 
 The recorded results are in `docs-tech/user/ntsc-round-trip-metrics.md`
 ("Results"), and the discrepancies in `docs-tech/user/ld-decode-findings.md`.
+
+## End to end
+
+```bash
+nix develop "git+file://$PWD" --command python3 -E -B scripts/end_to_end.py
+```
+
+Where `round_trip.py` measures, this script is for looking at the result.
+videosynth makes `projects/end_to_end/ntsc_programme_videosynth.yaml`: a
+30-frame lead-in, 44 frames of stills (SMPTE bars, two photographs,
+tartan, green-magenta edges, multiburst, the two zone plates and a grey
+step) and 40 of moving clips (scrolling 75 % bars, and a film counter with
+2:3 pulldown), each programme frame with its picture number. ld-creator
+turns it into one RF per disc project in `projects/end_to_end/`, and
+ld-decode decodes each with its defaults:
+
+| Project | Disc |
+|---------|------|
+| `ideal_cav.yaml` | Ideal disc, CAV, from 55 mm |
+| `ideal_clv.yaml` | Ideal disc, CLV, 10.1 m/s from 55 mm |
+| `outer_cav.yaml` | Ideal disc, CAV, ending at 145 mm |
+| `domestic_player.yaml` | Gaussian-spot exposure, 0.8 µm pits, surface noise 60 dB, crosstalk, `bbc_vlp830`, detector noise 75 dB |
+| `worst_case.yaml` | As `domestic_player`, with eccentricity, focus error and tilt at their IEC limits, a 0.1 µm tracking offset, and surface noise just inside the §12.2.2 limit |
+
+Everything goes to `build/end_to_end/`: the original `programme.cvbs`, each
+disc's `<disc>.s16` and `<disc>_decoded.cvbs` (all with their `.meta`), and
+`results.md` with the comparator's measurements of each decode, from the
+same VITS as the round trip. The script ends by printing the decode-orc
+command for each CVBS file (`orc-gui build/end_to_end/programme.cvbs`).
+
+Options: `--discs <name>…` runs only the named discs; `--reuse` keeps the RF
+and decodes already there and only rescores them; `--build-dir`,
+`--output-dir` and `--threads` as for `round_trip.py`.
 
 ## Real captures
 

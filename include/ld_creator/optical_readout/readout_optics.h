@@ -133,15 +133,19 @@ double AlongTrackWallTransfer(const PitCrossSection& pit, double along_per_m);
 
 // The readout's along-track transfer function for the stage (S11 note):
 //   stripes, nominal focus:  H(ν), as ReadoutTransfer();
-//   otherwise:               S(ν)·∫ H₂(ν, ν_y)·Q(ν_y) dν_y,
+//   otherwise:               S(ν)·∫ H₂(ν, ν_y)·Q(ν_y)·e^(2πi·ν_y·y₀) dν_y,
 // with H₂ the two-dimensional transfer (radially symmetric H, or
-// AberratedTransfer), Q the cross-track spectrum and S the wall transfer;
-// for stripes the integral is H₂(ν, 0). Immutable; safe to share.
+// AberratedTransfer), Q the cross-track spectrum, S the wall transfer and
+// y₀ the centre of the pit track across it, relative to the spot, positive
+// outward (S11 note, "Adjacent tracks"): −δ for the track read with a
+// tracking offset δ, ∓p − δ for the neighbours at pitch p. For stripes the
+// integral is H₂(ν, 0) and y₀ has no effect. Immutable; safe to share.
 class ReadoutTransferModel {
  public:
   ReadoutTransferModel(double numerical_aperture, double rim_intensity,
                        std::optional<PitCrossSection> pit,
-                       ReadoutAberration aberration);
+                       ReadoutAberration aberration,
+                       double cross_track_offset_m = 0.0);
 
   [[nodiscard]] ComplexValue operator()(double along_per_m) const;
 
@@ -156,16 +160,22 @@ class ReadoutTransferModel {
   [[nodiscard]] double CutoffPerM() const { return cutoff_per_m_; }
   [[nodiscard]] double NumericalAperture() const { return numerical_aperture_; }
   [[nodiscard]] double RimIntensity() const { return rim_intensity_; }
+  [[nodiscard]] const ReadoutAberration& Aberration() const {
+    return aberration_;
+  }
 
- private:
+  // The two-dimensional transfer H₂ at (along, across) in cycles per
+  // metre: the Fourier transform of the spot's intensity.
   [[nodiscard]] ComplexValue TwoDimensional(double along_per_m,
                                             double across_per_m) const;
 
+ private:
   double numerical_aperture_;
   double rim_intensity_;
   double cutoff_per_m_;
   std::optional<PitCrossSection> pit_;
   ReadoutAberration aberration_;
+  double cross_track_offset_m_;
   PupilAberration pupil_;
 };
 

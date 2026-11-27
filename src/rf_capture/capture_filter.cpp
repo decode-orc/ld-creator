@@ -13,7 +13,6 @@
 #include <cstddef>
 #include <numbers>
 
-#include "ld_creator/dsp/fft.h"
 #include "ld_creator/dsp/kaiser_window.h"
 #include "ld_creator/dsp/portable_math.h"
 #include "ld_creator/optical_readout/readout_kernel.h"
@@ -141,19 +140,6 @@ ComplexValue DddAmplifierResponse(double frequency_hz) {
   return FirstOrder(frequency_hz, pole, pole / AmplifierZeroTauS(), pole, 1.0);
 }
 
-ComplexValue FirFilter::ResponseAt(double frequency_hz, double rate_hz) const {
-  ComplexValue sum;
-  for (std::size_t k = 0; k < taps.size(); ++k) {
-    const double turns =
-        -frequency_hz *
-        static_cast<double>(first_index + static_cast<std::int64_t>(k)) /
-        rate_hz;
-    const SinCosValue value = SinCosTurns(turns);
-    sum = sum + (taps[k] * ComplexValue{.re = value.cos, .im = value.sin});
-  }
-  return sum;
-}
-
 FirstOrderSection FirstOrderSection::Bilinear(double bs, double b0s, double as,
                                               double a0s, double rate_hz) {
   // s = K·(1 − z⁻¹)/(1 + z⁻¹), K = 2·rate.
@@ -173,57 +159,15 @@ ComplexValue FirstOrderSection::ResponseAt(double frequency_hz,
 }
 
 FirFilter DesignDddAntiAliasFir(const DddFilterComponents& components) {
-  const std::size_t n = kDesignTransformLength;
-  const double spacing = kReadoutRateHz / static_cast<double>(n);
-  std::vector<ComplexValue> spectrum(n);
-  for (std::size_t k = 0; k <= n / 2; ++k) {
-    const double f = static_cast<double>(k) * spacing;
-    double taper = 1.0;
-    if (f >= kTaperEndHz) {
-      taper = 0.0;
-    } else if (f > kTaperStartHz) {
-      const double s = (f - kTaperStartHz) / (kTaperEndHz - kTaperStartHz);
-      taper = SmoothStepDown(s);
-    }
-    spectrum[k] = taper * DddHighFrequencyResponse(f, components);
-    if (k > 0 && k < n / 2) {
-      spectrum[n - k] = Conjugate(spectrum[k]);
-    }
-  }
-  FastFourierTransform(&spectrum, /*inverse=*/true);
-  // h[m] for m = −n/2 … n/2 − 1, stored at index (m + n) mod n.
-  std::vector<double> impulse(n);
-  double total = 0.0;
-  for (std::size_t i = 0; i < n; ++i) {
-    const std::size_t index = (i + (n / 2)) % n;
-    impulse[i] = spectrum[index].re / static_cast<double>(n);
-    total += std::abs(impulse[i]);
-  }
-  // Trim both ends while the trimmed mass stays within the budget.
-  const double budget = kTruncationFraction * total;
-  std::size_t begin = 0;
-  std::size_t end = n;
-  double trimmed = 0.0;
-  while (begin < end) {
-    const double front = std::abs(impulse[begin]);
-    const double back = std::abs(impulse[end - 1]);
-    const double smaller = front <= back ? front : back;
-    if (trimmed + smaller > budget) {
-      break;
-    }
-    trimmed += smaller;
-    if (front <= back) {
-      ++begin;
-    } else {
-      --end;
-    }
-  }
-  FirFilter filter;
-  filter.taps.assign(impulse.begin() + static_cast<std::ptrdiff_t>(begin),
-                     impulse.begin() + static_cast<std::ptrdiff_t>(end));
-  filter.first_index =
-      static_cast<std::int64_t>(begin) - static_cast<std::int64_t>(n / 2);
-  return filter;
+  return DesignResponseFir(
+      [&components](double f) {
+        return DddHighFrequencyResponse(f, components);
+      },
+      {.rate_hz = kReadoutRateHz,
+       .taper_start_hz = kTaperStartHz,
+       .taper_end_hz = kTaperEndHz,
+       .transform_length = kDesignTransformLength,
+       .truncation_fraction = kTruncationFraction});
 }
 
 FirFilter DesignIdealAntiAliasFir() {

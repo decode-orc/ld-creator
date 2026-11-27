@@ -9,7 +9,15 @@
 
 #pragma once
 
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <vector>
+
+#include "ld_creator/dsp/complex_value.h"
+#include "ld_creator/dsp/counter_noise.h"
 #include "ld_creator/dsp/edge_response_table.h"
+#include "ld_creator/dsp/response_fir.h"
 #include "ld_creator/optical_readout/edge_sum_renderer.h"
 #include "ld_creator/pipeline/stage_interfaces.h"
 #include "ld_creator/playback_mechanics/spot_trajectory.h"
@@ -67,6 +75,63 @@ class InverseMtfEqualiser final : public IPlayerFrontEnd {
  private:
   EdgeResponseTable response_;
   EdgeSumRenderer renderer_;
+};
+
+// The bbc_vlp830 profile (S12 note, "Player profiles"; register
+// S12.vlp830_fit): BBC RD 1986/01 Fig. 8, the measured response of a
+// domestic player's photodiodes and preamplifier, digitised and fitted from
+// 1 to 24 MHz by a minimum-phase all-pole response, a real pole and a pole
+// pair (scripts/fit_vlp830_response.py), normalised to unity at DC:
+//   P(f) = 1 / ((1 + jf/f_r)·(1 + jf/(f₀·Q) − (f/f₀)²)).
+// Within 0.13 dB rms and 0.42 dB of the digitised points. The figure's
+// roll-off below 100 kHz is not modelled (S12 note).
+inline constexpr double kVlp830RealPoleHz = 13.17e6;
+inline constexpr double kVlp830PairHz = 16.63e6;
+inline constexpr double kVlp830PairQ = 1.139;
+
+// P(f) above. Pure function.
+ComplexValue Vlp830Response(double frequency_hz);
+
+// P as an FIR at the readout rate Fr: sampled at 2^15 frequencies, tapered
+// to zero between 36 and 40 MHz and truncated at 1e-9 of Σ|h| (register
+// S12.profile_realisation), as the S13 filter is.
+FirFilter DesignVlp830Fir();
+
+// Whether S12 needs ProfiledFrontEnd: a player profile other than the IEC
+// reference, or detector noise.
+bool NeedsProfiledFrontEnd(const PlayerFrontEndConfig& config);
+
+// S12 with a player profile or detector noise (S12 note, "Detector noise"
+// and "Player profiles"): D9 = P ∗ (D9′ + n − μ) + μ, where D9′ is the
+// output of `source` (the reference preamplifier or the diagnostic
+// equaliser), n[k] = σ·GaussianSequence(seed)(k) is white detector noise at
+// the readout sample index k, P the profile's FIR (none for iec_reference)
+// and μ = `mean_level`, the photocurrent's mean, removed before filtering so
+// the zero padding at the run's ends adds no step. P has unity gain at DC,
+// so the mean is unchanged.
+//
+// Block-size independent. O(taps) per sample with a profile. Thread
+// safety: one thread at a time.
+class ProfiledFrontEnd final : public IPlayerFrontEnd {
+ public:
+  ProfiledFrontEnd(const PlayerFrontEndConfig& config, double mean_level,
+                   std::unique_ptr<IPlayerFrontEnd> source);
+
+  void Process(const ReadoutBlock& input, PhotocurrentBlock* output) override;
+  void Finish(PhotocurrentBlock* output) override;
+
+ private:
+  // Adds the noise to `*block_`, then filters it into `*output`.
+  void Shape(bool last, PhotocurrentBlock* output);
+
+  std::unique_ptr<IPlayerFrontEnd> source_;
+  double mean_level_;
+  std::optional<GaussianSequence> noise_;
+  double noise_sigma_ = 0.0;
+  std::optional<StreamingFir> fir_;
+  PhotocurrentBlock block_;
+  std::vector<double> centred_;
+  std::int64_t next_output_ = 0;
 };
 
 }  // namespace ld_creator

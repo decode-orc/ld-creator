@@ -1,0 +1,77 @@
+/*
+ * File:        response_fir.h
+ * Module:      dsp
+ * Purpose:     FIR filters designed from continuous responses, and their
+ *              streaming application
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * SPDX-FileCopyrightText: 2026 Simon Inns
+ */
+
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <functional>
+#include <span>
+#include <vector>
+
+#include "ld_creator/dsp/complex_value.h"
+
+namespace ld_creator {
+
+// y[n] = Σₖ taps[k]·x[n − first_index − k].
+struct FirFilter {
+  std::vector<double> taps;
+  std::int64_t first_index = 0;
+
+  // Σₖ taps[k]·e^(−2πi·f·(first_index + k)/rate). O(taps).
+  [[nodiscard]] ComplexValue ResponseAt(double frequency_hz,
+                                        double rate_hz) const;
+};
+
+// How a continuous response is realised as an FIR at `rate_hz`: sampled at
+// `transform_length` frequencies across the rate, tapered to zero between
+// `taper_start_hz` and `taper_end_hz` by SmoothStepDown (so the periodic
+// response is smooth and the impulse response decays fast), and
+// inverse-transformed; taps are kept over the shortest span outside which
+// Σ|h| is below `truncation_fraction` of the total.
+struct ResponseFirDesign {
+  double rate_hz = 0.0;
+  double taper_start_hz = 0.0;
+  double taper_end_hz = 0.0;
+  std::size_t transform_length = std::size_t{1} << 15U;
+  double truncation_fraction = 1e-9;
+};
+
+// Designs the FIR. `response(f)` is called for f = 0 … rate/2.
+FirFilter DesignResponseFir(const std::function<ComplexValue(double)>& response,
+                            const ResponseFirDesign& design);
+
+// Applies an FIR to a stream that starts at sample 0, with x = 0 before it
+// and after Finish(): every output depends only on the input samples, never
+// on how they were split into blocks. O(taps) per sample; keeps the input
+// the filter still needs. Thread safety: one thread at a time.
+class StreamingFir {
+ public:
+  explicit StreamingFir(FirFilter filter);
+
+  // Appends `input` and appends to `*output` every y[n] that is now final.
+  void Process(std::span<const double> input, std::vector<double>* output);
+
+  // Appends the remaining outputs, up to as many as were input.
+  void Finish(std::vector<double>* output);
+
+ private:
+  void Emit(std::int64_t available_until, std::vector<double>* output);
+
+  FirFilter filter_;
+  // x[history_first_ …], with x = 0 before 0.
+  std::deque<double> history_;
+  std::int64_t history_first_ = 0;
+  std::int64_t received_ = 0;
+  std::int64_t next_ = 0;
+};
+
+}  // namespace ld_creator

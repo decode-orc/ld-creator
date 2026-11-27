@@ -11,9 +11,11 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <numbers>
 #include <string>
 
+#include "ld_creator/optical_readout/readout_noise.h"
 #include "ld_creator/optical_readout/readout_transfer.h"
 #include "ld_creator/project/project_validator.h"
 
@@ -526,6 +528,78 @@ TEST(ProjectValidatorTest, ChecksFocusAgainstTheDepthOfFocus) {
   // CAV: ±2.5 µm at 145 mm.
   config.disc_cutter.start_radius_mm = 144.0;
   config.playback_mechanics.focus_error_um = 2.4;
+  EXPECT_TRUE(ValidateRun(config, 100).errors.empty());
+}
+
+TEST(ProjectValidatorTest, ChecksNoiseKeysAndSeeds) {
+  ProjectConfig config = IdealCav();
+  config.disc_replicator.noise_cnr_db = 60.0;
+  config.player_front_end.noise_cnr_db = 70.0;
+  config.disc_replicator.seed = 5;
+  EXPECT_TRUE(Validate(config).errors.empty());
+  config.disc_replicator.noise_cnr_db = 10.0;
+  config.player_front_end.seed = -1;
+  const ProjectDiagnostics diagnostics = Validate(config);
+  EXPECT_TRUE(Contains(diagnostics.errors,
+                       "disc_replicator.noise_cnr_db = 10 is outside the range "
+                       "20–100"));
+  EXPECT_TRUE(
+      Contains(diagnostics.errors, "player_front_end.seed = -1 must be 0"));
+}
+
+TEST(ProjectValidatorTest, CrosstalkAndTrackingOffsetNeedPitGeometry) {
+  ProjectConfig config = IdealCav();
+  config.optical_readout.adjacent_tracks = AdjacentTracks::kRecorded;
+  config.playback_mechanics.tracking_offset_um = 0.1;
+  ProjectDiagnostics diagnostics = Validate(config);
+  EXPECT_TRUE(Contains(diagnostics.errors,
+                       "optical_readout.adjacent_tracks = recorded needs "
+                       "disc_replicator.pit_width_um"));
+  EXPECT_TRUE(Contains(diagnostics.errors,
+                       "playback_mechanics.tracking_offset_um needs "
+                       "disc_replicator.pit_width_um"));
+  config.disc_replicator.pit_width_um = 0.8;
+  EXPECT_TRUE(Validate(config).errors.empty());
+  config.playback_mechanics.tracking_offset_um = 0.6;
+  EXPECT_TRUE(Contains(Validate(config).errors,
+                       "tracking_offset_um = 0.6 is outside the range"));
+}
+
+TEST(ProjectValidatorTest, RejectsTheInverseEqualiserWithNoiseOrOffset) {
+  ProjectConfig config = IdealCav();
+  config.player_front_end.mtf_equaliser = MtfEqualiser::kInverse;
+  config.player_front_end.profile = PlayerProfile::kBbcVlp830;
+  EXPECT_TRUE(Validate(config).errors.empty());
+  config.player_front_end.noise_cnr_db = 70.0;
+  EXPECT_TRUE(
+      Contains(Validate(config).errors, "cannot be combined with noise"));
+  config.player_front_end.noise_cnr_db.reset();
+  config.disc_replicator.noise_cnr_db = 70.0;
+  EXPECT_TRUE(
+      Contains(Validate(config).errors, "cannot be combined with noise"));
+}
+
+// IEC 60857-1986 12.2.2: the predicted video signal-to-noise ratio at the
+// run's slower end must reach 30 dB. The surface noise's density in time
+// scales as 1/v, so the outer CAV radius is cleaner.
+TEST(ProjectValidatorTest, ChecksSurfaceNoiseAgainstSection1222) {
+  ProjectConfig config = IdealCav();
+  config.disc_replicator.noise_cnr_db = 60.0;
+  const double inner = PredictedVideoSnrDb(config, 10.36);
+  const double outer = PredictedVideoSnrDb(config, 27.30);
+  std::printf("video SNR at CNR 60: %.2f dB (55 mm), %.2f dB (145 mm)\n", inner,
+              outer);
+  EXPECT_GT(inner, 35.0);
+  EXPECT_GT(outer, inner);
+  // One dB of CNR is one dB of SNR.
+  config.disc_replicator.noise_cnr_db = 50.0;
+  EXPECT_NEAR(PredictedVideoSnrDb(config, 10.36), inner - 10.0, 1e-9);
+  config.disc_replicator.noise_cnr_db = 60.0;
+  EXPECT_TRUE(ValidateRun(config, 100).errors.empty());
+  config.disc_replicator.noise_cnr_db = 60.0 - (inner - 29.0);
+  EXPECT_TRUE(Contains(ValidateRun(config, 100).errors,
+                       "IEC 60857 §12.2.2 minimum of 30 dB"));
+  config.disc_replicator.noise_cnr_db = 60.0 - (inner - 31.0);
   EXPECT_TRUE(ValidateRun(config, 100).errors.empty());
 }
 

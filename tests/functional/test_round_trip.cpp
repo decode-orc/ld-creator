@@ -102,16 +102,49 @@ TEST(RoundTripTest, CarrierDiagnosticRoundTripRecoversLevelsAndCodes) {
             std::string::npos)
       << results.substr(reference);
   // Plan Task 7.1 acceptance: every round-trip project, and every committed
-  // A/B project of plan Phase 8, validates against the generated video.
+  // A/B project of plan Phases 8 and 9, validates against the generated
+  // video.
   for (const char* name :
        {"carrier", "cav_inner", "cav_outer", "clv", "cav_inner_equalised",
         "cav_inner_eccentric", "cav_inner_exposure", "cav_inner_pit_geometry",
-        "cav_inner_focus", "cav_inner_tilt", "cav_inner_impaired"}) {
+        "cav_inner_focus", "cav_inner_tilt", "cav_inner_impaired",
+        "cav_inner_noise", "cav_inner_detector_noise", "cav_inner_player",
+        "cav_inner_crosstalk", "cav_inner_noisy"}) {
     const fs::path project = fs::path(test::kSourceDir) / "tests" /
                              "functional" / "projects" /
                              ("ntsc_round_trip_" + std::string(name) + ".yaml");
     EXPECT_EQ(RunCommand(std::string("\"") + test::kExecutablePath +
                          "\" --project \"" + project.string() +
+                         "\" --output-root \"" + out.string() +
+                         "\" --validate >/dev/null 2>&1"),
+              EXIT_SUCCESS)
+        << name;
+  }
+}
+
+// The viewing projects of scripts/end_to_end.py validate against the
+// programme they read. Generating the programme takes a few seconds; the
+// discs themselves are not run here.
+TEST(RoundTripTest, EndToEndProjectsValidate) {
+  if (!Available("command -v videosynth")) {
+    GTEST_SKIP() << "videosynth is not on PATH (use the dev shell)";
+  }
+  const fs::path projects =
+      fs::path(test::kSourceDir) / "scripts" / "projects" / "end_to_end";
+  const fs::path out = fs::path(test::kBinaryDir) / "functional" / "end_to_end";
+  fs::remove_all(out);
+  fs::create_directories(out);
+  ASSERT_EQ(RunCommand("videosynth --project \"" +
+                       (projects / "ntsc_programme_videosynth.yaml").string() +
+                       "\" --output-root \"" + out.string() + "\" >\"" +
+                       (out / "videosynth.log").string() + "\" 2>&1"),
+            EXIT_SUCCESS)
+      << ReadFile(out / "videosynth.log");
+  for (const char* name : {"ideal_cav", "ideal_clv", "outer_cav",
+                           "domestic_player", "worst_case"}) {
+    EXPECT_EQ(RunCommand(std::string("\"") + test::kExecutablePath +
+                         "\" --project \"" +
+                         (projects / (std::string(name) + ".yaml")).string() +
                          "\" --output-root \"" + out.string() +
                          "\" --validate >/dev/null 2>&1"),
               EXIT_SUCCESS)

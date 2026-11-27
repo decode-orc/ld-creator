@@ -104,15 +104,33 @@ ChainResult RunDiscChain(
   const ReadoutExtent extent{
       .sample_count = ReadoutSampleCount(run.frame_count),
       .end_arc_length_m = cutting.ArcLengthAt(FrameTime(run.frame_count))};
-  LinearOpticalReadout readout(ReadoutModelFor(config),
-                               ReadoutContrastFor(config), &spot, extent);
+  std::unique_ptr<IOpticalReadout> readout;
+  double contrast = 0.0;
+  double dc_gain = 0.0;
+  if (NeedsMultiTrackReadout(config)) {
+    auto multi_track = std::make_unique<MultiTrackOpticalReadout>(
+        config, &cutting, &spot, extent);
+    contrast = multi_track->Contrast();
+    dc_gain = multi_track->DcGain();
+    readout = std::move(multi_track);
+  } else {
+    auto linear = std::make_unique<LinearOpticalReadout>(
+        ReadoutModelFor(config), ReadoutContrastFor(config), &spot, extent);
+    contrast = linear->Contrast();
+    dc_gain = linear->DcGain();
+    readout = std::move(linear);
+  }
   std::unique_ptr<IPlayerFrontEnd> front_end;
   if (config.player_front_end.mtf_equaliser == MtfEqualiser::kInverse) {
     front_end = std::make_unique<InverseMtfEqualiser>(
-        config.optical_readout.numerical_aperture, readout.Contrast(), &spot,
-        extent);
+        config.optical_readout.numerical_aperture, contrast, &spot, extent);
   } else {
     front_end = std::make_unique<ReferenceFrontEnd>();
+  }
+  if (NeedsProfiledFrontEnd(config.player_front_end)) {
+    front_end = std::make_unique<ProfiledFrontEnd>(
+        config.player_front_end, CaptureMean(contrast * dc_gain),
+        std::move(front_end));
   }
 
   ChainBuilder chain(run, services.byte_sinks, threads, 13);
@@ -137,7 +155,7 @@ ChainResult RunDiscChain(
   const CaptureChain capture_chain =
       MakeCaptureChain(config.rf_capture.profile);
   RfCapture capture(config.rf_capture.profile, capture_chain,
-                    level_for_contrast(readout.Contrast() * readout.DcGain()),
+                    level_for_contrast(contrast * dc_gain),
                     std::move(analogue_taps));
 
   const auto time_range = [](std::int64_t first, std::int64_t end) {
@@ -170,7 +188,8 @@ ChainResult RunDiscChain(
                        {"optical_readout", "D8", "land = 1", readout_clock,
                         kReadoutSamplesPerThreeFrames, 3},
                        10);
-    auto* s11 = nodes.Add<StageNode<ScanBlock, ReadoutBlock>>(&readout, to_s12);
+    auto* s11 =
+        nodes.Add<StageNode<ScanBlock, ReadoutBlock>>(readout.get(), to_s12);
     auto* to_s11 = chain.UpstreamScanEdges(
         static_cast<IBlockConsumer<ScanBlock>*>(s11), &spot, time_range, 9);
     auto* s10 =

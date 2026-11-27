@@ -43,6 +43,18 @@ relates to the model, and the keys reserved for later phases.
 - A tolerance that combines keys is reported under each key that
   contributes: the §11.3.1 tilt under both tilt keys (when non-zero), and the
   §4.19.1 total under `playback_mechanics.time_base_error_us_pp`.
+- `disc_replicator.noise_cnr_db` is checked against §12.2.2 through the
+  video signal-to-noise ratio predicted at the run's slower end, so with
+  the input ([S9](s09-disc-replicator.md)). The player's noise
+  (`player_front_end.noise_cnr_db`) has no IEC tolerance.
+- `optical_readout.adjacent_tracks: recorded` and a non-zero
+  `playback_mechanics.tracking_offset_um` need
+  `disc_replicator.pit_width_um`: pits read as stripes span every track.
+  The diagnostic inverse equaliser cannot be combined with either noise key
+  or a tracking offset.
+- Each stage with a random process has its own `seed` (default 0), so
+  turning one effect on or off does not change another's noise:
+  `disc_replicator.seed` and `player_front_end.seed`.
 - Implementation constants that are part of the model, such as the modelling
   rate `Fm`, are fixed in the code, listed as `fixed` in the register, and
   covered by `resolved.ld_creator_version`.
@@ -59,10 +71,11 @@ relates to the model, and the keys reserved for later phases.
   every value, including the computed `hfmi`, reads back bit for bit. The
   default pit depth is formed in nm (λ/(4n) × 10⁹) and written as
   `pit_depth_nm`, so the resolved project reproduces it exactly.
-- **No pit geometry.** `disc_replicator: {}` is written, with a comment,
-  when the pits are read as stripes; with geometry, the predicted HFMI is
-  written as a comment in `optical_readout`, since `hfmi` is not a key
-  then.
+- **Keys with no default.** Unset keys that have no default
+  (`disc_replicator.pit_width_um` and the `noise_cnr_db` keys) are left
+  out, with a comment; the seeds are always written. With geometry, the
+  predicted HFMI is written as a comment in `optical_readout`, since
+  `hfmi` is not a key then.
 - **Measured capture level.** A disc run writes the capture level its first
   pass measured, `resolved.capture_peak_to_peak` and
   `resolved.capture_scale` ([S13](s13-rf-capture.md), "Level"). They are a
@@ -75,14 +88,13 @@ relates to the model, and the keys reserved for later phases.
 |--------------|-------|---------|
 | `recording_signal_combiner.*` | audio, EFM | PWM sources and levels |
 | `disc_replicator` defect keys | later | dropouts (S9 note, open items) |
-| `<stage>.seed` | 9 | a separate seed for each stage with a random process |
 | `optical_readout.model` | 10 | `linear` or `phase_pit` |
-| `player_front_end.profile` values | 9 | real player responses |
 
 The reserved `recording_signal_combiner` block is accepted when empty; any
-key in it is an error until the phase that adds it. The Phase 8 keys of
-`disc_cutter`, `disc_replicator` and `playback_mechanics` are implemented
-and defined in the published reference.
+key in it is an error until the phase that adds it. The impairment
+keys of `disc_cutter`, `disc_replicator`, `playback_mechanics`,
+`optical_readout` and `player_front_end` are implemented and defined in
+the published reference.
 
 ## Examples
 

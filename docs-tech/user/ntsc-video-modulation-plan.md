@@ -689,20 +689,49 @@ not change another effect's random sequence.
   §12.2.2 (≥ 30 dB unweighted at blanking).
 - **Acceptance:** SNR measured from the demodulated tap matches the
   prediction.
+*Revised:* the disc's noise is surface roughness, isotropic and fixed to
+the disc, read through the spot's two-dimensional transfer, so its
+spectrum follows from the readout model and BBC Fig. 9f confirms only the
+trend. Its key is a property of the disc (`disc_replicator.noise_cnr_db`):
+the CNR in 30 kHz of the ideal disc's carrier at a fixed reference,
+802 pits/mm at 10.1 m/s (decided with the user), with typical discs at
+58–63 dB (Badger & Allen). Detector noise is white, in S12. The SNR is
+measured from the photocurrent's A/B difference, demodulated
+independently on the blank VBI lines: 30.24 dB against 30.23 dB
+predicted at the §12.2.2 limit. The validator applies §12.2.2 to the
+predicted SNR.
 
 ### Task 9.2 — Adjacent-track crosstalk (S11)
 - Neighbouring track pits read by the spot tails, at the §4.15 track pitch
   (Bouwhuis). CAV crosstalk is line-locked; CLV crosstalk is not.
 - **Acceptance:** crosstalk level against pitch matches the note.
+*Revised:* crosstalk needs the S9 pit width, since stripes span every track,
+and is switched on by `optical_readout.adjacent_tracks: recorded`; a static
+`playback_mechanics.tracking_offset_um` was added (decided with the user).
+The neighbours are the run's own adjacent revolutions. The model gives −46
+to −72 dB per neighbour, not monotonic in pitch or offset (side-lobes).
+Acceptance: the A/B crosstalk of a CAV frame equals its neighbouring
+frames through `H(ν; p)/H(ν; 0)` within 0.3 %, at 6–11 MHz.
 
 ### Task 9.3 — Real player front end (S12)
 - An optional player profile from BBC Fig. 8, kept separate from the IEC
   §11.2 reference.
 - **Acceptance:** unit tests match the documented response.
+*Revised:* Fig. 8 was digitised from the scan (reading error ±0.2 dB flat,
+±0.7 dB on the roll-off) and fitted by a minimum-phase real pole and pole
+pair (decided with the user): `bbc_vlp830`, 0.13 dB rms from the points.
+The response below 100 kHz is not modelled. The diagnostic equaliser's
+gain-limit question was settled by excluding noise from it.
 
 ### Task 9.4 — Results
 - Run A/B round trips, and sweep noise down to the §12.2.2 minimum.
 - **Acceptance:** results and triage recorded.
+*Revised:* crosstalk and tracking offset are judged against the same pits
+without them (a run may name another run as its reference). Under noise the
+frame-by-frame A/B rule judges the noise itself, so noise runs are read by
+their mean changes. Results in the metrics document: the levels and VBI
+codes survive down to the §12.2.2 limit; crosstalk changes nothing beyond
+the U4 scatter; the decoded chroma falls with the noise (U7, unattributed).
 
 ---
 

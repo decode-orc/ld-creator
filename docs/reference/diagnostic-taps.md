@@ -18,8 +18,8 @@ Each tap writes two files next to its base `path`: a data file and a YAML descri
 | `recording_limiter` | D4 | edges | Recorded transition times |
 | `disc_cutter` | D5 | edges | Pit edges on the disc |
 | `playback_mechanics` | D7 | edges | The pit edges the spot reads, with the playback time at which it reaches each one |
-| `optical_readout` | D8 | sampled | Photocurrent at 80 MHz, unpitted land = 1 |
-| `player_front_end` | D9 | sampled | Player RF at 80 MHz, land = 1. With `mtf_equaliser: none` it equals the `optical_readout` tap |
+| `optical_readout` | D8 | sampled | Photocurrent at 80 MHz, unpitted land = 1, with any crosstalk and surface noise |
+| `player_front_end` | D9 | sampled | Player RF at 80 MHz, land = 1, with any detector noise and player profile. With the `iec_reference` profile, no detector noise and `mtf_equaliser: none` it equals the `optical_readout` tap |
 | `rf_capture` | `D9 filtered` | sampled | The converter's input *u* at 80 MHz, before sampling: ±1 is the converter's range (unit `ADC half-scale`). The converter takes every second sample |
 
 ## Time origin

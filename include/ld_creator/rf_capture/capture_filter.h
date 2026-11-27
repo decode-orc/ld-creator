@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "ld_creator/dsp/complex_value.h"
+#include "ld_creator/dsp/response_fir.h"
 #include "ld_creator/project/project_config.h"
 
 namespace ld_creator {
@@ -68,16 +69,6 @@ ComplexValue DddHighFrequencyResponse(double frequency_hz,
 //     frequency.
 ComplexValue DddInputCouplingResponse(double frequency_hz);
 ComplexValue DddAmplifierResponse(double frequency_hz);
-
-// y[n] = Σₖ taps[k]·x[n − first_index − k].
-struct FirFilter {
-  std::vector<double> taps;
-  std::int64_t first_index = 0;
-
-  // Σₖ taps[k]·e^(−2πi·f·(first_index + k)/rate). O(taps).
-  [[nodiscard]] ComplexValue ResponseAt(double frequency_hz,
-                                        double rate_hz) const;
-};
 
 // y[n] = b0·x[n] + b1·x[n−1] − a1·y[n−1]: the bilinear transform of
 // (bs·s + b0s)/(as·s + a0s) at `rate_hz`. The corners realised here are

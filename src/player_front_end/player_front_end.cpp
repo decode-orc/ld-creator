@@ -11,10 +11,12 @@
 
 #include <cmath>
 #include <numbers>
+#include <utility>
 
 #include "ld_creator/dsp/kaiser_window.h"
 #include "ld_creator/dsp/portable_math.h"
 #include "ld_creator/optical_readout/readout_kernel.h"
+#include "ld_creator/optical_readout/readout_noise.h"
 #include "ld_creator/optical_readout/readout_transfer.h"
 
 namespace ld_creator {
@@ -24,6 +26,10 @@ namespace {
 // Kaiser (1974): β = 0.1102·(A − 8.7) for A > 50 dB, and the transition
 // width × length product D = (A − 7.95)/14.36.
 double KaiserBeta() { return 0.1102 * (kEqualiserStopbandDb - 8.7); }
+// Register S12.profile_realisation: as the S13 DdD filter.
+constexpr double kProfileTaperStartHz = 36.0e6;
+constexpr double kProfileTaperEndHz = 40.0e6;
+
 double KaiserTransitionWidthPerM() {
   const double product = (kEqualiserStopbandDb - 7.95) / 14.36;
   return product / (2.0 * kEqualiserHalfWidthM);
@@ -72,6 +78,79 @@ void InverseMtfEqualiser::Process(const ReadoutBlock& input,
 
 void InverseMtfEqualiser::Finish(PhotocurrentBlock* output) {
   renderer_.Finish(output);
+}
+
+ComplexValue Vlp830Response(double frequency_hz) {
+  const double real = frequency_hz / kVlp830RealPoleHz;
+  const double pair = frequency_hz / kVlp830PairHz;
+  const ComplexValue one{.re = 1.0, .im = 0.0};
+  return one /
+         (ComplexValue{.re = 1.0, .im = real} *
+          ComplexValue{.re = 1.0 - (pair * pair), .im = pair / kVlp830PairQ});
+}
+
+FirFilter DesignVlp830Fir() {
+  return DesignResponseFir(Vlp830Response,
+                           {.rate_hz = kReadoutRateHz,
+                            .taper_start_hz = kProfileTaperStartHz,
+                            .taper_end_hz = kProfileTaperEndHz});
+}
+
+bool NeedsProfiledFrontEnd(const PlayerFrontEndConfig& config) {
+  return config.profile != PlayerProfile::kIecReference ||
+         config.noise_cnr_db.has_value();
+}
+
+ProfiledFrontEnd::ProfiledFrontEnd(const PlayerFrontEndConfig& config,
+                                   double mean_level,
+                                   std::unique_ptr<IPlayerFrontEnd> source)
+    : source_(std::move(source)), mean_level_(mean_level) {
+  if (config.noise_cnr_db) {
+    noise_.emplace(static_cast<std::uint64_t>(config.seed));
+    noise_sigma_ = DetectorNoiseSigma(*config.noise_cnr_db);
+  }
+  if (config.profile == PlayerProfile::kBbcVlp830) {
+    fir_.emplace(DesignVlp830Fir());
+  }
+}
+
+void ProfiledFrontEnd::Process(const ReadoutBlock& input,
+                               PhotocurrentBlock* output) {
+  source_->Process(input, &block_);
+  Shape(false, output);
+}
+
+void ProfiledFrontEnd::Finish(PhotocurrentBlock* output) {
+  source_->Finish(&block_);
+  Shape(true, output);
+}
+
+void ProfiledFrontEnd::Shape(bool last, PhotocurrentBlock* output) {
+  if (noise_) {
+    for (std::size_t i = 0; i < block_.level.size(); ++i) {
+      block_.level[i] += noise_sigma_ * (*noise_)(block_.first_sample +
+                                                  static_cast<std::int64_t>(i));
+    }
+  }
+  if (!fir_) {
+    *output = std::move(block_);
+    block_ = PhotocurrentBlock{};
+    return;
+  }
+  centred_.clear();
+  for (const double level : block_.level) {
+    centred_.push_back(level - mean_level_);
+  }
+  output->first_sample = next_output_;
+  output->level.clear();
+  fir_->Process(centred_, &output->level);
+  if (last) {
+    fir_->Finish(&output->level);
+  }
+  for (double& level : output->level) {
+    level += mean_level_;
+  }
+  next_output_ += static_cast<std::int64_t>(output->level.size());
 }
 
 }  // namespace ld_creator

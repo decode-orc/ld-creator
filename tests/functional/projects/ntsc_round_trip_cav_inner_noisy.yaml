@@ -1,0 +1,34 @@
+# ld-creator A/B project for the NTSC round trip (plan Phase 9;
+# docs-tech/user/ntsc-round-trip-metrics.md, "Noise, crosstalk and the
+# player"): ntsc_round_trip_cav_inner_pit_geometry.yaml with every Phase 9
+# effect together: crosstalk from the adjacent tracks, the disc's surface
+# noise at 60 dB CNR, and a bbc_vlp830 player with detector noise at
+# 70 dB CNR. Judged against the pit-geometry project.
+
+project:
+  name: NtscRoundTripCavInnerNoisy
+  version: "1.0"
+  description: CAV 55 mm with 0.8 um pits, crosstalk, surface and detector noise, bbc_vlp830 player
+
+input:
+  video_path: "{output}/round_trip.cvbs"
+
+disc_cutter:
+  format: cav
+  start_radius_mm: 55.0
+  track_pitch_um: 1.6667
+
+disc_replicator:
+  pit_width_um: 0.8
+  wall_angle_deg: 45
+  noise_cnr_db: 60
+
+optical_readout:
+  adjacent_tracks: recorded
+
+player_front_end:
+  profile: bbc_vlp830
+  noise_cnr_db: 70
+
+output:
+  rf_path: "{output}/cav_inner_noisy.s16"

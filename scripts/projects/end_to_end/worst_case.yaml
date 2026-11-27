@@ -1,0 +1,45 @@
+# ld-creator project for scripts/end_to_end.py: a disc and player at the IEC
+# 60857 limits together: eccentricity at the §4.19.1 time-base limit, focus
+# error at the §11.3.2 limit, 10 mrad of tilt, a tracking offset, crosstalk,
+# and surface noise just above the §12.2.2 video signal-to-noise limit (30 dB
+# unweighted at blanking; with these pits that is reached at about 58 dB).
+# Reads the programme that ntsc_programme_videosynth.yaml generates (114
+# frames, 30 of them lead-in). Every key not shown takes its ideal default.
+
+project:
+  name: NtscEndToEndWorstCase
+  version: "1.0"
+  description: NTSC CAV disc at 55 mm with every impairment near its limit
+
+input:
+  video_path: "{output}/programme.cvbs"
+
+disc_cutter:
+  format: cav
+  start_radius_mm: 55.0
+  track_pitch_um: 1.6667
+  exposure_model: gaussian_spot
+
+disc_replicator:
+  pit_width_um: 0.8
+  wall_angle_deg: 45
+  noise_cnr_db: 58.5
+  seed: 3
+
+playback_mechanics:
+  eccentricity_um: 51.7
+  focus_error_um: 1.3
+  radial_tilt_mrad: 7.07
+  tangential_tilt_mrad: 7.07
+  tracking_offset_um: 0.1
+
+optical_readout:
+  adjacent_tracks: recorded
+
+player_front_end:
+  profile: bbc_vlp830
+  noise_cnr_db: 70
+  seed: 4
+
+output:
+  rf_path: "{output}/worst_case.s16"

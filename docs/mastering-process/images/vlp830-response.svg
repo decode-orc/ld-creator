@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="360" viewBox="0 0 720 360" role="img" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
+<title>Player profile bbc_vlp830</title>
+<rect x="0.5" y="0.5" width="719" height="359" rx="6" fill="#ffffff" stroke="#d0d7de"/>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#24292f"/></marker><radialGradient id="spot"><stop offset="0" stop-color="#cf222e" stop-opacity="0.85"/><stop offset="0.45" stop-color="#cf222e" stop-opacity="0.45"/><stop offset="1" stop-color="#cf222e" stop-opacity="0"/></radialGradient></defs>
+<line x1="80.0" y1="30.0" x2="80.0" y2="270.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="80.0" y="286.0" text-anchor="middle" font-size="12" fill="#57606a" font-weight="normal">0</text>
+<line x1="180.0" y1="30.0" x2="180.0" y2="270.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="180.0" y="286.0" text-anchor="middle" font-size="12" fill="#57606a" font-weight="normal">5</text>
+<line x1="280.0" y1="30.0" x2="280.0" y2="270.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="280.0" y="286.0" text-anchor="middle" font-size="12" fill="#57606a" font-weight="normal">10</text>
+<line x1="380.0" y1="30.0" x2="380.0" y2="270.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="380.0" y="286.0" text-anchor="middle" font-size="12" fill="#57606a" font-weight="normal">15</text>
+<line x1="480.0" y1="30.0" x2="480.0" y2="270.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="480.0" y="286.0" text-anchor="middle" font-size="12" fill="#57606a" font-weight="normal">20</text>
+<line x1="580.0" y1="30.0" x2="580.0" y2="270.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="580.0" y="286.0" text-anchor="middle" font-size="12" fill="#57606a" font-weight="normal">25</text>
+<line x1="680.0" y1="30.0" x2="680.0" y2="270.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="680.0" y="286.0" text-anchor="middle" font-size="12" fill="#57606a" font-weight="normal">30</text>
+<line x1="80.0" y1="270.0" x2="680.0" y2="270.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="74.0" y="274.0" text-anchor="end" font-size="12" fill="#57606a" font-weight="normal">-16</text>
+<line x1="80.0" y1="216.7" x2="680.0" y2="216.7" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="74.0" y="220.7" text-anchor="end" font-size="12" fill="#57606a" font-weight="normal">-12</text>
+<line x1="80.0" y1="163.3" x2="680.0" y2="163.3" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="74.0" y="167.3" text-anchor="end" font-size="12" fill="#57606a" font-weight="normal">-8</text>
+<line x1="80.0" y1="110.0" x2="680.0" y2="110.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="74.0" y="114.0" text-anchor="end" font-size="12" fill="#57606a" font-weight="normal">-4</text>
+<line x1="80.0" y1="56.7" x2="680.0" y2="56.7" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="74.0" y="60.7" text-anchor="end" font-size="12" fill="#57606a" font-weight="normal">0</text>
+<rect x="80.0" y="30.0" width="600.0" height="240.0" rx="0.0" fill="none" stroke="#57606a" fill-opacity="1.0"/>
+<text x="380.0" y="304.0" text-anchor="middle" font-size="13" fill="#24292f" font-weight="normal">Frequency (MHz)</text>
+<text x="36.0" y="150.0" text-anchor="middle" fill="#24292f" transform="rotate(-90 36.0 150.0)">Response (dB)</text>
+<rect x="158.0" y="30.0" width="192.0" height="240.0" rx="0.0" fill="#1a7f37" stroke="none" fill-opacity="0.08"/>
+<text x="254.0" y="24.0" text-anchor="middle" font-size="11" fill="#1a7f37" font-weight="normal">FM signal: carrier and sidebands</text>
+<polyline points="80.0,56.7 82.0,56.7 84.0,56.7 86.0,56.7 88.0,56.7 90.0,56.7 92.0,56.7 94.0,56.7 96.0,56.7 98.0,56.7 100.0,56.7 102.0,56.8 104.0,56.8 106.0,56.8 108.0,56.8 110.0,56.8 112.0,56.9 114.0,56.9 116.0,56.9 118.0,56.9 120.0,57.0 122.0,57.0 124.0,57.0 126.0,57.1 128.0,57.1 130.0,57.1 132.0,57.1 134.0,57.2 136.0,57.2 138.0,57.3 140.0,57.3 142.0,57.3 144.0,57.4 146.0,57.4 148.0,57.5 150.0,57.5 152.0,57.5 154.0,57.6 156.0,57.6 158.0,57.7 160.0,57.7 162.0,57.8 164.0,57.8 166.0,57.8 168.0,57.9 170.0,57.9 172.0,58.0 174.0,58.0 176.0,58.1 178.0,58.1 180.0,58.2 182.0,58.2 184.0,58.3 186.0,58.3 188.0,58.4 190.0,58.4 192.0,58.5 194.0,58.5 196.0,58.6 198.0,58.6 200.0,58.6 202.0,58.7 204.0,58.7 206.0,58.8 208.0,58.8 210.0,58.9 212.0,58.9 214.0,59.0 216.0,59.0 218.0,59.1 220.0,59.1 222.0,59.2 224.0,59.2 226.0,59.3 228.0,59.3 230.0,59.4 232.0,59.4 234.0,59.5 236.0,59.5 238.0,59.6 240.0,59.7 242.0,59.7 244.0,59.8 246.0,59.8 248.0,59.9 250.0,60.0 252.0,60.0 254.0,60.1 256.0,60.2 258.0,60.2 260.0,60.3 262.0,60.4 264.0,60.5 266.0,60.5 268.0,60.6 270.0,60.7 272.0,60.8 274.0,60.9 276.0,61.0 278.0,61.1 280.0,61.2 282.0,61.3 284.0,61.5 286.0,61.6 288.0,61.7 290.0,61.9 292.0,62.0 294.0,62.2 296.0,62.3 298.0,62.5 300.0,62.7 302.0,62.9 304.0,63.1 306.0,63.3 308.0,63.5 310.0,63.7 312.0,64.0 314.0,64.2 316.0,64.5 318.0,64.7 320.0,65.0 322.0,65.3 324.0,65.6 326.0,65.9 328.0,66.3 330.0,66.6 332.0,67.0 334.0,67.4 336.0,67.8 338.0,68.2 340.0,68.6 342.0,69.0 344.0,69.5 346.0,70.0 348.0,70.5 350.0,71.0 352.0,71.5 354.0,72.0 356.0,72.6 358.0,73.2 360.0,73.8 362.0,74.4 364.0,75.1 366.0,75.7 368.0,76.4 370.0,77.1 372.0,77.8 374.0,78.6 376.0,79.3 378.0,80.1 380.0,80.9 382.0,81.8 384.0,82.6 386.0,83.5 388.0,84.3 390.0,85.3 392.0,86.2 394.0,87.1 396.0,88.1 398.0,89.1 400.0,90.1 402.0,91.1 404.0,92.1 406.0,93.2 408.0,94.3 410.0,95.4 412.0,96.5 414.0,97.6 416.0,98.7 418.0,99.9 420.0,101.1 422.0,102.3 424.0,103.5 426.0,104.7 428.0,105.9 430.0,107.2 432.0,108.4 434.0,109.7 436.0,111.0 438.0,112.3 440.0,113.6 442.0,115.0 444.0,116.3 446.0,117.6 448.0,119.0 450.0,120.4 452.0,121.7 454.0,123.1 456.0,124.5 458.0,125.9 460.0,127.3 462.0,128.7 464.0,130.2 466.0,131.6 468.0,133.0 470.0,134.5 472.0,135.9 474.0,137.4 476.0,138.8 478.0,140.3 480.0,141.7 482.0,143.2 484.0,144.7 486.0,146.1 488.0,147.6 490.0,149.1 492.0,150.6 494.0,152.0 496.0,153.5 498.0,155.0 500.0,156.5 502.0,158.0 504.0,159.5 506.0,161.0 508.0,162.4 510.0,163.9 512.0,165.4 514.0,166.9 516.0,168.4 518.0,169.9 520.0,171.3 522.0,172.8 524.0,174.3 526.0,175.8 528.0,177.3 530.0,178.7 532.0,180.2 534.0,181.7 536.0,183.2 538.0,184.6 540.0,186.1 542.0,187.5 544.0,189.0 546.0,190.5 548.0,191.9 550.0,193.4 552.0,194.8 554.0,196.3 556.0,197.7 558.0,199.1 560.0,200.6 562.0,202.0 564.0,203.4 566.0,204.9 568.0,206.3 570.0,207.7 572.0,209.1 574.0,210.5 576.0,211.9 578.0,213.3 580.0,214.7 582.0,216.1 584.0,217.5 586.0,218.9 588.0,220.3 590.0,221.7 592.0,223.0 594.0,224.4 596.0,225.8 598.0,227.1 600.0,228.5 602.0,229.9 604.0,231.2 606.0,232.6 608.0,233.9 610.0,235.2 612.0,236.6 614.0,237.9 616.0,239.2 618.0,240.6 620.0,241.9 622.0,243.2 624.0,244.5 626.0,245.8 628.0,247.1 630.0,248.4 632.0,249.7 634.0,251.0 636.0,252.3 638.0,253.6 640.0,254.9 642.0,256.1 644.0,257.4 646.0,258.7 648.0,259.9 650.0,261.2 652.0,262.4 654.0,263.7 656.0,264.9 658.0,266.2 660.0,267.4 662.0,268.6 664.0,269.9 666.0,271.1 668.0,272.3 670.0,273.5 672.0,274.8 674.0,276.0 676.0,277.2 678.0,278.4 680.0,279.6" fill="none" stroke="#0969da" stroke-width="2.5" stroke-linejoin="round"/>
+<circle cx="100.0" cy="56.7" r="3.0" fill="#ffffff" stroke="#bc4c00" stroke-width="1.5"/>
+<circle cx="120.0" cy="58.0" r="3.0" fill="#ffffff" stroke="#bc4c00" stroke-width="1.5"/>
+<circle cx="140.0" cy="58.0" r="3.0" fill="#ffffff" stroke="#bc4c00" stroke-width="1.5"/>
+<circle cx="160.0" cy="58.0" r="3.0" fill="#ffffff" stroke="#bc4c00" stroke-width="1.5"/>
+<circle cx="180.0" cy="58.0" r="3.0" fill="#ffffff" stroke="#bc4c00" stroke-width="1.5"/>
+<circle cx="200.0" cy="59.3" r="3.0" fill="#ffffff" stroke="#bc4c00" stroke-width="1.5"/>
+<circle cx="220.0" cy="59.3" r="3.0" fill="#ffffff" stroke="#bc4c00" stroke-width="1.5"/>
+<circle cx="240.0" cy="60.7" r="3.0" fill="#ffffff" stroke="#bc4c00" stroke-width="1.5"/>
+<circle cx="260.0" cy="60.7" r="3.0" fill="#ffffff" stroke="#bc4c00" stroke-width="1.5"/>
+<circle cx="280.0" cy="60.7" r="3.0" fill="#ffffff" stroke="#bc4c00" stroke-width="1.5"/>
+<circle cx="300.0" cy="63.3" r="3.0" fill="#ffffff" stroke="#bc4c00" stroke-width="1.5"/>
+<circle cx="320.0" cy="64.7" r="3.0" fill="#ffffff" stroke="#bc4c00" stroke-width="1.5"/>
+<circle cx="340.0" cy="68.7" r="3.0" fill="#ffffff" stroke="#bc4c00" stroke-width="1.5"/>
+<circle cx="360.0" cy="72.7" r="3.0" fill="#ffffff" stroke="#bc4c00" stroke-width="1.5"/>
+<circle cx="380.0" cy="80.7" r="3.0" fill="#ffffff" stroke="#bc4c00" stroke-width="1.5"/>
+<circle cx="400.0" cy="88.7" r="3.0" fill="#ffffff" stroke="#bc4c00" stroke-width="1.5"/>
+<circle cx="420.0" cy="102.0" r="3.0" fill="#ffffff" stroke="#bc4c00" stroke-width="1.5"/>
+<circle cx="440.0" cy="111.3" r="3.0" fill="#ffffff" stroke="#bc4c00" stroke-width="1.5"/>
+<circle cx="460.0" cy="128.7" r="3.0" fill="#ffffff" stroke="#bc4c00" stroke-width="1.5"/>
+<circle cx="480.0" cy="147.3" r="3.0" fill="#ffffff" stroke="#bc4c00" stroke-width="1.5"/>
+<circle cx="500.0" cy="155.3" r="3.0" fill="#ffffff" stroke="#bc4c00" stroke-width="1.5"/>
+<circle cx="520.0" cy="172.7" r="3.0" fill="#ffffff" stroke="#bc4c00" stroke-width="1.5"/>
+<circle cx="540.0" cy="182.0" r="3.0" fill="#ffffff" stroke="#bc4c00" stroke-width="1.5"/>
+<circle cx="560.0" cy="200.7" r="3.0" fill="#ffffff" stroke="#bc4c00" stroke-width="1.5"/>
+<line x1="100.0" y1="186.0" x2="126.0" y2="186.0" stroke="#0969da" stroke-width="2.5"/>
+<text x="132.0" y="190.0" text-anchor="start" font-size="12" fill="#24292f" font-weight="normal">fitted response (minimum phase)</text>
+<circle cx="113.0" cy="204.0" r="3.0" fill="#ffffff" stroke="#bc4c00" stroke-width="1.5"/>
+<text x="132.0" y="208.0" text-anchor="start" font-size="12" fill="#24292f" font-weight="normal">BBC RD 1986/01 Fig. 8, digitised</text>
+<text x="80.0" y="340.0" text-anchor="start" font-size="12" fill="#24292f" font-weight="normal">A real pole at 13.17 MHz and a pole pair at 16.63 MHz (Q 1.14): −0.23 dB at 8.1 MHz, about 22 ns of delay.</text>
+</svg>

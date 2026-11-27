@@ -34,7 +34,13 @@ const char* ToString(ExposureModel value) {
                                               : "gaussian_spot";
 }
 
-const char* ToString(PlayerProfile /*value*/) { return "iec_reference"; }
+const char* ToString(AdjacentTracks value) {
+  return value == AdjacentTracks::kBlank ? "blank" : "recorded";
+}
+
+const char* ToString(PlayerProfile value) {
+  return value == PlayerProfile::kIecReference ? "iec_reference" : "bbc_vlp830";
+}
 
 const char* ToString(MtfEqualiser value) {
   return value == MtfEqualiser::kNone ? "none" : "inverse";
@@ -367,7 +373,7 @@ void ParseDiscReplicator(const YAML::Node& node, NodeReader* reader,
   const std::string path = "disc_replicator";
   if (!reader->CheckMap(node, path,
                         {"pit_width_um", "pit_depth_nm", "depth_transfer",
-                         "wall_angle_deg"}) ||
+                         "wall_angle_deg", "noise_cnr_db", "seed"}) ||
       node.IsNull()) {
     return;
   }
@@ -383,6 +389,12 @@ void ParseDiscReplicator(const YAML::Node& node, NodeReader* reader,
   }
   reader->ReadDouble(node, path, "depth_transfer", &config->depth_transfer);
   reader->ReadDouble(node, path, "wall_angle_deg", &config->wall_angle_deg);
+  if (node["noise_cnr_db"]) {
+    double cnr = 0.0;
+    reader->ReadDouble(node, path, "noise_cnr_db", &cnr);
+    config->noise_cnr_db = cnr;
+  }
+  reader->ReadInteger(node, path, "seed", &config->seed);
 }
 
 void ParsePlaybackMechanics(const YAML::Node& node, NodeReader* reader,
@@ -392,7 +404,7 @@ void ParsePlaybackMechanics(const YAML::Node& node, NodeReader* reader,
           node, path,
           {"eccentricity_um", "eccentricity_phase_deg", "time_base_error_us_pp",
            "time_base_error_hz", "time_base_error_phase_deg", "focus_error_um",
-           "radial_tilt_mrad", "tangential_tilt_mrad"}) ||
+           "radial_tilt_mrad", "tangential_tilt_mrad", "tracking_offset_um"}) ||
       node.IsNull()) {
     return;
   }
@@ -409,13 +421,16 @@ void ParsePlaybackMechanics(const YAML::Node& node, NodeReader* reader,
   reader->ReadDouble(node, path, "radial_tilt_mrad", &config->radial_tilt_mrad);
   reader->ReadDouble(node, path, "tangential_tilt_mrad",
                      &config->tangential_tilt_mrad);
+  reader->ReadDouble(node, path, "tracking_offset_um",
+                     &config->tracking_offset_um);
 }
 
 void ParseOpticalReadout(const YAML::Node& node, NodeReader* reader,
                          OpticalReadoutConfig* config) {
   const std::string path = "optical_readout";
-  if (!reader->CheckMap(node, path,
-                        {"numerical_aperture", "rim_intensity", "hfmi"}) ||
+  if (!reader->CheckMap(
+          node, path,
+          {"numerical_aperture", "rim_intensity", "hfmi", "adjacent_tracks"}) ||
       node.IsNull()) {
     return;
   }
@@ -427,22 +442,35 @@ void ParseOpticalReadout(const YAML::Node& node, NodeReader* reader,
     reader->ReadDouble(node, path, "hfmi", &hfmi);
     config->hfmi = hfmi;
   }
+  reader->ReadChoice<AdjacentTracks>(node, path, "adjacent_tracks",
+                                     {{"blank", AdjacentTracks::kBlank},
+                                      {"recorded", AdjacentTracks::kRecorded}},
+                                     &config->adjacent_tracks);
 }
 
 void ParsePlayerFrontEnd(const YAML::Node& node, NodeReader* reader,
                          PlayerFrontEndConfig* config) {
   const std::string path = "player_front_end";
-  if (!reader->CheckMap(node, path, {"profile", "mtf_equaliser"}) ||
+  if (!reader->CheckMap(node, path,
+                        {"profile", "mtf_equaliser", "noise_cnr_db", "seed"}) ||
       node.IsNull()) {
     return;
   }
   reader->ReadChoice<PlayerProfile>(
-      node, path, "profile", {{"iec_reference", PlayerProfile::kIecReference}},
+      node, path, "profile",
+      {{"iec_reference", PlayerProfile::kIecReference},
+       {"bbc_vlp830", PlayerProfile::kBbcVlp830}},
       &config->profile);
   reader->ReadChoice<MtfEqualiser>(
       node, path, "mtf_equaliser",
       {{"none", MtfEqualiser::kNone}, {"inverse", MtfEqualiser::kInverse}},
       &config->mtf_equaliser);
+  if (node["noise_cnr_db"]) {
+    double cnr = 0.0;
+    reader->ReadDouble(node, path, "noise_cnr_db", &cnr);
+    config->noise_cnr_db = cnr;
+  }
+  reader->ReadInteger(node, path, "seed", &config->seed);
 }
 
 void ParseRfCapture(const YAML::Node& node, NodeReader* reader,

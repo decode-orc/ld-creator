@@ -21,6 +21,7 @@
 
 #include "ld_creator/disc_cutter/cutting_trajectory.h"
 #include "ld_creator/dsp/portable_math.h"
+#include "ld_creator/optical_readout/readout_noise.h"
 #include "ld_creator/optical_readout/readout_optics.h"
 #include "ld_creator/optical_readout/readout_transfer.h"
 #include "ld_creator/project/number_format.h"
@@ -72,6 +73,8 @@ constexpr Interval kTimeBaseErrorRangeUs{0.0, 50.0};
 constexpr Interval kTimeBaseErrorFrequencyRangeHz{0.1, 2000.0};
 constexpr Interval kFocusErrorRangeUm{-10.0, 10.0};
 constexpr Interval kTiltRangeMrad{-50.0, 50.0};
+constexpr Interval kTrackingOffsetRangeUm{-0.5, 0.5};
+constexpr Interval kNoiseCnrRangeDb{20.0, 100.0};
 
 // IEC tolerances.
 // IEC 60857-1986 9.2.4: t1 = 320 ± 8 ns, t2 = 120 ± 2 ns.
@@ -125,6 +128,9 @@ constexpr double kDepthOfFocusInnerUm = 1.3;
 constexpr double kCavDepthOfFocusOuterUm = 2.5;
 // IEC 60857-1986 11.3.1: optical axis within 10 mrad of the normal.
 constexpr double kMaximumTiltMrad = 10.0;
+// IEC 60857-1986 12.2.2: unweighted video signal-to-noise ratio at
+// blanking at least 30 dB.
+constexpr double kMinimumVideoSnrDb = 30.0;
 
 // Gathers range and tolerance outcomes for one validation pass.
 class Checker {
@@ -408,6 +414,20 @@ void ValidateDiscReplicator(const DiscReplicatorConfig& config,
       hfmi, track_pitch_um, checker);
 }
 
+// A noise key and its seed (S9 note, "Surface noise"; S12 note, "Detector
+// noise").
+void ValidateNoiseKeys(const std::string& block,
+                       const std::optional<double>& cnr_db, std::int64_t seed,
+                       Checker* checker) {
+  if (cnr_db) {
+    checker->Range(block + ".noise_cnr_db", *cnr_db, kNoiseCnrRangeDb);
+  }
+  if (seed < 0) {
+    checker->Error(block + ".seed = " + std::to_string(seed) +
+                   " must be 0 or more");
+  }
+}
+
 void ValidatePlaybackMechanics(const ProjectConfig& project, Checker* checker) {
   const PlaybackMechanicsConfig& config = project.playback_mechanics;
   // The §4.18.1, §4.19.1 and §11.3.2 tolerances depend on the run's radii
@@ -447,14 +467,35 @@ void ValidatePlaybackMechanics(const ProjectConfig& project, Checker* checker) {
                          "IEC 60857 §11.3.1 limit of 10 mrad");
     }
   }
-  const bool affects_readout =
-      project.disc_replicator.HasGeometry() || config.HasAberration();
-  if (affects_readout &&
-      project.player_front_end.mtf_equaliser == MtfEqualiser::kInverse) {
+  const std::string offset = "playback_mechanics.tracking_offset_um";
+  if (checker->Range(offset, config.tracking_offset_um,
+                     kTrackingOffsetRangeUm) &&
+      config.tracking_offset_um != 0.0 &&
+      !project.disc_replicator.HasGeometry()) {
+    checker->Error(offset +
+                   " needs disc_replicator.pit_width_um: pits read as "
+                   "stripes span every track, so the spot's position across "
+                   "the track has no effect");
+  }
+  const bool affects_readout = project.disc_replicator.HasGeometry() ||
+                               config.HasAberration() ||
+                               config.tracking_offset_um != 0.0;
+  const bool inverse =
+      project.player_front_end.mtf_equaliser == MtfEqualiser::kInverse;
+  if (affects_readout && inverse) {
     checker->Error(
         "player_front_end.mtf_equaliser = inverse cannot be combined with "
-        "disc_replicator pit geometry or a playback_mechanics focus error "
-        "or tilt: the diagnostic equaliser inverts the nominal readout only");
+        "disc_replicator pit geometry or a playback_mechanics focus error, "
+        "tilt or tracking offset: the diagnostic equaliser inverts the "
+        "nominal readout only");
+  }
+  if (inverse && (project.disc_replicator.noise_cnr_db ||
+                  project.player_front_end.noise_cnr_db)) {
+    checker->Error(
+        "player_front_end.mtf_equaliser = inverse cannot be combined with "
+        "noise (disc_replicator.noise_cnr_db or "
+        "player_front_end.noise_cnr_db): the diagnostic equaliser rebuilds "
+        "the RF from the pit edges and is noiseless");
   }
 }
 
@@ -498,6 +539,16 @@ void ValidateOpticalReadout(OpticalReadoutConfig* config, double track_pitch_um,
 
   Figure18Tolerance(hfmi_path, hfmi_path + " = " + FormatDouble(hfmi), hfmi,
                     track_pitch_um, checker);
+}
+
+void ValidateAdjacentTracks(const ProjectConfig& config, Checker* checker) {
+  if (config.optical_readout.adjacent_tracks == AdjacentTracks::kRecorded &&
+      !config.disc_replicator.HasGeometry()) {
+    checker->Error(
+        "optical_readout.adjacent_tracks = recorded needs "
+        "disc_replicator.pit_width_um: pits read as stripes span every "
+        "track, so there is no neighbouring track to read");
+  }
 }
 
 void ValidateTaps(const std::vector<TapConfig>& taps, OutputMode mode,
@@ -584,6 +635,7 @@ const std::vector<std::string>& ToleranceKeyPaths() {
       "playback_mechanics.focus_error_um",
       "playback_mechanics.radial_tilt_mrad",
       "playback_mechanics.tangential_tilt_mrad",
+      "disc_replicator.noise_cnr_db",
       "optical_readout.numerical_aperture",
       "optical_readout.rim_intensity",
       "optical_readout.hfmi"};
@@ -608,7 +660,12 @@ void ValidateProject(ProjectConfig* config, ProjectDiagnostics* diagnostics) {
       kNumericalApertureRange.Contains(readout.numerical_aperture) &&
           kRimIntensityRange.Contains(readout.rim_intensity),
       &checker);
+  ValidateNoiseKeys("disc_replicator", config->disc_replicator.noise_cnr_db,
+                    config->disc_replicator.seed, &checker);
   ValidatePlaybackMechanics(*config, &checker);
+  ValidateAdjacentTracks(*config, &checker);
+  ValidateNoiseKeys("player_front_end", config->player_front_end.noise_cnr_db,
+                    config->player_front_end.seed, &checker);
   checker.Range("rf_capture.level_fraction", config->rf_capture.level_fraction,
                 kLevelFractionRange);
   if (!EndsWith(config->output.rf_path, ".s16")) {
@@ -761,6 +818,30 @@ void ValidateMechanicsAgainstRun(const ProjectConfig& config,
           " µm over the run's radii");
 }
 
+// IEC 60857-1986 12.2.2 for the surface noise: the predicted video
+// signal-to-noise ratio at the run's slower end (S9 note, "Video
+// signal-to-noise ratio").
+void ValidateNoiseAgainstRun(const ProjectConfig& config,
+                             std::int64_t frame_count, Checker* checker) {
+  if (!config.disc_replicator.noise_cnr_db) {
+    return;
+  }
+  const CuttingTrajectory cutting(config.disc_cutter);
+  const double duration_s =
+      static_cast<double>(frame_count) / ntsc::kFrameRateHz;
+  const double speed =
+      std::min(cutting.SpeedAt(0.0), cutting.SpeedAt(duration_s));
+  const double snr = PredictedVideoSnrDb(config, speed);
+  const std::string path = "disc_replicator.noise_cnr_db";
+  checker->Tolerance(
+      path, snr >= kMinimumVideoSnrDb,
+      path + " = " + FormatDouble(*config.disc_replicator.noise_cnr_db) +
+          " (predicted video signal-to-noise ratio " +
+          FormatDouble(std::round(snr * 10.0) / 10.0) + " dB at " +
+          FormatDouble(std::round(speed * 100.0) / 100.0) + " m/s)",
+      "IEC 60857 §12.2.2 minimum of 30 dB");
+}
+
 }  // namespace
 
 // The radius at the end of the run, from the S8 cutting trajectory.
@@ -813,6 +894,7 @@ void ValidateAgainstInput(const ProjectConfig& config,
       "IEC 60857 §4.12 limit of 145 mm");
   ValidateMechanicsAgainstRun(config, config.disc_cutter.start_radius_mm,
                               end_radius, &checker);
+  ValidateNoiseAgainstRun(config, frames, &checker);
 }
 
 }  // namespace ld_creator

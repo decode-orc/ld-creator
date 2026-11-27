@@ -543,6 +543,40 @@ The frame-by-frame scatter of C3p and C3a under every small RF change
 (up to 1.8° and 5 % in single frames, means below 0.2° and 1.4 %) is
 recorded under U4.
 
+On CLV at 10.1 m/s the same 0.8 µm, 45° pits raise C1 by 2.96 % (Phase 9
+sweep), against −1.72 % at CAV 55 mm and +0.10 % at CAV 145 mm: the sign
+changes with the track speed, which the narrow-band estimate does not
+predict either.
+
+### U7: Chroma level with noise (Phase 9)
+
+**Observed** (A/B against the noiseless disc;
+[metrics](ntsc-round-trip-metrics.md), "Noise, crosstalk and the player"):
+the mean C1 falls as the noise rises, and F3g with it.
+
+| Setting | C1 mean change | F3g mean change |
+|---------|----------------|-----------------|
+| Surface noise 70 / 65 / 60 / 57 dB, CAV 55 mm | −0.03 / −0.24 / −0.50 / −0.97 % | −0.24 / −0.59 / −1.12 / −1.82 % |
+| Surface noise 54.8 dB, CAV 55 mm (§12.2.2 limit) | −1.51 % | −2.51 % |
+| Surface noise 46 dB, CAV 145 mm (§12.2.2 limit) | −3.33 % | −1.85 % |
+| Surface noise 55.4 dB, CLV 10.1 m/s (§12.2.2 limit) | −1.80 % | −0.88 % |
+| Detector noise 70 / 60 dB, CAV 55 mm | +0.06 / −0.41 % | +0.03 / −0.44 % |
+
+**Established.** The noise in the RF is the modelled noise: its density
+matches the independent prediction within 0.05 dB in 1 MHz bands, and the
+video SNR demodulated from it at blanking is the predicted one within
+0.01 dB (S9 note). The noise is zero-mean and independent of the picture,
+so it adds no chroma to the RF on average; a least-squares fit of a
+sinusoid in additive white noise has no downward bias.
+
+**Not settled.** Where the bias arises in the decode. One candidate is a
+chroma gain set from the colour burst: noise in the burst window raises its
+measured amplitude, and the chroma is scaled down by the same factor. This
+is a hypothesis, not tested here: the reference demodulator was not run on
+these RFs. What would settle it: the reference demodulator's A/B change on
+the same RFs, and a measurement of the burst-referred gain against a known
+burst under noise.
+
 ## Reproducing
 
 ```bash
