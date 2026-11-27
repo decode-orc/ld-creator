@@ -87,6 +87,11 @@ class Variant:
     reference: str = ""
 
 
+# The readout model of the plan Phase 8 and 9 runs with pit geometry: with
+# pit geometry the default is the phase-pit model (S11 note), and these
+# runs name the linear model, which their recorded results use.
+LINEAR = {"model": "linear"}
+
 # Plan Tasks 8.1–8.4: one committed project per effect, at its IEC limit
 # (or at the sourced default where the standard sets no limit), and all of
 # them together. ntsc_round_trip_<name>.yaml holds the same blocks.
@@ -98,7 +103,8 @@ VARIANTS = {
                 "cav_inner", {"disc_cutter": {"exposure_model": "gaussian_spot"}}),
         Variant("cav_inner_pit_geometry", "CAV 55 mm, pit 0.8 µm wide, 45° walls",
                 "cav_inner", {"disc_replicator": {"pit_width_um": 0.8,
-                                                  "wall_angle_deg": 45}}),
+                                                  "wall_angle_deg": 45},
+                              "optical_readout": dict(LINEAR)}),
         Variant("cav_inner_focus", "CAV 55 mm, focus error 1.3 µm (§11.3.2 limit)",
                 "cav_inner", {"playback_mechanics": {"focus_error_um": 1.3}}),
         Variant("cav_inner_tilt", "CAV 55 mm, tilt 7.07 + 7.07 mrad (§11.3.1 limit)",
@@ -108,6 +114,7 @@ VARIANTS = {
                 "cav_inner", {"disc_cutter": {"exposure_model": "gaussian_spot"},
                               "disc_replicator": {"pit_width_um": 0.8,
                                                   "wall_angle_deg": 45},
+                              "optical_readout": dict(LINEAR),
                               "playback_mechanics": {"eccentricity_um": 51.7,
                                                      "focus_error_um": 1.3,
                                                      "radial_tilt_mrad": 7.07,
@@ -131,14 +138,36 @@ VARIANTS.update({
                 "cav_inner", {"player_front_end": {"profile": "bbc_vlp830"}}),
         Variant("cav_inner_crosstalk", "CAV 55 mm, 0.8 µm pits, adjacent tracks recorded",
                 "cav_inner", {"disc_replicator": dict(PITS),
-                              "optical_readout": {"adjacent_tracks": "recorded"}},
+                              "optical_readout": {**LINEAR, "adjacent_tracks": "recorded"}},
                 reference="cav_inner_pit_geometry"),
         Variant("cav_inner_noisy", "CAV 55 mm, 0.8 µm pits, every Phase 9 effect together",
                 "cav_inner", {"disc_replicator": {**PITS, "noise_cnr_db": SURFACE_CNR_DB},
-                              "optical_readout": {"adjacent_tracks": "recorded"},
+                              "optical_readout": {**LINEAR, "adjacent_tracks": "recorded"},
                               "player_front_end": {"profile": "bbc_vlp830",
                                                    "noise_cnr_db": DETECTOR_CNR_DB}},
                 reference="cav_inner_pit_geometry"),
+    )
+})
+
+
+# Plan Task 10.1: the phase-pit readout, the default with pit geometry. The
+# 0.8 µm pits against the same pits read by the linear model, and the
+# production width (0.4 µm, PTR 40 and 42) against the ideal disc, with and
+# without the neighbouring tracks.
+PRODUCTION_PITS = {"pit_width_um": 0.4, "wall_angle_deg": 45}
+VARIANTS.update({
+    v.name: v for v in (
+        Variant("cav_inner_phase_pit", "CAV 55 mm, 0.8 µm pits, 45° walls, phase-pit readout",
+                "cav_inner", {"disc_replicator": dict(PITS)},
+                reference="cav_inner_pit_geometry"),
+        Variant("cav_inner_production_pits",
+                "CAV 55 mm, 0.4 µm pits, 45° walls, phase-pit readout",
+                "cav_inner", {"disc_replicator": dict(PRODUCTION_PITS)}),
+        Variant("cav_inner_phase_pit_crosstalk",
+                "CAV 55 mm, 0.4 µm pits, phase-pit readout, adjacent tracks recorded",
+                "cav_inner", {"disc_replicator": dict(PRODUCTION_PITS),
+                              "optical_readout": {"adjacent_tracks": "recorded"}},
+                reference="cav_inner_production_pits"),
     )
 })
 
@@ -172,11 +201,13 @@ SWEEPS = [
             "cav_outer", {"disc_cutter": {"exposure_model": "gaussian_spot",
                                           "exposure_threshold": 0.4}}),
     *(Variant(f"sweep_pit_width_{_tag(w)}", f"Pit width {w:g} µm, vertical walls, CAV 55 mm",
-              "cav_inner", {"disc_replicator": {"pit_width_um": w}},
+              "cav_inner", {"disc_replicator": {"pit_width_um": w},
+                            "optical_readout": dict(LINEAR)},
               allow=("disc_replicator.pit_width_um",) if w < 0.69 else ())
       for w in (0.6, 0.7, 1.0)),
     Variant("sweep_pit_depth_0p8", "Pit 0.8 µm, 80 % depth transfer, CAV 55 mm", "cav_inner",
-            {"disc_replicator": {"pit_width_um": 0.8, "depth_transfer": 0.8}}),
+            {"disc_replicator": {"pit_width_um": 0.8, "depth_transfer": 0.8},
+             "optical_readout": dict(LINEAR)}),
     *(Variant(f"sweep_focus_{_tag(f)}", f"Focus error {f:g} µm, CAV 55 mm", "cav_inner",
               {"playback_mechanics": {"focus_error_um": f}}) for f in (-1.3, 0.65)),
     Variant("sweep_focus_145mm", "Focus error 2.49 µm, CAV 145 mm (§11.3.2 limit)",
@@ -203,24 +234,57 @@ SWEEPS = [
     *(x for pitch in (1.4, 2.0) for x in (
         Variant(f"sweep_pits_pitch_{_tag(pitch)}", f"0.8 µm pits, pitch {pitch:g} µm, CAV 55 mm",
                 "cav_inner", {"disc_cutter": {"track_pitch_um": pitch},
-                              "disc_replicator": dict(PITS)}),
+                              "disc_replicator": dict(PITS),
+                              "optical_readout": dict(LINEAR)}),
         Variant(f"sweep_crosstalk_pitch_{_tag(pitch)}",
                 f"Crosstalk, 0.8 µm pits, pitch {pitch:g} µm, CAV 55 mm", "cav_inner",
                 {"disc_cutter": {"track_pitch_um": pitch}, "disc_replicator": dict(PITS),
-                 "optical_readout": {"adjacent_tracks": "recorded"}},
+                 "optical_readout": {**LINEAR, "adjacent_tracks": "recorded"}},
                 reference=f"sweep_pits_pitch_{_tag(pitch)}"))),
     *(x for base, tag in (("cav_outer", "145mm"), ("clv", "clv")) for x in (
         Variant(f"sweep_pits_{tag}", f"0.8 µm pits, {BASELINES[base].title}", base,
-                {"disc_replicator": dict(PITS)}),
+                {"disc_replicator": dict(PITS), "optical_readout": dict(LINEAR)}),
         Variant(f"sweep_crosstalk_{tag}", f"Crosstalk, 0.8 µm pits, {BASELINES[base].title}",
                 base, {"disc_replicator": dict(PITS),
-                       "optical_readout": {"adjacent_tracks": "recorded"}},
+                       "optical_readout": {**LINEAR, "adjacent_tracks": "recorded"}},
                 reference=f"sweep_pits_{tag}"))),
+    # Plan Task 10.1: the phase-pit readout across pit widths, and at the
+    # production width at 145 mm and on CLV.
+    *(Variant(f"sweep_phase_pit_width_{_tag(w)}",
+              f"Phase-pit readout, {w:g} µm pits, 45° walls, CAV 55 mm", "cav_inner",
+              {"disc_replicator": {"pit_width_um": w, "wall_angle_deg": 45}})
+      for w in (0.5, 0.6, 1.0)),
+    *(Variant(f"sweep_phase_pit_{tag}", f"Phase-pit readout, 0.4 µm pits, {BASELINES[base].title}",
+              base, {"disc_replicator": dict(PRODUCTION_PITS)})
+      for base, tag in (("cav_outer", "145mm"), ("clv", "clv"))),
     *(Variant(f"sweep_crosstalk_offset_{_tag(d)}",
               f"Crosstalk with tracking offset {d:g} µm, 0.8 µm pits, CAV 55 mm", "cav_inner",
-              {"disc_replicator": dict(PITS), "optical_readout": {"adjacent_tracks": "recorded"},
+              {"disc_replicator": dict(PITS),
+               "optical_readout": {**LINEAR, "adjacent_tracks": "recorded"},
                "playback_mechanics": {"tracking_offset_um": d}},
               reference="cav_inner_pit_geometry") for d in (0.1, 0.2)),
+]
+
+
+# Plan Task 10.3: every IEC-toleranced video parameter at both edges of
+# its tolerance (§9.1.7, §9.2.2–9.2.4), on the ideal disc at 55 mm.
+DELAY_EARLY = [[0.5, 0], [2, 0], [3, -30], [3.58, -65], [4, -105], [4.2, -150]]
+DELAY_LATE = [[0.5, 0], [2, -30], [3, -60], [3.58, -95], [4, -165], [4.2, -250]]
+SWEEPS += [
+    Variant("sweep_tolerance_delay_early", "§9.1.7 group delay at its early edge, CAV 55 mm",
+            "cav_inner", {"group_delay_predistorter": {"delay_ns": DELAY_EARLY}}),
+    Variant("sweep_tolerance_delay_late", "§9.1.7 group delay at its late edge, CAV 55 mm",
+            "cav_inner", {"group_delay_predistorter": {"delay_ns": DELAY_LATE}}),
+    *(Variant(f"sweep_tolerance_t1_{t:g}", f"§9.2.4 pre-emphasis t1 {t:g} ns, CAV 55 mm",
+              "cav_inner", {"video_pre_emphasis": {"t1_ns": t}}) for t in (312, 328)),
+    *(Variant(f"sweep_tolerance_t2_{t:g}", f"§9.2.4 pre-emphasis t2 {t:g} ns, CAV 55 mm",
+              "cav_inner", {"video_pre_emphasis": {"t2_ns": t}}) for t in (118, 122)),
+    *(Variant(f"sweep_tolerance_blanking_{_tag(f / 1e6)}",
+              f"§9.2.2 blanking carrier {f / 1e6:g} MHz, CAV 55 mm", "cav_inner",
+              {"fm_phase_modulator": {"blanking_hz": f}}) for f in (8.05e6, 8.15e6)),
+    *(Variant(f"sweep_tolerance_deviation_{_tag(d / 1e6)}",
+              f"§9.2.3 deviation {d / 1e6:g} MHz, CAV 55 mm", "cav_inner",
+              {"fm_phase_modulator": {"deviation_hz": d}}) for d in (1.665e6, 1.735e6)),
 ]
 
 

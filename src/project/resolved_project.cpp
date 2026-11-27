@@ -14,6 +14,7 @@
 #include <optional>
 #include <string>
 
+#include "ld_creator/optical_readout/phase_pit_optics.h"
 #include "ld_creator/optical_readout/readout_optics.h"
 #include "ld_creator/project/number_format.h"
 
@@ -190,15 +191,21 @@ std::string EmitResolvedProject(const ProjectConfig& config,
     // Not a key here: with pit geometry the HFMI follows from it.
     if (const std::optional<PitCrossSection> pit =
             PitCrossSectionFromConfig(replicator)) {
+      const double hfmi =
+          EffectiveReadoutModel(config) == ReadoutModel::kPhasePit
+              ? PredictedPhasePitHfmi(config.optical_readout.numerical_aperture,
+                                      config.optical_readout.rim_intensity,
+                                      *pit)
+              : PredictedHfmi(config.optical_readout.numerical_aperture,
+                              config.optical_readout.rim_intensity, *pit);
       yaml.Line("  # hfmi (predicted from disc_replicator): " +
-                FormatDouble(
-                    PredictedHfmi(config.optical_readout.numerical_aperture,
-                                  config.optical_readout.rim_intensity, *pit)));
+                FormatDouble(hfmi));
     }
   } else {
     yaml.Key("hfmi", FormatDouble(config.optical_readout.hfmi.value_or(0.0)));
   }
   yaml.Key("adjacent_tracks", ToString(config.optical_readout.adjacent_tracks));
+  yaml.Key("model", ToString(EffectiveReadoutModel(config)));
   yaml.Line("");
 
   yaml.Block("player_front_end");

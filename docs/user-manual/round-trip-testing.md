@@ -52,13 +52,13 @@ Run a subset with `--baselines`, for example `--baselines carrier cav_inner`.
 
 ## Disc impairments: A/B runs
 
-An impaired disc is judged against the ideal disc it was made from, not against the truth alone. Its project differs from a baseline's only in the impairment's keys (see [Disc model](disc-model.md#disc-impairments)). Crosstalk and tracking offset need pit geometry, so those runs are judged against the same pits without them instead. The comparator measures both decodes against the truth and reports, for each measurement, how much every frame changed from the baseline's decode. The A/B verdict is **confirmed** when every paired frame changed by no more than the measurement's threshold. Differences the baseline already has (for example the chroma differences the ideal disc shows) cancel.
+An impaired disc is judged against the ideal disc it was made from, not against the truth alone. Its project differs from a baseline's only in the impairment's keys (see [Disc model](disc-model.md#disc-impairments)). Crosstalk and tracking offset need pit geometry, so those runs are judged against the same pits without them instead. The Phase 8 and 9 projects with pit geometry name `optical_readout.model: linear`, which their recorded results use; without it the pits are read as phase pits. The comparator measures both decodes against the truth and reports, for each measurement, how much every frame changed from the baseline's decode. The A/B verdict is **confirmed** when every paired frame changed by no more than the measurement's threshold. Differences the baseline already has (for example the chroma differences the ideal disc shows) cancel.
 
 | Option | Runs |
 |--------|------|
-| `--variants` | The committed A/B projects `ntsc_round_trip_cav_inner_<effect>.yaml`: eccentricity, cutting exposure, pit geometry, focus, tilt, and all of them together, each at its IEC limit or sourced default; surface noise, detector noise, the `bbc_vlp830` player, crosstalk, and those together, at typical settings |
+| `--variants` | The committed A/B projects `ntsc_round_trip_cav_inner_<effect>.yaml`: eccentricity, cutting exposure, pit geometry, focus, tilt, and all of them together, each at its IEC limit or sourced default; surface noise, detector noise, the `bbc_vlp830` player, crosstalk, and those together, at typical settings; and the [phase-pit readout](../mastering-process/optical-readout.md#phase-pits): 0.8 µm pits against the same pits read by the linear model, and 0.4 µm production pits with and without crosstalk |
 | `--variants cav_inner_focus cav_inner_tilt` | The named ones only |
-| `--sweep` | Each effect swept towards its IEC limit, at several radii: surface noise down to the IEC 60857 §12.2.2 minimum, crosstalk across the track-pitch range and with a tracking offset. Every sweep point is written as a project file into `build/round_trip/sweep/`, and is kept with its resolved project and RF |
+| `--sweep` | Each effect swept towards its IEC limit, at several radii: surface noise down to the IEC 60857 §12.2.2 minimum, crosstalk across the track-pitch range and with a tracking offset, phase pits across their widths, and every IEC-toleranced video parameter (§9.1.7 group delay, §9.2.2 blanking carrier, §9.2.3 deviation, §9.2.4 pre-emphasis) at both edges of its tolerance. Every sweep point is written as a project file into `build/round_trip/sweep/`, and is kept with its resolved project and RF |
 | `--sweep sweep_surface_noise_54p8` | The named sweep points only |
 
 The baselines an A/B run needs are run with it. For example:
@@ -85,7 +85,7 @@ It makes a short programme of stills (SMPTE bars, two photographs, tartan, green
 | `ideal_cav` | The ideal disc, CAV, at the inner radius |
 | `ideal_clv` | The ideal disc, CLV, at the slowest IEC speed, where the pits are shortest |
 | `outer_cav` | The ideal disc, CAV, at the outer radius, where the track is fastest |
-| `domestic_player` | A typical pressed disc on a domestic player: realistic pits, surface noise at 60 dB, crosstalk from the neighbouring tracks, and the `bbc_vlp830` player with detector noise |
+| `domestic_player` | A typical pressed disc on a domestic player: 0.6 µm pits read as phase pits, surface noise at 60 dB, crosstalk from the neighbouring tracks, and the `bbc_vlp830` player with detector noise |
 | `worst_case` | The same with eccentricity, focus error and tilt at their IEC limits, a tracking offset, and surface noise just inside the IEC 60857 §12.2.2 limit |
 
 Everything goes into `build/end_to_end/`:

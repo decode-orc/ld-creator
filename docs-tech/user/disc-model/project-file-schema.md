@@ -38,8 +38,12 @@ relates to the model, and the keys reserved for later phases.
 - `disc_replicator.pit_width_um` turns the pit geometry on, and has no
   default (the sources disagree; [S9](s09-disc-replicator.md)). With it,
   `optical_readout.hfmi` is not a key: the HFMI is predicted from the
-  geometry, and its Figure 18 tolerance is reported under
-  `disc_replicator.pit_width_um`.
+  geometry by the readout model in use, and its Figure 18 tolerance is
+  reported under `disc_replicator.pit_width_um`.
+- `optical_readout.model` has a default that depends on another block:
+  `phase_pit` with `disc_replicator.pit_width_um`, `linear` without
+  ([S11](s11-optical-readout.md), "Phase-pit readout"). `phase_pit` without
+  the pit width is an error. The resolved project writes the model in use.
 - A tolerance that combines keys is reported under each key that
   contributes: the §11.3.1 tilt under both tilt keys (when non-zero), and the
   §4.19.1 total under `playback_mechanics.time_base_error_us_pp`.

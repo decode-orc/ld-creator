@@ -159,12 +159,12 @@ The pressed pit's cross-section and the disc's surface noise. Without `pit_width
 
 `pit_width_um` is the width at half depth. It has no default, because the sources give 0.4, 0.6 and 0.8 µm. `pit_depth_nm` is the master's (stamper's) depth, and `depth_transfer` is the fraction of it that the pressed disc keeps. The walls' horizontal run, depth × tan(angle), must be less than the width.
 
-With pit geometry, `optical_readout.hfmi` must not be set. The pit contrast follows from the depth, and the HFMI from the whole cross-section. The resolved project writes the predicted HFMI as a comment.
+With pit geometry, `optical_readout.hfmi` must not be set. The pit contrast follows from the depth, and the HFMI from the whole cross-section through the readout model in use (`optical_readout.model`, `phase_pit` by default with pit geometry). The resolved project writes the predicted HFMI as a comment. The phase-pit model predicts 0.27–0.30 for 0.4–0.8 µm pits at the optimum depth, inside the Figure 18 band.
 
 `noise_cnr_db` sets the disc's surface noise as a carrier-to-noise ratio in 30 kHz. It is measured on a fixed reference, the ideal disc's carrier at 802 pits/mm read at 10.1 m/s (8.1 MHz), so the same value describes the same disc at any radius: the noise is fixed to the disc, and the carrier-to-noise ratio of a run's own carrier follows from its radius, speed and pits. Typical discs are 58–63 dB. `seed` chooses the noise; the same seed gives the same disc. A key of 60 dB predicts a video signal-to-noise ratio of 35.2 dB at 55 mm (CAV) and 44.1 dB at 145 mm; the §12.2.2 limit of 30 dB is reached at 54.8 dB at 55 mm, 45.9 dB at 145 mm and 55.3 dB on a 10.1 m/s CLV disc.
 
 !!! warning
-    In the linear readout model, pits narrower than about 0.69 µm predict an HFMI below the Figure 18 band (0.105 at 0.4 µm, 0.151 at 0.6 µm). To run them, list `disc_replicator.pit_width_um` in `allow_out_of_tolerance`. The phase-pit readout model is planned to remove this limitation.
+    With `optical_readout.model: linear`, pits narrower than about 0.69 µm predict an HFMI below the Figure 18 band (0.105 at 0.4 µm, 0.151 at 0.6 µm). To run them with that model, list `disc_replicator.pit_width_um` in `allow_out_of_tolerance`. The default phase-pit model has no such limit.
 
 ## `playback_mechanics`
 
@@ -209,10 +209,13 @@ None of focus error, tilt, tracking offset, pit geometry or noise can be combine
 | `rim_intensity` | float | 0.23 | 0.05–1.0 | 0.22–0.24 (IEC 60857 §11.1.3) |
 | `hfmi` | float | the largest value the optics allow (0.27142 at the default optics) | above 0, and at most the largest value the optics allow; not allowed with `disc_replicator` pit geometry | inside the IEC 60857 Figure 18 band at `disc_cutter.track_pitch_um` |
 | `adjacent_tracks` | string | `blank` | `blank`: nothing is read from the neighbouring tracks. `recorded`: the run's neighbouring revolutions are read through the spot's tails (crosstalk); needs `disc_replicator.pit_width_um` | — |
+| `model` | string | `phase_pit` with `disc_replicator.pit_width_um`, `linear` without | `linear`: the term linear in the pit pattern, with pit contrast m. `phase_pit`: scalar diffraction from phase pits, the interference of pit and land light; needs `disc_replicator.pit_width_um` | — |
 
-The readout model gives HFMI = m·(4/π)·H(802 pits/mm), where H is the optics' transfer function and m the pit contrast, which cannot exceed 1. The default is m = 1. The Figure 18 band runs from 0.16–0.40 at 1.4 µm to 0.18–0.42 at 2.0 µm, linearly in between; at other pitches it is undefined, so `hfmi` is out of tolerance there. The resolved project records the computed default.
+For pits read as stripes (no pit geometry) the readout is the linear model, which gives HFMI = m·(4/π)·H(802 pits/mm), where H is the optics' transfer function and m the pit contrast, which cannot exceed 1. The default is m = 1. The Figure 18 band runs from 0.16–0.40 at 1.4 µm to 0.18–0.42 at 2.0 µm, linearly in between; at other pitches it is undefined, so `hfmi` is out of tolerance there. The resolved project records the computed default.
 
-With `adjacent_tracks: recorded`, the neighbours are the spiral one revolution in and out, at `disc_cutter.track_pitch_um`, beside the spot at the same disc angle. On a CAV disc they are the previous and next frames, so the crosstalk is a faint copy of those frames' picture in place; on a CLV disc it slides. The first revolution has no inner neighbour and the last no outer one. A run with crosstalk takes about 2.6 times as long, and one with surface noise about twice as long.
+With `adjacent_tracks: recorded`, the neighbours are the spiral one revolution in and out, at `disc_cutter.track_pitch_um`, beside the spot at the same disc angle. On a CAV disc they are the previous and next frames, so the crosstalk is a faint copy of those frames' picture in place; on a CLV disc it slides. The first revolution has no inner neighbour and the last no outer one. With the phase-pit model the three tracks are read as one phase object, so their light interferes; neighbours carrying the same pattern at the same angle (a CAV still frame) change the carrier by far more than unrelated ones. With the linear model a run with crosstalk takes about 2.6 times as long, and one with surface noise about twice as long. The phase-pit model shares its rendering over the worker threads (`--threads`); a run takes about as long as a linear one on many cores, and crosstalk costs it about three times as much.
+
+The phase-pit model needs pits of finite width: a phase pit as wide as every track gives no signal at 50 % duty. Its mean photocurrent falls as the pits get denser, so the RF carries a replica of the video below the carrier, stronger for wider pits (see [Optical readout](../mastering-process/optical-readout.md)).
 
 ## `player_front_end`
 

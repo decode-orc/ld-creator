@@ -75,11 +75,12 @@ class DiscardingRfSink final : public IRfSampleSink {
 };
 
 // Runs S1 → … → S13 into `sink` once, writing `run`'s taps. The capture
-// level comes from `level_for_contrast`, given the readout's pit contrast.
+// level comes from `level_for_mean`, given the photocurrent's declared mean
+// (register S13.capture_mean).
 ChainResult RunDiscChain(
     const PreparedRun& run, unsigned int threads,
     const RunOutputServices& services,
-    const std::function<CaptureLevel(double)>& level_for_contrast,
+    const std::function<CaptureLevel(double)>& level_for_mean,
     IRfSampleSink* sink) {
   const ProjectConfig& config = run.config;
   const std::unique_ptr<IByteSource> video =
@@ -106,18 +107,23 @@ ChainResult RunDiscChain(
       .end_arc_length_m = cutting.ArcLengthAt(FrameTime(run.frame_count))};
   std::unique_ptr<IOpticalReadout> readout;
   double contrast = 0.0;
-  double dc_gain = 0.0;
-  if (NeedsMultiTrackReadout(config)) {
+  double capture_mean = 0.0;
+  if (EffectiveReadoutModel(config) == ReadoutModel::kPhasePit) {
+    auto phase_pit = std::make_unique<PhasePitOpticalReadout>(
+        config, &cutting, &spot, extent, threads);
+    capture_mean = phase_pit->MeanLevel();
+    readout = std::move(phase_pit);
+  } else if (NeedsMultiTrackReadout(config)) {
     auto multi_track = std::make_unique<MultiTrackOpticalReadout>(
         config, &cutting, &spot, extent);
     contrast = multi_track->Contrast();
-    dc_gain = multi_track->DcGain();
+    capture_mean = CaptureMean(contrast * multi_track->DcGain());
     readout = std::move(multi_track);
   } else {
     auto linear = std::make_unique<LinearOpticalReadout>(
         ReadoutModelFor(config), ReadoutContrastFor(config), &spot, extent);
     contrast = linear->Contrast();
-    dc_gain = linear->DcGain();
+    capture_mean = CaptureMean(contrast * linear->DcGain());
     readout = std::move(linear);
   }
   std::unique_ptr<IPlayerFrontEnd> front_end;
@@ -129,8 +135,7 @@ ChainResult RunDiscChain(
   }
   if (NeedsProfiledFrontEnd(config.player_front_end)) {
     front_end = std::make_unique<ProfiledFrontEnd>(
-        config.player_front_end, CaptureMean(contrast * dc_gain),
-        std::move(front_end));
+        config.player_front_end, capture_mean, std::move(front_end));
   }
 
   ChainBuilder chain(run, services.byte_sinks, threads, 13);
@@ -155,8 +160,7 @@ ChainResult RunDiscChain(
   const CaptureChain capture_chain =
       MakeCaptureChain(config.rf_capture.profile);
   RfCapture capture(config.rf_capture.profile, capture_chain,
-                    level_for_contrast(contrast * dc_gain),
-                    std::move(analogue_taps));
+                    level_for_mean(capture_mean), std::move(analogue_taps));
 
   const auto time_range = [](std::int64_t first, std::int64_t end) {
     return std::pair<double, double>(FrameTime(first), FrameTime(end));
@@ -282,10 +286,7 @@ RfRunResult RunDisc(const PreparedRun& run,
   DiscardingRfSink discard;
   const ChainResult measured = RunDiscChain(
       measuring, threads, services,
-      [](double contrast) {
-        return MeasuringCaptureLevel(CaptureMean(contrast));
-      },
-      &discard);
+      [](double mean) { return MeasuringCaptureLevel(mean); }, &discard);
 
   auto rf_bytes = std::make_unique<HashingByteSink>(
       services.byte_sinks->Create(config.output.rf_path));
@@ -294,9 +295,9 @@ RfRunResult RunDisc(const PreparedRun& run,
   CaptureLevel level;
   const ChainResult written = RunDiscChain(
       run, threads, services,
-      [&](double contrast) {
-        level = LevelFromExtremes(config.rf_capture, CaptureMean(contrast),
-                                  measured.lowest, measured.highest);
+      [&](double mean) {
+        level = LevelFromExtremes(config.rf_capture, mean, measured.lowest,
+                                  measured.highest);
         return level;
       },
       &writer);

@@ -743,15 +743,38 @@ the U4 scatter; the decoded chroma falls with the noise (U7, unattributed).
 - **Acceptance:** the two models agree in the small-signal limit. The
   differences that remain (edge shifts between neighbouring pits,
   harmonics) are documented.
+*Revised:* the phase-pit model is the default with S9 pit geometry and
+`optical_readout.model: linear` keeps the linear one; the neighbours are
+read jointly with the followed track and the surface noise stays additive
+(all decided with the user). A phase stripe gives no signal, so the model
+needs the pit width. The bilinear term is rendered as a sum of coherent
+systems from an eigen-decomposition of the pupil overlap, shared over the
+worker threads. Small-signal limit: narrow pits read as the linear model
+with contrast 4m, the departure proportional to the width. It puts
+0.4–0.8 µm pits inside Figure 18, and its mean falls with the pit
+frequency, which puts a replica of the video below the carrier; ld-decode's
+chroma then depends on the width (U8).
 
 ### Task 10.2 — Calibration against measured data
 - Compare predicted channel attenuation against radius with BBC Fig. 6 and
   Fig. 9.
 - **Acceptance:** any difference is explained, or a `calibrated` register
   row is added naming the dataset and the fit.
+*Revised:* Fig. 9's attenuation is the VLP830 curve of Fig. 6, so Fig. 6 is
+compared (`scripts/compare_bbc_fig6.py`). The Philips test player reading
+the master is explained by the reference optics with 0.6 µm phase pits
+(1.2 dB rms, no free parameter); the VLP830 with pressed copies is
+calibrated as an effective NA of 0.386 with 4.5 dB more electronic loss
+(register `S11.vlp830_equivalent_optics`). The GGV1069 captures, through
+the IEC chain, match 0.5–0.6 µm phase pits within about 0.3 dB.
 
 ### Task 10.3 — Tolerance sweep and close-out
 - Sweep every IEC-toleranced parameter (§9.1.7, §9.2.2–9.2.4) to both edges
   on the full disc model. Mark the HLD stages *implemented*.
 - **Acceptance:** results table recorded, and documentation matches the code
   (AGENTS.md §9).
+*Revised:* the sweep runs on the ideal disc at CAV 55 mm through the whole
+pipeline, each edge an A/B against it (`sweep_tolerance_*`). Only the
+§9.1.7 group delay changes a judged measurement beyond its threshold (F3d
+±17 ns, a disc effect); ld-decode absorbs the pre-emphasis, carrier and
+deviation edges. Results in the metrics document, "Tolerance sweep".

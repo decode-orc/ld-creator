@@ -389,6 +389,47 @@ def check_s11_depth(r: Run, transfer=None, contrast=None, dc_gain=1.0):
     return rows, ok
 
 
+# --- Phase-pit readout (plan Task 10.1) ---------------------------------------
+
+# The phase-pit renderer's accuracy (S11 note, "Phase-pit readout"): the
+# harmonics within 1e-4 of land, the slowly varying level within 2e-4.
+PHASE_PIT_HARMONIC_BOUND = 1e-4
+PHASE_PIT_MEAN_BOUND = 2e-4
+PRODUCTION_PIT_UM = 0.4  # PTR 40 and 42
+
+
+def check_s11_phase_pit(r: Run, width_m: float, wall_run_m: float):
+    """Mean and harmonics 1–3 of D8 against rf_analysis.phase_pit_train."""
+    d3 = r.tap("fm_phase_modulator")
+    d8 = r.tap("optical_readout")
+    rows, ok = [], True
+    for name, _, windows in level_windows():
+        t0, t1 = windows[0]
+        t, phi = d3.window(t0, t1)
+        f = ra.phase_slope_frequency(t, phi)
+        v = float(r.geometry.speed(0.5 * (t0 + t1)))
+        harmonics, mean, _, _ = ra.phase_pit_train(f / v, width_m, wall_run_m)
+        predicted = [2 * abs(harmonics[n]) if n < len(harmonics) else 0.0 for n in (1, 2, 3)]
+        worst = {"h": 0.0, "mean": 0.0}
+        measured = None
+        for w0, w1 in windows:
+            ts, x = d8.window(w0, w1)
+            amps, level = ra.fit_harmonics(ts, x, f)
+            for n in (1, 2, 3):
+                worst["h"] = max(worst["h"], amps[n] - predicted[n - 1], key=abs)
+            worst["mean"] = max(worst["mean"], level - mean, key=abs)
+            if measured is None:
+                measured = (amps[1], amps[2], amps[3], level)
+        passed = (abs(worst["h"]) <= PHASE_PIT_HARMONIC_BOUND and
+                  abs(worst["mean"]) <= PHASE_PIT_MEAN_BOUND)
+        ok &= passed
+        rows.append({"run": r.name, "level": name, "cycles_per_mm": f / v / 1e3,
+                     "predicted": predicted + [mean], "measured": list(measured),
+                     "worst_harmonic_error": worst["h"], "worst_mean_error": worst["mean"],
+                     "pass": passed})
+    return rows, ok
+
+
 # --- Disc impairments (plan Phase 8) -----------------------------------------
 
 # Phase 8 verification settings: each at (or just inside) its IEC limit.
@@ -399,6 +440,9 @@ FOCUS_UM = 1.3  # IEC 60857 §11.3.2 at 110 mm diameter
 TANGENTIAL_TILT_MRAD = 10.0  # IEC 60857 §11.3.1
 PIT_WIDTH_UM = 0.8  # PTR 33
 WALL_ANGLE_DEG = 45.0  # US 4,230,915
+# The Phase 8 and 9 pit-geometry checks are of the linear model; with pit
+# geometry the default is the phase-pit model (plan Task 10.1).
+LINEAR = {"model": "linear"}
 
 
 def check_s10_eccentricity(r: Run, eccentricity_m: float):
@@ -843,6 +887,23 @@ def report(results) -> str:
             lines.append(f"| {r['run']} | {r['level']} | {r['predicted_fundamental']:.5f} "
                          f"| {r['measured_fundamental']:.5f} | {r['worst_fundamental_error']:+.1e} "
                          f"| {'yes' if r['pass'] else 'NO'} |")
+    phase = results.get("phase_pit")
+    if phase:
+        lines += ["", "## Phase-pit readout (plan Task 10.1)", "",
+                  "D8 in constant-level windows against `rf_analysis.phase_pit_train`, an "
+                  "independent pupil integration of the S11 note's phase-pit model (45° walls, "
+                  f"optimum depth). Bounds: harmonics {PHASE_PIT_HARMONIC_BOUND:g}, mean "
+                  f"{PHASE_PIT_MEAN_BOUND:g}.", "",
+                  "| Run | Level | cycles/mm | Mean | Fundamental | 2nd | 3rd "
+                  "| Worst harmonic error | Worst mean error | Pass |",
+                  "|---|---|---|---|---|---|---|---|---|---|"]
+        for r in phase:
+            p_, m_ = r["predicted"], r["measured"]
+            lines.append(f"| {r['run']} | {r['level']} | {r['cycles_per_mm']:.1f} "
+                         f"| {m_[3]:.5f} / {p_[3]:.5f} | {m_[0]:.5f} / {p_[0]:.5f} "
+                         f"| {m_[1]:.5f} / {p_[1]:.5f} | {m_[2]:.5f} / {p_[2]:.5f} "
+                         f"| {r['worst_harmonic_error']:+.1e} | {r['worst_mean_error']:+.1e} "
+                         f"| {'yes' if r['pass'] else 'NO'} |")
     noise = results.get("noise")
     if noise:
         lines += ["", "## Noise, crosstalk and the player front end (plan Phase 9)", "",
@@ -980,7 +1041,8 @@ def main() -> int:
         geometry = runner.disc("cav_055_pit_geometry", vits, 0, cav(INNER_MM), "domesday_duplicator",
                                ["fm_phase_modulator", "optical_readout"],
                                blocks={"disc_replicator": {"pit_width_um": PIT_WIDTH_UM,
-                                                           "wall_angle_deg": WALL_ANGLE_DEG}})
+                                                           "wall_angle_deg": WALL_ANGLE_DEG},
+                                       "optical_readout": dict(LINEAR)})
         depth = ra.READOUT_WAVELENGTH_M / (4 * ra.SUBSTRATE_INDEX)
         run_m = depth * math.tan(math.radians(WALL_ANGLE_DEG))
         pit_h = lambda v: abs(ra.readout_transfer_pit(v, PIT_WIDTH_UM * 1e-6, run_m))
@@ -989,6 +1051,24 @@ def main() -> int:
         results["impairments"]["s11"] += rows
         results["checks"].append(("S11 pit geometry: modulation depth against the pit transfer",
                                   ok))
+
+    if not args.skip_impairments:
+        print("ld-creator: phase-pit readout (plan Task 10.1)", flush=True)
+        depth = ra.READOUT_WAVELENGTH_M / (4 * ra.SUBSTRATE_INDEX)
+        run_m = depth * math.tan(math.radians(WALL_ANGLE_DEG))
+        results["phase_pit"], phase_ok = [], True
+        for name, radius, width in (("055", INNER_MM, PRODUCTION_PIT_UM),
+                                    ("055_wide", INNER_MM, PIT_WIDTH_UM),
+                                    ("145", OUTER_MM, PRODUCTION_PIT_UM)):
+            run_ = runner.disc(f"cav_{name}_phase_pit", vits, 0, cav(radius),
+                               "domesday_duplicator", ["fm_phase_modulator", "optical_readout"],
+                               blocks={"disc_replicator": {"pit_width_um": width,
+                                                           "wall_angle_deg": WALL_ANGLE_DEG}})
+            rows, ok = check_s11_phase_pit(run_, width * 1e-6, run_m)
+            results["phase_pit"] += rows
+            phase_ok &= ok
+        results["checks"].append(("S11 phase-pit readout: mean and harmonics 1–3 against an "
+                                  "independent pupil integration", phase_ok))
 
     if not args.skip_noise:
         print("ld-creator: noise, crosstalk and player front end (plan Phase 9)", flush=True)
@@ -1021,11 +1101,13 @@ def main() -> int:
         pits = {"pit_width_um": PIT_WIDTH_UM, "wall_angle_deg": WALL_ANGLE_DEG}
         blank = runner.disc("cav_055_pits_3frames", patterns, 0, cav(INNER_MM),
                             "domesday_duplicator", ["optical_readout"],
-                            blocks={"disc_replicator": pits}, frames=3)
+                            blocks={"disc_replicator": pits,
+                                    "optical_readout": dict(LINEAR)}, frames=3)
         recorded = runner.disc("cav_055_crosstalk_3frames", patterns, 0, cav(INNER_MM),
                                "domesday_duplicator", ["optical_readout"],
                                blocks={"disc_replicator": pits,
-                                       "optical_readout": {"adjacent_tracks": "recorded"}},
+                                       "optical_readout": {**LINEAR,
+                                                           "adjacent_tracks": "recorded"}},
                                frames=3)
         noise["crosstalk"], ok = check_crosstalk(blank, recorded, PIT_WIDTH_UM * 1e-6, wall_run)
         results["checks"].append(("S11 crosstalk: neighbour transfer H(ν; p)/H(ν; 0) and mean",
@@ -1034,6 +1116,7 @@ def main() -> int:
         offset = runner.disc("cav_055_tracking_offset", vits, 0, cav(INNER_MM),
                              "domesday_duplicator", ["fm_phase_modulator", "optical_readout"],
                              blocks={"disc_replicator": pits,
+                                     "optical_readout": dict(LINEAR),
                                      "playback_mechanics": {"tracking_offset_um":
                                                             TRACKING_OFFSET_UM}})
         offset_m = TRACKING_OFFSET_UM * 1e-6

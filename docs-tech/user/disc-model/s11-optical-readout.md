@@ -43,6 +43,12 @@ photodiode, whose current follows the pit pattern blurred by the spot.
   stretches "to minimize the effect of cross-talk from adjacent tracks".
 - Disc noise: see the S9 note, "Surface noise" (Isailović §6.5, BBC Fig.
   9(f), Badger & Allen).
+- Phase-pit readout: Braat, Dirksen & Janssen §6.2, eqs 17–21
+  ([secondary sources](secondary-sources.md#braat-dirksen--janssen-diffractive-read-out-of-optical-discs)):
+  the detector signal in Hopkins's formulation, a sum over pairs of
+  diffracted orders weighted by the overlap of displaced pupils, which is
+  the bilinear form below. PTR 33 p. 186: the signal is the interference of
+  pit and land light, largest when they are in antiphase.
 - To confirm (not yet read; [secondary sources](secondary-sources.md)): H.H.
   Hopkins, JOSA 69 (1979) 4–24; Bouwhuis et al. 1985, chapter "Read-out of
   optical discs"; Velzel, *Appl. Opt.* 17 (1978) 2029 (crosstalk).
@@ -111,7 +117,7 @@ This was a prediction for Phase 6 to check. Measured
 ([rf-occupancy.md](rf-occupancy.md)), the test patterns peak at 8.7–11.5 MHz,
 where H at 55 mm is 2–19 dB below its value at the blanking carrier.
 
-### Linear readout model (initial model)
+### Linear readout model
 
 The pit pattern along the track is `p(x)` = 1 on a pit, 0 on land. Written
 with the D7 edges (`σ_k` = +1 at a pit start, −1 at a pit end) and the
@@ -151,7 +157,8 @@ Figure 18's band at the example pitch of 1.667 µm is about 0.17–0.41, with
 midpoint 0.29. The linear model can therefore reach only the lower 40 % or so
 of the band, and not the midpoint. This is a known limitation: a phase pit does not act
 like a dark mark. Its signal comes from interference between pit and land
-light (PTR p. 186), which the phase-pit model of plan Task 10.1 represents.
+light (PTR p. 186), which the phase-pit model represents ("Phase-pit
+readout").
 
 **Decision for the ideal baseline.** `m = 1`, giving HFMI = 0.27142. This is
 the largest modulation the linear model represents without unphysical
@@ -529,6 +536,313 @@ to i(τ).
 
 A disc run builds the kernel once per pass.
 
+### Phase-pit readout
+
+Plan Task 10.1. The default with S9 pit geometry; `model: linear` keeps the
+linear model. A pit is a phase object: its floor reflects as much light as
+the land, delayed by the round-trip phase φ (S9 note). The signal is the
+interference of pit and land light. This model computes it by scalar
+diffraction instead of keeping only the term linear in the pit pattern.
+
+**Field and photocurrent.** Pupil coordinates ξ and spatial frequencies
+are normalised to NA/λ, as in "Aberrations", with the incident pupil
+`P(η) = exp(−β|η|²/2)·exp(i·2π·W(η)/λ)`. The disc's reflectance is
+
+```
+R(x, y) = 1 + c·Σ_k a_k(x)·q(y − y_k),   c = e^{iφ} − 1
+```
+
+with a_k the pit pattern along track k (1 on a pit), q the cross-track
+profile (1 on the floor) and y_k the track's centre relative to the spot,
+positive outward (`−δ` for the followed track, `∓p − δ` for its
+neighbours, as in "Adjacent tracks"). The objective focuses P onto the
+disc; the disc multiplies the field by R; the field returning into the
+pupil is P convolved with the spectrum of R (the derivation of "Detection
+and transfer function", with R in place of its linear part). Dropping a
+phase common to the whole pupil:
+
+```
+F(ξ; s) = P(ξ) + c·Σ_k ∫ â_k(f)·G_k(ξ, f)·e^{2πi f s} df
+G_k(ξ, f) = ∫ P(ξ − (f, g))·Q(g)·e^{−2πi g y_k} dg
+i(s) = ∫_{|ξ|≤1} |F(ξ; s)|² dξ / ∫ |P|² dξ
+```
+
+with Q the cross-track spectrum of q. Land reads 1. Expanded:
+
+```
+i = 1 + 2·Re[c·Σ_k (h_k ⋆ a_k)] + |c|²·∫ |Σ_k ∫ â_k·G_k·e^{2πifs} df|² dξ / ∫|P|²
+H_k(f) = ∫ P*(ξ)·G_k(ξ, f) dξ / ∫|P|²     (the transform of h_k)
+```
+
+This is the detector signal of Braat, Dirksen & Janssen §6.2 (eqs 17–21):
+pairs of diffracted orders weighted by the overlap of displaced pupils.
+
+- **The linear term is the linear model's.** H_k is the conjugate of
+  `ReadoutTransferModel` for track k (the linear model's edge kernel's
+  transform), within 1e-6 for any focus, tilt and offset (unit test). Its
+  coefficient is `2·Re c = −2(1 − cos φ)`, which is `4m` with the linear
+  model's `m = (1 − cos φ)/2`. The linear model normalised that term to
+  m = 1 at the optimum depth, which keeps a stripe's intensity in [0, 1]
+  without the bilinear term. The bilinear term, with coefficient
+  `|c|² = 2(1 − cos φ)`, is of the same order: together they keep the
+  intensity physical.
+- **Small-signal limit** (plan Task 10.1 acceptance). For pits much
+  narrower than the spot the bilinear term vanishes against the linear one
+  in proportion to the width, and the phase-pit model is the linear model
+  with contrast 4m. At 700 pits/mm, vertical walls, optimum depth (unit
+  test):
+
+  | Width (µm) | 0.2 | 0.1 | 0.05 | 0.025 |
+  |------------|-----|-----|------|-------|
+  | Phase-pit fundamental / linear with 4m − 1 | 19.6 % | 9.9 % | 5.0 % | 2.5 % |
+
+- **No stripes.** A phase pit as wide as every track, at 50 % duty and
+  φ = π, leaves no zero order, so a pit train reads no fundamental. The
+  model needs the S9 pit width; `model: phase_pit` without it is a
+  validation error.
+
+**Pit walls** (register `S11.phase_pit_walls`, declared). The complex
+contrast is taken as separable, `c·a(x)·q(y)`. Across the track q is
+`(e^{iφf} − 1)/(e^{iφ} − 1)` at depth fraction f on the walls, so Q is
+complex; its real part at φ = π is the linear model's profile. Along the
+track each edge has the same complex rise `r(u)` over the wall run s. With
+`e₊ = r − H` its departure from a vertical step, the pattern is
+`a = p + Σ_k [e_s + Δ_k·e_a](x − x_k)`, with e_a the odd part of e₊ and e_s
+its even part. The signed part is a transfer, as in S9:
+
+```
+S(ν) = 1 + 2πν·2∫₀^{s/2} e_a(u)·sin(2πνu) du
+```
+
+It equals `AlongTrackWallTransfer` at φ = π and is real at any depth: the
+imaginary part of the wall's contrast is the same at a pit's start and end,
+so it lies in e_s. e_s, the same at every edge, is neglected; at φ = π it
+is a bump `−(i/2)·cos(πu/s)` of area `−i·s/π` per edge. The corners are
+the product of the two profiles. A brute-force simulation of the exact
+pit, `rf_analysis.phase_pit_train_brute` (the focused field times the
+reflectance `exp(iφ·D/d)` of the pit's depth profile D, walls and corners
+included, on a 4096² grid about 60 µm wide, transformed back and integrated
+over the pupil), bounds both:
+
+| Pit, 45° walls | 400 pits/mm: mean, p-p | 802 pits/mm: mean, p-p |
+|----------------|------------------------|------------------------|
+| 0.4 µm | +0.0048, −0.0011 | +0.0094, +0.0017 |
+| 0.6 µm | +0.0055, +0.0018 | +0.0124, +0.0029 |
+| 0.8 µm | +0.0050, +0.0050 | +0.0130, +0.0046 |
+| 0.6 µm, vertical (no approximation) | −0.0007, −0.0000 | +0.0014, +0.0046 |
+
+(brute force less the model, land = 1). With vertical walls the differences
+are the brute force's own (its grid), so the walls' approximation raises
+the mean by about 0.005 at 400 pits/mm and 0.010–0.013 at 802 pits/mm, and
+leaves the modulation within the brute force's accuracy. Over the carrier's
+range that is about 5 % of the mean's own fall with frequency (below).
+
+**Computing it.** The bilinear term is a sum of coherent systems:
+
+1. **Grid** (register `S11.phase_pit_grid`). The along-track frequencies
+   are `f_m = m/Per`, |m| ≤ 80, up to the cut-off 2NA/λ, with
+   `Per = 40·λ/NA` (63.3 µm at NA 0.40): the grid represents exactly a
+   pattern periodic in Per, and the kernels below are much shorter.
+2. **Pupil quadrature** (register `S11.phase_pit_quadrature`). G_k is zero
+   where its chord vanishes, `|ξ_along − f| = 1`, with a square-root edge.
+   The pupil is cut along the track at every grid frequency (panels 1/40
+   of NA/λ wide), so every such edge lies on a cut, and each panel is
+   integrated with 6 points in θ (`ξ = a + (b − a)(1 − cos θ)/2`, which
+   makes the square roots smooth) and 24 across: 11 520 points. G_k's own
+   chord takes 32 Gauss–Legendre points, with Q tabulated at 1/512 of
+   NA/λ (cubic Hermite, below 1e-10). The prototype converged to 1e-10
+   against 10 × 32 points per panel and 48 on the chord.
+3. **Modes** (register `S11.phase_pit_modes`). `B_mn = ∫ G_m·G_n* dξ / ∫|P|²`
+   over every (track, frequency) pair is Hermitian and positive
+   semi-definite. A pivoted Cholesky factor (relative tolerance 1e-12) and
+   the eigenpairs of its small Gram matrix (cyclic Jacobi,
+   `src/dsp/hermitian_eigen.cpp`) give `B ≈ Σ_j L_j·L_jᴴ`; the modes with
+   `λ_j ≥ 1e-4·λ₁` are kept: 13 for 0.6 µm pits with 45° walls on one
+   track, 37 with both neighbours. After the first four the eigenvalues
+   fall only as about `j^−2.5` (the pupil's edges), but the modes left out
+   act mainly on the slowly varying level: on an FM-like pattern
+   (prototype), the in-band error above 110 cycles/mm is at most 9·10⁻⁵ of
+   its peak-to-peak for widths 0.4–1.2 µm, while the level moves by up to
+   8·10⁻⁴. A track's part of a mode is dropped when its energy is below
+   1e-10·λ₁.
+4. **Kernels** (register `S11.phase_pit_rendering`). Each transform, the
+   linear `H_k` and every mode's `L_jk`, becomes the kernel
+   `ℓ(u) = Δf·Σ_m L_m·e^{2πi f_m u}`, by one inverse FFT of 32 768 points
+   (exact for the grid's period). The kernel is windowed (unchanged to
+   648 table intervals, 5.0 µm, raised cosine to zero at 1 296, 10.0 µm)
+   and tabulated as an edge response at Per/8192 (7.7 nm) by Boole's rule
+   on four sub-steps, read by cubic Hermite interpolation. As in
+   "Rendering", the far field reads the pattern's mean ½ through the
+   kernel's full transform at 0, so the window only has to hold the
+   pattern's variation: with the window in place the prototype's output
+   changed by at most 1.5·10⁻⁵ of land at 316 and 790 cycles/mm. The
+   pupil's sharp edge leaves the kernels falling as about u⁻³.
+5. **Rendering.** With `u_k,q = mean_q + M_q·d_left + Σ Δ_i·E_q(X_k − x_i)`
+   for every kernel q of track k (read together, from one Hermite basis per
+   edge),
+
+   ```
+   i = 1 + 2·Re[c·Σ_k u_k,0] + |c|²·Σ_j |Σ_k u_k,j|² (+ surface noise)
+   ```
+
+   Each sample is a function of the stored edges alone, so the ready
+   samples are shared out over the run's worker threads (`--threads`); the
+   RF is the same for any thread count and block size (unit test).
+
+**Accuracy** (`tests/unit/test_phase_pit_readout.cpp`). Rendered pit trains
+at 350, 600 and 802 pits/mm, with walls, a shallower pit and with focus
+error and tangential tilt, against `PhasePitPeriodicResponse` (the train's
+photocurrent by direct pupil quadrature, cut at ±1 and every `m·ν ± 1`, 16
+points per panel in θ and 64 across): the first two harmonics within
+1e-4 of land (worst 7.5·10⁻⁵), the mean within 2e-4 (worst 1.7·10⁻⁴, a
+1 µm pit with focus error and tilt, the modes left out). With both
+neighbours, the change their pits make to the fundamental within 1.3 % and
+the mean within 3·10⁻⁴.
+
+**What changes from the linear model.**
+
+- **HFMI.** At 802 pits/mm, with the IEC §11 reference optics in focus
+  (`PredictedPhasePitHfmi`; the linear model's from the S9 note):
+
+  | Width (µm) | 0.4 | 0.5 | 0.6 | 0.8 |
+  |------------|-----|-----|-----|-----|
+  | Phase-pit, vertical walls | 0.271 | 0.292 | 0.299 | 0.281 |
+  | Phase-pit, 45° walls | 0.266 | 0.287 | 0.294 | 0.277 |
+  | Linear, vertical walls | 0.105 | 0.129 | 0.151 | 0.190 |
+
+  Every production width lies inside Figure 18 (0.169–0.409 at
+  1.6667 µm), around its midpoint, and the HFMI peaks near 0.6 µm, a pit
+  half as wide as the spot. This resolves the S9 finding.
+- **The mean falls with the pit frequency.** At higher spatial frequency
+  more of the diffracted light leaves the pupil, so a 50 % train reads
+  darker on average; in the linear model the mean is `1 − m·G₀/2` at every
+  frequency. With 45° walls (`PhasePitPeriodicResponse`; the duty is the
+  fraction of the period the photocurrent spends below its mean):
+
+  | cycles/mm | 0.4 µm: mean | fundamental | 2nd harmonic | duty | 0.8 µm: mean | fundamental | 2nd harmonic | duty |
+  |-----------|------|------|------|------|------|------|------|------|
+  | 300 | 0.478 | 0.476 | −19.5 dB | 52.9 % | 0.452 | 0.395 | −8.8 dB | 58.4 % |
+  | 500 | 0.437 | 0.337 | −31.1 dB | 50.9 % | 0.338 | 0.298 | −20.3 dB | 53.0 % |
+  | 700 | 0.397 | 0.196 | — | 50.0 % | 0.222 | 0.191 | — | 50.0 % |
+  | 782 | 0.384 | 0.144 | — | 50.0 % | 0.181 | 0.149 | — | 50.0 % |
+  | 900 | 0.369 | 0.083 | — | 50.0 % | 0.136 | 0.093 | — | 50.0 % |
+
+  An FM carrier sweeps its spatial frequency with the video, so the mean
+  follows the video: the RF carries a replica of the video below the
+  carrier. At 55 mm (782 cycles/mm at blanking) the mean falls 0.014 per
+  100 cycles/mm with 0.4 µm pits and 0.043 with 0.8 µm. In the 100-frame
+  round-trip RF the 0–1 MHz band holds −23.7, −18.7 and −14.5 dB of the
+  7–9.5 MHz band's power with 0.4, 0.6 and 0.8 µm pits, and the 3–4 MHz
+  band −23.8, −18.8 and −14.5 dB (linear model with 0.8 µm pits: −43.3 and
+  −35.7 dB). The replica's chroma lies under the FM's lower sidebands.
+- **Even harmonics and edge shifts.** Below half the cut-off (the outer
+  CAV radii) a 50 % train has a second harmonic, which the linear model
+  never gives, and the photocurrent's crossings of its mean move: at
+  300 cycles/mm each pit reads 48 nm (0.4 µm) to 140 nm (0.8 µm) longer.
+  From about 600 cycles/mm, where the second harmonic is beyond the
+  cut-off, the duty is 50 %.
+
+**Neighbouring tracks** (decided with the user). With
+`adjacent_tracks: recorded` the three tracks are one phase object: the
+grid, B and the modes span every (track, frequency) pair, so the cross
+terms between the followed track's field and its neighbours' are
+included. Their effect depends on whether the neighbours carry the same
+pattern:
+
+- **An unrelated neighbour** leaks into the photocurrent through
+  `c·[H_k(f) + c*·Σ_j (½·Σ_t L_jt(0))*·L_jk(f)]`: its linear term plus its
+  interference with the light that the mean pits of all three tracks
+  diffract. At the optimum depth with 45° walls, the neighbour's carrier
+  against the followed track's at the same frequency:
+
+  | Pitch (µm) | 0.4 µm pits: 490 / 774 cycles/mm | 0.6 µm | 0.8 µm |
+  |------------|------------------|--------|--------|
+  | 1.4 | −49.6 / −45.6 dB | −40.9 / −48.1 dB | −38.9 / −53.2 dB |
+  | 1.6667 | −62.4 / −59.6 dB | −66.6 / −44.8 dB | −48.3 / −38.6 dB |
+  | 2.0 | −71.6 / −59.9 dB | −59.6 / −50.6 dB | −52.4 / −48.6 dB |
+
+  within or below the −40 to −50 dB of Kondo and Satoh scaled to
+  LaserVision, and, as they note, not monotonic in pitch.
+- **Aligned neighbours**, the same pattern at the same angle (a CAV still
+  frame), form a grating across the tracks whose first orders, at
+  `1/p = 0.95·NA/λ`, fall inside the pupil. They change the followed
+  track's carrier by far more: −26.3 dB of it in the unit test's spiral
+  (0.6 µm pits, 700 pits/mm). This is the effect that makes IEC 60857
+  Figure 18's HFMI band depend on the track pitch.
+
+**Disc noise** (decided with the user). The surface noise is added to the
+photocurrent as in "Disc noise", read through the linear transfer with its
+calibration unchanged. A phase roughness read through the phase-pit model
+would make the noise depend on the pits; that is an open item.
+
+**Cost.** Building the spectra and kernels takes a few seconds, shared over
+the worker threads, and a run builds them for both of its passes. Rendering reads 13 complex kernels per edge within ±10 µm on one
+track (37 over three tracks). The 100-frame CAV 55 mm round trip with
+0.8 µm pits renders in 78 s on 32 threads (14 CPU-minutes), against 104 s
+for the linear model's single-threaded renderer.
+
+### Calibration against measured data
+
+Plan Task 10.2. BBC RD 1986/01 Fig. 6 plots the attenuation at 17 MHz
+against radius for a digital LaserVision disc mastered at 1500 r.p.m. with
+34 Mbit/s PRBS data: one curve read from the metal master on a Philips test
+player, one from pressed copies on a VLP830 domestic player (the latter
+calculated from the spectra of Fig. 9, so Fig. 9 enters through it). At
+25 rev/s, 17 MHz is the spatial frequency 17 MHz/(2πr·25): 802 cycles/mm
+at 135 mm, 1 196 cycles/mm at 90 mm. A 1010 bit pattern is a 50 % pit train
+at half the bit rate, so the model's attenuation is the train's fundamental
+against its fundamental at low frequency (1.1 MHz, the PRBS's longest
+runs); for the VLP830 the `bbc_vlp830` preamplifier (S12) adds 3.32 dB at
+17 MHz.
+
+`scripts/compare_bbc_fig6.py` holds the points, read from the figure's scan
+(axes calibrated on the tick marks, curves followed as the
+darkness-weighted centroid of their pixels; reading error about ±0.5 dB),
+and fits each curve three ways: the IEC §11 reference optics alone; with a
+constant offset, since anything electronic in a chain adds the same dB at
+17 MHz at every radius; and with an offset and an effective NA, which
+scales the optical cut-off. VLP830 points within 10 dB of its 58 dB noise
+floor are left out of the fits, because the floor compresses them (10 of
+13 kept; all 15 Philips points).
+
+| Model | Player | IEC optics: model − Fig. 6, mean / rms | Offset only: offset / rms / worst | Offset and NA: NA / offset / rms / worst |
+|-------|--------|----------------------------------------|-----------------------------------|------------------------------------------|
+| Linear, stripes | Philips test player | +2.43 / 2.57 dB | −2.43 / 0.83 / 1.25 dB | 0.392 / −3.61 / 0.69 / 1.31 dB |
+| Phase pits 0.4 µm | Philips test player | +2.38 / 2.48 dB | −2.38 / 0.69 / 1.33 dB | 0.400 / −2.40 / 0.69 / 1.34 dB |
+| Phase pits 0.6 µm | Philips test player | +0.82 / 1.17 dB | −0.82 / 0.83 / 1.27 dB | 0.395 / −1.66 / 0.75 / 1.45 dB |
+| Phase pits 0.8 µm | Philips test player | −1.05 / 1.55 dB | +1.05 / 1.14 / 1.55 dB | 0.389 / −0.62 / 0.84 / 1.58 dB |
+| Linear, stripes | VLP830 | −7.42 / 7.79 dB | +7.42 / 2.38 / 3.19 dB | 0.379 / +3.40 / 0.80 / 1.36 dB |
+| Phase pits 0.4 µm | VLP830 | −7.38 / 7.59 dB | +7.38 / 1.79 / 2.48 dB | 0.386 / +4.54 / 0.76 / 1.29 dB |
+| Phase pits 0.6 µm | VLP830 | −8.97 / 9.24 dB | +8.97 / 2.22 / 2.99 dB | 0.382 / +5.58 / 0.89 / 1.49 dB |
+| Phase pits 0.8 µm | VLP830 | −10.88 / 11.21 dB | +10.88 / 2.71 / 3.58 dB | 0.379 / +6.94 / 1.06 / 1.74 dB |
+
+**The Philips test player is explained.** With the IEC §11 reference
+optics and no free parameter, 0.6 µm phase pits, the width that BBC's
+0.6 µm cutting spot suggests (§3.6), follow the curve within 1.2 dB rms
+from 99 to 137 mm, slope included; with a fitted NA the optics come out at
+0.39–0.40 for any width, inside §11.1.2's 0.39–0.41. The master on a test
+player reads as the reference system does. The linear model reads 2.4 dB
+too much attenuation without an offset.
+
+**The VLP830 is calibrated** (register `S11.vlp830_equivalent_optics`).
+It reads 7–11 dB more attenuation than the reference optics, and more
+towards the cut-off: no offset alone fits it (1.8–2.7 dB rms). An effective
+NA of 0.379–0.386 with a further 3.4–6.9 dB of electronic loss at 17 MHz
+does (0.76–1.06 dB rms, worst 1.3–1.7 dB, near the reading error). The
+pressed copy and the domestic pickup cannot be told apart in this data:
+the lower effective cut-off is theirs together (a pickup below the
+reference NA, focus or tilt, or a pressing that blurs the pits), and the
+loss is in the player's RF path beyond the Fig. 8 preamplifier. With 0.4 µm
+phase pits: NA 0.386, +4.5 dB. A project can read a disc as the VLP830 did
+with `numerical_aperture: 0.386` (listed in `allow_out_of_tolerance`) and
+the `bbc_vlp830` profile; the remaining electronic loss is not modelled.
+
+**Against a real capture.** Through the IEC chain without compensation,
+0.5–0.6 µm phase pits at 55 mm reproduce the burst, VIRS chroma and the 2
+and 3.58 MHz multiburst of the GGV1069 captures within about 0.3 dB, where
+the ideal disc carried 0.5–0.8 dB more chroma
+([metrics](../ntsc-round-trip-metrics.md), "Phase-pit readout").
+
 ## Parameters
 
 | Register row | Value |
@@ -548,11 +862,29 @@ A disc run builds the kernel once per pass.
 | `S11.neighbour_geometry` | same disc angle on the spiral, tracks straight and parallel over ±20 µm (declared) |
 | `S11.noise_rendering` | grid 0.25 µm; kernel √R unchanged to ±5 µm, raised cosine to 0 at ±10 µm (declared) |
 | `S11.noise_generator` | SplitMix64 + Box–Muller, addressed by grid index (declared) |
+| `S11.readout_model` | `phase_pit` with S9 pit geometry, `linear` without (decided with the user); `linear` selectable with geometry |
+| `S11.phase_pit_walls` | separable complex contrast; the walls' even part e_s neglected (declared; bound by brute force) |
+| `S11.phase_pit_grid` | f_m = m/Per, \|m\| ≤ 80, Per = 40·λ/NA (declared) |
+| `S11.phase_pit_quadrature` | pupil cut at every grid frequency, 6 × 24 points per panel; chord 32 points; Q at 1/512 NA/λ (declared) |
+| `S11.phase_pit_modes` | λ_j ≥ 1e-4·λ₁; a track's part dropped below 1e-10·λ₁ (declared) |
+| `S11.vlp830_equivalent_optics` | NA_eff 0.386 with +4.5 dB at 17 MHz (0.4 µm phase pits; 0.379–0.386 over the models), fitted to BBC RD 1986/01 Fig. 6 (calibrated) |
+| `S11.phase_pit_rendering` | window 5.0 µm flat, raised cosine to 10.0 µm; tables at Per/8192, Boole's rule on 4 sub-steps (declared) |
 
 ## Assumptions and approximations
 
-- **Linear model.** Pit edges add linearly. Error: unknown until the
-  phase-pit model exists; plan Task 10.1 quantifies it.
+- **Linear model** (without pit geometry, or `model: linear`). Pit edges
+  add linearly. Against the phase-pit model it misses the bilinear term:
+  for pits much narrower than the spot it is the phase-pit model with its
+  contrast m in place of 4m, and the bilinear term grows in proportion to
+  the width ("Phase-pit readout", small-signal limit). For 0.4–0.8 µm pits
+  it gives an HFMI 2.6 to 1.5 times too small, a mean that does not change
+  with the pit frequency, and no even harmonics.
+- **Phase-pit model.** Scalar diffraction: at NA 0.40 the pupil's
+  directions stay within 23.6° of the axis. The walls' even part is
+  neglected and the corners taken as separable (error bounded by the
+  brute-force simulation, "Phase-pit readout"); the modes left out move
+  the slowly varying level by up to 2e-4 (one track) and 4e-4 (three
+  tracks), and the harmonics by under 1e-4.
 - **Pits as stripes across the track** (the ideal setting; with S9 geometry,
   "Pit cross-section" replaces it). The model uses the one-dimensional
   slice `H(νₓ, 0)`, which treats each pit as infinitely wide. A pit narrower
@@ -565,8 +897,9 @@ A disc run builds the kernel once per pass.
   300 cycles/mm, +3.7 % at 700, −5.2 % at 900, −13 % at 1000 and −18.9 % at
   0.833·fc. Across the carrier's sync-to-white range at 55 mm
   (734–898 cycles/mm) the difference is within ±5 %. This is the largest
-  known error of the ideal readout; the width is itself unsourced (S9), and
-  the phase-pit model (plan Task 10.1) replaces both.
+  known error of the ideal readout; the width is itself unsourced (S9).
+  With S9 geometry, "Pit cross-section" and the phase-pit model replace
+  the stripes.
 - **Kernel window and far field.** Error 1.1e-4 in the transfer function
   above 110 cycles/mm (Rendering).
 - **Focus and tilt.** At the ideal setting the disc is at the Figure 1a
@@ -576,12 +909,14 @@ A disc run builds the kernel once per pass.
   not modelled.
 - **Adjacent tracks.** Blank at the ideal setting. With
   `adjacent_tracks: recorded`, the neighbouring revolutions are read
-  linearly through the offset transfer; only the two nearest neighbours are
+  through the offset transfer (linear model) or as one phase object with
+  the followed track (phase-pit model); only the two nearest neighbours are
   read. The next ones, at 2p, are at least 12 dB below the nearest at 55 mm
   (−63 dB at 1.4 µm) and below −86 dB at 145 mm in the table's cases. The
   measured LaserVision crosstalk is not known (open items).
 - **No noise** at the ideal setting. The disc's surface noise is rendered
-  here when S9 sets it; detector noise is added in S12.
+  here when S9 sets it, through the linear transfer and added to the
+  photocurrent with either model; detector noise is added in S12.
 - The edge-response table's interpolation error is below 10⁻¹⁰ per edge,
   so below 10⁻⁸ in `i` (Rendering).
 - **The record's ends** are padded with the pattern's mean (Rendering).
@@ -601,18 +936,20 @@ A disc run builds the kernel once per pass.
 | `rim_intensity` | float | 0.23 | 0.05–1.0 | 0.22–0.24 (§11.1.3) |
 | `hfmi` | float | the largest value with m ≤ 1 (0.27142 at nominal optics) | > 0, and m ≤ 1; unset with S9 pit geometry | inside the Figure 18 band at the configured track pitch |
 | `adjacent_tracks` | string | `blank` | `blank`, `recorded` (needs `disc_replicator.pit_width_um`) | — |
+| `model` | string | `phase_pit` with `disc_replicator.pit_width_um`, `linear` without | `linear`, `phase_pit` (needs `disc_replicator.pit_width_um`) | — |
 
 The wavelength is fixed at 632.8 nm (§11.1.1 gives no tolerance). The focus
 error and tilt are `playback_mechanics` keys (S10); the pit geometry is in
 `disc_replicator` (S9), and with it the pit contrast follows from the depth
-instead of `hfmi`.
+instead of `hfmi`. The resolved project records the model in use.
 
 ## Ideal setting
 
-IEC §11 reference optics, m = 1, adjacent tracks blank, no noise. A run
-with neither crosstalk nor surface noise is rendered by
-`LinearOpticalReadout`, so the ideal disc's RF does not depend on those
-settings' code.
+IEC §11 reference optics, m = 1, adjacent tracks blank, no noise, pits as
+stripes and so the linear model. A run with neither crosstalk nor surface
+noise is rendered by `LinearOpticalReadout`, so the ideal disc's RF does
+not depend on those settings' code. With pit geometry the phase-pit model
+(`PhasePitOpticalReadout`) renders it, crosstalk and noise included.
 
 ## Verification
 
@@ -728,6 +1065,45 @@ a zero of C near 9 MHz: within 0.3 % relative. The mean moves by
 [metrics document](../ntsc-round-trip-metrics.md), "Noise, crosstalk and
 the player".
 
+**Phase-pit readout** (`tests/unit/test_phase_pit_readout.cpp`,
+`tests/unit/test_hermitian_eigen.cpp`):
+
+- The complex wall contrast, cross-track spectrum and wall transfer reduce
+  to the linear model's at the optimum depth (real parts) and with
+  vertical walls; Q's slope is its derivative.
+- The linear part of the spectra is the conjugate of
+  `ReadoutTransferModel` within 1e-6, in focus and with focus error and
+  both tilts, on the followed track and at offsets of ∓p and p + 0.1 µm.
+- The modes kept decrease, all above 1e-4·λ₁, 8–24 of them.
+- Rendered pit trains match `PhasePitPeriodicResponse` (harmonics within
+  1e-4, mean within 2e-4), and with both neighbours the crosstalk within
+  2 % and the mean within 4e-4 ("Phase-pit readout", accuracy).
+- Plan Task 10.1 acceptance: the small-signal limit; the departure halves
+  with the width.
+- The predicted HFMI lies inside Figure 18 for 0.4–0.8 µm.
+- The output does not depend on the block size or the thread count, bit
+  for bit.
+- The eigen-decomposition and the pivoted Cholesky factor rebuild their
+  matrices within 1e-13.
+
+**Independent check** (`scripts/verify_stages.py`). One frame at CAV 55 mm
+with 0.4 µm and with 0.8 µm pits, and one at 145 mm with 0.4 µm pits (45°
+walls, optimum depth), read by the phase-pit model. In each constant-level
+window the photocurrent's mean and first three harmonics are compared with
+`rf_analysis.phase_pit_train`, written separately from this note's
+equations: it cuts the pupil at ±1 and at every m·ν ± 1, integrates each
+panel with 24 × 96 points and the chord with 64, and builds Q from its
+closed-form floor. It reproduces `PhasePitPeriodicResponse` to the digits
+of the tables above. At sync tip, blanking and white the harmonics agree
+within 3.0·10⁻⁵ and the mean within 1.3·10⁻⁴ (the 0.8 µm pits; 4·10⁻⁵ with
+0.4 µm), against bounds of 1e-4 and 2e-4; at 145 mm the second and third
+harmonics (0.051 and 0.029 at blanking) agree to the last digit. The
+brute-force
+simulation `rf_analysis.phase_pit_train_brute`, which does not use the
+bilinear form at all, bounds the walls' approximation ("Phase-pit
+readout"). The round trips through ld-decode are in the
+[metrics document](../ntsc-round-trip-metrics.md), "Phase-pit readout".
+
 ## Diagnostic tap
 
 `optical_readout`: D8 as `float64` at Fr with a descriptor. With crosstalk
@@ -774,10 +1150,11 @@ or surface noise it carries them.
   therefore tests that compensation against this model; the S12 diagnostic
   equaliser separates the two when they disagree
   ([S12](s12-player-front-end.md)).
-- The linear model cannot represent the upper part of the Figure 18 band
-  (above). With S9 pit geometry it predicts an HFMI below the band for
-  pits narrower than about 0.69 µm (S9 note). Both are to be resolved by
-  the phase-pit model (plan Task 10.1).
+- **Resolved: the Figure 18 band.** The linear model cannot represent the
+  upper part of the band, and with S9 pit geometry it predicts an HFMI
+  below the band for pits narrower than about 0.69 µm. The phase-pit
+  model, the default with pit geometry, puts every production width near
+  the band's midpoint ("Phase-pit readout").
 - The objective's own aberrations, and a substrate thickness or index away
   from the Figure 1a design point (spherical aberration), are not
   modelled.
@@ -785,5 +1162,16 @@ or surface noise it carries them.
   and CLV (Velzel 1978, paywalled; or from captures, plan Task 10.2). The
   linear model's crosstalk depends on the pit width, which S9 leaves
   unsourced.
-- The phase-pit model (plan Task 10.1) will need the crosstalk and the
-  noise rendered through it.
+- **Resolved: crosstalk in the phase-pit model.** The neighbours are read
+  as one phase object with the followed track (decided with the user).
+- The surface noise is added through the linear transfer with either
+  model (decided with the user). Read as a phase roughness through the
+  phase-pit model it would depend on the pits.
+- Whether a real disc's RF carries the video replica that the phase-pit
+  model's falling mean puts below the carrier ("Phase-pit readout"), and
+  how strongly: its strength depends on the pit width (−24 dB at 0.4 µm,
+  −15 dB at 0.8 µm in 0–1 MHz). A capture's spectrum below the analogue
+  audio carriers would show it (plan Task 10.2).
+- The walls' even part, neglected, raises the mean by up to 0.013 of land
+  at 802 pits/mm ("Phase-pit readout"); a non-separable wall model would
+  remove that error.

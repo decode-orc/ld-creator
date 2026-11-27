@@ -118,8 +118,9 @@ centroid `c` of `r′`, which would shorten every pit by `2c`. `c` is 0 at
 72 % depth it reaches 15.6 nm. These are well below the S8 bias scale
 (±0.13 µm).
 
-**What S11 reads.** With H₂ the readout's two-dimensional transfer
-function (S11 note), the along-track transfer of the pressed pits is
+**What S11 reads.** In the linear model, with H₂ the readout's
+two-dimensional transfer function (S11 note), the along-track transfer of
+the pressed pits is
 
 ```
 H_eff(ν) = S(ν) · ∫ H₂(ν, ν_y)·Q(ν_y) dν_y
@@ -128,31 +129,40 @@ H_eff(ν) = S(ν) · ∫ H₂(ν, ν_y)·Q(ν_y) dν_y
 with pit contrast `m(φ)`. For `w → ∞` and vertical walls this is the stripe
 model's `H(ν)`. `H_eff(0)` is the fraction of the spot's light that falls on
 a long pit: 0.72 at 0.8 µm, as the S11 note's finite-width estimate gives.
-The mean photocurrent becomes `1 − m·H_eff(0)/2`.
+The mean photocurrent becomes `1 − m·H_eff(0)/2`. The phase-pit model
+reads the same geometry with the walls' complex contrast
+`(e^{iφf} − 1)/(e^{iφ} − 1)`, whose real part at the optimum depth is q
+above (S11 note, "Phase-pit readout").
 
 **Predicted HFMI** (IEC §11 reference optics, nominal focus, vertical walls,
-optimum depth, 802 pits/mm):
+optimum depth, 802 pits/mm). With the linear model,
 
 ```
 HFMI = m · (4/π) · |H_eff(802 pits/mm)|
 ```
 
+With the phase-pit model, the default with pit geometry (S11 note,
+"Phase-pit readout"), it is the peak-to-peak of the 802 pits/mm train's
+photocurrent:
+
 | Width (µm) | 0.4 | 0.5 | 0.6 | 0.7 | 0.8 | 1.0 | 1.2 | stripes |
 |------------|-----|-----|-----|-----|-----|-----|-----|---------|
-| HFMI | 0.105 | 0.129 | 0.151 | 0.171 | 0.190 | 0.221 | 0.244 | 0.271 |
+| Linear | 0.105 | 0.129 | 0.151 | 0.171 | 0.190 | 0.221 | 0.244 | 0.271 |
+| Phase-pit | 0.271 | 0.292 | 0.299 | — | 0.281 | — | — | — |
 
-Figure 18 at 1.6667 µm pitch is 0.169–0.409. **Finding:** in the linear
-model, pits narrower than about 0.69 µm predict an HFMI below the band.
-That includes the production widths of 0.4 and 0.6 µm. A real disc with
-such pits meets Figure 18, because it is specified to, so this is a
-limitation of the model, not of the discs. The linear model keeps only the
-term linear in the pit pattern. Normalising that term to m = 1 at the
-optimum depth (a declared choice, the ideal baseline's m) makes a pit's
-signal proportional to the part of the spot it covers. A phase pit's real
-signal is the interference of pit and land light, including the bilinear
-term the model drops, and need not scale that way. The S11 note already
-records the stripe approximation as the linear model's largest known
-error. The phase-pit model (plan Task 10.1) replaces both. Until then, such widths are run with
+Figure 18 at 1.6667 µm pitch is 0.169–0.409. In the linear model, pits
+narrower than about 0.69 µm predict an HFMI below the band. That includes
+the production widths of 0.4 and 0.6 µm. A real disc with such pits meets
+Figure 18, because it is specified to, so this is a limitation of the
+linear model, not of the discs. The linear model keeps only the term
+linear in the pit pattern, normalised to m = 1 at the optimum depth (a
+declared choice), which makes a pit's signal proportional to the part of
+the spot it covers. A phase pit's signal is the interference of pit and
+land light, and the term linear in the pattern is in fact four times
+larger, balanced by the bilinear term the linear model drops. The
+phase-pit model keeps both, and puts every production width near the
+band's midpoint (0.27–0.30; 45° walls lower it by about 0.005). With
+`optical_readout.model: linear`, widths below about 0.69 µm are run with
 `allow_out_of_tolerance: [disc_replicator.pit_width_um]`.
 
 ### Surface noise (`disc_replicator.noise_cnr_db` set)
@@ -240,8 +250,9 @@ f. De-emphasised and integrated over the video band:
 SNR = 20·log10(Δ₁₀₀ / σ_f)
 ```
 
-with f_c the blanking carrier (S5), A_c its amplitude
-`m·(2/π)·|H_eff(f_c/v)|` through the run's pits and optics in focus, D the
+with f_c the blanking carrier (S5), A_c its amplitude through the run's
+pits and optics in focus (`m·(2/π)·|H_eff(f_c/v)|` in the linear model; with
+the phase-pit model the fundamental of the 50 % train at f_c/v), D the
 de-emphasis `(1 + jωt₂)/(1 + jωt₁)` of the S4 time constants, Δ₁₀₀ = 100/140
 of the S5 deviation (100 IRE), and B = 4.2 MHz (register
 `S9.video_snr_band`: NTSC luminance, SMPTE 170M; unweighted, declared). The

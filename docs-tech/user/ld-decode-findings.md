@@ -315,6 +315,8 @@ survey's output directory.
   −0.09 to +2.35 dB.
   - GGV1069 is the real disc with the most chroma. ld-creator's IEC-nominal
     RF lies above it: 0.4–0.5 dB in burst and 0.7–0.8 dB in VIRS chroma.
+    With 0.5–0.6 µm phase pits (plan Task 10.1) it lies within about 0.3 dB
+    of it (U8).
   - ld-creator's RF is slightly further in, though: its envelope ratio is
     0.86 against 0.89–0.90. At the inner radius the IEC chain reads chroma
     higher (on GGV1069, the burst falls from 48.9 IRE at 55 mm to 41.9 IRE
@@ -381,7 +383,8 @@ On the CAV disc baselines U1 is resolved: it came from the truth's burst
 (above). Two cases remain:
 
 - **CLV.** C1 is −3.8 % and F3g −3.0 %, with F1 3.58 MHz confirmed
-  (−0.32 dB). That is within what reason 2 leaves uncertain: on CLV the
+  (−0.32 dB). With 0.4 µm phase pits instead of stripes it is −1.5 % (U8).
+  That is within what reason 2 leaves uncertain: on CLV the
   upper chroma sidebands lie near the optical cut-off. ld-decode refines its
   burst estimate there in two steps (17.9, then 19.3 IRE), and settles on
   chroma strength 0.764. On the two real CLV discs ld-decode reads VIRS
@@ -535,9 +538,10 @@ but +1.9 to +2.5 % for the pit widths, the opposite sign.
 
 **Not settled.** The linear model's treatment of a pit narrower than the
 spot is its least certain part. In the linear model the same widths cannot
-reach the Figure 18 HFMI band (S9 note). The phase-pit model (plan
-Task 10.1) is to settle the RF side. ld-decode's own response to a changed
-MTF shape is then the remaining question.
+reach the Figure 18 HFMI band (S9 note). The phase-pit model, the default
+with pit geometry, reads the same pits very differently (U8); the Phase 8
+runs named here keep the linear model. ld-decode's own response to a
+changed MTF shape remains the question.
 
 The frame-by-frame scatter of C3p and C3a under every small RF change
 (up to 1.8° and 5 % in single frames, means below 0.2° and 1.4 %) is
@@ -576,6 +580,49 @@ is a hypothesis, not tested here: the reference demodulator was not run on
 these RFs. What would settle it: the reference demodulator's A/B change on
 the same RFs, and a measurement of the burst-referred gain against a known
 burst under noise.
+
+### U8: Chroma level with phase pits (plan Task 10.1)
+
+**Observed** ([metrics](ntsc-round-trip-metrics.md), "Phase-pit readout"):
+the decoded chroma depends on the pit width. At CAV 55 mm, with 45° walls:
+
+| Pits | C1 (absolute) | F1 3.58 MHz change | ld-decode chroma strength | Burst residual |
+|------|---------------|--------------------|---------------------------|----------------|
+| 0.4 µm | +0.9 % | +0.06 dB | 0.717 | 0.35° |
+| 0.5 µm | −1.8 % | −0.13 dB | 0.800 | 0.35° |
+| 0.6 µm | −5.4 % | −0.41 dB | 0.852 | 0.31° |
+| 0.8 µm | −36.9 % | −3.85 dB | −1.312 | 0.84° |
+| 1.0 µm | −20.6 % | −2.11 dB | 0.000 | 4.67° |
+
+With 0.4 µm pits, C1 is +0.7 % at 145 mm and −1.5 % on CLV.
+
+**Established.** The RF carries the phase-pit model: the photocurrent
+matches an independent pupil integration within 3·10⁻⁵ in its harmonics
+(S11 note). The model's mean photocurrent falls with the pit frequency, so
+the RF carries a replica of the video below the carrier, stronger for wider
+pits, whose chroma lies under the FM's lower sidebands; through the IEC
+chain the burst then varies from line to line by 1.3–4.0 IRE. Through the
+same chain, 0.5–0.6 µm phase pits carry the chroma of the GGV1069 captures
+within about 0.3 dB (burst, VIRS chroma, 2 and 3.58 MHz multiburst), yet
+ld-decode decodes the 0.6 µm RF at −5.4 % and GGV1069 at +0.5 to +2.5 %,
+with chroma strengths of 0.852 against 0.52–0.61. On 0.8 and 1.0 µm pits
+its chroma calibration fails.
+
+**Not settled.** Whether real discs carry the replica, and how strongly. If
+they do at the model's strength, the GGV1069 decodes say ld-decode copes
+with it on that disc; if not, the scalar model with these pit shapes
+overstates it. A capture's spectrum below the analogue audio carriers, or
+the burst's line-to-line scatter through the IEC chain on a real disc,
+would settle it (S11 note, open items).
+
+The combination matters. The end-to-end `domestic_player` disc (0.6 µm
+phase pits with the Gaussian-spot exposure, 60 dB surface noise, crosstalk
+and the `bbc_vlp830` player; `scripts/end_to_end.py`) decodes with C1
+−36 %: ld-decode's chroma calibration fails there (strength −1.998, burst
+residual 1.04° rms), where 0.6 µm pits alone decode at −5.4 %.
+
+On CLV, 0.4 µm phase pits bring C1 from −3.8 % (U1) to −1.5 %, within the
+±2 % threshold: part of U1 on CLV is the stripe readout of the ideal disc.
 
 ## Reproducing
 

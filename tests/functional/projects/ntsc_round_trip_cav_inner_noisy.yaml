@@ -5,6 +5,9 @@
 # noise at 60 dB CNR, and a bbc_vlp830 player with detector noise at
 # 70 dB CNR. Judged against the pit-geometry project.
 
+# With pit geometry the default readout is the phase-pit model (S11 note);
+# this project names the linear model, which its recorded results use.
+
 project:
   name: NtscRoundTripCavInnerNoisy
   version: "1.0"
@@ -24,6 +27,7 @@ disc_replicator:
   noise_cnr_db: 60
 
 optical_readout:
+  model: linear
   adjacent_tracks: recorded
 
 player_front_end:

@@ -24,20 +24,20 @@ Set `pit_width_um` to give every pressed pit the same cross-section:
 - **Depth** (`pit_depth_nm`, `depth_transfer`): the master's depth and the fraction of it that the pressed disc keeps. The default depth is λ/(4n) = 103.7 nm. Light returning from the pit floor is then half a wavelength behind light from the land, so they cancel as fully as possible.
 - **Wall angle** (`wall_angle_deg`): the walls' slope from the disc normal; 0 is vertical.
 
-The pits are still placed exactly where they were cut along the track. What changes is how the [optical readout](optical-readout.md) sees them. A pit narrower than the spot modulates only part of the light, so the whole response falls. Sloping walls also soften each pit's edges:
+The pits are still placed exactly where they were cut along the track. What changes is how the [optical readout](optical-readout.md) sees them. With pit geometry it reads them as [phase pits](optical-readout.md#phase-pits): the light from pit floor and land interferes. In the linear model (`optical_readout.model: linear`), a pit narrower than the spot modulates only part of the light, so the whole response falls; sloping walls also soften each pit's edges:
 
-![Readout response of stripes and of 0.6 and 0.8 µm pits](images/pit-width-transfer.svg)
+![Linear-model readout response of stripes and of 0.6 and 0.8 µm pits](images/pit-width-transfer.svg)
 
-With pit geometry, the depth of modulation follows from the cross-section, so `optical_readout.hfmi` must not be set. ld-creator predicts the disc's HFMI from the geometry and checks it against the IEC 60857 Figure 18 band.
+With pit geometry, the depth of modulation follows from the cross-section, so `optical_readout.hfmi` must not be set. ld-creator predicts the disc's HFMI from the geometry and checks it against the IEC 60857 Figure 18 band. The phase-pit model gives 0.27–0.30 for 0.4–0.8 µm pits at the optimum depth, inside the band. The width matters for the RF as well: the narrower the pits, the weaker the video replica the phase-pit model puts below the carrier.
 
 !!! warning
-    ld-creator's readout model predicts an HFMI below the Figure 18 band for pits narrower than about 0.69 µm: 0.105 at 0.4 µm and 0.151 at 0.6 µm. That is a limitation of the linear readout model. To run such widths, list `disc_replicator.pit_width_um` in `allow_out_of_tolerance`.
+    With `optical_readout.model: linear`, pits narrower than about 0.69 µm predict an HFMI below the Figure 18 band: 0.105 at 0.4 µm and 0.151 at 0.6 µm. That is a limitation of the linear model. To run such widths with it, list `disc_replicator.pit_width_um` in `allow_out_of_tolerance`.
 
 ### Surface noise
 
 A pressed disc's surfaces are not perfectly smooth. The fine roughness of the substrate and its reflective layer gives the reflected light a small random phase, so the photodiode signal carries noise everywhere, on pits and on land alike. In a real player this is the main source of noise. Set `noise_cnr_db` to give the disc this noise.
 
-ld-creator treats the roughness as a fine random pattern fixed to the disc, the same in every direction, and reads it through the spot like the pits. So the noise falls with the readout response towards the optical cut-off, as the BBC measured on a blank silvered disc (RD 1986/01 Fig. 9f):
+ld-creator treats the roughness as a fine random pattern fixed to the disc, the same in every direction, and reads it through the spot's linear response, with either readout model. So the noise falls with the readout response towards the optical cut-off, as the BBC measured on a blank silvered disc (RD 1986/01 Fig. 9f):
 
 ![The surface noise's spectrum at the inner and outer radius, and white detector noise](images/surface-noise.svg)
 

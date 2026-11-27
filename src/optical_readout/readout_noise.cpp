@@ -18,6 +18,7 @@
 
 #include "ld_creator/dsp/gauss_legendre.h"
 #include "ld_creator/dsp/portable_math.h"
+#include "ld_creator/optical_readout/phase_pit_optics.h"
 #include "ld_creator/optical_readout/readout_kernel.h"
 #include "ld_creator/optical_readout/readout_transfer.h"
 
@@ -165,8 +166,20 @@ double PredictedVideoSnrDb(const ProjectConfig& config, double speed_m_s) {
                             optics.numerical_aperture, optics.rim_intensity)),
                         optics.numerical_aperture, optics.rim_intensity);
   const double carrier_hz = config.fm_phase_modulator.blanking_hz;
-  const double amplitude = contrast * 2.0 / std::numbers::pi *
-                           Magnitude(carrier_model(carrier_hz / speed_m_s));
+  double amplitude = contrast * 2.0 / std::numbers::pi *
+                     Magnitude(carrier_model(carrier_hz / speed_m_s));
+  if (pit && EffectiveReadoutModel(config) == ReadoutModel::kPhasePit) {
+    // The phase-pit carrier: the fundamental of the 50 %-duty train at the
+    // blanking carrier's spatial frequency (S11 note, "Phase-pit readout").
+    const PhasePitPupilField field(
+        {.numerical_aperture = optics.numerical_aperture,
+         .rim_intensity = optics.rim_intensity,
+         .pit = *pit,
+         .aberration = ReadoutAberration{}},
+        {0.0});
+    amplitude =
+        PhasePitPeriodicResponse(field, carrier_hz / speed_m_s).Fundamental();
+  }
   const double density =
       RoughnessDensity(config.disc_replicator.noise_cnr_db.value_or(0.0));
   const auto one_sided = [&](double frequency_hz) {

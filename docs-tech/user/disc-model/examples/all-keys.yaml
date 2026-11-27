@@ -61,6 +61,9 @@ optical_readout:
   hfmi: 0.2714159045659349
   # recorded needs disc_replicator.pit_width_um.
   adjacent_tracks: blank
+  # The default without disc_replicator.pit_width_um; with it the default
+  # is phase_pit, which needs it.
+  model: linear
 
 # Detector noise starts with noise_cnr_db, which has no default.
 player_front_end:

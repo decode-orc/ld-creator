@@ -230,10 +230,12 @@ result with `scripts/cvbs_compare.py` against
 verdicts are in that document; the discrepancies, their evidence and their
 classification are in `docs-tech/user/ld-decode-findings.md`.
 
-Disc impairments, noise and crosstalk are tested by A/B round trips
+Disc impairments, noise and crosstalk, the phase-pit readout and the IEC
+tolerance edges of the video parameters are tested by A/B round trips
 (`--variants`, `--sweep`). An impaired project differs from its baseline
 only in the impairment's keys (crosstalk and tracking offset from the same
-pit geometry without them).
+pit geometry without them; the phase-pit readout of 0.8 µm pits from the
+same pits read by the linear model).
 The committed ones are `ntsc_round_trip_cav_inner_<effect>.yaml`; sweep
 points are generated into the build tree. Each is judged by how much every
 paired frame's measurement changed from the baseline's, against the

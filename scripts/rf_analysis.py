@@ -545,6 +545,159 @@ def readout_transfer_pit(cycles_per_m: float, width_m: float, wall_run_m: float 
     return 2 * across * wall
 
 
+def _phase_wall_contrast(f, phi):
+    """(e^{iφf} − 1)/(e^{iφ} − 1): the wall's complex contrast at depth fraction f."""
+    return np.expm1(1j * phi * np.asarray(f)) / np.expm1(1j * phi)
+
+
+def phase_pit_train(cycles_per_m: float, width_m: float, wall_run_m: float = 0.0,
+                    floor_phase_rad: float = math.pi, offsets_m=(0.0,),
+                    numerical_aperture: float = 0.40, rim_intensity: float = 0.23):
+    """Fourier coefficients I_n of the phase-pit photocurrent of a 50 % pit train.
+
+    S11 note, "Phase-pit readout". The disc's reflectance is 1 + c·a(x)·q(y − y_k)
+    on each track k, c = e^{iφ} − 1, with q the complex cross-track profile and
+    the along-track walls' signed transfer S. The field in the pupil from the
+    train's harmonic m (a_m) is c·a_m·S(mν)·Σ_k G_k(ξ, mν), with
+    G_k(ξ, f) = ∫ P(ξ − (f, g))·Q(g)·e^{−2πi g y_k} dg, P the incident pupil
+    exp(−β|η|²/2) on |η| ≤ 1; the detector integrates |P + Σ_m …|² over the
+    pupil. Written independently of ld-creator: the pupil is cut at ±1 and at
+    every m·ν ± 1 (where a chord vanishes), each panel integrated with 24
+    points in θ (ξ = a + (b − a)(1 − cos θ)/2) and 96 across; the chord in g
+    with 64 points; Q from the closed-form floor plus 32 points per wall.
+    Returns (harmonics I_0 … I_2M, mean, minimum, maximum).
+    """
+    unit = numerical_aperture / READOUT_WAVELENGTH_M
+    nu = cycles_per_m / unit
+    beta = -math.log(rim_intensity)
+    phi = floor_phase_rad
+    c = np.expm1(1j * phi)
+    a_floor = 0.5 * (width_m - wall_run_m)
+    s = wall_run_m
+    wn, ww = np.polynomial.legendre.leggauss(32)
+    fw = 0.5 * (wn + 1)
+    wall_contrast = _phase_wall_contrast(fw, phi)
+
+    def q_spectrum(g):
+        eta = np.asarray(g) * unit
+        with np.errstate(invalid="ignore", divide="ignore"):
+            floor = np.where(eta == 0, 2 * a_floor,
+                             np.sin(2 * np.pi * eta * a_floor) / (np.pi * np.where(eta == 0, 1, eta)))
+        if s == 0:
+            return floor
+        y = a_floor + s * (1 - fw)
+        walls = s * np.sum(ww * wall_contrast * np.cos(2 * np.pi * eta[..., None] * y), axis=-1)
+        return floor + walls
+
+    def wall_transfer(f):
+        if s == 0:
+            return 1.0
+        u = 0.25 * s * (wn + 1)
+        rise = _phase_wall_contrast(u / s + 0.5, phi)
+        fall = _phase_wall_contrast(0.5 - u / s, phi)
+        odd = 0.5 * (rise - 1 - fall)
+        eta = f * unit
+        return 1 + 2 * np.pi * eta * 2 * 0.25 * s * np.sum(ww * odd * np.sin(2 * np.pi * eta * u))
+
+    top = int(math.ceil(2 / nu)) - 1
+    ms = np.arange(-top, top + 1)
+    coefficient = np.array([0.5 if m == 0 else ((1 - np.exp(-1j * np.pi * m)) / (2j * np.pi * m))
+                            for m in ms]) * c
+    coefficient *= np.array([wall_transfer(m * nu) for m in ms])
+    breaks = sorted({-1.0, 1.0} | {b for m in ms for b in (m * nu - 1, m * nu + 1)
+                                   if -1 < b < 1})
+    tn, tw = np.polynomial.legendre.leggauss(24)
+    yn, yw = np.polynomial.legendre.leggauss(96)
+    gn, gw = np.polynomial.legendre.leggauss(64)
+    xs, xw = [], []
+    for lo, hi in zip(breaks[:-1], breaks[1:]):
+        theta = 0.5 * np.pi * (tn + 1)
+        xs.append(lo + (hi - lo) * 0.5 * (1 - np.cos(theta)))
+        xw.append(tw * 0.5 * np.pi * (hi - lo) * 0.5 * np.sin(theta))
+    xs, xw = np.concatenate(xs), np.concatenate(xw)
+    half = np.sqrt(np.clip(1 - xs * xs, 0, None))
+    X = np.repeat(xs, len(yn))
+    Y = (half[:, None] * yn[None, :]).ravel()
+    W = (xw[:, None] * half[:, None] * yw[None, :]).ravel()
+    amplitude = np.zeros((len(ms), len(X)), complex)
+    for i, m in enumerate(ms):
+        if coefficient[i] == 0:
+            continue
+        dx = X - m * nu
+        inside = np.abs(dx) < 1
+        h = np.sqrt(np.clip(1 - dx * dx, 0, None))
+        g = Y[:, None] + h[:, None] * gn[None, :]
+        pupil = np.exp(-0.5 * beta * (dx[:, None] ** 2 + (h[:, None] * gn[None, :]) ** 2))
+        q = q_spectrum(g) * unit
+        field = np.zeros(len(X), complex)
+        for y0 in offsets_m:
+            field += np.sum(gw * pupil * q * np.exp(-2j * np.pi * g * unit * y0), axis=1) * h
+        amplitude[i] = np.where(inside, coefficient[i] * field, 0)
+    amplitude[top] += np.exp(-0.5 * beta * (X * X + Y * Y))
+    power = math.pi * (-math.expm1(-beta)) / beta
+    harmonics = np.array([np.sum(W * np.sum(amplitude[n:] * np.conj(amplitude[:len(ms) - n]),
+                                            axis=0)) for n in range(len(ms))]) / power
+    t = np.arange(4096) / 4096
+    level = harmonics[0].real + 2 * np.real(
+        np.sum(harmonics[1:, None] * np.exp(2j * np.pi * np.arange(1, len(ms))[:, None] * t),
+               axis=0))
+    return harmonics, float(harmonics[0].real), float(level.min()), float(level.max())
+
+
+def phase_pit_train_brute(cycles_per_m: float, width_m: float, wall_run_m: float = 0.0,
+                          floor_phase_rad: float = math.pi, numerical_aperture: float = 0.40,
+                          rim_intensity: float = 0.23, grid: int = 4096, positions: int = 16):
+    """The same train's photocurrent by brute force, without the TCC.
+
+    The focused field of the pupil exp(−β|η|²/2) (a 2D FFT) multiplies the
+    disc's reflectance exp(iφ·D(x, y)/d) on a square grid about 60 µm wide,
+    with D the pit's depth profile, walls included at the corners
+    (D = d·min of the along- and across-track ramps), averaged over each
+    grid cell; the reflected field is transformed back and its power inside
+    the pupil integrated. One track; the grid repeats it every 60 µm across.
+    Returns (mean, minimum, maximum) over `positions` spot positions.
+    """
+    lam, na = READOUT_WAVELENGTH_M, numerical_aperture
+    beta = -math.log(rim_intensity)
+    period = 1.0 / cycles_per_m
+    reps = int(math.ceil(60e-6 / period))
+    size = reps * period
+    dx = size / grid
+    x = (np.arange(grid) - grid // 2) * dx
+    f = np.fft.fftfreq(grid, dx)
+    rho = np.hypot(f[:, None], f[None, :]) / (na / lam)
+    inside = rho <= 1
+    focus = np.fft.fftshift(np.fft.ifft2(np.where(inside, np.exp(-0.5 * beta * rho ** 2), 0)))
+    land = np.sum(np.abs(np.fft.fft2(focus)[inside]) ** 2)
+    sub = 4
+    offsets = (np.arange(sub) + 0.5) / sub - 0.5
+    half_floor = 0.5 * (width_m - wall_run_m)
+
+    def ramp(distance, half_flat):
+        # 1 on the flat, falling linearly to 0 over the wall run.
+        if wall_run_m == 0:
+            return (distance <= half_flat + 0.5 * wall_run_m).astype(float)
+        return np.clip((half_flat + wall_run_m - distance) / wall_run_m, 0, 1)
+
+    out = []
+    for shift in np.arange(positions) / positions * period:
+        reflect = np.zeros((grid, grid), complex)
+        for ox in offsets:
+            xs = ((x + ox * dx - shift) % period)[:, None]
+            # The pit covers [0, L/2) at half depth; distance from its centre.
+            along = np.abs(xs - 0.25 * period)
+            depth_x = ramp(along, 0.25 * period - 0.5 * wall_run_m)
+            for oy in offsets:
+                ys = np.abs(x + oy * dx)[None, :]
+                depth = np.minimum(depth_x, ramp(ys, half_floor))
+                reflect += np.exp(1j * floor_phase_rad * depth)
+        reflect /= sub * sub
+        field = np.fft.fft2(focus * reflect)
+        out.append(np.sum(np.abs(field[inside]) ** 2) / land)
+    out = np.array(out)
+    return float(out.mean()), float(out.min()), float(out.max())
+
+
 # ---------------------------------------------------------------------------
 # Noise (S9 note, "Surface noise"; S11 note, "Disc noise"; S12 note,
 # "Detector noise")

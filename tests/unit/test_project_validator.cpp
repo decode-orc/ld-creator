@@ -437,7 +437,16 @@ TEST(ProjectValidatorTest, PitGeometryNeedsAWidthAndReplacesTheHfmiKey) {
 // (S9 note), which is an out-of-tolerance setting.
 TEST(ProjectValidatorTest, ChecksPredictedHfmiAgainstFigureEighteen) {
   ProjectConfig config = IdealCav();
+  // The phase-pit readout, the default with pit geometry, puts the
+  // production widths inside the band (S9 note).
   config.disc_replicator.pit_width_um = 0.4;
+  EXPECT_TRUE(Validate(config).errors.empty());
+  config.disc_replicator.pit_width_um = 1.5;
+  EXPECT_TRUE(Contains(Validate(config).errors,
+                       "the HFMI predicted from the pit geometry"));
+  // The linear model does not.
+  config.disc_replicator.pit_width_um = 0.4;
+  config.optical_readout.model = ReadoutModel::kLinear;
   EXPECT_TRUE(Contains(Validate(config).errors,
                        "the HFMI predicted from the pit geometry"));
   config.allow_out_of_tolerance = {"disc_replicator.pit_width_um"};
@@ -445,6 +454,22 @@ TEST(ProjectValidatorTest, ChecksPredictedHfmiAgainstFigureEighteen) {
   config.disc_replicator.pit_width_um = 0.9;
   EXPECT_TRUE(Contains(Validate(config).warnings,
                        "disc_replicator.pit_width_um, which is within"));
+}
+
+TEST(ProjectValidatorTest, ReadoutModelDefaultsFromThePitGeometry) {
+  ProjectDiagnostics ignored;
+  ProjectConfig ideal = IdealCav();
+  ValidateProject(&ideal, &ignored);
+  EXPECT_EQ(ideal.optical_readout.model, ReadoutModel::kLinear);
+  ProjectConfig pits = IdealCav();
+  pits.disc_replicator.pit_width_um = 0.6;
+  ValidateProject(&pits, &ignored);
+  EXPECT_EQ(pits.optical_readout.model, ReadoutModel::kPhasePit);
+  // A phase pit read as a stripe has no fundamental at 50 % duty.
+  ProjectConfig phase_stripes = IdealCav();
+  phase_stripes.optical_readout.model = ReadoutModel::kPhasePit;
+  EXPECT_TRUE(Contains(Validate(phase_stripes).errors,
+                       "optical_readout.model = phase_pit needs"));
 }
 
 TEST(ProjectValidatorTest, RejectsWallsWiderThanThePit) {

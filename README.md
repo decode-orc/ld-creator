@@ -23,10 +23,12 @@ whose every sample is known; ld-creator turns it into RF;
 difference between what went in and what came out is a measured error in the
 decode chain.
 
-> **Status:** in development. ld-creator writes the RF of a modelled ideal
-> NTSC video disc (stages S1–S14), as a DomesdayDuplicator capture would
-> record it, and runs the NTSC video round trip through ld-decode. Audio,
-> EFM, PAL and disc impairments are not yet implemented.
+> **Status:** in development. ld-creator writes the RF of a modelled NTSC
+> video disc (stages S1–S14), as a DomesdayDuplicator capture would record
+> it, and runs the NTSC video round trip through ld-decode. The disc is ideal
+> by default; cutting, pit geometry (read as phase pits), playback
+> mechanics, noise and crosstalk can be impaired. Audio, EFM, PAL and
+> dropouts are not yet implemented.
 
 ---
 

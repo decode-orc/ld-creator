@@ -38,6 +38,10 @@ const char* ToString(AdjacentTracks value) {
   return value == AdjacentTracks::kBlank ? "blank" : "recorded";
 }
 
+const char* ToString(ReadoutModel value) {
+  return value == ReadoutModel::kLinear ? "linear" : "phase_pit";
+}
+
 const char* ToString(PlayerProfile value) {
   return value == PlayerProfile::kIecReference ? "iec_reference" : "bbc_vlp830";
 }
@@ -428,9 +432,9 @@ void ParsePlaybackMechanics(const YAML::Node& node, NodeReader* reader,
 void ParseOpticalReadout(const YAML::Node& node, NodeReader* reader,
                          OpticalReadoutConfig* config) {
   const std::string path = "optical_readout";
-  if (!reader->CheckMap(
-          node, path,
-          {"numerical_aperture", "rim_intensity", "hfmi", "adjacent_tracks"}) ||
+  if (!reader->CheckMap(node, path,
+                        {"numerical_aperture", "rim_intensity", "hfmi",
+                         "adjacent_tracks", "model"}) ||
       node.IsNull()) {
     return;
   }
@@ -446,6 +450,14 @@ void ParseOpticalReadout(const YAML::Node& node, NodeReader* reader,
                                      {{"blank", AdjacentTracks::kBlank},
                                       {"recorded", AdjacentTracks::kRecorded}},
                                      &config->adjacent_tracks);
+  if (node["model"]) {
+    ReadoutModel model = ReadoutModel::kLinear;
+    reader->ReadChoice<ReadoutModel>(node, path, "model",
+                                     {{"linear", ReadoutModel::kLinear},
+                                      {"phase_pit", ReadoutModel::kPhasePit}},
+                                     &model);
+    config->model = model;
+  }
 }
 
 void ParsePlayerFrontEnd(const YAML::Node& node, NodeReader* reader,

@@ -806,6 +806,173 @@ No A/B discrepancy is a model finding: each Phase 9 stage matches its note
 by the unit tests and the independent checks. None is a decoder finding:
 no real capture has been compared for these effects.
 
+### Phase-pit readout (plan Task 10.1)
+
+With pit geometry the readout is the phase-pit model ([S11 note](disc-model/s11-optical-readout.md),
+"Phase-pit readout"). Its effect is judged two ways: the 0.8 µm, 45° pits of
+Phase 8 against the same pits read by the linear model
+(`cav_inner_pit_geometry`, which names `model: linear`), and pits of
+0.4–1.0 µm against the ideal disc of their radius or format. Crosstalk with
+phase pits is judged against the same pits without it.
+
+**What the RF carries** (S11 note; `scripts/verify_stages.py` checks the
+photocurrent against an independent pupil integration):
+
+| Pits (45° walls) | HFMI | Mean photocurrent at 700 → 900 cycles/mm | Video replica, 0–1 / 3–4 MHz re 7–9.5 MHz | Expected in the decode |
+|------------------|------|-------------------------------------------|---------------------------------------------|------------------------|
+| 0.4 µm | 0.266 | 0.397 → 0.369 | −23.7 / −23.8 dB | A replica under the FM's lower sidebands, weakest for narrow pits; a changed MTF shape |
+| 0.6 µm | 0.294 | 0.271 → 0.214 | −18.7 / −18.8 dB | As above, stronger |
+| 0.8 µm | 0.277 | 0.222 → 0.136 | −14.5 / −14.5 dB | As above, strongest |
+
+(The replica figures are band powers of the 100-frame RF at 55 mm; the
+linear model's with 0.8 µm pits are −43.3 and −35.7 dB.)
+
+**Run.** `scripts/round_trip.py --baselines cav_inner --variants
+cav_inner_phase_pit cav_inner_production_pits cav_inner_phase_pit_crosstalk
+--sweep sweep_phase_pit_width_0p5 sweep_phase_pit_width_0p6
+sweep_phase_pit_width_1 sweep_phase_pit_145mm sweep_phase_pit_clv`,
+ld-creator `ff48b6a` with the working tree, videosynth `1b2f5c0`, ld-decode
+`8.0.0pre1+git.d6055b3`. `cav_inner` and `cav_inner_pit_geometry` reproduce
+their Phase 8 RF hashes (`ebb415c9…`, `ee88367c…`), so the ideal disc and
+the linear model are unchanged. Every run pairs 97 decoded frames with the
+truth, and every VBI code (V1–V3) is unchanged in every run.
+
+**Results.** Mean / largest single-frame change, as in Task 8.5; "L" is the
+largest change of any level (L1–L5) in any frame, in IRE.
+
+| Run | Against | A/B verdict | Refuted (mean / largest frame change) | L (IRE) | C1 % | F1 3.58 dB | F3g % | F3d ns | RF SHA-256 (first 16) |
+|---|---|---|---|---|---|---|---|---|---|
+| `cav_inner_phase_pit` (0.8 µm) | cav_inner_pit_geometry | refuted | C1 −33.90 / −34.15; C2 +2.55 / +7.40; C3a −36.05 / −43.07; C3p +1.89 / −9.80; F1 3 −2.70 / −2.84; F1 3.58 −3.85 / −4.04; F3g −35.54 / −36.81; F3d −0.93 / −21.25 | 0.25 | −33.90 | −3.85 | −35.54 | −0.9 | `7661a3a25fb45518` |
+| `cav_inner_production_pits` (0.4 µm) | cav_inner | refuted | C1 +2.11 / +2.44; C2 +0.20 / +1.95; C3a +0.75 / +5.15; C3p +0.17 / +3.79 | 0.16 | +2.11 | +0.06 | +0.76 | −0.3 | `fe73cc70096b8eef` |
+| `sweep_phase_pit_width_0p5` | cav_inner | refuted | C2 +0.13 / +2.62; C3a −1.33 / −5.52; C3p +0.13 / +5.10; F3g −1.47 / −2.62 | 0.19 | −0.56 | −0.13 | −1.47 | −0.1 | `1288134d8ccfe3a7` |
+| `sweep_phase_pit_width_0p6` | cav_inner | refuted | C1 −4.17 / −4.50; C2 +0.20 / +3.43; C3a −4.28 / −8.65; C3p +0.22 / −6.26; F1 3.58 −0.41 / −0.53; F3g −4.58 / −5.72 | 0.22 | −4.17 | −0.41 | −4.58 | +0.1 | `c5c3260d8099c1b7` |
+| `sweep_phase_pit_width_1` | cav_inner | refuted | C1 −19.38 / −19.84; C2 +0.58 / +9.42; C3a −21.23 / −33.46; C3p +0.85 / −18.29; F1 3 −1.51 / −1.72; F1 3.58 −2.11 / −2.46; F3g −22.69 / −25.76; F3d −2.69 / −43.41 | 0.50 | −19.38 | −2.11 | −22.69 | −2.7 | `ea21e50b57892698` |
+| `sweep_phase_pit_145mm` (0.4 µm) | cav_outer | refuted | C3p −0.06 / −1.33 | 0.10 | −0.01 | −0.00 | +0.10 | +0.3 | `80449cd96aa5a387` |
+| `sweep_phase_pit_clv` (0.4 µm) | clv | refuted | C1 +2.32 / +2.48; C2 +0.15 / +2.30; C3a +0.62 / −4.19; C3p +0.15 / +3.64 | 0.18 | +2.32 | +0.07 | +0.69 | +0.1 | `398ce4b111432515` |
+| `cav_inner_phase_pit_crosstalk` (0.4 µm) | cav_inner_production_pits | refuted | C2 −0.03 / −1.10 | 0.10 | +0.31 | +0.02 | +0.24 | +0.3 | `51beb455dcb84a46` |
+
+With the baselines' own values (C1 −1.24 % at 55 mm, +0.68 % at 145 mm,
+−3.84 % on CLV), the absolute decoded chroma (C1) with phase pits is:
+
+| Pits (45° walls) | CAV 55 mm | CAV 145 mm | CLV 10.1 m/s |
+|------------------|-----------|------------|--------------|
+| 0.4 µm | +0.9 % | +0.7 % | −1.5 % |
+| 0.5 µm | −1.8 % | — | — |
+| 0.6 µm | −5.4 % | — | — |
+| 0.8 µm | −36.9 % | — | — |
+| 1.0 µm | −20.6 % | — | — |
+
+**Through the IEC chain** (`scripts/vits_measure.py rf --playback-equaliser`,
+no readout or capture compensation, 20 frames), against GGV1069 at the same
+radius ([findings](ld-decode-findings.md), "The real capture" and "Other
+discs"):
+
+| RF at 55 mm | Burst (IRE p-p) | VIRS chroma (IRE p-p) | Multiburst 2 MHz re 1 MHz | 3.58 MHz re 1 MHz | 12.5T chroma / luma |
+|-------------|-----------------|------------------------|---------------------------|-------------------|---------------------|
+| Ideal disc (linear, stripes) | 51.0 | 58.0 | +0.58 dB | +2.69 dB | 1.39 |
+| 0.8 µm pits, linear | 54.5 | 64.3 | +0.85 dB | +3.36 dB | 1.52 |
+| 0.4 µm phase pits | 51.1 ± 1.3 | 59.3 | +0.63 dB | +2.79 dB | 1.41 |
+| 0.5 µm phase pits | 49.3 ± 1.8 | 56.8 | +0.50 dB | +2.47 dB | 1.36 |
+| 0.6 µm phase pits | 47.4 ± 2.4 | 54.1 | +0.38 dB | +2.12 dB | 1.29 |
+| 0.8 µm phase pits | 43.5 ± 4.0 | 48.4 | +0.09 dB | +1.31 dB | 1.16 |
+| GGV1069, three captures | 47.9–48.9 | 52.7–53.5 | +0.33 to +0.39 dB | +2.13 to +2.41 dB | 1.38 (55 mm) |
+
+(± is the burst's line-to-line standard deviation; the linear model's is
+0.07 IRE.)
+
+**Against the predictions.**
+
+- **Levels and codes.** Every level within 0.5 IRE in any frame and every
+  VBI code in every frame, at every width: the replica does not reach the
+  sync and level measurements.
+- **The replica scatters the burst.** Through the IEC chain the burst's
+  amplitude varies from line to line by 1.3 IRE (0.4 µm) to 4.0 IRE
+  (0.8 µm), and on 0.8 µm pits the measured burst is shortened to 5.5
+  cycles: the replica's chroma lies under the FM's lower sidebands, as
+  predicted. ld-decode's burst residual rises from 0.22° (ideal) to
+  0.31–0.35° (0.4–0.6 µm) and 0.84° (0.8 µm), and 4.67° at 1.0 µm.
+- **The chroma the RF carries follows the width.** Through the IEC chain
+  the phase-pit RF's chroma boost falls as the pits widen: the MTF's shape
+  changes. 0.5–0.6 µm phase pits reproduce GGV1069 within about 0.3 dB in
+  burst, VIRS chroma and the 2 and 3.58 MHz multiburst, where the ideal disc
+  carried 0.5–0.8 dB more.
+- **ld-decode's decode.** For 0.4–0.5 µm pits the decoded chroma is within
+  2 % of nominal at 55 mm, 145 mm and on CLV, where the CLV baseline read
+  −3.8 % (U1). For 0.6 µm it is −5.4 %, while GGV1069, which carries the
+  same chroma through the IEC chain, decodes at +0.5 to +2.5 %; ld-decode
+  settles a chroma strength of 0.852 here against 0.52–0.61 on GGV1069.
+  For 0.8 and 1.0 µm its calibration fails (chroma strength −1.312 and
+  0.000) and chroma falls by a third and a fifth.
+- **Crosstalk** on 0.4 µm phase pits changes no mean beyond 0.31 % (C1):
+  the neighbouring frames differ, so the aligned-neighbour effect of the S11
+  note appears only in still frames.
+
+**Triage.**
+
+| Refuted (A/B) | Runs | Class | Evidence |
+|---------------|------|-------|----------|
+| C1, C3a, F3g, F1 3.58 (mean) | phase pits 0.6–1.0 µm at 55 mm | Unattributed (U8) | The RF carries the phase-pit model by the independent check; through the IEC chain 0.5–0.6 µm pits resemble GGV1069, yet ld-decode decodes 0.6 µm pits 6–8 % lower than GGV1069; wider pits break its chroma calibration. Whether real discs carry the replica at this strength is not settled |
+| C1 (mean) | phase pits 0.4 µm at 55 mm and on CLV | Unattributed (U8) | +2.1 and +2.3 %, against baselines of −1.2 and −3.8 %: the absolute decode is within 2 %, closer to nominal than the ideal disc |
+| C2, C3a, C3p (single frames) | every run | Unattributed (U4) | As Task 8.5: frame-by-frame scatter, larger with the replica |
+
+No A/B discrepancy is a model finding: the phase-pit stage matches its note
+by the unit tests and the independent check. None is a decoder finding: no
+real capture's spectrum has yet shown how strong a real disc's replica is.
+
+### Tolerance sweep (plan Task 10.3)
+
+Every IEC-toleranced video parameter is set to each edge of its tolerance
+on the ideal disc at CAV 55 mm, through the whole pipeline, and judged
+against `cav_inner` (sweep points `sweep_tolerance_*`, generated by
+`scripts/round_trip.py --sweep`). Same tools as "Phase-pit readout"; 97
+paired frames each, every VBI code unchanged.
+
+**Predicted for a decoder that assumes the nominal values** (S3–S5 notes):
+
+| Parameter | Edges | Effect at the edge |
+|-----------|-------|--------------------|
+| §9.1.7 group delay | every point at +tolerance (early) or −tolerance (late) | chroma–luma delay ±15 ns at 3.58 MHz |
+| §9.2.4 t₁ | 312 / 328 ns | −0.22 / +0.21 dB at 3.58 MHz (C1 −2.5 / +2.5 %), −0.11 / +0.11 dB at 0.5 MHz |
+| §9.2.4 t₂ | 118 / 122 ns | +0.13 / −0.13 dB at 3.58 MHz (C1 ±1.5 %) |
+| §9.2.2 blanking carrier | 8.05 / 8.15 MHz | every level −4.1 / +4.1 IRE if read on fixed frequencies |
+| §9.2.3 deviation | 1.665 / 1.735 MHz | white −2.1 / +2.1 IRE against blanking if read on a fixed scale |
+
+**Results** (mean / largest single-frame change; L the largest level
+change in any frame):
+
+| Run | A/B verdict | Refuted (mean / largest) | L (IRE) | C1 % | F1 3.58 dB | F3g % | F3d ns |
+|---|---|---|---|---|---|---|---|
+| delay, early edge | refuted | C3p +0.06 / +1.17; F3d +16.97 / +20.49 | 0.12 | +0.04 | −0.00 | +0.07 | +17.0 |
+| delay, late edge | refuted | C3p −0.05 / +1.46; F3d −16.36 / −19.93 | 0.12 | +0.07 | −0.01 | +0.06 | −16.4 |
+| t₁ 312 ns | refuted | C3p +0.01 / +1.40 | 0.12 | +0.02 | −0.01 | +0.48 | −5.8 |
+| t₁ 328 ns | refuted | C3p +0.02 / +1.24 | 0.10 | +0.07 | −0.00 | −0.40 | +6.6 |
+| t₂ 118 ns | refuted | C3p +0.04 / −1.10 | 0.12 | +0.04 | −0.00 | −0.01 | +2.4 |
+| t₂ 122 ns | refuted | C3p +0.08 / −1.14 | 0.10 | +0.02 | −0.01 | +0.02 | −1.8 |
+| blanking 8.05 MHz | refuted | C3p +0.16 / +1.00 | 0.28 | −0.33 | −0.02 | −0.07 | +1.9 |
+| blanking 8.15 MHz | confirmed | — | 0.22 | +0.46 | +0.02 | +0.48 | −1.3 |
+| deviation 1.665 MHz | confirmed | — | 0.26 | +0.00 | +0.00 | +0.19 | +0.2 |
+| deviation 1.735 MHz | refuted | C3p +0.03 / +1.34 | 0.22 | +0.08 | −0.01 | +0.19 | −0.1 |
+
+**Against the predictions.**
+
+- **Group delay.** The decoded chroma–luma delay moves by +17.0 and
+  −16.4 ns, the tolerance's ±15 ns at 3.58 MHz plus the shape of the
+  edges between table points: ld-decode undoes the nominal §9.1.7
+  pre-distortion, so a disc at the edge of its tolerance decodes with that
+  edge's delay. A disc effect, just beyond the ±15 ns threshold.
+- **Pre-emphasis.** None of the predicted chroma change appears (C1 within
+  0.07 %, F1 within 0.01 dB): ld-decode's burst-referred chroma
+  correction and its levels absorb the gain change; only F3g (±0.5 %) and
+  F3d (±6.6 ns at the t₁ edges) move slightly.
+- **Carrier and deviation.** No level moves by more than 0.28 IRE where a
+  fixed-frequency reading would move 2–4 IRE: ld-decode measures its levels
+  from each disc's sync and blanking. Chroma moves by under 0.5 %.
+- The single-frame C3p refutations (≤ 1.5°) are U4's scatter.
+
+**Triage.** Group delay at either edge: disc effect (the decoder reproduces
+the disc's delay as predicted). Every other refutation: U4. No tolerance
+edge breaks a level, a VBI code or the chroma level.
+
 ## Triage classes
 
 | Class | Meaning |

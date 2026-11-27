@@ -4,6 +4,9 @@
 # cav_inner_* A/B projects together, each at the same setting. Only the
 # stage blocks differ from the baseline.
 
+# With pit geometry the default readout is the phase-pit model (S11 note);
+# this project names the linear model, which its recorded results use.
+
 project:
   name: NtscRoundTripCavInnerImpaired
   version: "1.0"
@@ -21,6 +24,9 @@ disc_cutter:
 disc_replicator:
   pit_width_um: 0.8
   wall_angle_deg: 45
+
+optical_readout:
+  model: linear
 
 playback_mechanics:
   eccentricity_um: 51.7

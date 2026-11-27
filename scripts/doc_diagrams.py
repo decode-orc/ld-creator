@@ -579,6 +579,56 @@ def pit_width_transfer() -> str:
     return svg.write()
 
 
+def phase_pits() -> str:
+    """S11 phase-pit readout: a 50 % pit train's photocurrent against frequency."""
+    depth = rf_analysis.READOUT_WAVELENGTH_M / (4 * rf_analysis.SUBSTRATE_INDEX)
+    run = depth  # 45° walls: the run equals the depth
+    nus = np.arange(300, 1251, 50)
+    svg = Svg(720, 440, "Phase-pit photocurrent of a pit train against frequency")
+    plot = Plot(svg, 80, 30, 600, 250, (300, 1260), (0, 1.0))
+    plot.axes(range(300, 1201, 100), [0, 0.2, 0.4, 0.6, 0.8, 1.0],
+              "Pit frequency along the track (pits per mm)", "Photocurrent (land = 1)",
+              yfmt=lambda t: f"{t:.1f}")
+    lo, hi = 735, 899
+    svg.rect(plot.x(lo), plot.y(1.0), plot.x(hi) - plot.x(lo), plot.h, fill=GREEN,
+             opacity=0.1)
+    svg.text(plot.x((lo + hi) / 2), plot.y0 - 6, "carrier, CAV 55 mm", anchor="middle",
+             size=11, fill=GREEN)
+    entries = []
+    for width, colour in ((0.4, BLUE), (0.8, ORANGE)):
+        trains = [rf_analysis.phase_pit_train(v * 1e3, width * 1e-6, run) for v in nus]
+        plot.curve(nus, [t[1] for t in trains], stroke=colour, width=2.5)
+        plot.curve(nus, [t[2] for t in trains], stroke=colour, width=1.2, dash="4 3")
+        plot.curve(nus, [t[3] for t in trains], stroke=colour, width=1.2, dash="4 3")
+        entries.append((f"phase pits {width} µm: mean", colour, None))
+    # The linear model's 0.8 µm pits: the mean is the same at every frequency.
+    width = 0.8e-6
+    g0 = rf_analysis.readout_transfer_pit(0.0, width, run)
+    lows, highs = [], []
+    for v in nus:
+        nu = v * 1e3
+        harmonics = [(k, rf_analysis.readout_transfer_pit(k * nu, width, run))
+                     for k in range(1, 30, 2) if k * nu < 2 * 0.40 / rf_analysis.READOUT_WAVELENGTH_M]
+        phase = np.linspace(0, 1, 512, endpoint=False)
+        wave = sum(2 / (math.pi * k) * h * np.sin(2 * math.pi * k * phase) for k, h in harmonics)
+        level = 1 - (0.5 * g0 + wave)
+        lows.append(level.min())
+        highs.append(level.max())
+    plot.curve(nus, [1 - 0.5 * g0] * len(nus), stroke=MUTED, width=2.0)
+    plot.curve(nus, lows, stroke=MUTED, width=1.0, dash="2 3")
+    plot.curve(nus, highs, stroke=MUTED, width=1.0, dash="2 3")
+    entries.append(("linear model, 0.8 µm: mean", MUTED, None))
+    entries.append(("each model's extremes", INK, "4 3"))
+    legend(svg, 90, 338, entries[:2])
+    legend(svg, 400, 338, entries[2:])
+    svg.text(400, 374, "45° walls, depth λ/4n", size=11, fill=MUTED)
+    svg.text(80, 404, "Denser phase pits send more light outside the lens, so the mean falls "
+             "as the frequency rises;", size=12)
+    svg.text(80, 422, "the FM carrier then puts a replica of the video below it. The linear "
+             "model's mean stays put.", size=12)
+    return svg.write()
+
+
 # ---------------------------------------------------------------------------
 # Playback (S10)
 # ---------------------------------------------------------------------------
@@ -880,6 +930,7 @@ FIGURES = {
     "replication.svg": replication,
     "pit-cross-section.svg": pit_cross_section,
     "pit-width-transfer.svg": pit_width_transfer,
+    "phase-pits.svg": phase_pits,
     "eccentricity.svg": eccentricity,
     "focus-and-tilt.svg": focus_and_tilt,
     "readout-spot.svg": readout_spot,

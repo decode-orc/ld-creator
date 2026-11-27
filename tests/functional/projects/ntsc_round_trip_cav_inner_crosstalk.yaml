@@ -6,6 +6,9 @@
 # geometry, so it is judged against that project, from which only
 # optical_readout differs.
 
+# With pit geometry the default readout is the phase-pit model (S11 note);
+# this project names the linear model, which its recorded results use.
+
 project:
   name: NtscRoundTripCavInnerCrosstalk
   version: "1.0"
@@ -24,6 +27,7 @@ disc_replicator:
   wall_angle_deg: 45
 
 optical_readout:
+  model: linear
   adjacent_tracks: recorded
 
 output:

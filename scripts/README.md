@@ -13,13 +13,13 @@ keeps Python's bytecode cache out of the source tree.
 
 | File | Contents |
 |------|----------|
-| `rf_analysis.py` | The tools: tap reader, `.s16` reader, analytic-signal instantaneous frequency, phase-slope frequency over a window, sinusoid and harmonic fits, sub-sample level and phase crossings, Welch spectra, transfer functions and group delay, occupied band, the readout transfer H(ν), the aberrated readout transfer (focus and tilt), the pit transfer at a cross-track offset (crosstalk, tracking offset), the surface-noise spectrum and calibration, the detector-noise density, the predicted video signal-to-noise ratio, the `bbc_vlp830` response and the S8 disc geometry |
+| `rf_analysis.py` | The tools: tap reader, `.s16` reader, analytic-signal instantaneous frequency, phase-slope frequency over a window, sinusoid and harmonic fits, sub-sample level and phase crossings, Welch spectra, transfer functions and group delay, occupied band, the readout transfer H(ν), the aberrated readout transfer (focus and tilt), the pit transfer at a cross-track offset (crosstalk, tracking offset), the surface-noise spectrum and calibration, the detector-noise density, the predicted video signal-to-noise ratio, the `bbc_vlp830` response, the S8 disc geometry, and the phase-pit photocurrent of a pit train, by pupil integration (`phase_pit_train`) and by a brute-force field simulation of the exact pit (`phase_pit_train_brute`) |
 | `test_rf_analysis.py` | Self-tests on synthetic signals (plan Task 6.1) |
-| `verify_stages.py` | Stage-by-stage checks and the RF occupancy survey (plan Tasks 6.2 and 6.3), the disc-impairment checks (plan Phase 8), and the noise, crosstalk and player checks (plan Phase 9) |
+| `verify_stages.py` | Stage-by-stage checks and the RF occupancy survey (plan Tasks 6.2 and 6.3), the disc-impairment checks (plan Phase 8), the phase-pit readout check (plan Task 10.1), and the noise, crosstalk and player checks (plan Phase 9) |
 | `projects/` | The videosynth projects `verify_stages.py` runs; `projects/end_to_end/` holds the programme and disc projects `end_to_end.py` runs |
 | `cvbs_compare.py` | The round-trip comparator: CVBS reader, IEC 60857 §10 VBI decoders, frame alignment and the measurements of `docs-tech/user/ntsc-round-trip-metrics.md` |
 | `test_cvbs_compare.py` | Self-tests of the comparator on synthetic lines |
-| `round_trip.py` | The round-trip runner: videosynth, ld-creator, ld-decode, the reference demodulator and the comparator (plan Tasks 7.2 and 7.4), and the A/B runs and sweeps of the disc impairments, noise and crosstalk (plan Tasks 8.5 and 9.4) |
+| `round_trip.py` | The round-trip runner: videosynth, ld-creator, ld-decode, the reference demodulator and the comparator (plan Tasks 7.2 and 7.4), and the A/B runs and sweeps of the disc impairments, noise and crosstalk, the phase-pit readout and the IEC tolerance edges (plan Tasks 8.5, 9.4, 10.1 and 10.3) |
 | `end_to_end.py` | Runs a programme of stills and moving clips through videosynth, ld-creator and ld-decode on five discs, for viewing: leaves the original and decoded CVBS side by side for decode-orc, with the comparator's measurements of each |
 | `reference_demod.py` | A reference NTSC demodulator written from IEC 60857 alone: FM demodulation, de-emphasis, the §9.1.7 playback equaliser and the inverse readout transfer; writes CVBS the comparator scores |
 | `test_reference_demod.py` | Self-tests of the reference demodulator on synthetic FM |
@@ -29,6 +29,7 @@ keeps Python's bytecode cache out of the source tree.
 | `capture_survey.py` | Cuts, decodes and measures the same excerpt of several captures (and ld-creator RF) and tabulates them side by side, for the multi-disc comparison of `docs-tech/user/ld-decode-findings.md` ("Other discs") |
 | `fit_ddd_filter.py` | Fits the DomesdayDuplicator anti-alias filter's effective component values to the measured board (register S13.filter_fit); prints the values the model uses and the residuals |
 | `fit_vlp830_response.py` | Fits the `bbc_vlp830` player profile to the digitised BBC RD 1986/01 Fig. 8 (register S12.vlp830_fit); holds the digitised points and describes how they were read; prints the poles and the residuals |
+| `compare_bbc_fig6.py` | Compares the readout model's attenuation at 17 MHz against radius with the digitised BBC RD 1986/01 Fig. 6 (register S11.vlp830_equivalent_optics): holds the points and describes how they were read; fits the reference optics, an offset, and an offset with an effective NA |
 | `doc_diagrams.py` | Draws the SVG figures of the published site's Mastering Process pages (`docs/mastering-process/images/`) from the stage notes' equations and the readout functions in `rf_analysis.py`; `--check` fails if a committed figure is stale. The one script that writes into the source tree: its output is documentation, not generated media |
 
 ## Independence
@@ -93,8 +94,13 @@ The script does the following:
      - S11 with 1.3 µm focus error and with 10 mrad tangential tilt. The
        photocurrent's harmonics against `rf_analysis.readout_transfer_aberrated`,
        a separate integration of the aberrated pupil.
-     - S9 pit geometry (0.8 µm, 45° walls). The photocurrent's harmonics
-       and mean against `rf_analysis.readout_transfer_pit`.
+     - S9 pit geometry (0.8 µm, 45° walls), read by the linear model. The
+       photocurrent's harmonics and mean against
+       `rf_analysis.readout_transfer_pit`.
+   - The phase-pit readout (plan Task 10.1): 0.4 and 0.8 µm pits with 45°
+     walls at 55 mm and 0.4 µm pits at 144.99 mm. The photocurrent's mean
+     and first three harmonics in each constant-level window against
+     `rf_analysis.phase_pit_train`.
    - Noise, crosstalk and the player (Phase 9), each as an A/B pair of runs
      whose taps are subtracted:
      - S9/S11 surface noise at 55 dB, at 55 and 144.99 mm: the noise's
@@ -216,7 +222,7 @@ ld-decode decodes each with its defaults:
 | `ideal_cav.yaml` | Ideal disc, CAV, from 55 mm |
 | `ideal_clv.yaml` | Ideal disc, CLV, 10.1 m/s from 55 mm |
 | `outer_cav.yaml` | Ideal disc, CAV, ending at 145 mm |
-| `domestic_player.yaml` | Gaussian-spot exposure, 0.8 µm pits, surface noise 60 dB, crosstalk, `bbc_vlp830`, detector noise 75 dB |
+| `domestic_player.yaml` | Gaussian-spot exposure, 0.6 µm pits with 45° walls (read as phase pits), surface noise 60 dB, crosstalk, `bbc_vlp830`, detector noise 75 dB |
 | `worst_case.yaml` | As `domestic_player`, with eccentricity, focus error and tilt at their IEC limits, a 0.1 µm tracking offset, and surface noise just inside the §12.2.2 limit |
 
 Everything goes to `build/end_to_end/`: the original `programme.cvbs`, each

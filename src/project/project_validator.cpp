@@ -21,6 +21,7 @@
 
 #include "ld_creator/disc_cutter/cutting_trajectory.h"
 #include "ld_creator/dsp/portable_math.h"
+#include "ld_creator/optical_readout/phase_pit_optics.h"
 #include "ld_creator/optical_readout/readout_noise.h"
 #include "ld_creator/optical_readout/readout_optics.h"
 #include "ld_creator/optical_readout/readout_transfer.h"
@@ -406,8 +407,11 @@ void ValidateDiscReplicator(const DiscReplicatorConfig& config,
   if (!optics_ok) {
     return;
   }
-  const double hfmi =
-      PredictedHfmi(readout.numerical_aperture, readout.rim_intensity, pit);
+  const double hfmi = readout.model == ReadoutModel::kLinear
+                          ? PredictedHfmi(readout.numerical_aperture,
+                                          readout.rim_intensity, pit)
+                          : PredictedPhasePitHfmi(readout.numerical_aperture,
+                                                  readout.rim_intensity, pit);
   Figure18Tolerance(
       width,
       "the HFMI predicted from the pit geometry, " + FormatDouble(hfmi) + ",",
@@ -515,6 +519,17 @@ void ValidateOpticalReadout(OpticalReadoutConfig* config, double track_pitch_um,
   if (rim_ok) {
     checker->NumericTolerance(rim, config->rim_intensity,
                               kRimIntensityTolerance, "IEC 60857 §11.1.3");
+  }
+  if (!config->model) {
+    config->model =
+        has_geometry ? ReadoutModel::kPhasePit : ReadoutModel::kLinear;
+  }
+  if (*config->model == ReadoutModel::kPhasePit && !has_geometry) {
+    checker->Error(
+        "optical_readout.model = phase_pit needs "
+        "disc_replicator.pit_width_um: a phase pit read as a stripe across "
+        "every track diffracts no fundamental at 50 % duty, so the model "
+        "reads pits of finite width only");
   }
   if (!na_ok || !rim_ok || has_geometry) {
     return;

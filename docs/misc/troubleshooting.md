@@ -104,7 +104,7 @@ With pit geometry the HFMI follows from the pit's width, depth and walls. Remove
 
 ### `the HFMI predicted from the pit geometry, …, is outside the IEC 60857 Figure 18 band`
 
-In the linear readout model, a pit narrower than about 0.69 µm reads below the Figure 18 band at 1.67 µm pitch. List `disc_replicator.pit_width_um` in `allow_out_of_tolerance` to run it anyway.
+With `optical_readout.model: linear`, a pit narrower than about 0.69 µm reads below the Figure 18 band at 1.67 µm pitch. List `disc_replicator.pit_width_um` in `allow_out_of_tolerance` to run it anyway, or leave out `model` to read the pits with the phase-pit model, which puts 0.4–0.8 µm pits inside the band. With the phase-pit model, pits much wider than the spot (about 1.3 µm and more, vertical walls) read below the band.
 
 ### `disc_replicator.wall_angle_deg = … leaves no pit floor`
 
@@ -129,6 +129,10 @@ The combined radial and tangential tilt, √(radial² + tangential²), exceeds 1
 ### `player_front_end.mtf_equaliser = inverse cannot be combined with …`
 
 The diagnostic equaliser inverts the nominal, noiseless readout only. Pit geometry, a focus error, tilt or tracking offset changes the readout, so it would no longer be inverted. The equaliser rebuilds the RF from the pit edges, so noise (`disc_replicator.noise_cnr_db`, `player_front_end.noise_cnr_db`) would be lost, and an exact inverse would amplify it without bound near the cut-off. Use `mtf_equaliser: none`.
+
+### `optical_readout.model = phase_pit needs disc_replicator.pit_width_um`
+
+A phase pit as wide as every track leaves no land light to interfere with, so a 50 % pit pattern reads no signal. Set `disc_replicator.pit_width_um`, or leave out `model` (pits read as stripes use the linear model).
 
 ### `optical_readout.adjacent_tracks = recorded needs disc_replicator.pit_width_um`
 

@@ -4,6 +4,9 @@
 # half depth (PTR 33) with 45° walls (US 4,230,915) at the optimum depth
 # λ/(4n) (S9 note). Only the stage blocks differ from the baseline.
 
+# With pit geometry the default readout is the phase-pit model (S11 note);
+# this project names the linear model, which its recorded results use.
+
 project:
   name: NtscRoundTripCavInnerPitGeometry
   version: "1.0"
@@ -20,6 +23,9 @@ disc_cutter:
 disc_replicator:
   pit_width_um: 0.8
   wall_angle_deg: 45
+
+optical_readout:
+  model: linear
 
 output:
   rf_path: "{output}/cav_inner_pit_geometry.s16"

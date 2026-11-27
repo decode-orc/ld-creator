@@ -183,6 +183,17 @@ enum class AdjacentTracks {
   kRecorded,
 };
 
+// How the readout turns the pits into the photocurrent (S11 note; register
+// S11.readout_model).
+enum class ReadoutModel {
+  // The term linear in the pit pattern, with contrast m: the ideal disc's
+  // model, and the only one for pits read as stripes.
+  kLinear,
+  // Scalar diffraction from phase pits: the interference of pit and land
+  // light, with the term bilinear in the pattern. Needs the S9 pit width.
+  kPhasePit,
+};
+
 // `optical_readout` block (S11).
 struct OpticalReadoutConfig {
   // IEC 60857-1986 11.1.2 (Amendment 2): register S11.numerical_aperture.
@@ -196,6 +207,10 @@ struct OpticalReadoutConfig {
   std::optional<double> hfmi;
   // Register S11.adjacent_tracks.
   AdjacentTracks adjacent_tracks = AdjacentTracks::kBlank;
+  // Register S11.readout_model. Unset in a parsed project means the
+  // default, which validation fills in: phase_pit with disc_replicator pit
+  // geometry, linear without.
+  std::optional<ReadoutModel> model;
 };
 
 // The player's photodiode and preamplifier response (S12 note).
@@ -286,10 +301,20 @@ struct ProjectConfig {
   std::optional<ResolvedRecord> resolved;
 };
 
+// The readout model a project uses: the configured one, or the default,
+// phase_pit with disc_replicator pit geometry and linear without (register
+// S11.readout_model).
+inline ReadoutModel EffectiveReadoutModel(const ProjectConfig& config) {
+  return config.optical_readout.model.value_or(
+      config.disc_replicator.HasGeometry() ? ReadoutModel::kPhasePit
+                                           : ReadoutModel::kLinear);
+}
+
 // Text forms used in the project file.
 const char* ToString(DiscFormat value);
 const char* ToString(ExposureModel value);
 const char* ToString(AdjacentTracks value);
+const char* ToString(ReadoutModel value);
 const char* ToString(PlayerProfile value);
 const char* ToString(MtfEqualiser value);
 const char* ToString(CaptureProfile value);

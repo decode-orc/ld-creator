@@ -63,7 +63,7 @@ flowchart TB
 | 8 | [Disc cutting](disc-cutting.md) | Places each edge on the spiral track at the CAV or CLV speed; can model the cutting spot's exposure | The laser beam recorder exposing photoresist on a rotating glass master | `disc_cutter` |
 | 9 | [Replication](replication.md) | Copies the master's pit map to the pressed disc; can give the pits a width, depth and wall slope, and the disc surface noise | Electroforming the stampers and pressing the discs | `disc_replicator` |
 | 10 | [Playback mechanics](playback-mechanics.md) | Moves the reading spot along the track; can add eccentricity, time-base error, focus error, tilt and a tracking offset | The player's spindle, tracking and focus servos, and the disc's mechanical faults | `playback_mechanics` |
-| 11 | [Optical readout](optical-readout.md) | Blurs the pits through the IEC reference optics into a photodiode signal; can read the neighbouring tracks (crosstalk) | The player's laser pickup | `optical_readout` |
+| 11 | [Optical readout](optical-readout.md) | Reads the pits through the IEC reference optics into a photodiode signal, by scalar diffraction from phase pits when the pit width is set; can read the neighbouring tracks (crosstalk) | The player's laser pickup | `optical_readout` |
 | 12 | [Player front end](player-front-end.md) | Amplifies the photodiode signal to the RF a capture is taken from; can use a measured player's response and add detector noise | The photodiode preamplifier and the RF test point | `player_front_end` |
 | 13 | [RF capture](rf-capture.md) | Filters, levels and digitises the RF at 40 MHz | The Domesday Duplicator capture device | `rf_capture` |
 | 14 | [RF file](rf-file.md) | Writes the samples as `.s16`, with a resolved project beside them | The capture file that ld-decode reads | `output` |
@@ -77,7 +77,7 @@ By default every process runs at its **ideal setting**: a disc nominal in every 
 | Effect | Process |
 |--------|---------|
 | Cutting-spot exposure and resist threshold | [Disc cutting](disc-cutting.md#cutting-exposure) |
-| Pit width, depth and wall slope | [Replication](replication.md#pit-geometry) |
+| Pit width, depth and wall slope | [Replication](replication.md#pit-geometry), read as [phase pits](optical-readout.md#phase-pits) |
 | Disc surface noise | [Replication](replication.md#surface-noise) |
 | Eccentricity and time-base error | [Playback mechanics](playback-mechanics.md#eccentricity-and-time-base-error) |
 | Focus error and tilt | [Playback mechanics](playback-mechanics.md#focus-error-and-tilt) |

@@ -17,6 +17,7 @@
 
 #include "ld_creator/optical_readout/readout_kernel.h"
 #include "ld_creator/optical_readout/readout_noise.h"
+#include "ld_creator/optical_readout/readout_transfer.h"
 
 namespace ld_creator {
 
@@ -136,6 +137,96 @@ std::optional<SurfaceNoise> MultiTrackOpticalReadout::BuildNoise(
       .kernel = &*noise_kernel_,
       .scale = std::sqrt(RoughnessDensity(*cnr) * kNoiseGridSpacingM),
       .seed = static_cast<std::uint64_t>(config.disc_replicator.seed)};
+}
+
+namespace {
+
+// The revolutions read: the followed track, and its neighbours when
+// recorded.
+std::vector<int> ReadTurns(const ProjectConfig& config) {
+  if (config.optical_readout.adjacent_tracks == AdjacentTracks::kRecorded) {
+    return {0, -1, 1};
+  }
+  return {0};
+}
+
+}  // namespace
+
+PhasePitPupilField PhasePitFieldFor(const ProjectConfig& config) {
+  const std::optional<PitCrossSection> pit =
+      PitCrossSectionFromConfig(config.disc_replicator);
+  assert(pit.has_value());
+  std::vector<double> offsets;
+  for (const int turn : ReadTurns(config)) {
+    // As ReadoutModelFor: the track's centre relative to the spot.
+    offsets.push_back(
+        ((static_cast<double>(turn) * config.disc_cutter.track_pitch_um) -
+         config.playback_mechanics.tracking_offset_um) *
+        kMetresPerUm);
+  }
+  return {
+      {.numerical_aperture = config.optical_readout.numerical_aperture,
+       .rim_intensity = config.optical_readout.rim_intensity,
+       .pit = pit.value_or(PitCrossSection{}),
+       .aberration = ReadoutAberration::FromConfig(config.playback_mechanics)},
+      offsets};
+}
+
+PhasePitOpticalReadout::PhasePitOpticalReadout(
+    const ProjectConfig& config, const CuttingTrajectory* cutting,
+    const ISpotTrajectory* trajectory, ReadoutExtent extent,
+    unsigned int threads)
+    : field_(PhasePitFieldFor(config)),
+      spectra_(BuildPhasePitSpectra(field_, threads)),
+      mean_level_(
+          PhasePitPeriodicResponse(field_, kHfmiReferenceFrequencyPerM).mean),
+      renderer_(BuildTracks(config), spectra_.modes.size(), spectra_.contrast,
+                cutting, trajectory, extent, BuildNoise(config), threads) {}
+
+std::vector<PhasePitTrack> PhasePitOpticalReadout::BuildTracks(
+    const ProjectConfig& config) {
+  const std::vector<int> turns = ReadTurns(config);
+  kernels_.reserve(turns.size());
+  std::vector<PhasePitTrack> tracks;
+  for (std::size_t k = 0; k < turns.size(); ++k) {
+    kernels_.push_back(MakePhasePitTrackKernels(spectra_, k));
+    const PhasePitTrackKernels& kernels = kernels_.back();
+    tracks.push_back({.bank = &kernels.bank,
+                      .mode_of = kernels.mode_of,
+                      .mean = kernels.mean,
+                      .turns = turns[k]});
+  }
+  return tracks;
+}
+
+std::optional<SurfaceNoise> PhasePitOpticalReadout::BuildNoise(
+    const ProjectConfig& config) {
+  const std::optional<double> cnr = config.disc_replicator.noise_cnr_db;
+  if (!cnr) {
+    return std::nullopt;
+  }
+  // As MultiTrackOpticalReadout: the roughness through the run's optics,
+  // added to the photocurrent (S11 note, "Phase-pit readout").
+  const ReadoutTransferModel model(
+      config.optical_readout.numerical_aperture,
+      config.optical_readout.rim_intensity, std::nullopt,
+      ReadoutAberration::FromConfig(config.playback_mechanics));
+  noise_kernel_.emplace(MakeRoughnessKernel(model));
+  return SurfaceNoise{
+      .kernel = &*noise_kernel_,
+      .scale = std::sqrt(RoughnessDensity(*cnr) * kNoiseGridSpacingM),
+      .seed = static_cast<std::uint64_t>(config.disc_replicator.seed)};
+}
+
+void PhasePitOpticalReadout::Process(const ScanBlock& input,
+                                     ReadoutBlock* output) {
+  renderer_.Process(input, &output->photocurrent);
+  output->scan = input;
+}
+
+void PhasePitOpticalReadout::Finish(ReadoutBlock* output) {
+  renderer_.Finish(&output->photocurrent);
+  output->scan = ScanBlock{};
 }
 
 void MultiTrackOpticalReadout::Process(const ScanBlock& input,

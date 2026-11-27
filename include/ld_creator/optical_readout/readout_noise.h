@@ -74,7 +74,9 @@ double DetectorNoiseSigma(double cnr_db);
 //   σ_f² = ∫₀^B f²·|D(f)|²·[S(f_c + f) + S(f_c − f)] / A_c² df,
 //   SNR = 20·log10(Δ₁₀₀ / σ_f),
 // with S(f) = 2ρ·R(f/v)/v the noise's one-sided density, A_c the
-// blanking carrier's amplitude m·(2/π)·|H_eff(f_c/v)|, D the de-emphasis
+// blanking carrier's amplitude (m·(2/π)·|H_eff(f_c/v)| in the linear model;
+// the 50 % train's fundamental at f_c/v in the phase-pit model), D the
+// de-emphasis
 // (1 + jωt₂)/(1 + jωt₁) of the S4 time constants, Δ₁₀₀ the deviation of
 // 100 IRE (S5 deviation × 100/140) and B = 4.2 MHz. `config` must have
 // disc_replicator.noise_cnr_db set and be valid. Pure function.

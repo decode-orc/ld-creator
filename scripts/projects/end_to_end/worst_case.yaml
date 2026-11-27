@@ -2,7 +2,8 @@
 # 60857 limits together: eccentricity at the §4.19.1 time-base limit, focus
 # error at the §11.3.2 limit, 10 mrad of tilt, a tracking offset, crosstalk,
 # and surface noise just above the §12.2.2 video signal-to-noise limit (30 dB
-# unweighted at blanking; with these pits that is reached at about 58 dB).
+# unweighted at blanking; with these 0.6 um phase pits that is reached at
+# about 54 dB).
 # Reads the programme that ntsc_programme_videosynth.yaml generates (114
 # frames, 30 of them lead-in). Every key not shown takes its ideal default.
 
@@ -21,9 +22,9 @@ disc_cutter:
   exposure_model: gaussian_spot
 
 disc_replicator:
-  pit_width_um: 0.8
+  pit_width_um: 0.6
   wall_angle_deg: 45
-  noise_cnr_db: 58.5
+  noise_cnr_db: 54.5
   seed: 3
 
 playback_mechanics:

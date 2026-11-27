@@ -1,5 +1,6 @@
 # ld-creator project for scripts/end_to_end.py: a typical pressed disc on a
-# domestic player: Gaussian-spot exposure, 0.8 um pits with 45 degree walls,
+# domestic player: Gaussian-spot exposure, 0.6 um pits (the NTSC DiscoVision
+# stamper width) with 45 degree walls, read as phase pits,
 # surface noise at a typical 60 dB, the neighbouring tracks read as crosstalk,
 # the BBC-measured player response and detector noise 15 dB below the disc's.
 # Reads the programme that ntsc_programme_videosynth.yaml generates (114
@@ -20,7 +21,7 @@ disc_cutter:
   exposure_model: gaussian_spot
 
 disc_replicator:
-  pit_width_um: 0.8
+  pit_width_um: 0.6
   wall_angle_deg: 45
   # Typical discs are 58-63 dB (Badger & Allen, Pioneer, 1982).
   noise_cnr_db: 60

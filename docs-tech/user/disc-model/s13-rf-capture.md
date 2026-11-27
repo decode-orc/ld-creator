@@ -159,9 +159,11 @@ n⁻³ and needs 4121 taps. The FIR matches the circuit within 1e-8 to
 35.7 MHz (unit test).
 
 **Mean and start-up** (register `S13.capture_mean`, declared). D9's mean
-for a 50 %-duty pit train is 1 − m/2 (S11). It is subtracted before the
-filters, and D9 is taken to equal it before τ = 0 and after the end of the
-run, so the filters start in the steady state of a disc that was already
+for a 50 %-duty pit train is 1 − m/2 (S11), or 1 − m·G₀/2 with pit
+geometry. The phase-pit model's mean changes with the pit frequency (S11
+note, "Phase-pit readout"), so the value taken is that of 50 %-duty trains
+at 802 pits/mm on every track read. It is subtracted before the filters,
+and D9 is taken to equal it before τ = 0 and after the end of the run, so the filters start in the steady state of a disc that was already
 playing; with the `ideal` profile, which has no AC coupling, the
 subtraction centres the signal on the converter as the DdD's coupling
 does. Only the first and last ~3 µs (the FIR's span) see the padding.
@@ -268,7 +270,7 @@ to it, with no measuring pass. It is not a disc.
 | `S13.filter_topology` | board netlist, single termination (above) |
 | `S13.filter_realisation` | bilinear sections; FIR from 2^15 response samples, smooth step 36–40 MHz |
 | `S13.filter_truncation` | Σ\|h\| outside the kept taps ≤ 1e-9 of the total |
-| `S13.capture_mean` | 1 − m/2, subtracted; also D9 outside the run |
+| `S13.capture_mean` | 1 − m·G₀/2 (phase-pit: the 802 pits/mm train's mean), subtracted; also D9 outside the run |
 
 ## Assumptions and approximations
 

@@ -125,6 +125,7 @@ add_library(ld_creator_core
     src/dsp/fft.cpp
     src/dsp/fir_response.cpp
     src/dsp/gauss_legendre.cpp
+    src/dsp/hermitian_eigen.cpp
     src/dsp/kaiser_window.cpp
     src/dsp/linear_solver.cpp
     src/dsp/monotone_cubic.cpp
@@ -135,6 +136,8 @@ add_library(ld_creator_core
     src/optical_readout/edge_sum_renderer.cpp
     src/optical_readout/multi_track_renderer.cpp
     src/optical_readout/optical_readout.cpp
+    src/optical_readout/phase_pit_optics.cpp
+    src/optical_readout/phase_pit_renderer.cpp
     src/optical_readout/readout_kernel.cpp
     src/optical_readout/readout_noise.cpp
     src/optical_readout/readout_optics.cpp

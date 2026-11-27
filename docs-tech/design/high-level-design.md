@@ -185,7 +185,7 @@ parameter.
 | S8 | `disc_cutter` | Laser beam recorder: time → track position (§4.7, §4.15); cutting exposure | implemented (perfect step; Gaussian-spot exposure) |
 | S9 | `disc_replicator` | Master → stamper → pressed disc | implemented (exact copy; optional pit cross-section) |
 | S10 | `playback_mechanics` | Spindle and tracking: playback time → track position; focus and tilt | implemented (locked; eccentricity, time-base error, static focus error and tilt) |
-| S11 | `optical_readout` | §11.1 reference optics: pits → photocurrent | implemented (linear model; aberrated pupil; pit cross-section; crosstalk; surface noise) |
+| S11 | `optical_readout` | §11.1 reference optics: pits → photocurrent | implemented (linear model; phase-pit model with pit geometry; aberrated pupil; pit cross-section; crosstalk; surface noise) |
 | S12 | `player_front_end` | Photodiode, preamplifier (§11.2); diagnostic MTF equaliser | implemented (with detector noise and the `bbc_vlp830` profile) |
 | S13 | `rf_capture` | Capture device (DomesdayDuplicator by default) | implemented |
 | S14 | `rf_sample_writer` | `.s16` and resolved project | implemented |
@@ -230,6 +230,15 @@ renders the followed track, its neighbours (found on the spiral through
 `CuttingTrajectory::NeighbourArcLength`) and the noise; S12 wraps the
 reference preamplifier or equaliser in `ProfiledFrontEnd`. With none of
 them set, the original stages run and the ideal disc's RF is unchanged.
+
+With pit geometry S11 reads the pits by scalar diffraction from phase pits
+(plan Task 10.1, `PhasePitOpticalReadout`): the bilinear term is a sum of
+coherent systems whose kernels come from an eigen-decomposition of the
+pupil overlap (`dsp/hermitian_eigen.h`), and the followed track and its
+neighbours are read as one phase object. Each of its samples depends only
+on the stored edges, so it shares the samples over the run's worker
+threads (`dsp/parallel_for.h`); the RF does not depend on their number.
+`optical_readout.model: linear` keeps the linear model.
 
 S11 passes its D7 input on with D8 in a `ReadoutBlock`, because S12's
 diagnostic equaliser recomputes the RF from the edges; that keeps the two
@@ -335,7 +344,10 @@ The stages after the cut, from the S9–S14 notes:
   tapered beyond ±10 µm; the far field of the kernel is replaced by the
   pattern's mean, which the FM pit pattern makes exact to within 1.1e-4 of
   the transfer function (S11 note). Outside the recorded area the pattern
-  is its mean.
+  is its mean. With pit geometry, `PhasePitRenderer` sums at each sample
+  the edge responses of the linear kernel and of each kept mode's kernel
+  (one table per track, ±10 µm), and forms
+  1 + 2·Re[c·linear] + |c|²·Σ|mode|² (S11 note, "Phase-pit readout").
 - S12: `none` passes D8; `inverse` renders the same edges with a
   Kaiser-windowed band-limited step, flat to 1e-6 up to 0.843·fc.
 - S13: the DomesdayDuplicator's AC coupling and amplifier shelf as
@@ -362,7 +374,7 @@ Implemented modules are marked ✔; the rest are planned.
 | ✔ cvbs_input | `src/cvbs_input/` | S1: read `.cvbs` and `.meta`, convert to IRE |
 | audio_input | `src/audio_input/` | Read WAV channel pairs |
 | efm_input | `src/efm_input/` | Read `.efm` t-values and `.efm.meta` frame index |
-| ✔ dsp | `src/dsp/` | Host-independent transcendental functions and complex arithmetic, FFT, Gauss–Legendre rules, edge-response tables, Kaiser window, Cholesky solver, monotone cubic, FIR response, FIR design from a response and streaming FIR, Hermite phase interpolation, counter-based Gaussian noise |
+| ✔ dsp | `src/dsp/` | Host-independent transcendental functions and complex arithmetic, FFT, Gauss–Legendre rules, edge-response tables, Kaiser window, Cholesky solver, monotone cubic, FIR response, FIR design from a response and streaming FIR, Hermite phase interpolation, counter-based Gaussian noise, Hermitian eigen-decomposition and pivoted Cholesky factors, a deterministic parallel-for |
 | ✔ video_rate_converter | `src/video_rate_converter/` | S2 |
 | ✔ group_delay_predistorter | `src/group_delay_predistorter/` | S3 |
 | ✔ video_pre_emphasis | `src/video_pre_emphasis/` | S4 |
@@ -373,7 +385,7 @@ Implemented modules are marked ✔; the rest are planned.
 | ✔ disc_cutter | `src/disc_cutter/` | S8: cutting trajectory and cutter, Gaussian-spot exposure |
 | ✔ disc_replicator | `src/disc_replicator/` | S9: exact copy |
 | ✔ playback_mechanics | `src/playback_mechanics/` | S10: spot trajectories (locked; eccentricity and time-base error) |
-| ✔ optical_readout | `src/optical_readout/` | S11: transfer function, aberrated pupil, pit cross-section and cross-track offset (`readout_optics`), line-spread kernel, edge-sum renderer, multi-track renderer with neighbours and noise, noise spectra and calibration (`readout_noise`) |
+| ✔ optical_readout | `src/optical_readout/` | S11: transfer function, aberrated pupil, pit cross-section and cross-track offset (`readout_optics`), line-spread kernel, edge-sum renderer, multi-track renderer with neighbours and noise, noise spectra and calibration (`readout_noise`), phase-pit field, periodic response and modes (`phase_pit_optics`), phase-pit kernel banks and renderer (`phase_pit_renderer`) |
 | ✔ player_front_end | `src/player_front_end/` | S12: reference front end, inverse MTF equaliser, profiled front end (detector noise, `bbc_vlp830`) |
 | ✔ rf_capture | `src/rf_capture/` | S13: capture filters, level, decimation, quantisers |
 | ✔ rf_sample_writer | `src/rf_sample_writer/` | S14 |
@@ -480,17 +492,16 @@ metrics document, "Disc impairments".
   sum and S13's FIR dominate. Not yet profiled (AGENTS.md §5).
 - Whether ld-creator should accept videosynth's `RAW_S16_*` high-rate presets
   directly, avoiding a 4fsc → modelling-rate resample.
-- The linear readout model reaches only the lower part of the IEC 60857
-  Figure 18 HFMI band, and with a pit cross-section it falls below the band
-  for pits narrower than about 0.69 µm. The phase-pit model is planned to
-  replace it ([S11 note](../user/disc-model/s11-optical-readout.md),
-  [S9 note](../user/disc-model/s09-disc-replicator.md)).
+- The phase-pit model puts a replica of the video below the carrier,
+  because its mean photocurrent falls with the pit frequency; its strength
+  depends on the pit width, which the sources leave open (0.4, 0.6 or
+  0.8 µm). Whether real discs carry it, and how strongly, is for a real
+  capture's spectrum to show ([S11 note](../user/disc-model/s11-optical-readout.md)).
 - The §4.19.1 time-base limit and the §11.3.2 depth of focus are stated at
   two radii only. Between them, ld-creator interpolates linearly, which is
   a modelling choice ([S10 note](../user/disc-model/s10-playback-mechanics.md)).
 - The RF keeps the readout MTF, as at a player's test point, and ld-decode
   compensates it. At the inner CAV radius, the round-trip chroma and
   frequency-response rows therefore test ld-decode's MTF model against S11's
-  linear model, which is itself an approximation (plan Task 10.1). The S12
-  diagnostic equaliser bisects a disagreement
+  model of the readout. The S12 diagnostic equaliser bisects a disagreement
   ([metrics](../user/ntsc-round-trip-metrics.md)).

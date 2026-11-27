@@ -16,6 +16,8 @@
 #include "ld_creator/dsp/edge_response_table.h"
 #include "ld_creator/optical_readout/edge_sum_renderer.h"
 #include "ld_creator/optical_readout/multi_track_renderer.h"
+#include "ld_creator/optical_readout/phase_pit_optics.h"
+#include "ld_creator/optical_readout/phase_pit_renderer.h"
 #include "ld_creator/optical_readout/readout_optics.h"
 #include "ld_creator/pipeline/stage_interfaces.h"
 #include "ld_creator/playback_mechanics/spot_trajectory.h"
@@ -107,6 +109,49 @@ class MultiTrackOpticalReadout final : public IOpticalReadout {
   std::vector<EdgeResponseTable> responses_;
   std::optional<EdgeResponseTable> noise_kernel_;
   MultiTrackRenderer renderer_;
+};
+
+// The phase-pit field for a project: its optics, pit geometry, focus and
+// tilt, and the tracks it reads (the followed track, and its neighbours
+// with adjacent_tracks: recorded), each centred one pitch away less the
+// tracking offset. `config` must have pit geometry.
+PhasePitPupilField PhasePitFieldFor(const ProjectConfig& config);
+
+// S11 optical_readout, phase-pit model (S11 note, "Phase-pit readout"):
+// D7 → D8 rendered by PhasePitRenderer from the project's spectra, with the
+// neighbouring tracks read jointly when recorded and the surface noise added
+// as in MultiTrackOpticalReadout.
+//
+// Construction builds the spectra and kernels (a few seconds, shared over
+// `threads`). Block-size and thread-count independent. Ownership: borrows
+// `cutting` and `trajectory`. Thread safety: one thread at a time.
+class PhasePitOpticalReadout final : public IOpticalReadout {
+ public:
+  // `config` must be valid, with the phase-pit model.
+  PhasePitOpticalReadout(const ProjectConfig& config,
+                         const CuttingTrajectory* cutting,
+                         const ISpotTrajectory* trajectory,
+                         ReadoutExtent extent, unsigned int threads);
+
+  void Process(const ScanBlock& input, ReadoutBlock* output) override;
+  void Finish(ReadoutBlock* output) override;
+
+  // The photocurrent's mean for S13 (register S13.capture_mean): that of
+  // 50 %-duty trains at 802 pits/mm on every track read.
+  [[nodiscard]] double MeanLevel() const { return mean_level_; }
+  [[nodiscard]] const PhasePitSpectra& Spectra() const { return spectra_; }
+
+ private:
+  std::vector<PhasePitTrack> BuildTracks(const ProjectConfig& config);
+  std::optional<SurfaceNoise> BuildNoise(const ProjectConfig& config);
+
+  PhasePitPupilField field_;
+  PhasePitSpectra spectra_;
+  double mean_level_;
+  // Fixed once built: the renderer holds pointers into them.
+  std::vector<PhasePitTrackKernels> kernels_;
+  std::optional<EdgeResponseTable> noise_kernel_;
+  PhasePitRenderer renderer_;
 };
 
 }  // namespace ld_creator

@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="440" viewBox="0 0 720 440" role="img" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
+<title>Phase-pit photocurrent of a pit train against frequency</title>
+<rect x="0.5" y="0.5" width="719" height="439" rx="6" fill="#ffffff" stroke="#d0d7de"/>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#24292f"/></marker><radialGradient id="spot"><stop offset="0" stop-color="#cf222e" stop-opacity="0.85"/><stop offset="0.45" stop-color="#cf222e" stop-opacity="0.45"/><stop offset="1" stop-color="#cf222e" stop-opacity="0"/></radialGradient></defs>
+<line x1="80.0" y1="30.0" x2="80.0" y2="280.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="80.0" y="296.0" text-anchor="middle" font-size="12" fill="#57606a" font-weight="normal">300</text>
+<line x1="142.5" y1="30.0" x2="142.5" y2="280.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="142.5" y="296.0" text-anchor="middle" font-size="12" fill="#57606a" font-weight="normal">400</text>
+<line x1="205.0" y1="30.0" x2="205.0" y2="280.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="205.0" y="296.0" text-anchor="middle" font-size="12" fill="#57606a" font-weight="normal">500</text>
+<line x1="267.5" y1="30.0" x2="267.5" y2="280.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="267.5" y="296.0" text-anchor="middle" font-size="12" fill="#57606a" font-weight="normal">600</text>
+<line x1="330.0" y1="30.0" x2="330.0" y2="280.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="330.0" y="296.0" text-anchor="middle" font-size="12" fill="#57606a" font-weight="normal">700</text>
+<line x1="392.5" y1="30.0" x2="392.5" y2="280.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="392.5" y="296.0" text-anchor="middle" font-size="12" fill="#57606a" font-weight="normal">800</text>
+<line x1="455.0" y1="30.0" x2="455.0" y2="280.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="455.0" y="296.0" text-anchor="middle" font-size="12" fill="#57606a" font-weight="normal">900</text>
+<line x1="517.5" y1="30.0" x2="517.5" y2="280.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="517.5" y="296.0" text-anchor="middle" font-size="12" fill="#57606a" font-weight="normal">1000</text>
+<line x1="580.0" y1="30.0" x2="580.0" y2="280.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="580.0" y="296.0" text-anchor="middle" font-size="12" fill="#57606a" font-weight="normal">1100</text>
+<line x1="642.5" y1="30.0" x2="642.5" y2="280.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="642.5" y="296.0" text-anchor="middle" font-size="12" fill="#57606a" font-weight="normal">1200</text>
+<line x1="80.0" y1="280.0" x2="680.0" y2="280.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="74.0" y="284.0" text-anchor="end" font-size="12" fill="#57606a" font-weight="normal">0.0</text>
+<line x1="80.0" y1="230.0" x2="680.0" y2="230.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="74.0" y="234.0" text-anchor="end" font-size="12" fill="#57606a" font-weight="normal">0.2</text>
+<line x1="80.0" y1="180.0" x2="680.0" y2="180.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="74.0" y="184.0" text-anchor="end" font-size="12" fill="#57606a" font-weight="normal">0.4</text>
+<line x1="80.0" y1="130.0" x2="680.0" y2="130.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="74.0" y="134.0" text-anchor="end" font-size="12" fill="#57606a" font-weight="normal">0.6</text>
+<line x1="80.0" y1="80.0" x2="680.0" y2="80.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="74.0" y="84.0" text-anchor="end" font-size="12" fill="#57606a" font-weight="normal">0.8</text>
+<line x1="80.0" y1="30.0" x2="680.0" y2="30.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="74.0" y="34.0" text-anchor="end" font-size="12" fill="#57606a" font-weight="normal">1.0</text>
+<rect x="80.0" y="30.0" width="600.0" height="250.0" rx="0.0" fill="none" stroke="#57606a" fill-opacity="1.0"/>
+<text x="380.0" y="314.0" text-anchor="middle" font-size="13" fill="#24292f" font-weight="normal">Pit frequency along the track (pits per mm)</text>
+<text x="36.0" y="155.0" text-anchor="middle" fill="#24292f" transform="rotate(-90 36.0 155.0)">Photocurrent (land = 1)</text>
+<rect x="351.9" y="30.0" width="102.5" height="250.0" rx="0.0" fill="#1a7f37" stroke="none" fill-opacity="0.1"/>
+<text x="403.1" y="24.0" text-anchor="middle" font-size="11" fill="#1a7f37" font-weight="normal">carrier, CAV 55 mm</text>
+<polyline points="80.0,160.6 111.2,163.0 142.5,165.5 173.8,168.1 205.0,170.7 236.2,173.3 267.5,175.9 298.8,178.4 330.0,180.7 361.2,182.9 392.5,184.8 423.8,186.4 455.0,187.8 486.2,188.9 517.5,189.8 548.8,190.4 580.0,190.9 611.2,191.1 642.5,191.3 673.8,191.3" fill="none" stroke="#0969da" stroke-width="2.5" stroke-linejoin="round"/>
+<polyline points="80.0,260.1 111.2,260.9 142.5,259.8 173.8,256.7 205.0,252.6 236.2,247.6 267.5,241.9 298.8,235.7 330.0,229.6 361.2,223.8 392.5,218.3 423.8,213.2 455.0,208.5 486.2,204.3 517.5,200.7 548.8,197.6 580.0,195.1 611.2,193.2 642.5,191.9 673.8,191.3" fill="none" stroke="#0969da" stroke-width="1.2" stroke-linejoin="round" stroke-dasharray="4 3"/>
+<polyline points="80.0,36.0 111.2,43.9 142.5,55.6 173.8,69.9 205.0,84.0 236.2,97.3 267.5,109.7 298.8,121.1 330.0,131.9 361.2,142.0 392.5,151.3 423.8,159.7 455.0,167.1 486.2,173.6 517.5,179.0 548.8,183.3 580.0,186.7 611.2,189.1 642.5,190.6 673.8,191.3" fill="none" stroke="#0969da" stroke-width="1.2" stroke-linejoin="round" stroke-dasharray="4 3"/>
+<polyline points="80.0,166.9 111.2,174.0 142.5,181.0 173.8,188.1 205.0,195.5 236.2,203.0 267.5,210.4 298.8,217.7 330.0,224.5 361.2,230.9 392.5,236.6 423.8,241.7 455.0,246.0 486.2,249.6 517.5,252.4 548.8,254.5 580.0,256.0 611.2,256.9 642.5,257.4 673.8,257.5" fill="none" stroke="#bc4c00" stroke-width="2.5" stroke-linejoin="round"/>
+<polyline points="80.0,243.4 111.2,242.1 142.5,245.0 173.8,254.9 205.0,262.8 236.2,268.2 267.5,271.2 298.8,272.1 330.0,272.3 361.2,272.1 392.5,271.6 423.8,270.6 455.0,269.3 486.2,267.7 517.5,265.8 548.8,263.8 580.0,261.8 611.2,260.0 642.5,258.4 673.8,257.6" fill="none" stroke="#bc4c00" stroke-width="1.2" stroke-linejoin="round" stroke-dasharray="4 3"/>
+<polyline points="80.0,40.1 111.2,53.0 142.5,70.7 173.8,92.8 205.0,113.8 236.2,132.5 267.5,148.9 298.8,163.3 330.0,176.8 361.2,189.7 392.5,201.7 423.8,212.8 455.0,222.7 486.2,231.5 517.5,239.0 548.8,245.2 580.0,250.2 611.2,253.9 642.5,256.3 673.8,257.5" fill="none" stroke="#bc4c00" stroke-width="1.2" stroke-linejoin="round" stroke-dasharray="4 3"/>
+<polyline points="80.0,120.2 111.2,120.2 142.5,120.2 173.8,120.2 205.0,120.2 236.2,120.2 267.5,120.2 298.8,120.2 330.0,120.2 361.2,120.2 392.5,120.2 423.8,120.2 455.0,120.2 486.2,120.2 517.5,120.2 548.8,120.2 580.0,120.2 611.2,120.2 642.5,120.2 673.8,120.2" fill="none" stroke="#57606a" stroke-width="2.0" stroke-linejoin="round"/>
+<polyline points="80.0,207.6 111.2,204.2 142.5,198.6 173.8,191.4 205.0,184.0 236.2,176.6 267.5,169.4 298.8,162.4 330.0,155.8 361.2,149.6 392.5,144.0 423.8,138.9 455.0,134.4 486.2,130.6 517.5,127.4 548.8,124.8 580.0,122.8 611.2,121.4 642.5,120.6 673.8,120.2" fill="none" stroke="#57606a" stroke-width="1.0" stroke-linejoin="round" stroke-dasharray="2 3"/>
+<polyline points="80.0,32.8 111.2,36.2 142.5,41.8 173.8,49.0 205.0,56.4 236.2,63.8 267.5,71.0 298.8,78.0 330.0,84.6 361.2,90.8 392.5,96.4 423.8,101.5 455.0,106.0 486.2,109.8 517.5,113.0 548.8,115.6 580.0,117.6 611.2,119.0 642.5,119.8 673.8,120.2" fill="none" stroke="#57606a" stroke-width="1.0" stroke-linejoin="round" stroke-dasharray="2 3"/>
+<line x1="90.0" y1="334.0" x2="116.0" y2="334.0" stroke="#0969da" stroke-width="2.5"/>
+<text x="122.0" y="338.0" text-anchor="start" font-size="12" fill="#24292f" font-weight="normal">phase pits 0.4 µm: mean</text>
+<line x1="90.0" y1="352.0" x2="116.0" y2="352.0" stroke="#bc4c00" stroke-width="2.5"/>
+<text x="122.0" y="356.0" text-anchor="start" font-size="12" fill="#24292f" font-weight="normal">phase pits 0.8 µm: mean</text>
+<line x1="400.0" y1="334.0" x2="426.0" y2="334.0" stroke="#57606a" stroke-width="2.5"/>
+<text x="432.0" y="338.0" text-anchor="start" font-size="12" fill="#24292f" font-weight="normal">linear model, 0.8 µm: mean</text>
+<line x1="400.0" y1="352.0" x2="426.0" y2="352.0" stroke="#24292f" stroke-width="2.5" stroke-dasharray="4 3"/>
+<text x="432.0" y="356.0" text-anchor="start" font-size="12" fill="#24292f" font-weight="normal">each model's extremes</text>
+<text x="400.0" y="374.0" text-anchor="start" font-size="11" fill="#57606a" font-weight="normal">45° walls, depth λ/4n</text>
+<text x="80.0" y="404.0" text-anchor="start" font-size="12" fill="#24292f" font-weight="normal">Denser phase pits send more light outside the lens, so the mean falls as the frequency rises;</text>
+<text x="80.0" y="422.0" text-anchor="start" font-size="12" fill="#24292f" font-weight="normal">the FM carrier then puts a replica of the video below it. The linear model's mean stays put.</text>
+</svg>
