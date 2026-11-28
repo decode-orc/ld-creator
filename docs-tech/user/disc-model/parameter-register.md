@@ -134,8 +134,8 @@ amendment to it.
 | E1.sample_rate | EFM audio sample rate Fs | 7007/2500 fH = 44 100 | exact | Hz | Amd 2 §13.2 | sourced | fixed |
 | E1.bit_rate | Channel bit rate | 98 Fs = (343 343/1250) fH = 4 321 800 | exact | bit/s | Amd 2 §13.2; IEC 60908 | derived | fixed |
 | E1.frame_bits | Channel bits per EFM frame | 588 | exact | bits | IEC 60908 | sourced | fixed |
-| E1.frame_samples_44k | 44.1 kHz samples per video frame | 1472 (odd frame numbers) / 1471 (even, and 23, 47, 71), 147 147 per 100 frames | exact | samples | videosynth `timing_constants.h` (pinned) | sourced | fixed |
-| E1.datum | Channel bit 0 | at video frame 0's first stored sample | — | — | videosynth HLD (pinned); CVBS audio–video rule | declared | fixed |
+| E1.frame_samples_44k | 44.1 kHz samples per video frame | 1472 (odd frame numbers) / 1471 (even, and 23, 47, 71), 147 147 per 100 frames | exact | samples | videosynth HLD, `.efm` timing contract rule 2 (pinned) | sourced | fixed |
+| E1.datum | Channel bit 0 | at video frame 0's first stored sample | — | — | videosynth HLD, `.efm` timing contract (pinned); CVBS audio–video rule | sourced | fixed |
 | E1.first_run_level | NRZ level of the first run of each stretch | +1 | — | — | [E1](e01-efm-input.md) | declared | fixed |
 
 ## E2 — EFM signal shaper (designed)

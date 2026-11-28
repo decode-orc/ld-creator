@@ -16,27 +16,30 @@ runs. It never encodes CIRC, subcode or sectors (HLD §2.2).
 - IEC 60857 Amendment 2 §13.2: Fs = 7007/2500 · fH (44.1 kHz nominal).
 - IEC 60908-1999 clauses 13–15: 588 channel bits per frame, run lengths
   3–11, NRZI (a 1 is a transition), and the 24-bit frame sync.
-- videosynth at the pinned revision (`flake.lock`, `1b2f5c07`), the
+- videosynth at the pinned revision (`flake.lock`, `2241123`), the
   producer contract for the stream's timing. It is never a source of
-  modulation parameters.
-  - `docs-tech/design/high-level-design.md`, "LaserDisc Digital Audio
-    (EFM) Output":
-    - "t = 0 is common to video frame 0, WAV sample 0, EFM source sample
-      0";
-    - the `.efm` holds the stream "starting at the first frame sync";
-    - the 44.1 kHz per-frame sequence for NTSC (147 147 samples per 100
-      frames);
-    - frames without EFM "emit no T-values (`SkipFrames`)".
-  - `include/videosynth/efm/efm_stream_encoder.h`: "Each call appends the
-    T values that the newly available channel bits complete";
-    `SkipFrames` "emits the run still in progress, then advances the
-    subcode timeline … and restarts the CIRC encoder, modulator and
-    T-value encoder"; `Flush` "flushes the CIRC pipeline".
-  - `include/videosynth/efm_data_layout.h`: "Frame k spans floor(samples
-    before k / 6) F1 frames, the 44.1 kHz sampling grid of the channel".
-  - `include/videosynth/timing_constants.h`: 1472 samples for odd frame
-    numbers and 1471 for even ones, except frame numbers 23, 47 and 71,
-    which carry 1471.
+  modulation parameters. Its `docs-tech/design/high-level-design.md`,
+  "LaserDisc Digital Audio (EFM) Output", "`.efm` timing contract", states
+  the four rules below (written in answer to videosynth issues #35–#37):
+  - **Datum:** channel bit 0, the first bit of the first frame sync,
+    "coincides with the first stored sample of video frame 0, the instant
+    the CVBS specification … gives for WAV sample 0, and not with 0H".
+  - **Per-frame span:** frame k spans F1 frames ⌊S_k/6⌋ up to ⌊S_{k+1}/6⌋,
+    with the SMPTE 272M 100-frame sequence for NTSC.
+  - **Row membership:** a t-value belongs to the row of the frame in which
+    its run completes, and "each row ends within the last 11 channel bits
+    (T11) of its frame's span". The stream ends with the last frame's span:
+    the run in progress is closed at the span end and appended to the final
+    row, so "the final row therefore ends exactly at its span end, and no
+    channel bit lies after the last frame".
+  - **Gaps (data mode):** the run in progress is closed at the span start
+    of the first gap frame g, as "an ordinary T3–T11 run"; it is "the only
+    t-value of row g", rows g + 1 … r − 1 are empty, and a gap at the start
+    of the stream has only empty rows. The next stretch starts at the span
+    start of frame r with a new frame sync, and "summing t-values across a
+    gap does not give the restart position".
+  - videosynth's `projects/general/pal_efm_data.yaml` is its reference case
+    for a gap.
 
 ## Model and equations
 
@@ -60,8 +63,8 @@ and 49 049 EFM frames (28 840 812 channel bits) every 200 video frames.
    frame 0's first stored sample, the same instant as WAV sample 0 (A1).
    videosynth states "t = 0 is common to video frame 0, WAV sample 0, EFM
    source sample 0", and the CVBS spec places WAV sample 0 at the first
-   stored video sample, (57/90)/4fsc after 0H. This reading is
-   *declared*; see the open items.
+   stored video sample, (57/90)/4fsc after 0H. videosynth's timing
+   contract states this instant explicitly (rule 1, "Datum").
 2. **Frame spans.** Let S_k be the number of 44.1 kHz samples before
    video frame k, summed over the per-frame sequence n(j) for frame
    numbers j = (k mod 100) + 1:
@@ -84,24 +87,34 @@ and 49 049 EFM frames (28 840 812 channel bits) every 200 video frames.
    ```
 
    C_k is the position of the last transition seen before frame k + 1
-   begins, and a run is at most 11 bits. On a 60-frame NTSC digital-silence
-   stream from the pinned videosynth, every frame k ≤ 58 meets this bound,
-   for example C_0 = 144 055 against 588·245 = 144 060. Frames carry 245
-   or 246 EFM frames (144 060 or 144 648 bits).
-4. **Gaps.** A row with `t_value_count` = 0 is a frame without EFM (the
-   data mode's `SkipFrames`; every frame that carries EFM has about
-   144 000 bits, so a count of 0 cannot occur otherwise). At a gap:
-   - the last run before the gap ends exactly at bit 588·A_g, where g is
-     the first frame without EFM, because `SkipFrames` "emits the run still
-     in progress". That run may therefore be 1–11 bits long;
-   - the next stretch of the stream starts at bit 588·A_r, where r is the
-     next frame with EFM, with a new frame sync (a transition);
+   begins, and a run is at most 11 bits. Every row with t-values meets
+   this bound, except the closing row of rule 4 and the file's last row
+   (rule 5). On a 60-frame NTSC digital-silence stream from the pinned
+   videosynth, every frame k ≤ 58 meets it, for example C_0 = 144 055
+   against 588·245 = 144 060. Frames carry 245 or 246 EFM frames (144 060
+   or 144 648 bits).
+4. **Gaps.** A gap is a run of frames g … r − 1 that carry no EFM (the
+   data mode's `SkipFrames`). At a gap:
+   - the stretch ends exactly at bit 588·A_g, the start of frame g's span.
+     The run in progress is closed there with an ordinary T3–T11 run, and
+     by rule 3 that t-value belongs to frame g. It is **the only t-value of
+     row g**, and rows g + 1 … r − 1 have none. A gap at the start of the
+     stream has no run to close, so all its rows are empty;
+   - E1 recognises row g as the row, following one with t-values, whose
+     single t-value ends at 588·A_g, its own span start. An ordinary row
+     ends about 144 000 bits later, near 588·A_{g+1}, so the two cannot be
+     confused. An empty row directly after a row with t-values is an
+     error: nothing closed the run in progress;
+   - the next stretch starts at bit 588·A_r, where r is the next frame with
+     EFM, with a new frame sync (a transition). Its position comes from the
+     span, not from summing t-values across the gap;
    - between them the disc carries no EFM signal.
-5. **End of the file.** The last row also holds the CIRC flush that
-   `Flush` appends: in the test stream, 112 EFM frames (65 856 bits,
-   15.2 ms) beyond A_end. They lie after the last video frame, so a run
-   never reaches them. The budget check exempts the last row of the file
-   from the upper bound.
+5. **End of the file.** The run in progress at the end is closed at the
+   last frame's span end and written in the last row, so the last row ends
+   **exactly** at 588·A_N for a file of N frames. No channel bit lies after
+   the last frame. The CIRC pipeline is not drained, so a decoder recovers
+   the source only up to the F1 frames pushed in the last 108 F1 frames
+   (`kCircPipelineLatencyFrames`, about 14.7 ms) before the end.
 
 ### Run times
 
@@ -146,10 +159,11 @@ Each is an error naming the frame:
   project asked for EFM.
 - the `efm_frame` rows break the extension's validity rules, or do not
   cover the run's frames;
-- a t-value outside 3–11, except the last run before a gap, which may be
-  1–11 (rule 4);
+- a t-value outside 3–11;
+- a gap whose first frame does not close the stretch at 588·A_g (rule 4);
 - doubt ≠ 0. The input is the truth, and a doubted t-value is not a truth;
-- the frame budget (rule 3) failing in any row except the file's last.
+- the frame budget failing: rule 3 in a row with t-values, or rule 5 in the
+  file's last row.
 
 **Implementation.** `src/efm_input/efm_index.cpp` reads the `.efm.meta`
 (`SqliteEfmIndexReader`, which ignores unknown columns) and checks the
@@ -173,7 +187,11 @@ until E2 and the slice-level S7 exist, a disc run with `input.efm_path` is
 refused.
 
 On the pinned videosynth's 60-frame NTSC digital-silence stream, every row
-passes, frames 0–58 under rule 3 and frame 59 under rule 5.
+passes: frames 0–58 under rule 3, and frame 59 ends exactly at
+588·A_60 = 8 651 832 (rule 5). On an NTSC `efm_data` stream with a gap at
+frames 6–8 (`tests/functional/projects/ntsc_efm_data_gap_videosynth.yaml`),
+row 6 holds one t-value, rows 7–8 are empty and the stream restarts at
+588·A_9.
 
 ## Parameters
 
@@ -228,17 +246,20 @@ No EFM.
   - A_k for k = 0 … 200 against the n(j) table;
   - the budget bound on a synthetic stream: 200 frames end at
     28 840 812 bits;
-  - a row that overruns its span, and one that falls more than 11 bits
-    short;
-  - a gap: the short run before it, the level-0 run, and the restart at
-    588·A_r;
+  - a row that overruns its span, one that falls more than 11 bits short,
+    and a last row that does not end exactly at its span end;
+  - a gap: the closing t-value alone in row g, the level-0 run, and the
+    restart at 588·A_r; a one-frame gap; a gap at the start of the stream;
+  - a gap whose first row is empty, and one whose closing t-value misses
+    588·A_g;
   - the doubt and range errors;
   - polarity alternation across a stretch;
   - the runs `EfmInput` gives from first frames 0, 1, 3, 6 (a gap frame), 7
     (after a gap) and 9 are those of the whole stream that overlap the run.
 - Functional test (`tests/functional/test_audio_efm_inputs.cpp`): the
   pinned videosynth's NTSC EFM audio project is validated, from frame 0 and
-  from frame 2. An `efm_data` project with gaps is plan Task 5.1.
+  from frame 2, and so is an NTSC `efm_data` project with a gap at frames
+  6–8, from frames 0, 5, 7 (inside the gap) and 9.
 
 ## Diagnostic tap
 
@@ -249,14 +270,6 @@ run can be longer than 255 bits.
 
 ## Open items
 
-To be raised with videosynth. None is to be inferred from its code.
-
-- **The datum's instant.** Rule 1 reads "video frame 0" as the first stored
-  sample, by analogy with the CVBS WAV rule. The alternative, 0H, differs
-  by 44 ns. That is irrelevant to decoding, but it matters to an
-  EFM-to-video timing measurement.
-- **The run before a gap** (rule 4) is derived from the `SkipFrames`
-  contract and not yet observed in a stream. Its expected length of 1–11
-  bits is outside T3–T11.
-- **The flush tail in the last row** (rule 5): whether it is intended to
-  belong to the last frame's row.
+None. The datum, the gap and the end of the stream were raised as
+videosynth issues #35–#37 and are now stated in its timing contract
+(Sources).

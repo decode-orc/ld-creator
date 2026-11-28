@@ -128,19 +128,36 @@ TEST(EfmInputTest, MeetsTheTwoHundredFrameBudgetExactly) {
   }
   EXPECT_LE(position, 28840812 - 1);
   EXPECT_GE(position, 28840812 - 11);
+  // The last row ends exactly at its span's end (rule 5).
+  std::int64_t total = 0;
+  for (const std::byte value : stream.bytes) {
+    total += static_cast<std::int64_t>(value);
+  }
+  EXPECT_EQ(total, Boundary(201));
+}
+
+TEST(EfmInputTest, ReportsALastRowThatDoesNotEndAtItsSpanEnd) {
+  Stream stream = MakeStream(3);
+  stream.bytes.pop_back();
+  stream.index.rows[2].t_value_count -= 1;
+
+  EXPECT_TRUE(Contains(Check(stream),
+                       "frame 2: its t-values end at channel "
+                       "bit"));
+  EXPECT_TRUE(Contains(Check(stream), "the file's last row must end exactly"));
 }
 
 TEST(EfmInputTest, ReportsAFrameThatOverrunsOrFallsShortOfItsSpan) {
   Stream overrun = MakeStream(4);
-  // Frame 1's t-values end within 3 bits of its span's end; lengthening
-  // one by 3 bits carries them past it.
+  // Frame 1's t-values end 3–5 bits before its span's end; lengthening one
+  // by 6 bits carries them past it.
   const EfmFrameRow& row1 = overrun.index.rows[1];
   std::int64_t at = row1.t_value_offset;
-  while (static_cast<int>(overrun.bytes[at]) > 8) {
+  while (static_cast<int>(overrun.bytes[at]) > 5) {
     ++at;
   }
   overrun.bytes[at] =
-      static_cast<std::byte>(static_cast<int>(overrun.bytes[at]) + 3);
+      static_cast<std::byte>(static_cast<int>(overrun.bytes[at]) + 6);
   const std::string error = Check(overrun);
   EXPECT_TRUE(Contains(error, "frame 1: its t-values end at channel bit"))
       << error;
@@ -182,37 +199,65 @@ TEST(EfmInputTest, ReportsDoubtAndRunLengthsOutsideT3ToT11) {
 TEST(EfmInputTest, RestartsAfterFramesWithNoTValues) {
   const Stream stream = MakeStream(8, {3, 4});
   ASSERT_EQ(Check(stream), "");
+  // Rule 4: the gap's first frame holds the one closing t-value; the rest
+  // of the gap is empty.
+  EXPECT_EQ(stream.index.rows[3].t_value_count, 1);
+  EXPECT_EQ(stream.index.rows[4].t_value_count, 0);
 
   const std::vector<EfmRun> runs = PlaceAll(stream);
-  // The stretch before the gap ends exactly at 588·A_3, its last run cut
-  // short; a level-0 run spans the gap; the next stretch starts at 588·A_5
-  // at +1.
+  // The stretch ends exactly at 588·A_3 with an ordinary run; a level-0 run
+  // spans the gap; the next stretch starts at 588·A_5 at +1.
   std::size_t gap = 0;
   while (runs[gap].level != 0) {
     ++gap;
   }
   EXPECT_EQ(runs[gap - 1].start_bit + runs[gap - 1].length_bits, Boundary(3));
-  EXPECT_GE(runs[gap - 1].length_bits, 1);
+  EXPECT_GE(runs[gap - 1].length_bits, 3);
   EXPECT_EQ(runs[gap].start_bit, Boundary(3));
   EXPECT_EQ(runs[gap].length_bits, Boundary(5) - Boundary(3));
   EXPECT_EQ(runs[gap + 1].start_bit, Boundary(5));
   EXPECT_EQ(runs[gap + 1].level, 1);
 }
 
-TEST(EfmInputTest, ReportsAStretchThatDoesNotEndAtTheGap) {
-  Stream stream = MakeStream(5, {3});
-  // Drop the cut run before the gap: frame 2 now ends short of 588·A_3.
-  const EfmFrameRow& row = stream.index.rows[2];
-  stream.bytes.erase(stream.bytes.begin() + row.t_value_offset +
-                     row.t_value_count - 1);
-  stream.index.rows[2].t_value_count -= 1;
-  for (std::size_t later = 3; later < stream.index.rows.size(); ++later) {
-    stream.index.rows[later].t_value_offset -= 1;
+TEST(EfmInputTest, AcceptsAOneFrameGapAndAGapAtTheStart) {
+  const Stream one_frame = MakeStream(6, {2});
+  EXPECT_EQ(Check(one_frame), "");
+  const std::vector<EfmRun> runs = PlaceAll(one_frame);
+  std::size_t gap = 0;
+  while (runs[gap].level != 0) {
+    ++gap;
   }
+  EXPECT_EQ(runs[gap].start_bit, Boundary(2));
+  EXPECT_EQ(runs[gap].length_bits, Boundary(3) - Boundary(2));
 
-  EXPECT_TRUE(Contains(Check(stream),
-                       "before frame 3, which has no "
-                       "t-values, it must end at"));
+  // A gap at the start has no run to close: its rows are all empty.
+  const Stream leading = MakeStream(5, {0, 1});
+  EXPECT_EQ(leading.index.rows[0].t_value_count, 0);
+  EXPECT_EQ(leading.index.rows[1].t_value_count, 0);
+  EXPECT_EQ(Check(leading), "");
+  EXPECT_EQ(PlaceAll(leading).front().start_bit, Boundary(2));
+}
+
+TEST(EfmInputTest, ReportsAGapWhoseFirstFrameDoesNotCloseTheStream) {
+  // Rows 3 and 4 both empty: nothing closes the run in progress.
+  Stream unclosed = MakeStream(6, {3, 4});
+  unclosed.bytes.erase(unclosed.bytes.begin() +
+                       unclosed.index.rows[3].t_value_offset);
+  unclosed.index.rows[3].t_value_count = 0;
+  for (std::size_t later = 4; later < unclosed.index.rows.size(); ++later) {
+    unclosed.index.rows[later].t_value_offset -= 1;
+  }
+  EXPECT_TRUE(Contains(Check(unclosed),
+                       "frame 3 has no t-values, but the stream before it was "
+                       "not closed"));
+
+  // A closing t-value that misses 588·A_3: row 3 is then an ordinary row
+  // that ends far short of its span.
+  Stream missed = MakeStream(6, {3, 4});
+  auto& closing = missed.bytes[missed.index.rows[3].t_value_offset];
+  closing = static_cast<std::byte>(static_cast<int>(closing) + 1);
+  EXPECT_TRUE(
+      Contains(Check(missed), "frame 3: its t-values end at channel bit"));
 }
 
 TEST(EfmInputTest, AlternatesThePolarityAcrossAStretch) {

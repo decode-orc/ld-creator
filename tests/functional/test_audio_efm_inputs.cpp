@@ -171,5 +171,53 @@ TEST_F(AudioEfmInputsTest, RefusesToWriteADiscItCannotRecordTheAudioOn) {
   EXPECT_FALSE(fs::exists(dir_ / "ntsc_audio_efm.s16"));
 }
 
+// EFM data with a three-frame gap (frames 6–8) from the pinned videosynth:
+// the gap rules of its `.efm` timing contract, as E1 checks them.
+class EfmDataGapTest : public AudioEfmInputsTest {
+ protected:
+  void SetUp() override {
+    AudioEfmInputsTest::SetUp();
+    if (IsSkipped() || HasFatalFailure()) {
+      return;
+    }
+    const CommandResult generated = RunCaptured(
+        "videosynth --project \"" +
+        (ProjectsDir() / "ntsc_efm_data_gap_videosynth.yaml").string() +
+        "\" --output-root \"" + dir_.string() + "\"");
+    ASSERT_EQ(generated.exit_code, EXIT_SUCCESS) << generated.output;
+  }
+
+  // The committed gap project, reading `count` frames from `first`.
+  fs::path GapProject(int first, int count) {
+    std::ifstream in(ProjectsDir() / "ntsc_efm_data_gap_inputs.yaml");
+    std::string text((std::istreambuf_iterator<char>(in)),
+                     std::istreambuf_iterator<char>());
+    const std::string anchor =
+        "  efm_path: \"{output}/ntsc_efm_data_gap.efm\"\n";
+    text.replace(text.find(anchor), anchor.size(),
+                 anchor + "  first_frame: " + std::to_string(first) +
+                     "\n  frame_count: " + std::to_string(count) + "\n");
+    const fs::path path = dir_ / "gap_project.yaml";
+    std::ofstream(path) << text;
+    return path;
+  }
+};
+
+TEST_F(EfmDataGapTest, ValidatesAStreamWithAGap) {
+  const CommandResult result = RunLdCreator(
+      ProjectsDir() / "ntsc_efm_data_gap_inputs.yaml", "--validate");
+
+  EXPECT_EQ(result.exit_code, EXIT_SUCCESS) << result.output;
+  EXPECT_NE(result.output.find("(15 frames indexed)"), std::string::npos);
+}
+
+TEST_F(EfmDataGapTest, ValidatesRunsThatStartBeforeInAndAfterTheGap) {
+  for (const int first : {5, 7, 9}) {
+    const CommandResult result =
+        RunLdCreator(GapProject(first, 4), "--validate");
+    EXPECT_EQ(result.exit_code, EXIT_SUCCESS) << first << result.output;
+  }
+}
+
 }  // namespace
 }  // namespace ld_creator

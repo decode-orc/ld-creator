@@ -576,10 +576,6 @@ metrics document, "Disc impairments".
 ## 7. Open questions
 
 - PAL analogue/digital audio coexistence on the low band (§3.4).
-- The EFM timing contract with videosynth: the datum's exact instant, the
-  run before a gap, and the CIRC flush in the last frame's row
-  ([E1 note](../user/disc-model/e01-efm-input.md), to be raised
-  upstream).
 - The EFM level detector behind Amendment 2 Figure 25 is not stated; rms
   power is declared ([S6 note](../user/disc-model/s06-recording-signal-combiner.md)).
 - The DomesdayDuplicator filter is fitted to one board's measurement,

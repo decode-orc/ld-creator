@@ -216,9 +216,9 @@ The EFM stream does not belong to this video, or its index and data disagree. Us
 
 The stream is not a clean encoder output. ld-creator records the t-values as the truth that a decoder is measured against, so every t-value must be trusted (doubt 0) and a legal run length.
 
-### `Input error: ….efm frame …: its t-values end at channel bit …` / `the stream ends at channel bit …`
+### `Input error: ….efm frame …: its t-values end at channel bit …` / `… has no t-values, but the stream before it was not closed`
 
-A frame's t-values do not fit its share of the 4 321 800 bit/s channel clock: they end more than 11 bits before its span ends, run past it, or, before a frame with no t-values, do not end exactly at it. The stream was not written on the line-locked clock of IEC 60857 Amendment 2 §13.2; see [Input files](../reference/input-files.md#efm).
+A frame's t-values do not fit its share of the 4 321 800 bit/s channel clock: they end more than 11 bits before its span ends or run past it, or the file's last row does not end exactly at its span end. Or a gap is malformed: its first frame must hold the one t-value that ends the stream at that frame's span start. The stream was not written to the line-locked clock of IEC 60857 Amendment 2 §13.2 and videosynth's `.efm` timing contract, for example by an older videosynth; see [Input files](../reference/input-files.md#efm).
 
 ### `Input error: … does not match resolved.cvbs_sha256` (or `meta_sha256`, `audio_sha256`, `efm_sha256`, `efm_meta_sha256`)
 

@@ -53,9 +53,6 @@ static_assert(kEfmChannelBitRateHz * kFramePeriodNumerator * kBitTimeScale %
 // The EFM extension byte: t-value in bits 3–0, doubt in bits 7–4.
 constexpr unsigned kTValueMask = 0x0F;
 constexpr unsigned kDoubtShift = 4;
-// E1 note, rule 4: the run cut short before a gap is at least 1 bit.
-constexpr int kShortestCutRun = 1;
-
 std::string FrameName(std::int64_t frame) {
   return "frame " + std::to_string(frame);
 }
@@ -89,37 +86,29 @@ EfmRunPlacer::EfmRunPlacer(std::int64_t start_frame)
   assert(start_frame >= 0);
 }
 
-std::string EfmRunPlacer::CheckFrameEnd(bool next_has_values,
-                                        bool last_row) const {
+std::string EfmRunPlacer::CheckFrameEnd(bool last_row) const {
   const std::int64_t boundary =
       kEfmChannelBitsPerFrame * EfmFramesBefore(pending_frame_ + 1);
-  const std::string frame = FrameName(pending_frame_);
-  if (!next_has_values && !last_row) {
+  const std::string where = FrameName(pending_frame_) +
+                            ": its t-values end at channel bit " +
+                            std::to_string(position_) + ", ";
+  const std::string span = " of its span at " + std::to_string(boundary) +
+                           " (588·A_" + std::to_string(pending_frame_ + 1) +
+                           ")";
+  // E1 note, rule 5: the stream ends exactly at the last frame's span end.
+  if (last_row) {
     if (position_ != boundary) {
-      return frame + ": the stream ends at channel bit " +
-             std::to_string(position_) + ", but before " +
-             FrameName(pending_frame_ + 1) +
-             ", which has no t-values, it must end at the frame's last bit, " +
-             std::to_string(boundary) + " (588·A_" +
-             std::to_string(pending_frame_ + 1) + ")";
+      return where + "but the file's last row must end exactly at the end" +
+             span;
     }
     return {};
   }
-  if (last_t_ < kEfmShortestRun) {
-    return frame + ": the t-value at byte " + std::to_string(last_t_offset_) +
-           " is " + std::to_string(last_t_) + ", outside T3–T11";
-  }
+  // Rule 3: within the last 11 bits of the span.
   if (position_ < boundary - kEfmLongestRun) {
-    return frame + ": its t-values end at channel bit " +
-           std::to_string(position_) + ", more than 11 bits before the end " +
-           "of its span at " + std::to_string(boundary) + " (588·A_" +
-           std::to_string(pending_frame_ + 1) + ")";
+    return where + "more than 11 bits before the end" + span;
   }
-  if (!last_row && position_ > boundary - 1) {
-    return frame + ": its t-values end at channel bit " +
-           std::to_string(position_) + ", past the end of its span at " +
-           std::to_string(boundary) + " (588·A_" +
-           std::to_string(pending_frame_ + 1) + ")";
+  if (position_ > boundary - 1) {
+    return where + "past the end" + span;
   }
   return {};
 }
@@ -131,25 +120,32 @@ std::string EfmRunPlacer::AddFrame(std::int64_t frame,
   assert(frame == next_frame_);
   assert(runs != nullptr);
   ++next_frame_;
-  const bool has_values = !t_values.empty();
   if (pending_) {
-    if (std::string error = CheckFrameEnd(has_values, false); !error.empty()) {
+    if (std::string error = CheckFrameEnd(false); !error.empty()) {
       return error;
     }
     pending_ = false;
   }
-  if (!has_values) {
+  const std::int64_t span_start =
+      kEfmChannelBitsPerFrame * EfmFramesBefore(frame);
+  if (t_values.empty()) {
     if (in_stretch_) {
-      in_stretch_ = false;
-      in_gap_ = true;
-      gap_start_bit_ = position_;
+      // E1 note, rule 4: the first frame of a gap holds the t-value that
+      // closes the run in progress.
+      return FrameName(frame) +
+             " has no t-values, but the stream before it was not closed: the "
+             "first frame without EFM must hold the one t-value that ends the "
+             "run in progress at channel bit " +
+             std::to_string(span_start) + " (588·A_" + std::to_string(frame) +
+             ")";
     }
     return {};
   }
-  if (!in_stretch_) {
+  const bool continues = in_stretch_;
+  if (!continues) {
     // E1 note, rule 4: a stretch starts with a frame sync at 588·A_r, and
     // its first run is at +1 (register E1.first_run_level).
-    position_ = kEfmChannelBitsPerFrame * EfmFramesBefore(frame);
+    position_ = span_start;
     if (in_gap_) {
       runs->push_back({.start_bit = gap_start_bit_,
                        .length_bits = position_ - gap_start_bit_,
@@ -159,7 +155,6 @@ std::string EfmRunPlacer::AddFrame(std::int64_t frame,
     level_ = 1;
     in_stretch_ = true;
   }
-  const std::size_t last = t_values.size() - 1;
   for (std::size_t index = 0; index < t_values.size(); ++index) {
     const auto byte = static_cast<unsigned>(t_values[index]);
     const auto t = static_cast<int>(byte & kTValueMask);
@@ -170,10 +165,7 @@ std::string EfmRunPlacer::AddFrame(std::int64_t frame,
              std::to_string(offset) + " has doubt " + std::to_string(doubt) +
              "; the input is the truth, so every t-value must have doubt 0";
     }
-    // The last t-value of a row may be the run cut short before a gap;
-    // whether it is, is known when the next row is added.
-    const int shortest = index == last ? kShortestCutRun : kEfmShortestRun;
-    if (t < shortest || t > kEfmLongestRun) {
+    if (t < kEfmShortestRun || t > kEfmLongestRun) {
       return FrameName(frame) + ": the t-value at byte " +
              std::to_string(offset) + " is " + std::to_string(t) +
              ", outside T3–T11";
@@ -183,11 +175,16 @@ std::string EfmRunPlacer::AddFrame(std::int64_t frame,
     position_ += t;
     level_ = static_cast<std::int8_t>(-level_);
   }
+  // Rule 4: a single t-value that ends at the start of this frame's own span
+  // closes the stretch; the frame is the first of a gap.
+  if (continues && t_values.size() == 1 && position_ == span_start) {
+    in_stretch_ = false;
+    in_gap_ = true;
+    gap_start_bit_ = position_;
+    return {};
+  }
   pending_ = true;
   pending_frame_ = frame;
-  last_t_ =
-      static_cast<int>(static_cast<unsigned>(t_values[last]) & kTValueMask);
-  last_t_offset_ = file_offset + static_cast<std::int64_t>(last);
   return {};
 }
 
@@ -196,7 +193,7 @@ std::string EfmRunPlacer::Finish() {
     return {};
   }
   pending_ = false;
-  return CheckFrameEnd(true, true);
+  return CheckFrameEnd(true);
 }
 
 std::string CheckEfmStream(IByteSource* source, const EfmIndex& index) {
@@ -222,7 +219,10 @@ std::string CheckEfmStream(IByteSource* source, const EfmIndex& index) {
 namespace {
 
 // The first row EfmInput reads: the start of the stretch that holds frame
-// F − 1's row, or frame F when F is 0 or F − 1 has no t-values.
+// F − 1's row, or frame F when F is 0 or F − 1 has no t-values. The row after
+// an empty one always starts a stretch, since the row that closes a stretch
+// follows one with t-values (rule 4). A one-frame gap has no empty row, so
+// the walk can pass it and start a stretch earlier, which is still correct.
 std::int64_t StartRow(const EfmIndex& index, std::int64_t first_frame) {
   if (first_frame == 0 ||
       index.rows[static_cast<std::size_t>(first_frame - 1)].t_value_count ==

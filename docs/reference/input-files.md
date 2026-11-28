@@ -68,8 +68,9 @@ The `.efm` and its `.efm.meta` follow the CVBS specification's EFM extension. Ea
 The stream is the encoder's output, the truth that ld-decode is measured against, so it must also:
 
 - have doubt 0 on every t-value;
-- have every t-value within T3–T11. The one exception is the run cut short before a frame with no t-values, which may be 1–11;
-- fit the channel-bit clock of IEC 60857 Amendment 2 §13.2, 4 321 800 bit/s. Video frame *k* spans the EFM frames from \( A_k = \lfloor S_k / 6 \rfloor \), where \( S_k \) is the number of 44.1 kHz samples before frame *k* (1472 or 1471 per frame, 147 147 per 100 frames). Each row's t-values must end within the last 11 channel bits of its span; before a frame with no t-values they must end exactly at the span's end. The file's last row may run past its span, since it holds the encoder's flush.
+- have every t-value within T3–T11;
+- fit the channel-bit clock of IEC 60857 Amendment 2 §13.2, 4 321 800 bit/s. Video frame *k* spans the EFM frames from \( A_k = \lfloor S_k / 6 \rfloor \), where \( S_k \) is the number of 44.1 kHz samples before frame *k* (1472 or 1471 per frame, 147 147 per 100 frames). Each row's t-values must end within the last 11 channel bits of its span, and the file's last row must end exactly at its span's end;
+- at a gap, frames that carry no EFM (EFM data), have only the t-value that closes the stream in the gap's first row, ending exactly at that frame's span start, and no t-values in the gap's other rows. A gap at the start of the stream has only empty rows.
 
-Channel bit 0 is the first bit of the first frame sync, at frame 0's first stored video sample. After frames with no t-values, the stream restarts at the first EFM frame of the next frame that has them. Errors name the frame and the byte offset of the t-value.
+Channel bit 0 is the first bit of the first frame sync, at frame 0's first stored video sample. After a gap, the stream restarts at the first EFM frame of the next frame that carries EFM. These are the rules of videosynth's `.efm` timing contract. Errors name the frame and the byte offset of the t-value.
 

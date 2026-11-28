@@ -64,15 +64,16 @@ struct EfmRun {
 };
 
 // Places the t-values of an EFM stream frame by frame, by the E1 timing
-// contract, and checks them (E1 note, "Checks"):
+// contract (videosynth HLD, ".efm timing contract"), and checks them (E1
+// note, "Checks"):
 //   - doubt (bits 7–4) must be 0, and t (bits 3–0) within 3–11;
 //   - within a stretch, the bit position C_k after frame k's row satisfies
 //     588·A_{k+1} − 11 ≤ C_k ≤ 588·A_{k+1} − 1 (rule 3);
-//   - before a frame with no t-values, the stretch ends exactly at
-//     588·A_g, and its last t-value may be 1–11 (rule 4);
-//   - the file's last row is exempt from the upper bound (rule 5).
-// A frame's bounds depend on whether the next frame has t-values, so its
-// check completes when the next frame is added, or at Finish().
+//   - the first frame g of a gap holds one t-value, which ends the stretch
+//     exactly at 588·A_g; the gap's other frames have none (rule 4);
+//   - the file's last row ends exactly at 588·A_N (rule 5).
+// Whether a row is the file's last is known only at Finish(), so a row's
+// check completes when the next row is added.
 //
 // Thread safety: one thread at a time.
 class EfmRunPlacer {
@@ -92,18 +93,17 @@ class EfmRunPlacer {
   std::string Finish();
 
  private:
-  // Checks frame `frame` now that the next frame's state is known.
-  std::string CheckFrameEnd(bool next_has_values, bool last_row) const;
+  // Checks the end of the pending frame's row: rule 3, or rule 5 for the
+  // file's last row.
+  [[nodiscard]] std::string CheckFrameEnd(bool last_row) const;
 
   std::int64_t next_frame_;
-  // The frame most recently added with t-values, its bit position after
-  // its row, and its last t-value and that byte's offset.
+  // The frame most recently added with t-values whose end is still to be
+  // checked, and the bit position after it.
   bool in_stretch_ = false;
   bool pending_ = false;
   std::int64_t pending_frame_ = 0;
   std::int64_t position_ = 0;
-  int last_t_ = 0;
-  std::int64_t last_t_offset_ = 0;
   std::int8_t level_ = 1;
   // Where the current gap began, when between stretches.
   bool in_gap_ = false;
@@ -117,10 +117,11 @@ class EfmRunPlacer {
 std::string CheckEfmStream(IByteSource* source, const EfmIndex& index);
 
 // E1 efm_input. Produces the DE1 runs that overlap a run of `frame_count`
-// frames from `first_frame`, [0, T_run). It reads from the start of the
-// stretch that holds the end of frame F − 1's row, since the runs that
-// complete there are the first that can reach t = 0 (E1 note, "What is
-// read"), and stops after the first run that starts at or after T_run.
+// frames from `first_frame`, [0, T_run). It reads from the first row of the
+// stretch that holds frame F − 1's row, since the runs that complete there
+// are the first that can reach t = 0 (E1 note, "What is read"): back to the
+// row after the nearest empty one, or row 0. It stops at the first run that
+// starts at or after T_run.
 //
 // Thread safety: one thread at a time. Ownership: borrows `source` and
 // `index`.
