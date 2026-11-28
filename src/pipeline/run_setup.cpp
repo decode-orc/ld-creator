@@ -13,11 +13,15 @@
 #include <cassert>
 #include <cstddef>
 #include <exception>
+#include <optional>
+#include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
 #include "ld_creator/audio_subcarrier_modulator/audio_subcarrier_modulator.h"
 #include "ld_creator/efm_input/efm_input.h"
+#include "ld_creator/efm_signal_shaper/efm_signal_shaper.h"
 #include "ld_creator/pipeline/audio_chain.h"
 #include "ld_creator/project/project_validator.h"
 #include "ld_creator/project/sha256.h"
@@ -219,6 +223,29 @@ RunSetupResult PrepareRun(const std::string& project_path,
         !error.empty()) {
       return fail(error);
     }
+    try {
+      const EfmShaperResponse shaper(run.config.efm_signal_shaper);
+    } catch (const std::invalid_argument& error) {
+      return fail(error.what() + std::string(" (efm_signal_shaper)"));
+    }
+  }
+  if (run.config.HasAnalogueAudio() || run.config.HasEfm()) {
+    const RecordingSignalCombinerConfig& combiner =
+        run.config.recording_signal_combiner;
+    const std::optional<double> analogue = run.config.HasAnalogueAudio()
+                                               ? combiner.analogue_level_db
+                                               : std::nullopt;
+    const std::optional<double> efm =
+        run.config.HasEfm() ? std::optional<double>(combiner.efm_level_db)
+                            : std::nullopt;
+    const std::optional<RecordingAmplitudes> amplitudes =
+        RecordingAmplitudesFor(analogue, efm);
+    if (!amplitudes) {
+      return fail(
+          "recording_signal_combiner: the levels (analogue_level_db, "
+          "efm_level_db) need a slice level beyond the S6 limit of 0.95");
+    }
+    run.amplitudes = *amplitudes;
   }
 
   if (run.config.resolved) {

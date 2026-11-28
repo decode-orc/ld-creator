@@ -702,7 +702,7 @@ void ValidateAdjacentTracks(const ProjectConfig& config, Checker* checker) {
 }
 
 void ValidateTaps(const std::vector<TapConfig>& taps, OutputMode mode,
-                  bool has_analogue_audio, Checker* checker) {
+                  bool has_analogue_audio, bool has_efm, Checker* checker) {
   const std::vector<std::string>& names = TapStageNames();
   std::set<std::string> paths;
   for (std::size_t index = 0; index < taps.size(); ++index) {
@@ -724,6 +724,9 @@ void ValidateTaps(const std::vector<TapConfig>& taps, OutputMode mode,
       checker->Error(path + ".stage = '" + tap.stage +
                      "' needs input.audio_pair: the run has no analogue "
                      "audio");
+    } else if (IsEfmTapStage(tap.stage) && !has_efm) {
+      checker->Error(path + ".stage = '" + tap.stage +
+                     "' needs input.efm_path: the run has no EFM");
     }
     if (tap.path.empty()) {
       checker->Error(path + ".path must not be empty");
@@ -861,7 +864,7 @@ void ValidateProject(ProjectConfig* config, ProjectDiagnostics* diagnostics) {
                   "' must name a .s16 file");
   }
   ValidateTaps(config->taps, config->output.mode, config->HasAnalogueAudio(),
-               &checker);
+               config->HasEfm(), &checker);
   if (config->resolved) {
     ValidateResolved(*config, *config->resolved, &checker);
   }

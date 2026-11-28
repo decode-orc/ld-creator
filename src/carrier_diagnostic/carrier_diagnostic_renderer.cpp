@@ -48,6 +48,8 @@ void CarrierDiagnosticRenderer::Process(const CarrierPhaseBlock& input,
                 input.slice_level.end());
   slice_slope_.insert(slice_slope_.end(), input.slice_slope_per_s.begin(),
                       input.slice_slope_per_s.end());
+  breaks_.insert(breaks_.end(), input.slice_breaks.begin(),
+                 input.slice_breaks.end());
   received_ += static_cast<std::int64_t>(input.phase_rad.size());
   Emit(output);
 }
@@ -74,12 +76,36 @@ void CarrierDiagnosticRenderer::Emit(RfCodeBlock* output) {
                                               frequency_[local],
                                               frequency_[local + 1],
                                               kModellingIntervalS, u);
-    // s between samples: the cubic Hermite interpolant on s and s′.
+    // s between samples: the cubic Hermite interpolant on s and s′, in
+    // two pieces either side of a break (an EFM transition) in the
+    // interval, as S7 interpolates it.
+    while (next_break_ < breaks_.size() &&
+           breaks_[next_break_].interval < index) {
+      ++next_break_;
+    }
+    const SliceBreak* slice_break =
+        next_break_ < breaks_.size() && breaks_[next_break_].interval == index
+            ? &breaks_[next_break_]
+            : nullptr;
     const double s0 = slice_[local];
     const double s1 = slice_[local + 1];
     double slice = 0.0;
-    if (s0 != 0.0 || s1 != 0.0 || slice_slope_[local] != 0.0 ||
-        slice_slope_[local + 1] != 0.0) {
+    if (slice_break != nullptr) {
+      const double split = slice_break->fraction;
+      if (u <= split) {
+        const double length = split * kModellingIntervalS;
+        slice = HermiteValue(
+            s0, slice_break->slice_level, length * slice_slope_[local],
+            length * slice_break->slope_before_per_s, u / split);
+      } else {
+        const double length = (1.0 - split) * kModellingIntervalS;
+        slice = HermiteValue(slice_break->slice_level, s1,
+                             length * slice_break->slope_after_per_s,
+                             length * slice_slope_[local + 1],
+                             (u - split) / (1.0 - split));
+      }
+    } else if (s0 != 0.0 || s1 != 0.0 || slice_slope_[local] != 0.0 ||
+               slice_slope_[local + 1] != 0.0) {
       slice = HermiteValue(s0, s1, kModellingIntervalS * slice_slope_[local],
                            kModellingIntervalS * slice_slope_[local + 1], u);
     }
@@ -100,6 +126,12 @@ void CarrierDiagnosticRenderer::Emit(RfCodeBlock* output) {
     slice_.erase(slice_.begin(), slice_.begin() + drop);
     slice_slope_.erase(slice_slope_.begin(), slice_slope_.begin() + drop);
     history_first_ = keep_from;
+  }
+  // Breaks in intervals before the history are done with.
+  if (next_break_ > 0) {
+    breaks_.erase(breaks_.begin(),
+                  breaks_.begin() + static_cast<std::ptrdiff_t>(next_break_));
+    next_break_ = 0;
   }
 }
 

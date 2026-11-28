@@ -1,7 +1,7 @@
 # ld-creator project for the audio and EFM input functional test: the
 # videosynth fixture beside it, with channel pair 0 on the analogue
-# subcarriers and its EFM stream. Validated only: this version reads and
-# checks the audio and EFM inputs but does not record them yet.
+# subcarriers and its EFM stream. Validated only: the test checks the
+# inputs against the video.
 
 project:
   name: NtscAudioEfmInputs

@@ -127,7 +127,7 @@ amendment to it.
 | A4.initial_phase | θ_I(0), θ_II(0) | 0 | — | rad | [A4](a04-audio-subcarrier-modulator.md) | declared | fixed |
 | A4.validator_grid | Over-deviation scan | 16 × 48 kHz; A4 rechecks every Fm sample | 0.48 % between grid points | — | [A4](a04-audio-subcarrier-modulator.md) | declared | fixed |
 
-## E1 — EFM input (implemented as an input)
+## E1 — EFM input
 
 | ID | Name | Value | Tolerance | Unit | Source | Status | Project key |
 |----|------|-------|-----------|------|--------|--------|-------------|
@@ -139,7 +139,7 @@ amendment to it.
 | E1.datum | Channel bit 0 | at video frame 0's first stored sample | — | — | videosynth HLD, `.efm` timing contract (pinned); CVBS audio–video rule | sourced | fixed |
 | E1.first_run_level | NRZ level of the first run of each stretch | +1 | — | — | [E1](e01-efm-input.md) | declared | fixed |
 
-## E2 — EFM signal shaper (designed)
+## E2 — EFM signal shaper
 
 | ID | Name | Value | Tolerance | Unit | Source | Status | Project key |
 |----|------|-------|-----------|------|--------|--------|-------------|
@@ -148,7 +148,9 @@ amendment to it.
 | E2.hp_t1 | High-pass time constant | 75 | ±5 | µs | Amd 2 Figure 24 | sourced | `efm_signal_shaper.high_pass_t1_us` |
 | E2.pe_t2 | Pre-emphasis pole | 5 | ±0.1 | µs | Amd 2 Figure 24 | sourced | `efm_signal_shaper.pre_emphasis_t2_us` |
 | E2.pe_t3 | Pre-emphasis zero | 318 | ±6 | ns | Amd 2 Figure 24 | sourced | `efm_signal_shaper.pre_emphasis_t3_ns` |
-| E2.propagation | Discretisation | exact state-space propagation between events on the 1/(3773·Fm) grid | rounding | — | [E2](e02-efm-signal-shaper.md) | declared | fixed |
+| E2.propagation | Discretisation | exact modal propagation (13 modes of H_E's partial fractions) between events on the 1/(18 865·Fm) grid | rounding, about 10⁻¹⁴ in e | — | [E2](e02-efm-signal-shaper.md) | declared | fixed |
+| E2.allpass_model | All-pass sections | constant-resistance, from each section's series coil and bridge (type A: T, C9; type B: L9, C17) | 7 × 10⁻⁵ in H against the drawn four-digit duals | — | [E2](e02-efm-signal-shaper.md) | declared | fixed |
+| E2.lead_in | Where the filters start | at rest 40 slowest time constants before t = 0 (3 ms at t₁ = 75 µs) | transient e⁻⁴⁰ | — | [E2](e02-efm-signal-shaper.md); decided with the user | declared | fixed |
 
 ## S6 — Recording signal combiner
 
@@ -156,12 +158,14 @@ amendment to it.
 |----|------|-------|-----------|------|--------|--------|-------------|
 | S6.slice_level | Slice level *s* | −[a_A(cos θ_I + cos θ_II) + a_E·e]; 0 with neither input | exact | — | [S6](s06-recording-signal-combiner.md); Amd 2 Figure 22 | derived | fixed |
 | S6.analogue_level | Audio subcarrier level | −26; −30 on a run with EFM (decision 4) | ±1 | dB re carrier | §7.2.2; Amd 2 §13.4 | sourced | `recording_signal_combiner.analogue_level_db` |
-| S6.efm_level | EFM level (designed) | −27 | ±1 | dB re carrier, 30 kHz RBW at 400–500 kHz | Amd 2 §13.1.5, Figure 25 | sourced | `recording_signal_combiner.efm_level_db` |
-| S6.a_A | Subcarrier amplitude in the slice level | solved for `analogue_level_db`: 0.099367 (−26 dB), 0.063025 (−30 dB, before the EFM correction); at most 0.475, −10.14 dB | solve to 10⁻¹⁴ | — | [S6](s06-recording-signal-combiner.md); Task 4.4 recomputes with EFM | derived | fixed |
-| S6.a_E | EFM amplitude in the slice level | 1.947 (first order) | — | — | [S6](s06-recording-signal-combiner.md); Task 4.4 solves on D4 | derived | fixed |
+| S6.efm_level | EFM level | −27 | ±1 | dB re carrier, 30 kHz RBW at 400–500 kHz | Amd 2 §13.1.5, Figure 25 | sourced | `recording_signal_combiner.efm_level_db` |
+| S6.a_A | Subcarrier amplitude in the slice level | solved for `analogue_level_db`: 0.099367 (−26 dB), 0.063025 (−30 dB) without EFM; 0.059260 at −30 dB with −27 dB EFM; at most 0.475, −10.14 dB, without EFM | solve to 10⁻¹⁴ | — | [S6](s06-recording-signal-combiner.md); Task 4.4 recomputes with EFM | derived | fixed |
+| S6.a_E | EFM amplitude in the slice level | solved with a_A for `efm_level_db`: 1.836891 (−27 dB, −30 dB analogue), 1.843791 (−27 dB, no analogue audio); 1.947 first order | solve to 10⁻¹³ | — | [S6](s06-recording-signal-combiner.md#levels-with-efm) | derived | fixed |
+| S6.efm_reference | Reference digital-silence statistics | P_RBW = 1.052320 × 10⁻³ at 446 kHz; \|e\| in 64 equal-probability bins (peak 0.359, rms 0.130) | — | — | `scripts/audio_efm_derivations.py efm-statistics` on `ntsc_efm_digital_silence_videosynth.yaml`; [S6](s06-recording-signal-combiner.md#levels-with-efm) | derived | fixed |
+| S6.efm_gain_model | EFM gain through arcsin | G = E[x_E·arcsin x]/E[x_E²] (projection) | 0.006 dB against an exact time-domain computation | — | [S6](s06-recording-signal-combiner.md#levels-with-efm) | derived | fixed |
 | S6.level_reference | Where a level is measured | line ratio on D4, carrier in the same spectrum | — | — | Decision 5 | declared | fixed |
 | S6.efm_detector | EFM level reading | 30 kHz Gaussian RBW, rms power, peak over 400–500 kHz | — | — | Amd 2 Figure 25; [S6](s06-recording-signal-combiner.md) | declared | fixed |
-| S6.slice_limit | Largest \|s\| | < 0.95, checked per Fm sample | — | — | [S6](s06-recording-signal-combiner.md) | declared | fixed |
+| S6.slice_limit | Largest \|s\| | < 0.95, checked at every Fm sample and EFM transition | — | — | [S6](s06-recording-signal-combiner.md) | declared | fixed |
 
 ## S7 — Recording limiter
 
@@ -170,7 +174,7 @@ amendment to it.
 | S7.edge_budget | Edge-time error budget (S2 + S5 + S7) | 4 | — | ps | [S7](s07-recording-limiter.md): δf = 2f²δt ≤ 0.1 IRE at 12.15 MHz | derived | fixed |
 | S7.pit_polarity | Pit half-cycle | cos φ > s | — | — | [S7](s07-recording-limiter.md) | declared | fixed |
 | S7.root_solver | Edge solver | Newton in the interval bracket, bisection fallback; stops at a step of 2ε in u or 64 iterations | < 10⁻²³ s | — | [S7](s07-recording-limiter.md) | derived | fixed |
-| S7.slice_branches | Edges with a slice level | φ = kπ + arccos(±s); monotone while \|s′\|/√(1 − s²) < φ′, bounded per interval; s Hermite on (s, s′), split at EFM transitions (designed, Task 4.4) | ≤ 0.1 ps added (0.013 ps measured with the subcarriers) | — | [S7](s07-recording-limiter.md) | derived | fixed |
+| S7.slice_branches | Edges with a slice level | φ = kπ + arccos(±s); monotone while \|s′\|/√(1 − s²) < φ′, bounded per interval; s Hermite on (s, s′), split at EFM transitions | ≤ 0.1 ps added (0.013 ps measured with the subcarriers) | — | [S7](s07-recording-limiter.md) | derived | fixed |
 | S7.monotone_slope_ratio | Largest end slope of a monotone Hermite segment, relative to its secant | 3 | — | — | Fritsch & Carlson 1980; [S7](s07-recording-limiter.md) | sourced | fixed |
 
 ## S8 — Disc cutter

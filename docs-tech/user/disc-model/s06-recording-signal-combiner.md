@@ -89,7 +89,7 @@ quasi-static approximation:
   (and 2f_II − f_I = 3.32 MHz) of amplitude a³/8, that is a²/8 relative
   to each subcarrier: −58 dB at −26 dB and −66 dB at −30 dB. With EFM the
   same term mixes the EFM into the subcarrier band; its level is computed
-  from the stream in Task 4.4.
+  from the stream below ("EFM in the subcarrier band").
 
 ### Where a level is measured (decision 5)
 
@@ -143,11 +143,11 @@ and the numerical spectrum agree to better than 10⁻⁴ dB. The limit was
 
 **With EFM present.** The EFM changes both expectations. The subcarrier's
 small-signal gain becomes E[1/√(1 − s_E²)], and the carrier E[√(1 − s_E²)],
-where s_E = a_E·e. With σ_E = a_E·rms(e) ≈ 0.25 on digital silence, that
-raises the analogue level by about σ_E², +0.54 dB. So on a run with EFM,
+where s_E = a_E·e. With σ_E = a_E·rms(e) ≈ 0.24 on digital silence, that
+raises the analogue level by about σ_E², +0.5 dB. So on a run with EFM,
 a_A is solved with the expectation taken over the digital-silence
-distribution of s_E as well (Task 4.4). The two-tone value above is not
-used.
+distribution of s_E as well ("Levels with EFM" below). The two-tone value
+above is not used.
 
 ### EFM level
 
@@ -169,8 +169,9 @@ P_RBW = max over f₀ ∈ [400, 500] kHz of ∫ G_e(f)·|R(f − f₀)|² df
   (1.33 × 0.70 + 0.13 > 1), which is over-modulation. So that reading is
   rejected.
 
-For the pinned videosynth's NTSC digital silence (60 frames, 1 717 102 t-values;
-`scripts/audio_efm_derivations.py efm-level`):
+For the pinned videosynth's NTSC digital silence (60 frames;
+`scripts/audio_efm_derivations.py efm-level` on the reference of "Levels
+with EFM" below, 1 703 772 t-values):
 
 | E2 low-pass | P_RBW (peak at 446 kHz) | a_E for −27 dB |
 |-------------|-------------------------|----------------|
@@ -185,16 +186,88 @@ lobed, and falling to the low-pass edge. In 30 kHz relative to the carrier:
 
 The arcsin raises the EFM's effective gain by about σ_E²/2 (+0.27 dB) over
 this first-order value, and the subcarriers change it by about a_A²
-(+0.03 dB). Under decision 5, Task 4.4 therefore solves a_E on the actual
-D4 pit pattern. a_E is a constant derived once from the reference
+(+0.03 dB). Under decision 5, a_E is therefore solved for the level on the
+D4 pit pattern, below. a_E is a constant derived once from the reference
 digital-silence stream, not recomputed per run: §13.1.5 defines the level
 during digital silence, and programme material is then recorded at that
 gain.
 
+### Levels with EFM
+
+On a run with EFM, a_A and a_E are solved together for both levels, on
+statistics of a reference digital-silence stream (decided with the user):
+
+- **The reference.** `tests/functional/projects/ntsc_efm_digital_silence_videosynth.yaml`,
+  60 frames of programme area with a silent pair 0 recorded as EFM audio
+  (1 703 772 t-values), from the pinned videosynth.
+  `scripts/audio_efm_derivations.py efm-statistics` shapes it with its own
+  FFT realisation of H_E and gives:
+  - P_RBW = 1.052320 × 10⁻³, at 446 kHz (register `S6.efm_reference`);
+  - |e| as the rms value of each of 64 equal-probability bins, after the
+    filters have settled (peak 0.359, rms 0.130). The bins reproduce E[e²]
+    exactly and E[e⁴] to 0.2 %.
+
+  Both are committed as constants (`recording_signal_combiner.cpp`). The
+  stream itself is generated media, so it is never committed.
+- **The closed forms.** With x = a_A·(cos θ_I + cos θ_II) + x_E,
+  x_E = a_E·e, the phases uniform (a 64 × 64 periodic rule, exact to
+  rounding for a_A ≲ 0.1) and e = ±|e| over the bins:
+
+  ```
+  C  = E[√(1 − x²)]                    (carrier line, re 4/π)
+  β₁ = 2·E[arcsin(x)·cos θ_I]          (subcarrier line, re 2/π)
+  G  = E[x_E·arcsin(x)] / E[x_E²]      (the EFM's gain through arcsin)
+  L_A = 20·log₁₀( β₁ / (2C) )
+  L_E = 20·log₁₀( a_E·G·√(P_RBW/2) / C )
+  ```
+
+  G is the projection of arcsin(x) on x_E. Bussgang's theorem gives
+  E[1/√(1 − x²)] instead, which is the same for a Gaussian e, but the EFM is
+  less peaked (E[e⁴]/E[e²]² = 2.37, against 3), and that gain reads 0.06 dB
+  high: on the pit pattern its a_E gave −27.078 dB. An exact computation of
+  the arcsin baseband in the time domain (the script's e, both subcarriers,
+  a Welch spectrum) agrees with the projection to 0.006 dB.
+- **The solve.** a_A by false position on L_A with a_E held, then a_E on
+  L_E with a_A held, in turn until neither moves by 10⁻¹³ (three or four
+  rounds, about 0.1 s). The brackets keep 2a_A + a_E·max|e| below the
+  |s| < 0.95 limit on the bins, and a level that needs more is a validation
+  error. Run setup solves once, so `--validate` reports it.
+
+| Levels | a_A | a_E |
+|--------|-----|-----|
+| −30 dB analogue, −27 dB EFM | 0.059260 | 1.836891 |
+| −27 dB EFM, no analogue audio | — | 1.843791 |
+| −29 dB analogue, −26 dB EFM (the tolerances' upper ends) | 0.065420 | 2.031726 |
+| First order (for comparison) | 0.063246 | 1.947 |
+
+**Measured on the pit pattern (plan Task 4.4 acceptance).**
+`tests/functional/test_efm_disc_output.cpp` runs the run's own S6 stages
+(A1–A4 with the silent WAV, E1–E2 with the reference stream) and S7 over
+all 60 frames, with the video replaced by the carrier at blanking,
+514.8 fH, so that its line stands alone. From the edges:
+
+| Level | Measured | Requirement |
+|-------|----------|-------------|
+| EFM, peak over 400–500 kHz in a 30 kHz Gaussian RBW (rms), re the carrier line | −27.016 dB at 446 kHz | −27 ± 0.1 dB (plan); ±1 dB (§13.1.5) |
+| Subcarrier I line, re the carrier line | −30.0006 dB | −30 ± 0.1 dB; ±1 dB (§13.4) |
+| Subcarrier II line | −30.0006 dB | as I |
+
+The lines are integrated exactly from the edges over 4 ms–2.001 s. The EFM
+band is a Welch spectrum of the pit pattern averaged over cells of 2/Fm
+(2²⁰-cell Hann segments, half overlapping, the cell average's sinc
+response divided out).
+
+**EFM in the subcarrier band.** The arcsin's cubic term mixes the EFM into
+the subcarriers' neighbourhood, and the low-pass's stop band passes a little
+of it directly. On digital silence (the script's time-domain computation):
+in 30 kHz, relative to each subcarrier line, −44 dB at 100 kHz from it and
+−47 dB (I) or −50 dB (II) at 200 kHz, against below −190 dB without EFM.
+Phase 6 measures its effect as analogue noise with EFM on.
+
 ### Bound on |s|
 
-- With digital silence and silent audio: |s| ≤ 2·0.0630 + 1.947·0.359 =
-  **0.83**, a duty cycle of 0.19–0.81.
+- With digital silence and silent audio: |s| ≤ 2·0.0593 + 1.837·0.359 =
+  **0.78**, a duty cycle of 0.21–0.79 (measured: 0.75 on the reference).
 - Analogue audio only: |s| ≤ 2·0.0994 = 0.20.
 - Programme EFM may peak higher than silence, and the worst case over all
   NRZ sequences (a_E·‖h_E‖₁ ≈ 3) is not reachable under the EFM rules, so
@@ -227,14 +300,19 @@ If the run has any EFM input, audio or data, the analogue default is
 
 `src/recording_signal_combiner/recording_signal_combiner.cpp`:
 `AnalogueSubcarrierLevelDb`, `AnalogueSubcarrierAmplitude` and
-`MaximumAnalogueSubcarrierLevelDb` (the level and its solve), the
-video-only `PassThroughSignalCombiner`, and `AudioSignalCombiner`, which
-pulls DA2 from A4 for each D3 block and forms s and s′ with the portable
-sine and cosine. `src/pipeline/audio_chain.cpp` chooses between them: the
-pass-through without `input.audio_pair`, so a video-only RF is
-byte-identical to the RF before the audio stages existed (checked against
-the previous build's disc and carrier-diagnostic RF). The EFM terms are
-designed (plan Phase 4).
+`MaximumAnalogueSubcarrierLevelDb` (the level and its solve without EFM),
+`ReferenceEfmMagnitudes`, `LevelsWithEfmDb` and `RecordingAmplitudesFor`
+(the levels with EFM and the joint solve), the video-only
+`PassThroughSignalCombiner`, and `SliceLevelCombiner`, which pulls DA2 from
+A4 and DE2 from E2 for each D3 block, forms s and s′ with the portable sine
+and cosine, and turns each EFM transition into a `SliceBreak`: s there,
+with the subcarrier term from its cubic Hermite interpolant between the
+samples, and the one-sided slopes. `src/pipeline/audio_chain.cpp` builds
+the stages: the pass-through with neither input, so a video-only RF is
+byte-identical to the RF before the audio stages existed. Video-only and
+audio-only RF are byte-identical to the previous build's (disc and carrier
+diagnostic, with a 1 kHz tone and with silence). Run setup solves the
+amplitudes once (`PreparedRun::amplitudes`).
 
 ## Parameters
 
@@ -243,8 +321,9 @@ designed (plan Phase 4).
 | `S6.slice_level` | s as above; 0 with neither input |
 | `S6.analogue_level` | −26 dB, or −30 dB with EFM; ±1 dB |
 | `S6.efm_level` | −27 dB ± 1 dB |
-| `S6.a_A` | solved for the level: 0.099367 (−26 dB) or 0.063025 (−30 dB, without EFM's correction); at most 0.475 (−10.14 dB), derived |
-| `S6.a_E` | 1.947 first-order |
+| `S6.a_A` | solved for the level: 0.099367 (−26 dB) or 0.063025 (−30 dB) without EFM; 0.059260 at −30 dB with EFM at −27 dB; at most 0.475 (−10.14 dB) without EFM, derived |
+| `S6.a_E` | solved with a_A: 1.836891 at −27 dB with −30 dB analogue, 1.843791 without analogue audio (1.947 first order), derived |
+| `S6.efm_reference` | P_RBW = 1.052320 × 10⁻³ and 64 bins of \|e\| from the reference digital silence, derived |
 | `S6.level_reference` | line ratio on D4, carrier in the same spectrum (declared, decision 5) |
 | `S6.efm_detector` | 30 kHz Gaussian RBW, rms power, peak over 400–500 kHz (declared) |
 | `S6.slice_limit` | \|s\| < 0.95 (declared) |
@@ -255,16 +334,18 @@ designed (plan Phase 4).
 |------------|--------|
 | The video carrier is a sinusoid before the limiter | The arcsin non-linearity and its intermodulation follow from it. A triangle carrier would give a linear baseband. No source states the modulator's waveform, and S5 already models cos φ |
 | The subcarrier and EFM phases are independent of each other and of the carrier | Used only in the level expectations. Their frequencies are incommensurate, and the numerical check confirms the result to 10⁻⁴ dB |
-| Levels are first-order in this note | Task 4.4 recomputes a_A and a_E on D4 with every signal present |
+| The EFM's gain through arcsin is its projection on x_E, over the reference's amplitude distribution | Agrees with an exact time-domain computation to 0.006 dB; measured on D4 at −27.016 dB |
+| The levels are calibrated on one reference digital-silence stream | §13.1.5 defines the level during digital silence; programme EFM is recorded at that gain |
 
 ## Input/output contract
 
 - **In:** D3 (φ, f) from S5; DA2 from A4 when audio is named; DE2 from E2
   when EFM is named.
-- **Out:** D3 with s and s′ at Fm, and the EFM transition events from E2
-  (time, s, and one-sided s′), which S7 needs to interpolate s across the
-  kink in e′ (E2 note). With neither input, s ≡ 0 and s′ ≡ 0, and φ
-  passes through unchanged.
+- **Out:** D3 with s and s′ at Fm (s′ the right-hand slope), and a
+  `SliceBreak` for each EFM transition (its interval and fraction, s, and
+  the one-sided s′), which S7 needs to interpolate s across the kink in e′
+  (E2 note). With neither input, s ≡ 0 and s′ ≡ 0, and φ passes through
+  unchanged.
 
 ## Project YAML block
 
@@ -286,16 +367,23 @@ their IEC nominal values.
 ## Verification
 
 - Unit tests (`tests/unit/test_recording_signal_combiner.cpp`):
-  - s and s′ for given θ against the formulas (e: Task 4.4);
+  - s and s′ for given θ against the formulas, with the EFM term and its
+    breaks (the subcarrier term at a break from its Hermite interpolant);
   - s ≡ 0 with neither input (identity on D3);
   - the |s| limit error;
   - the a_A solve against the table above (to 5 × 10⁻⁷), the level it
     gives back (to 10⁻⁹ dB), the first-order −25.923 dB, and the refusal
-    above −10.14 dB.
+    above −10.14 dB;
+  - with EFM, both levels given back to 10⁻⁹ dB, the EFM-only solve, the
+    unchanged solve without EFM, and the refusal of −20 dB EFM.
 - Functional (`tests/functional/test_audio_disc_output.cpp`): on a 1 kHz
   tone, the tap's |s| peaks between 0.19 and 2a_A; a disc run with audio
   differs from the same run without it, and is byte-identical across
   thread counts and from its resolved project.
+- Functional (`tests/functional/test_efm_disc_output.cpp`): the levels on
+  the pit pattern above; a disc run with EFM differs from the same run
+  without it, and is byte-identical across thread counts and from its
+  resolved project.
 - Independent check (plan Task 5.2 and 5.4): the line and band levels
   measured from the S7 edge tap, by the same method as the numerical
   check, against −26/−30 and −27 dB.
@@ -312,7 +400,7 @@ and in a carrier-diagnostic run.
   makes it unnecessary for the spectrum, but it may say which carrier
   waveform the recorders used.
 - The EFM-into-subcarrier intermodulation from the arcsin's cubic term:
-  computed in Task 4.4, and measured in Phase 6 as analogue noise with EFM
-  on.
+  computed above (−44 dB in 30 kHz at 100 kHz from each line); its effect
+  on the analogue audio is measured in Phase 6.
 - The analyser detector behind Figure 25 is not stated. rms power is
   declared, for the reason above.

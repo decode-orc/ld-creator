@@ -39,6 +39,19 @@ struct IreSampleBlock {
   std::vector<double> ire;
 };
 
+// A point inside a D3 interval where the slope of the slice level jumps: an
+// EFM transition (E2 note, "The kink"; S6 note). s is continuous there, and
+// S7 interpolates each side of it separately (S7 note, "s between samples").
+struct SliceBreak {
+  // The interval (t_n, t_{n+1}] that holds the break: D3 index n.
+  std::int64_t interval = 0;
+  // (t − t_n)·Fm, in (0, 1].
+  double fraction = 0.0;
+  double slice_level = 0.0;
+  double slope_before_per_s = 0.0;
+  double slope_after_per_s = 0.0;
+};
+
 // D3 (S5–S6): carrier phase φ in radians, its instantaneous frequency
 // f = φ'/2π in Hz, the slice level s (dimensionless, s ≡ 0 for video only)
 // and its slope s′ in s⁻¹, all at the modelling rate Fm with origin 0. The
@@ -46,13 +59,18 @@ struct IreSampleBlock {
 // the cubic Hermite interpolant of φ between samples (S5 note), and s and
 // s′ that of s (S7 note, "s between samples"). A run of M D2 samples gives
 // M + 1 D3 samples: the last is at the end of the run, so the interpolant
-// covers the whole run.
+// covers the whole run. With EFM, s′ at a sample is the right-hand slope
+// s′(t⁺), and `slice_breaks` lists, in order, the breaks in the intervals
+// that end at the block's samples (n = first_sample − 1 …, n ≥ 0); at most
+// one per interval, since EFM runs are at least 3 channel bits (59 Fm
+// samples) long.
 struct CarrierPhaseBlock {
   std::int64_t first_sample = 0;
   std::vector<double> phase_rad;
   std::vector<double> frequency_hz;
   std::vector<double> slice_level;
   std::vector<double> slice_slope_per_s;
+  std::vector<SliceBreak> slice_breaks;
 };
 
 // D8 (S11 output) and D9 (S12 output): detector photocurrent and player RF,

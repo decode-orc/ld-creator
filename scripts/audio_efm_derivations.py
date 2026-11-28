@@ -18,6 +18,12 @@ nothing from ld-creator.
         The EFM level a_E from a digital-silence t-value stream, as
         Figure 25 measures it (30 kHz RBW, 400-500 kHz); the spectrum's
         shape; the peak and rms of e(t) (S6 and E2 notes).
+    python3 -E -B scripts/audio_efm_derivations.py efm-statistics <file.efm>
+        The statistics S6 calibrates its levels on, from the reference
+        digital-silence stream (tests/functional/projects/
+        ntsc_efm_digital_silence_videosynth.yaml): P_RBW, and |e| over the
+        whole stream after the filters have settled, as the rms value of
+        each of 64 equal-probability bins (S6 note, "Levels with EFM").
 """
 
 import sys
@@ -324,6 +330,58 @@ def cmd_efm_level(path):
               % (np.abs(e).max(), e.std(), 2 * 0.063025 + a_e * np.abs(e).max()))
 
 
+def shaped_stream(t, oversample=4, chunk=1 << 22, overlap=1 << 20):
+    """e(t) at `oversample` points per channel bit for the whole stream, by
+    overlap-save FFT filtering with the whole-netlist shaper response; the
+    stream starts from rest at bit 0."""
+    nrz = np.repeat(np.where(np.arange(len(t)) % 2 == 0, 1.0, -1.0), t)
+    x = np.concatenate([np.zeros(overlap), np.repeat(nrz, oversample)])
+    rate = F_BIT * oversample
+    fg = np.concatenate([np.linspace(0, 3e6, 30001), np.linspace(3e6, rate / 2, 3001)[1:]])
+    hg = efm_shaper(fg)
+    ff = np.fft.rfftfreq(chunk, 1 / rate)
+    h = np.interp(ff, fg, np.abs(hg)) * np.exp(1j * np.interp(ff, fg, np.unwrap(np.angle(hg))))
+    out = []
+    step = chunk - overlap
+    for start in range(0, len(x) - overlap, step):
+        seg = x[start:start + chunk]
+        seg = np.concatenate([seg, np.zeros(chunk - len(seg))])
+        out.append(np.fft.irfft(np.fft.rfft(seg) * h, chunk)[overlap:])
+    return np.concatenate(out)[:len(x) - overlap], rate
+
+
+def cmd_efm_statistics(path):
+    t = (np.fromfile(path, dtype=np.uint8) & 0x0F).astype(np.int64)
+    nrz = np.repeat(np.where(np.arange(len(t)) % 2 == 0, 1.0, -1.0), t)
+    n = 1 << 17
+    win = np.hanning(n)
+    acc = np.zeros(n // 2 + 1)
+    segs = (len(nrz) - n) // (n // 2)
+    for i in range(segs):
+        acc += np.abs(np.fft.rfft(nrz[i * n // 2:i * n // 2 + n] * win)) ** 2
+    f = np.fft.rfftfreq(n, 1 / F_BIT)
+    g_nrz = 2 * acc / segs / np.sum(win ** 2) / F_BIT * np.sinc(f / F_BIT) ** 2
+    sel = (f > 1e3) & (f < 2.5e6)
+    fs, df = f[sel], f[1] - f[0]
+    sigma = 30e3 / (2 * np.sqrt(2 * np.log(2)))
+    ge = g_nrz[sel] * np.abs(efm_shaper(fs)) ** 2
+    p, centre = max((np.sum(ge * np.exp(-0.5 * ((fs - c) / sigma) ** 2)) * df, c)
+                    for c in np.arange(400e3, 500.1e3, 1e3))
+    print('%d t-values, %d channel bits' % (len(t), len(nrz)))
+    print('P_RBW = %.6e at %.0f kHz; first-order a_E for -27 dB = %.5f'
+          % (p, centre / 1e3, np.sqrt(2 * 10 ** (-27 / 10) / p)))
+    e, rate = shaped_stream(t)
+    e = e[int(3e-3 * rate):]  # after 40 time constants of the 75 us high-pass
+    print('e(t): %d samples; peak %.4f, rms %.5f, mean %.2e' % (len(e), np.abs(e).max(), e.std(), e.mean()))
+    a = np.sort(np.abs(e))
+    q = np.array([np.sqrt(np.mean(b ** 2)) for b in np.array_split(a, 64)])
+    print('rms of |e| in each of 64 equal-probability bins:')
+    for row in range(0, 64, 4):
+        print('    ' + ', '.join('%.6f' % v for v in q[row:row + 4]) + ',')
+    for m in (2, 4, 6):
+        print('  E[e^%d]: samples %.6e, bins %.6e' % (m, np.mean(e ** m), np.mean(q ** m)))
+
+
 def main(argv):
     if len(argv) >= 2 and argv[1] == 'lowpass':
         cmd_lowpass()
@@ -331,6 +389,8 @@ def main(argv):
         cmd_levels()
     elif len(argv) >= 3 and argv[1] == 'efm-level':
         cmd_efm_level(argv[2])
+    elif len(argv) >= 3 and argv[1] == 'efm-statistics':
+        cmd_efm_statistics(argv[2])
     else:
         print(__doc__)
         return 2

@@ -68,10 +68,10 @@ relates to the model, and the keys reserved for later phases.
 The audio and EFM plan ([ntsc-audio-and-efm-plan.md](../ntsc-audio-and-efm-plan.md),
 Task 1.6) adds these keys. They are parsed, validated and written to the
 resolved project, and `run_setup` checks the inputs they name (A1, E1).
-The analogue audio stages (A1, A3, A4, S6 and the slice-level S7) are
-built, so a run with `input.audio_pair` records it. E2 is not built yet, so
-a run with `input.efm_path` is refused; `--validate` accepts it. Each key
-has a register row.
+The audio and EFM stages (A1, A3, A4, E1, E2, S6 and the slice-level S7)
+are built, so a run with `input.audio_pair` or `input.efm_path` records it.
+A2 (CX) is a reserved pass-through until plan Phase 7. Each key has a
+register row.
 
 | Key | Type | Default | Range | IEC tolerance | Note |
 |-----|------|---------|-------|---------------|------|

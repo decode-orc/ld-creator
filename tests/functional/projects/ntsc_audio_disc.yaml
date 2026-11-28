@@ -3,7 +3,7 @@
 # the inner radius, with channel pair 0 of the videosynth fixture
 # ntsc_audio_efm_videosynth.yaml on the analogue subcarriers. Two frames,
 # from frame 1, so the run starts and ends inside the programme. The EFM
-# stream beside it is not named: it cannot be recorded yet.
+# stream beside it is not named (test_efm_disc_output.cpp records EFM).
 
 project:
   name: NtscAudioDisc

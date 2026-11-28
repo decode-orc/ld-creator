@@ -161,14 +161,15 @@ TEST_F(AudioEfmInputsTest, ReportsAMissingEfmFile) {
       << result.output;
 }
 
-TEST_F(AudioEfmInputsTest, RefusesToWriteADiscItCannotRecordTheAudioOn) {
+// Plan Task 4.4: the inputs that validate are recorded, the tone on both
+// the analogue subcarriers and the EFM.
+TEST_F(AudioEfmInputsTest, WritesADiscWithTheAudioAndEfm) {
   const CommandResult result =
-      RunLdCreator(ProjectsDir() / "ntsc_audio_efm_inputs.yaml", "");
+      RunLdCreator(ProjectsDir() / "ntsc_audio_efm_inputs.yaml", "--threads 8");
 
-  EXPECT_NE(result.exit_code, EXIT_SUCCESS);
-  EXPECT_NE(result.output.find("cannot be recorded yet"), std::string::npos)
-      << result.output;
-  EXPECT_FALSE(fs::exists(dir_ / "ntsc_audio_efm.s16"));
+  EXPECT_EQ(result.exit_code, EXIT_SUCCESS) << result.output;
+  // Seven frames: n / 40 MHz < 7 × 1001/30000 s gives ⌈9 342 666.7⌉ samples.
+  EXPECT_EQ(fs::file_size(dir_ / "ntsc_audio_efm.s16"), 2U * 9'342'667U);
 }
 
 // EFM data with a three-frame gap (frames 6–8) from the pinned videosynth:
@@ -216,6 +217,19 @@ TEST_F(EfmDataGapTest, ValidatesRunsThatStartBeforeInAndAfterTheGap) {
     const CommandResult result =
         RunLdCreator(GapProject(first, 4), "--validate");
     EXPECT_EQ(result.exit_code, EXIT_SUCCESS) << first << result.output;
+  }
+}
+
+// Plan Task 4.4: a disc that runs into the gap, and one that starts inside
+// it, where E2's lead-in holds only the gap, and runs on past the stream's
+// restart at frame 9.
+TEST_F(EfmDataGapTest, WritesDiscsAcrossTheGap) {
+  for (const int first : {5, 8}) {
+    const CommandResult result =
+        RunLdCreator(GapProject(first, 2), "--threads 8");
+    EXPECT_EQ(result.exit_code, EXIT_SUCCESS) << first << result.output;
+    EXPECT_EQ(fs::file_size(dir_ / "ntsc_efm_data_gap.s16"), 2U * 2'669'334U)
+        << first;
   }
 }
 

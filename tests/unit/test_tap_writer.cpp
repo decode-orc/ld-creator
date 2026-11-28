@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "ld_creator/diagnostics/tap_writer.h"
+#include "ld_creator/efm_input/efm_input.h"
 #include "memory_io.h"
 
 namespace ld_creator {
@@ -112,6 +113,35 @@ TEST(TapWriterTest, WritesRecordedEdgesAsNineByteRecordsInRange) {
   const std::string descriptor = factory.Text("/t/d4.tap.yaml");
   EXPECT_NE(descriptor.find("kind: edges\n"), std::string::npos);
   EXPECT_NE(descriptor.find("record_bytes: 9\n"), std::string::npos);
+  EXPECT_NE(descriptor.find("record_count: 2\n"), std::string::npos);
+}
+
+TEST(TapWriterTest, WritesEfmRunsAsSeventeenByteRecordsInRange) {
+  test::MemorySinkFactory factory;
+  // From frame 0 the datum is 44 ns after t = 0; a bit lasts 231 ns. Keep
+  // the runs that overlap [1 µs, 2 µs).
+  EfmRunTapWriter writer(&factory, "/t/de1", kIdentity, 0, 1e-6, 2e-6);
+  const std::vector<EfmRun> runs = {
+      {.start_bit = 0, .length_bits = 3, .level = 1},   // to 0.74 µs
+      {.start_bit = 3, .length_bits = 4, .level = -1},  // 0.74–1.66 µs
+      {.start_bit = 7, .length_bits = 11, .level = 1},  // 1.66–4.2 µs
+      {.start_bit = 18, .length_bits = 3, .level = -1}};
+  writer.Write(std::span(runs));
+  writer.Finish();
+
+  const std::vector<std::byte>& data = factory.files.at("/t/de1.runs");
+  ASSERT_EQ(data.size(), 34U);
+  std::int64_t start = 0;
+  std::memcpy(&start, data.data(), sizeof(start));
+  EXPECT_EQ(start, 3);
+  std::memcpy(&start, data.data() + 17, sizeof(start));
+  EXPECT_EQ(start, 7);
+  EXPECT_EQ(static_cast<std::int8_t>(data[16]), -1);
+  EXPECT_EQ(static_cast<std::int8_t>(data[33]), 1);
+  const std::string descriptor = factory.Text("/t/de1.tap.yaml");
+  EXPECT_NE(descriptor.find("kind: runs\n"), std::string::npos);
+  EXPECT_NE(descriptor.find("record_bytes: 17\n"), std::string::npos);
+  EXPECT_NE(descriptor.find("input_first_frame: 0\n"), std::string::npos);
   EXPECT_NE(descriptor.find("record_count: 2\n"), std::string::npos);
 }
 

@@ -275,9 +275,9 @@ TEST(EfmInputTest, AlternatesThePolarityAcrossAStretch) {
 
 // The runs EfmInput gives for a run of `count` frames from `first`.
 std::vector<EfmRun> ReadInput(const Stream& stream, std::int64_t first,
-                              std::int64_t count) {
+                              std::int64_t count, double lead_in_s = 0.0) {
   test::MemoryByteSource source(stream.bytes);
-  EfmInput input(&source, &stream.index, first, count);
+  EfmInput input(&source, &stream.index, first, count, lead_in_s);
   std::vector<EfmRun> all;
   std::vector<EfmRun> runs;
   while (input.ReadRuns(&runs)) {
@@ -306,6 +306,29 @@ TEST(EfmInputTest, GivesTheRunsThatOverlapTheRunFromAnyFirstFrame) {
       // A continuous stretch covers t = 0: the first run spans it. (From
       // frame 0, bit 0 is at the first stored sample, 44 ns after t = 0.)
       EXPECT_LE(EfmBitTimeS(runs.front().start_bit, first), 0.0) << first;
+    }
+  }
+}
+
+// The lead-in E2 starts from (E2 note, "Before the run"): the runs that
+// overlap [−lead-in, T_run), reaching back across frames, but not past a
+// gap, which has no runs.
+TEST(EfmInputTest, GivesTheRunsOfTheLeadInBeforeTheRun) {
+  const Stream stream = MakeStream(12, {6});
+  const std::vector<EfmRun> placed = PlaceAll(stream);
+  for (const double lead_in_s : {3e-3, 0.05}) {
+    for (const std::int64_t first : {0, 1, 3, 7, 9}) {
+      const std::int64_t count = 2;
+      const double end = static_cast<double>(count) / ntsc::kFrameRateHz;
+      std::vector<EfmRun> expected;
+      for (const EfmRun& run : placed) {
+        if (EfmBitTimeS(run.start_bit, first) < end &&
+            EfmBitTimeS(run.start_bit + run.length_bits, first) > -lead_in_s) {
+          expected.push_back(run);
+        }
+      }
+      EXPECT_EQ(ReadInput(stream, first, count, lead_in_s), expected)
+          << first << ", " << lead_in_s;
     }
   }
 }

@@ -7,11 +7,9 @@ ld-creator reads files laid out by the [CVBS file format specification](https://
 | `<base>.cvbs` | Yes | Composite video samples | Read |
 | `<base>.meta` | Yes | SQLite metadata: video standard, sample encoding, signal state, frame count | Read |
 | `<base>_audio_<pair>.wav` | With [`input.audio_pair`](project-file.md#input) | 48 kHz / 24-bit stereo audio. The named pair becomes analogue channels I (left) and II (right) | Read, checked and recorded |
-| `.efm` named by [`input.efm_path`](project-file.md#input) | With `input.efm_path` | EFM t-values (T3–T11): digital audio or data | Read and checked; not yet recorded |
+| `.efm` named by [`input.efm_path`](project-file.md#input) | With `input.efm_path` | EFM t-values (T3–T11): digital audio or data | Read, checked and recorded |
 | `<efm_path>.meta` | With `.efm` | SQLite index of the EFM stream's t-values per video frame | Read and checked |
 
-!!! warning "EFM is not recorded yet"
-    `--validate` reads and checks the EFM stream as described below. A run that names one stops with an error, because the stage that puts it on the disc is not implemented yet. The analogue audio is recorded.
 
 ## Video
 

@@ -2,7 +2,7 @@
 
 A **tap** writes the signal between two stages to a file, so each stage can be inspected on its own. Taps are declared in the project's [`diagnostics`](project-file.md#diagnostics) block and never change the RF.
 
-A disc run can write every tap below. A [carrier-diagnostic](../user-manual/carrier-diagnostic.md) run stops after `recording_signal_combiner`, so only the first eight can be tapped there. The `audio_input` and `audio_subcarrier_modulator` taps need analogue audio (`input.audio_pair`).
+A disc run can write every tap below. A [carrier-diagnostic](../user-manual/carrier-diagnostic.md) run stops after `recording_signal_combiner`, so only the first ten can be tapped there. The `audio_input` and `audio_subcarrier_modulator` taps need analogue audio (`input.audio_pair`), and the `efm_input` and `efm_signal_shaper` taps need EFM (`input.efm_path`).
 
 Each tap writes two files next to its base `path`: a data file and a YAML descriptor, `<path>.tap.yaml`. All binary data is little-endian.
 
@@ -17,6 +17,8 @@ Each tap writes two files next to its base `path`: a data file and a YAML descri
 | `fm_phase_modulator` | D3 | sampled | Carrier phase φ in radians (one sample per modelling-rate period) |
 | `audio_input` | DA1 | sampled, 2 channels | The WAV samples the run reads, channels I and II as fractions of full scale (unit `full scale = 1`), at 48 kHz. Sample *n* is WAV sample *n* of the file |
 | `audio_subcarrier_modulator` | DA2 | sampled, 2 channels | The frequency deviation of each subcarrier from its centre frequency, σ·k_d·y, in Hz, at the modelling rate |
+| `efm_input` | DE1 | runs | The EFM runs the run reads: each t-value as a run at ±1 and each gap between stretches as a run at 0, on the channel-bit clock |
+| `efm_signal_shaper` | DE2 | sampled | The filtered EFM signal *e* (unit `e`), at the modelling rate: the NRZ through the Figure 23 low-pass and the Figure 24 high-pass and shelf, before the EFM gain |
 | `recording_signal_combiner` | D3 | sampled | The slice level *s* the limiter cuts at, relative to the carrier's amplitude (unit `carrier amplitude = 1`); 0 for video only |
 | `recording_limiter` | D4 | edges | Recorded transition times |
 | `disc_cutter` | D5 | edges | Pit edges on the disc |
@@ -38,7 +40,7 @@ Data file `<path>.f64`: one IEEE 754 binary64 (`float64`) per sample, no header.
 | `format` | `ld-creator-tap` |
 | `format_version` | `1` |
 | `stage` | The stage module name |
-| `representation` | `D1` … `D9`, `D9 filtered` for `rf_capture`, `DA1` for `audio_input` and `DA2` for `audio_subcarrier_modulator` |
+| `representation` | `D1` … `D9`, `D9 filtered` for `rf_capture`, `DA1` for `audio_input`, `DA2` for `audio_subcarrier_modulator` and `DE2` for `efm_signal_shaper` |
 | `kind` | `sampled` |
 | `data_file` | The data file's name |
 | `unit` | Unit of the samples |
@@ -71,4 +73,27 @@ The descriptor has the same identity keys as a sampled tap, with `kind: edges`, 
 | `record_bytes` | 9 (D4) or 17 (D5, D7) |
 | `fields` | The record's fields, in order, with their types |
 | `range_begin`, `range_end` | The span of the first field covered: records with `range_begin` ≤ value < `range_end` |
+| `record_count` | Number of records in the file |
+
+## EFM run taps
+
+The `efm_input` tap writes `<path>.runs`: packed 17-byte records, no header and no padding.
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `start_bit` | int64 | The run's first channel bit, counted from the stream's datum (bit 0 is the first bit of the first frame sync, at video frame 0's first stored sample) |
+| `length_bits` | int64 | Its length: 3–11 for a t-value, the gap's length for a gap |
+| `level` | int8 | The NRZ level: +1 or −1 for a t-value (the first run of each stretch is +1), 0 for a gap |
+
+Channel bit *b* is at time *t* = (57/90)/4fsc + *b* / 4 321 800 Hz − *F* · 1001/30 000 s for a run from frame *F* (`input_first_frame`), with the time origin above. The tap holds the runs that overlap its frames.
+
+The descriptor has the identity keys of a sampled tap, with `kind: runs`, plus:
+
+| Descriptor key | Meaning |
+|----------------|---------|
+| `record_bytes` | 17 |
+| `fields` | The record's fields, in order, with their types |
+| `bit_rate_hz` | 4321800, the channel bit rate |
+| `input_first_frame` | The run's `input.first_frame`, *F* above |
+| `range_begin_s`, `range_end_s` | The time span covered: runs that overlap [`range_begin_s`, `range_end_s`) |
 | `record_count` | Number of records in the file |

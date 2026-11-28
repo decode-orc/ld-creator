@@ -32,9 +32,11 @@ CaptureToModellingRatio CaptureToModellingRate();
 //
 // Capture sample n is at τ_n = n / 40 MHz. φ(τ_n) and s(τ_n) are the cubic
 // Hermite interpolants of the D3 samples on either side (S5 and S7 notes),
-// and the ADC input is
+// s in two pieces either side of a slice break (an EFM transition), and
+// the ADC input is
 //   u = level_fraction · (cos φ(τ_n) − s(τ_n)) / (1 + slice_peak),
-// where slice_peak bounds |s| (0 for video only, 2a_A with analogue audio),
+// where slice_peak bounds |s| (0 for video only, 2a_A with analogue audio
+// only, and the S6 limit 0.95 with EFM, which S6 checks at run time),
 // so the peak-to-peak amplitude is at most level_fraction of full scale:
 // the S13 level rule applied to the pre-limiter sum. With s ≡ 0 this is
 // level_fraction · cos φ. u is quantised by the S13 profile's Q. Samples are
@@ -63,6 +65,9 @@ class CarrierDiagnosticRenderer final
   std::vector<double> frequency_;
   std::vector<double> slice_;
   std::vector<double> slice_slope_;
+  // The slice breaks not yet passed, and the first that may still apply.
+  std::vector<SliceBreak> breaks_;
+  std::size_t next_break_ = 0;
   std::int64_t history_first_ = 0;
   std::int64_t received_ = 0;
   std::int64_t next_output_ = 0;

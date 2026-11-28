@@ -83,10 +83,10 @@ audio and EFM inputs of §2.2).
 The audio and EFM keys (`input.audio_pair`, `input.efm_path`, and the
 `audio_pre_emphasis`, `audio_subcarrier_modulator`, `efm_signal_shaper` and
 `recording_signal_combiner` blocks) are parsed, validated and written to the
-resolved project. The analogue audio stages are implemented (§3.3, §3.5),
-so a run with `input.audio_pair` records it; `run_setup` also scans its
-programme against the §8.1 limit. The EFM stage E2 is designed (§3.4), so
-a run with `input.efm_path` is refused; `--validate` checks it.
+resolved project. The analogue audio and EFM stages are implemented
+(§3.3–§3.5), so a run with `input.audio_pair` or `input.efm_path` records
+it; `run_setup` also scans the programme against the §8.1 limit and solves
+S6's amplitudes for the levels.
 
 - Each pipeline stage has its own block. An omitted block or key takes the
   stage's documented ideal value.
@@ -215,10 +215,10 @@ parameter.
 | A2 | `audio_compressor` | §8.4 CX compression (deferred: pass-through) | designed |
 | A3 | `audio_pre_emphasis` | §8.3 pre-emphasis, 1 + jωt₁, t₁ = 75 µs | implemented |
 | A4 | `audio_subcarrier_modulator` | §8 FM subcarriers at 146.25 fH and 178.75 fH | implemented |
-| E1 | `efm_input` | EFM t-values to runs on the 4.3218 Mbit/s grid | implemented (read and checked; not yet recorded) |
-| E2 | `efm_signal_shaper` | Amd 2 §13.1.2 low-pass and Figure 24 high-pass and pre-emphasis | designed |
-| S6 | `recording_signal_combiner` | §7.2.1 / Amd 2 §13.1.5 PWM of audio and EFM (video only: pass-through) | implemented (pass-through, analogue audio); EFM designed |
-| S7 | `recording_limiter` | Binary cut: pit-edge times at cos φ = s | implemented (EFM transition split designed) |
+| E1 | `efm_input` | EFM t-values to runs on the 4.3218 Mbit/s grid | implemented |
+| E2 | `efm_signal_shaper` | Amd 2 §13.1.2 low-pass and Figure 24 high-pass and pre-emphasis | implemented |
+| S6 | `recording_signal_combiner` | §7.2.1 / Amd 2 §13.1.5 PWM of audio and EFM (video only: pass-through) | implemented |
+| S7 | `recording_limiter` | Binary cut: pit-edge times at cos φ = s | implemented |
 | S8 | `disc_cutter` | Laser beam recorder: time → track position (§4.7, §4.15); cutting exposure | implemented (perfect step; Gaussian-spot exposure) |
 | S9 | `disc_replicator` | Master → stamper → pressed disc | implemented (exact copy; optional pit cross-section) |
 | S10 | `playback_mechanics` | Spindle and tracking: playback time → track position; focus and tilt | implemented (locked; eccentricity, time-base error, static focus error and tilt) |
@@ -347,7 +347,7 @@ subcarrier phases for each D3 block. A2 is deferred (plan Phase 7).
   "2 812 499 Hz (nominal)". The second is a rounding error: with
   fH = 4.5 MHz / 286, 178.75 fH is exactly 2 812 500 Hz.
 
-### 3.4 EFM path — *designed*
+### 3.4 EFM path — *implemented (NTSC)*
 
 ```
 .efm t-values → E1 runs at 4 321 800 bit/s → E2 low-pass + high-pass + pre-emphasis (Amendment 2 §13.1) → PWM in S6
@@ -365,9 +365,13 @@ subcarrier phases for each D3 block. A2 is deferred (plan Phase 7).
   low-pass from the Figure 23 netlist: a 7th-order elliptic ladder, a
   bridged-T amplitude equaliser and six all-pass sections. The table's
   ω = 1 is 1.7302 MHz, which puts the whole filter's −3 dB at
-  F_c = 1.75 MHz. It propagates the order-23
-  state-space system exactly between transitions, which lie on a
-  1/(3773·Fm) grid.
+  F_c = 1.75 MHz. The cascade factorises (each all-pass section is
+  constant-resistance), so H_E is a sum of 23 simple partial fractions.
+  E2 propagates its 13 modes exactly between events, the NRZ changes and
+  the Fm samples, which all lie on a 1/(18 865·Fm) grid. Its filters start
+  at rest 40 slowest time constants (3 ms) before the run, from the EFM
+  before the run's first frame. It outputs e and e′ at Fm and each
+  transition with its value and one-sided slopes.
 - The EFM channel occupies the spectrum below ~1.75 MHz, which in PAL overlaps
   the analogue audio subcarriers; a PAL disc carries either analogue or digital
   audio on that band. The PAL rule must be confirmed against Amendment 2 before
@@ -402,27 +406,30 @@ b = −(2/π)·arcsin s + Σ (4/(nπ))·sin(n·arccos s)·cos nφ
 
 - a_A = 0.099367 for −26 dB, and 0.063025 for −30 dB before the EFM's
   correction, checked against a numerical pit-train spectrum to 10⁻⁴ dB;
-- a_E ≈ 1.95 for −27 dB in Figure 25's 30 kHz bandwidth on digital
-  silence.
+- with EFM, a_A and a_E are solved together on committed statistics of a
+  reference digital-silence stream: 0.059260 and 1.836891 for −30 dB and
+  −27 dB. On the cut pit pattern of that stream these read −30.0006 dB and
+  −27.016 dB (Figure 25's 30 kHz bandwidth).
 
 The levels are measured on the cut pit pattern (D4). With an audio or EFM
-source, S7 solves φ = 2πk ± arccos s on each branch. The analogue terms are
-implemented; the EFM term (a_E·e) is designed (audio and EFM plan,
-Phase 4).
+source, S7 solves φ = 2πk ± arccos s on each branch.
 
 Their realisations, from the S6–S8 notes:
 
-- S6: the pass-through for video only; with analogue audio,
-  `AudioSignalCombiner` pulls A4's subcarrier phases for each D3 block and
-  sets *s* and *s′*, with a_A solved exactly for `analogue_level_db`. A1
+- S6: the pass-through for video only; with analogue audio or EFM,
+  `SliceLevelCombiner` pulls A4's subcarrier phases and E2's e for each D3
+  block and sets *s* and *s′*, and a slice break at each EFM transition,
+  with a_A and a_E solved by run setup. A1
   (with 21 samples of the file's context on each side of the run), A3 (the
   1 + jωt₁ pre-emphasis by a tabulated windowed-sinc kernel, with the phase
   integral in closed form) and A4 (exact line-locked carrier terms) run on
-  S6's thread, in step with the video (`src/pipeline/audio_chain.cpp`).
+  S6's thread, in step with the video (`src/pipeline/audio_chain.cpp`), as
+  do E1 and E2.
 - S7: each crossing φ = (k + ½)π is solved on the S5 Hermite interpolant by
   Newton's method inside the interval's bracket, with a bisection fallback.
   Where *s* or *s′* is non-zero, edge k is φ = kπ + arccos(±s), solved on
-  the Hermite interpolants of φ and *s* in the same way. The stage checks
+  the Hermite interpolants of φ and *s* in the same way; an interval that
+  holds a slice break interpolates *s* in two pieces. The stage checks
   that the interpolant is monotone in every interval, and, with a slice
   level, that |s′|/√(1 − s²) stays below φ′ on it.
 - S8: closed-form CAV and CLV spirals (`CuttingTrajectory`), which the
@@ -481,7 +488,7 @@ Implemented modules are marked ✔; the rest are planned.
 | ✔ audio_pre_emphasis | `src/audio_pre_emphasis/` | A3: the tabulated interpolation kernel, the exact Fm-to-audio position, and the pre-emphasised pair (X + t₁x, y) |
 | ✔ audio_subcarrier_modulator | `src/audio_subcarrier_modulator/` | A4: subcarrier phases and frequencies, the run-time §8.1 check, and the validator's §8.1 scan |
 | ✔ efm_input | `src/efm_input/` | E1: `.efm.meta` frame index and its rules (`efm_index`), run placement on the channel-bit clock, stream checks and DE1 reader (`efm_input`) |
-| efm_signal_shaper | `src/efm_signal_shaper/` | E2 |
+| ✔ efm_signal_shaper | `src/efm_signal_shaper/` | E2: the Figure 23 low-pass (`efm_low_pass`: front pencil, all-pass sections, unit frequency, poles), H_E's partial fractions and the exact modal propagation (`efm_signal_shaper`) |
 | ✔ dsp | `src/dsp/` | Host-independent transcendental functions and complex arithmetic, FFT, Gauss–Legendre rules, edge-response tables, Kaiser window, Cholesky solver, monotone cubic, FIR response, FIR design from a response and streaming FIR, Hermite phase interpolation, counter-based Gaussian noise, Hermitian eigen-decomposition and pivoted Cholesky factors, a deterministic parallel-for |
 | ✔ video_rate_converter | `src/video_rate_converter/` | S2 |
 | ✔ group_delay_predistorter | `src/group_delay_predistorter/` | S3 |

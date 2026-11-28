@@ -1,0 +1,37 @@
+# videosynth project for the EFM reference stream: 60 frames of NTSC bars
+# whose channel pair 0 is silent, recorded as EFM digital audio (digital
+# silence, IEC 60857 Amendment 2 §13.1.5 and Figure 25). The S6 EFM and
+# analogue levels are calibrated on this stream
+# (scripts/audio_efm_derivations.py efm-statistics; S6 note), and
+# tests/functional/test_efm_disc_output.cpp checks them on the cut pit
+# pattern. Generated into the build tree at test time, never committed.
+
+project:
+  name: LdCreatorEfmDigitalSilence
+  version: "1.0"
+  description: Sixty frames of NTSC bars with EFM digital silence
+
+cvbs_presets:
+  video_standard_preset: NTSC
+  sample_encoding_preset: CVBS_U10_4FSC
+  signal_state_preset: STANDARD_STABLE_LOCKED
+
+output:
+  video_path: "{output}/ntsc_efm_digital_silence.cvbs"
+
+laserdisc:
+  efm_audio:
+    pair: 0
+
+sections:
+  - name: DigitalSilence
+    type: progressive
+    source: "{bundled}/exr/720x486/SMPTE_BARS_001.exr"
+    duration_frames: 60
+    laserdisc:
+      area: programme_area
+    audio:
+      channel_pairs:
+        - pair: 0
+          left:  { waveform: sine, frequency: 1000.0, amplitude: 0.0 }
+          right: { waveform: sine, frequency: 1000.0, amplitude: 0.0 }

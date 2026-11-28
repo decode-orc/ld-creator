@@ -35,8 +35,10 @@ inline constexpr int kMaximumEdgeIterations = 64;
 // Each edge is solved on the cubic Hermite interpolants of φ (S5 note) and
 // of s (from s and s′) between D3 samples, by Newton's method inside the
 // bracket [0, 1] of the interval, falling back to bisection when a Newton
-// step leaves it. An interval where s and s′ are 0 at both ends is solved
-// exactly as the video-only cut. The edge-time error bound is in the S7
+// step leaves it. An interval that holds a slice break (an EFM transition)
+// interpolates s separately on each side of it. An interval where s and s′
+// are 0 at both ends, with no break, is solved exactly as the video-only
+// cut. The edge-time error bound is in the S7
 // note.
 //
 // Throws std::runtime_error if φ does not increase monotonically across an
@@ -52,8 +54,11 @@ class RecordingLimiter final : public IRecordingLimiter {
   void Finish(RecordedEdgeBlock* output) override;
 
  private:
+  // Cuts the interval from the previous sample to this one; `slice_break`
+  // is the break inside it, or null.
   void CutInterval(double phase1_rad, double frequency1_hz, double slice1,
-                   double slice_slope1_per_s, RecordedEdgeBlock* output);
+                   double slice_slope1_per_s, const SliceBreak* slice_break,
+                   RecordedEdgeBlock* output);
 
   bool started_ = false;
   // The previous D3 sample: the start of the next interval.

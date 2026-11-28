@@ -746,6 +746,24 @@ TEST(ProjectValidatorTest, AudioTapsNeedAnalogueAudio) {
   EXPECT_TRUE(Validate(config).errors.empty());
 }
 
+TEST(ProjectValidatorTest, EfmTapsNeedEfm) {
+  ProjectConfig config = IdealCav();
+  config.taps = {{.stage = "efm_input", .path = "/t/a"},
+                 {.stage = "efm_signal_shaper", .path = "/t/b"}};
+  const ProjectDiagnostics without = Validate(config);
+  EXPECT_TRUE(Contains(without.errors,
+                       "diagnostics.taps[0].stage = 'efm_input' needs "
+                       "input.efm_path"));
+  EXPECT_TRUE(Contains(without.errors,
+                       "diagnostics.taps[1].stage = 'efm_signal_shaper' needs "
+                       "input.efm_path"));
+
+  // E1 and E2 run in a carrier diagnostic too.
+  config.input.efm_path = "/in/disc.efm";
+  config.output.mode = OutputMode::kCarrierDiagnostic;
+  EXPECT_TRUE(Validate(config).errors.empty());
+}
+
 TEST(ProjectValidatorTest, ReportsAProgrammeBeyondTheSection81Limit) {
   ProjectConfig config = WithAudio(false);
   ProjectDiagnostics within;

@@ -21,6 +21,7 @@
 #include "ld_creator/project/project_config.h"
 #include "ld_creator/project/project_loader.h"
 #include "ld_creator/project/project_parser.h"
+#include "ld_creator/recording_signal_combiner/recording_signal_combiner.h"
 
 namespace ld_creator {
 
@@ -57,6 +58,9 @@ struct PreparedRun {
   // EFM (E1), with input.efm_path: the frame index and its rows.
   std::string efm_index_path;
   EfmIndex efm_index;
+  // S6's amplitudes for the run's levels (RecordingAmplitudesFor): a_A with
+  // analogue audio, a_E with EFM; both 0 for video only.
+  RecordingAmplitudes amplitudes;
 };
 
 struct RunSetupResult {

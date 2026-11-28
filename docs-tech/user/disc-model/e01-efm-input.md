@@ -127,19 +127,25 @@ t = t₀ + (588·A_seg + P) / f_bit,     t₀ = (57/90)/4fsc − F · 1001/30 00
 
 where F is `input.first_frame`. The integer 588·A_seg + P is formed
 exactly, and the time is rounded once. On the Fm grid, bit i falls at
-sample coordinate i · 75 000/3773 (plus a fixed offset), so every edge
-lies on a grid of 1/(3773·Fm) = 3.08 ps. E2 uses this.
+sample coordinate i · 75 000/3773 plus the datum's 19/5 samples, so every
+edge, and every Fm sample, lies on a grid of 1/(18 865·Fm) = 0.62 ps. E2
+uses this (E2 note, "The grid").
 
 ### What is read, and the NRZ level
 
 - E1 reads the rows from the start of the stretch that contains t = 0,
   so that each run's position and level are known. It records every run
-  that overlaps [0, T_run).
+  that overlaps [−lead-in, T_run), where the lead-in is the history E2's
+  filters start from: 40 slowest time constants, 3 ms at the default
+  (E2 note, "Before the run"). The lead-in reaches back into frame
+  F − 1 − ⌈lead-in · frame rate⌉ at most, and not past a gap.
   - The first runs that can reach t = 0 are those that complete in frame
     F − 1's row: frame F − 2's row ends at least 588·A_{F−1} − 11 bits in,
     about 144 000 bits before t = 0. E1 therefore starts at the first row
     of the stretch that holds row F − 1. When F = 0, or row F − 1 has no
-    t-values, it starts at row F.
+    t-values, it starts at row F. With a lead-in, the same rule applies
+    to the row of frame F − 1 − ⌈lead-in · frame rate⌉ (row 0 when that is
+    before the file).
   - It stops at the first run that starts at or after T_run. A run that
     starts before T_run may complete in row F + N, which is read when the
     file has it.
@@ -182,9 +188,8 @@ over the denominator 50 · 4 321 800). `EfmRunPlacer` places the runs and
 applies rules 3–5. A row's bounds depend on whether the next row has
 t-values, so its check completes when the next row is added.
 `CheckEfmStream` applies the placer to every row of the file at setup, and
-`EfmInput` streams DE1 for the run. E1 is implemented as an input only:
-until E2 and the slice-level S7 exist, a disc run with `input.efm_path` is
-refused.
+`EfmInput` streams DE1 for the run, with E2's lead-in, to E2
+(`src/pipeline/audio_chain.cpp`).
 
 On the pinned videosynth's 60-frame NTSC digital-silence stream, every row
 passes: frames 0–58 under rule 3, and frame 59 ends exactly at
@@ -255,18 +260,22 @@ No EFM.
   - the doubt and range errors;
   - polarity alternation across a stretch;
   - the runs `EfmInput` gives from first frames 0, 1, 3, 6 (a gap frame), 7
-    (after a gap) and 9 are those of the whole stream that overlap the run.
+    (after a gap) and 9 are those of the whole stream that overlap the run,
+    and with lead-ins of 3 ms and 50 ms, those that overlap the run and its
+    lead-in.
 - Functional test (`tests/functional/test_audio_efm_inputs.cpp`): the
   pinned videosynth's NTSC EFM audio project is validated, from frame 0 and
   from frame 2, and so is an NTSC `efm_data` project with a gap at frames
-  6–8, from frames 0, 5, 7 (inside the gap) and 9.
+  6–8, from frames 0, 5, 7 (inside the gap) and 9. The EFM audio project is recorded as a disc,
+  and the gap project from frames 5 (into the gap) and 8 (inside it, on past
+  the restart).
 
 ## Diagnostic tap
 
-`efm_input` (designed, plan Task 4.4, when E1 joins the run): DE1 as binary records (`int64`
-start bit, `int64` length in bits, `int8` level) with a descriptor that
-gives the run's first frame, so the times follow from `EfmBitTimeS`. A gap
-run can be longer than 255 bits.
+`efm_input`: DE1 as binary records (`int64` start bit, `int64` length in
+bits, `int8` level; `<base>.runs`) with a descriptor that gives the run's
+`input_first_frame`, so the times follow from `EfmBitTimeS`. A gap run can
+be longer than 255 bits. The tap holds the runs that overlap its frames.
 
 ## Open items
 

@@ -12,12 +12,14 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <numbers>
 #include <optional>
 #include <stdexcept>
 #include <vector>
 
 #include "ld_creator/recording_signal_combiner/recording_signal_combiner.h"
+#include "ld_creator/video_rate_converter/video_rate_converter.h"
 
 namespace ld_creator {
 namespace {
@@ -84,7 +86,7 @@ CarrierPhaseBlock VideoBlock(std::int64_t first, std::size_t size) {
 TEST(RecordingSignalCombinerTest, SliceLevelIsTheNegatedSubcarrierSum) {
   const double a = 0.099367;
   FixedSubcarriers audio(0.1, 0.7);
-  AudioSignalCombiner combiner(a, &audio);
+  SliceLevelCombiner combiner({.subcarrier = a, .efm = 0.0}, &audio, nullptr);
   const CarrierPhaseBlock input = VideoBlock(40, 5);
   CarrierPhaseBlock output;
   combiner.Process(input, &output);
@@ -111,7 +113,8 @@ TEST(RecordingSignalCombinerTest, SliceLevelIsTheNegatedSubcarrierSum) {
 TEST(RecordingSignalCombinerTest, StopsWhenTheSliceLevelReachesTheLimit) {
   // Both subcarriers at phase 0 with a = 0.48: s = −0.96.
   FixedSubcarriers audio(0.0, 0.0);
-  AudioSignalCombiner combiner(0.48, &audio);
+  SliceLevelCombiner combiner({.subcarrier = 0.48, .efm = 0.0}, &audio,
+                              nullptr);
   CarrierPhaseBlock output;
   EXPECT_THROW(combiner.Process(VideoBlock(0, 3), &output), std::runtime_error);
 }
@@ -137,6 +140,123 @@ TEST(RecordingSignalCombinerTest, RefusesALevelBeyondTheSliceLimit) {
   EXPECT_LT(highest, -10.0);
   EXPECT_FALSE(AnalogueSubcarrierAmplitude(highest + 0.01).has_value());
   EXPECT_TRUE(AnalogueSubcarrierAmplitude(highest - 0.01).has_value());
+}
+
+// With EFM, a_A and a_E solve both levels at once on the reference
+// statistics (S6 note, "Levels with EFM").
+TEST(RecordingSignalCombinerTest, SolvesBothAmplitudesWithEfm) {
+  const std::optional<RecordingAmplitudes> both =
+      RecordingAmplitudesFor(-30.0, -27.0);
+  ASSERT_TRUE(both.has_value());
+  const RecordingAmplitudes amplitudes = both.value_or(RecordingAmplitudes{});
+  const RecordingLevelsDb levels =
+      LevelsWithEfmDb(amplitudes.subcarrier, amplitudes.efm);
+  EXPECT_NEAR(levels.analogue_db, -30.0, 1e-9);
+  EXPECT_NEAR(levels.efm_db, -27.0, 1e-9);
+  // The EFM lowers both below their first-order values (S6 note).
+  EXPECT_LT(amplitudes.subcarrier, 0.063025);
+  EXPECT_LT(amplitudes.efm, 1.94734);
+
+  const std::optional<RecordingAmplitudes> efm_only =
+      RecordingAmplitudesFor(std::nullopt, -27.0);
+  ASSERT_TRUE(efm_only.has_value());
+  EXPECT_EQ(efm_only.value_or(RecordingAmplitudes{}).subcarrier, 0.0);
+  EXPECT_NEAR(
+      LevelsWithEfmDb(0.0, efm_only.value_or(RecordingAmplitudes{}).efm).efm_db,
+      -27.0, 1e-9);
+
+  // Without EFM the analogue solve is unchanged.
+  const std::optional<RecordingAmplitudes> analogue =
+      RecordingAmplitudesFor(-26.0, std::nullopt);
+  ASSERT_TRUE(analogue.has_value());
+  EXPECT_EQ(analogue.value_or(RecordingAmplitudes{}).subcarrier,
+            AnalogueSubcarrierAmplitude(-26.0).value_or(0.0));
+  EXPECT_EQ(analogue.value_or(RecordingAmplitudes{}).efm, 0.0);
+  // A level the slice limit cannot reach.
+  EXPECT_FALSE(RecordingAmplitudesFor(-30.0, -20.0).has_value());
+}
+
+// DE2 with e = value0 + n·step at sample n, e′ = 1000 n, and one
+// transition at fraction 0.25 of interval 41.
+class RampEfm final : public IEfmSignalSource {
+ public:
+  void Render(std::int64_t first_sample, std::int64_t count,
+              EfmSignalBlock* block) override {
+    block->first_sample = first_sample;
+    block->value.clear();
+    block->slope_per_s.clear();
+    block->transitions.clear();
+    for (std::int64_t n = first_sample; n < first_sample + count; ++n) {
+      block->value.push_back(0.01 + (1e-4 * static_cast<double>(n)));
+      block->slope_per_s.push_back(1000.0 * static_cast<double>(n));
+      if (n == 42) {
+        block->transitions.push_back({.interval = 41,
+                                      .fraction = 0.25,
+                                      .value = 0.02,
+                                      .slope_before_per_s = 3000.0,
+                                      .slope_after_per_s = -5000.0});
+      }
+    }
+  }
+  void Finish() override { finished_ = true; }
+  bool finished_ = false;
+};
+
+TEST(RecordingSignalCombinerTest, AddsTheEfmTermAndItsBreaks) {
+  const double a = 0.06;
+  const double efm_gain = 1.8;
+  FixedSubcarriers audio(0.1, 0.7);
+  RampEfm efm;
+  SliceLevelCombiner combiner({.subcarrier = a, .efm = efm_gain}, &audio, &efm);
+  const double two_pi = 2.0 * std::numbers::pi;
+  const double subcarrier =
+      -a * (std::cos(two_pi * 0.1) + std::cos(two_pi * 0.7));
+  const double subcarrier_slope =
+      a * two_pi *
+      ((2.3e6 * std::sin(two_pi * 0.1)) + (2.8e6 * std::sin(two_pi * 0.7)));
+  CarrierPhaseBlock output;
+  // Two blocks, so the break at interval 41 joins them (42 starts block 2).
+  for (const std::int64_t first : {0, 42}) {
+    combiner.Process(VideoBlock(first, 42), &output);
+    for (std::size_t index = 0; index < 42; ++index) {
+      const double n = static_cast<double>(first) + static_cast<double>(index);
+      EXPECT_NEAR(output.slice_level[index],
+                  subcarrier - (efm_gain * (0.01 + (1e-4 * n))), 1e-15);
+      EXPECT_NEAR(output.slice_slope_per_s[index],
+                  subcarrier_slope - (efm_gain * 1000.0 * n),
+                  1e-9 * std::abs(subcarrier_slope));
+    }
+    if (first == 0) {
+      EXPECT_TRUE(output.slice_breaks.empty());
+    } else {
+      ASSERT_EQ(output.slice_breaks.size(), 1U);
+      const SliceBreak& slice_break = output.slice_breaks[0];
+      EXPECT_EQ(slice_break.interval, 41);
+      EXPECT_EQ(slice_break.fraction, 0.25);
+      // The subcarrier term from its cubic Hermite interpolant at u: equal
+      // end values s_A, equal end slopes d = h·s_A′.
+      const double u = 0.25;
+      const double h = 1.0 / kModellingRateHz;
+      const double d = h * subcarrier_slope;
+      const double at_break =
+          subcarrier +
+          ((((u * u * u) - (2.0 * u * u) + u) + ((u * u * u) - (u * u))) * d);
+      const double slope_at_break =
+          ((((3.0 * u * u) - (4.0 * u) + 1.0) + ((3.0 * u * u) - (2.0 * u))) *
+           d) /
+          h;
+      EXPECT_NEAR(slice_break.slice_level, at_break - (efm_gain * 0.02), 1e-15);
+      EXPECT_NEAR(slice_break.slope_before_per_s,
+                  slope_at_break - (efm_gain * 3000.0),
+                  1e-6 * std::abs(subcarrier_slope));
+      EXPECT_NEAR(slice_break.slope_after_per_s,
+                  slope_at_break + (efm_gain * 5000.0),
+                  1e-6 * std::abs(subcarrier_slope));
+    }
+  }
+  combiner.Finish(&output);
+  EXPECT_TRUE(audio.finished_);
+  EXPECT_TRUE(efm.finished_);
 }
 
 }  // namespace

@@ -14,7 +14,7 @@ implemented.
 | Document | Contents |
 |----------|----------|
 | [s01-cvbs-input.md](s01-cvbs-input.md) … [s14-rf-sample-writer.md](s14-rf-sample-writer.md) | One note per stage |
-| [a01-audio-input.md](a01-audio-input.md) … [a04-audio-subcarrier-modulator.md](a04-audio-subcarrier-modulator.md), [e01-efm-input.md](e01-efm-input.md), [e02-efm-signal-shaper.md](e02-efm-signal-shaper.md) | The audio (A) and EFM (E) source branches that feed S6 ([plan](../ntsc-audio-and-efm-plan.md)); designed |
+| [a01-audio-input.md](a01-audio-input.md) … [a04-audio-subcarrier-modulator.md](a04-audio-subcarrier-modulator.md), [e01-efm-input.md](e01-efm-input.md), [e02-efm-signal-shaper.md](e02-efm-signal-shaper.md) | The audio (A) and EFM (E) source branches that feed S6 ([plan](../ntsc-audio-and-efm-plan.md)); implemented except A2 (CX, a pass-through until plan Phase 7) |
 | [parameter-register.md](parameter-register.md) | Every parameter, its value, tolerance, source, status and project key |
 | [project-file-schema.md](project-file-schema.md) | How the project YAML relates to the model; keys reserved for later phases. The key-by-key reference is [docs/reference/project-file.md](../../../docs/reference/project-file.md) |
 | [examples/](examples/) | Example projects: the ideal CAV disc, and a project with every key set |
@@ -36,9 +36,9 @@ implemented.
 | A2 | [a02-audio-compressor.md](a02-audio-compressor.md) | `audio_compressor` | DA1 → DA1 (designed; pass-through) |
 | A3 | [a03-audio-pre-emphasis.md](a03-audio-pre-emphasis.md) | `audio_pre_emphasis` | DA1 → DA1′ |
 | A4 | [a04-audio-subcarrier-modulator.md](a04-audio-subcarrier-modulator.md) | `audio_subcarrier_modulator` | DA1′ → DA2 |
-| E1 | [e01-efm-input.md](e01-efm-input.md) | `efm_input` | `.efm` + `.efm.meta` → DE1 (implemented as an input; not yet recorded) |
-| E2 | [e02-efm-signal-shaper.md](e02-efm-signal-shaper.md) | `efm_signal_shaper` | DE1 → DE2 (designed) |
-| S6 | [s06-recording-signal-combiner.md](s06-recording-signal-combiner.md) | `recording_signal_combiner` | D3 (+ DA2; DE2 designed) → D3 |
+| E1 | [e01-efm-input.md](e01-efm-input.md) | `efm_input` | `.efm` + `.efm.meta` → DE1 |
+| E2 | [e02-efm-signal-shaper.md](e02-efm-signal-shaper.md) | `efm_signal_shaper` | DE1 → DE2 |
+| S6 | [s06-recording-signal-combiner.md](s06-recording-signal-combiner.md) | `recording_signal_combiner` | D3 (+ DA2, DE2) → D3 |
 | S7 | [s07-recording-limiter.md](s07-recording-limiter.md) | `recording_limiter` | D3 → D4 |
 | S8 | [s08-disc-cutter.md](s08-disc-cutter.md) | `disc_cutter` | D4 → D5 |
 | S9 | [s09-disc-replicator.md](s09-disc-replicator.md) | `disc_replicator` | D5 → D6 |
@@ -64,11 +64,11 @@ Two time axes run through the model:
 |---|-------------|----------|-------|----------------|
 | D1 | S1 | Composite video | IRE | `double` samples at 4fsc. Sample *n* is at `t = (n + 57/90) / 4fsc` (S1) |
 | D2 | S2–S4 | Composite video | IRE | `double` samples at the modelling rate `Fm`, same time origin |
-| D3 | S5–S6 | Carrier phase φ, its frequency f = φ′/2π, slice level *s* and its slope s′ | rad; Hz; dimensionless; s⁻¹ | Four `double` sequences at `Fm`, one sample more than D2 (the end of the run). *s* ≡ s′ ≡ 0 for video only (S6). With EFM (designed), also the EFM transition events |
+| D3 | S5–S6 | Carrier phase φ, its frequency f = φ′/2π, slice level *s* and its slope s′ | rad; Hz; dimensionless; s⁻¹ | Four `double` sequences at `Fm`, one sample more than D2 (the end of the run). *s* ≡ s′ ≡ 0 for video only (S6). With EFM, s′ is the right-hand slope, and each EFM transition is a slice break: its interval and fraction, *s*, and the one-sided slopes |
 | DA1 | A1–A3 | Audio channels I and II | full scale = ±1 | `double` sample pairs at 48 kHz, indexed by WAV sample, at the times t_m (A1); A3's DA1′ is the pre-emphasised pair (X + t₁x, y) at any t |
 | DA2 | A4 | Subcarrier phases θ_I, θ_II and their slopes | turns in [0, 1); Hz (θ′/2π) | `double` at `Fm`, on the D3 grid, pulled by S6 for each D3 block |
 | DE1 | E1 | EFM runs | bits; ±1 | Ordered runs: exact start (integer bit index on the f_bit grid), length, NRZ level ±1; a gap between stretches is a level-0 run |
-| DE2 | E2 | Filtered EFM e and e′, and each transition with its value and one-sided slopes | dimensionless | `double` at `Fm`, plus an event list |
+| DE2 | E2 | Filtered EFM e and e′, and each transition with its value and one-sided slopes | dimensionless; s⁻¹ | `double` at `Fm` on the D3 grid, pulled by S6 for each D3 block, plus the transitions in its intervals |
 | D4 | S7 | Recorded transitions | s | Ordered list of (`t_k`, polarity), `double`. Polarity alternates pit-start/pit-end |
 | D5 | S8 | Cut pit map | m | Ordered list of pit edges as (arc length `x_k` along the spiral, radius `r_k`, polarity), plus the cutting trajectory `x(t)`, `r(t)` |
 | D6 | S9 | Pressed pit map | m | D5 after replication (equal to D5), plus the disc-wide pit cross-section (width, depth, wall slope) when S9 sets one |
@@ -147,3 +147,13 @@ Decisions taken with the user before the audio and EFM work
 | Where are the IEC levels measured? | On the cut pit pattern (D4), as line ratios in the spectrum of the pit waveform, independent of radius and readout. Readout-side levels are a prediction for Task 8.3 | [S6](s06-recording-signal-combiner.md) |
 | How is EFM checked in the round trip? | Three instruments: `scripts/efm_compare.py` for the t-value error rate, an independent C1 check from IEC 60908 for BLER (§13.1.6), and decode-orc, pinned in `flake.lock`, for byte-level PCM and sector comparison (its tests skip when it is absent). decode-orc failures are triaged separately from ld-decode's | [metrics](../ntsc-round-trip-metrics.md#audio-and-efm) |
 | Is CX compression modelled? | Deferred, with the slot kept: A2 is a pass-through and `audio_compressor` a reserved block until plan Phase 7, which runs after the Phase 6 baselines | [A2](a02-audio-compressor.md) |
+
+Decisions taken with the user while implementing the audio and EFM stages
+(plan Phases 3 and 4):
+
+| Question | Decision | Recorded in |
+|----------|----------|-------------|
+| What does A3 use for WAV samples outside the run? | The file's own samples, 21 on each side of the run; only samples beyond the file are 0, so a run that starts mid-programme has no click | [A1](a01-audio-input.md), [A3](a03-audio-pre-emphasis.md) |
+| The Figure 23 network misses §13.1.2 at two points (+0.509 dB passband, −49.6 dB stop band). Use it? | Yes, as drawn; the two points are recorded departures, not corrected | [E2](e02-efm-signal-shaper.md) |
+| How are a_E, and a_A with EFM, calibrated? | On committed statistics of a reference digital-silence stream (P_RBW and 64 bins of \|e\|), from which run setup solves both levels for any key | [S6](s06-recording-signal-combiner.md#levels-with-efm) |
+| Where do E2's filters start? | At rest 40 slowest time constants before t = 0 (3 ms), from the EFM before the run's first frame, as A1 reads the WAV around the run | [E2](e02-efm-signal-shaper.md), [E1](e01-efm-input.md) |

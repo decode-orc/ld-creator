@@ -66,6 +66,13 @@ std::vector<RecordedEdge> RunLimiter(const CarrierPhaseBlock& input,
                             input.slice_level.begin() + to);
     part.slice_slope_per_s.assign(input.slice_slope_per_s.begin() + from,
                                   input.slice_slope_per_s.begin() + to);
+    // The breaks in the intervals that end at this part's samples.
+    for (const SliceBreak& slice_break : input.slice_breaks) {
+      if (slice_break.interval + 1 >= static_cast<std::int64_t>(start) &&
+          slice_break.interval + 1 < static_cast<std::int64_t>(end)) {
+        part.slice_breaks.push_back(slice_break);
+      }
+    }
     limiter.Process(part, &out);
     for (const RecordedEdge& edge : out.edges) {
       EXPECT_LE(edge.time_s, out.complete_until_s);
@@ -306,6 +313,97 @@ TEST(RecordingLimiterTest, SinusoidalSliceLevelEdgesAreTheAnalyticRoots) {
   const double duration = static_cast<double>(kSamples - 1) / kModellingRateHz;
   EXPECT_NEAR(static_cast<double>(edges.size()), 2.0 * kCarrier * duration,
               2.0);
+}
+
+// Plan Task 4.4: an EFM transition puts a kink in s. A triangle wave s,
+// whose slope jumps between ±S at points off the sample grid, given with
+// its breaks: each piece is linear, which the split Hermite interpolant
+// reproduces exactly, so every edge is the analytic root of cos φ = s.
+TEST(RecordingLimiterTest, SplitsAnIntervalAtASliceBreak) {
+  constexpr double kCarrier = 8.1e6;
+  constexpr double kAmplitude = 0.3;
+  constexpr std::int64_t kSamples = 20000;
+  const double period = 50.37 / kModellingRateHz;
+  const double offset = 0.123 / kModellingRateHz;
+  const double slope_magnitude = 4.0 * kAmplitude / period;
+  // Triangle: +A at offset + j·period, −A half a period later.
+  const auto slice = [&](long double t) {
+    const long double x = (t - offset) / period;
+    const long double phase = x - std::floor(x);
+    return phase < 0.5L ? kAmplitude * (1.0L - (4.0L * phase))
+                        : kAmplitude * ((4.0L * phase) - 3.0L);
+  };
+  const auto slope_after = [&](long double t) {
+    const long double x = (t - offset) / period;
+    const long double phase = x - std::floor(x);
+    return phase < 0.5L ? -slope_magnitude : slope_magnitude;
+  };
+  const auto phase = [](long double t) {
+    return 2.0L * std::numbers::pi_v<long double> * kCarrier * t;
+  };
+  CarrierPhaseBlock carrier = SampleSlicedCarrier(
+      kSamples, [&](double t) { return static_cast<double>(phase(t)); },
+      [](double /*t*/) { return kCarrier; },
+      [&](double t) { return static_cast<double>(slice(t)); },
+      [&](double t) { return static_cast<double>(slope_after(t)); });
+  // The kinks, at offset + j·period/2.
+  for (int j = 0;; ++j) {
+    const double t = offset + (0.5 * j * period);
+    const double position = t * kModellingRateHz;
+    const auto interval = static_cast<std::int64_t>(std::ceil(position)) - 1;
+    if (interval + 1 >= kSamples) {
+      break;
+    }
+    if (interval < 0) {
+      continue;
+    }
+    const double down = j % 2 == 0 ? -slope_magnitude : slope_magnitude;
+    carrier.slice_breaks.push_back(
+        {.interval = interval,
+         .fraction = position - static_cast<double>(interval),
+         .slice_level = j % 2 == 0 ? kAmplitude : -kAmplitude,
+         .slope_before_per_s = -down,
+         .slope_after_per_s = down});
+  }
+  for (const std::size_t block : {1U, 7U, 4096U}) {
+    const std::vector<RecordedEdge> edges = RunLimiter(carrier, block);
+    ExpectAlternatingPolarity(edges);
+    double worst = 0.0;
+    for (const RecordedEdge& edge : edges) {
+      long double t = edge.time_s;
+      for (int iteration = 0; iteration < 20; ++iteration) {
+        const long double g = std::cos(phase(t)) - slice(t);
+        const long double derivative =
+            (-2.0L * std::numbers::pi_v<long double> * kCarrier *
+             std::sin(phase(t))) -
+            slope_after(t);
+        t -= g / derivative;
+      }
+      worst = std::max(worst, static_cast<double>(std::abs(t - edge.time_s)));
+    }
+    EXPECT_LT(worst, 1e-16) << block;
+    const double duration =
+        static_cast<double>(kSamples - 1) / kModellingRateHz;
+    EXPECT_NEAR(static_cast<double>(edges.size()), 2.0 * kCarrier * duration,
+                2.0);
+  }
+  // Without the breaks, the cubic across each kink errs by about
+  // Δs′·h/4 in s: hundreds of ps here.
+  CarrierPhaseBlock unsplit = carrier;
+  unsplit.slice_breaks.clear();
+  const std::vector<RecordedEdge> rough = RunLimiter(unsplit, 4096);
+  double worst = 0.0;
+  for (const RecordedEdge& edge : rough) {
+    long double t = edge.time_s;
+    for (int iteration = 0; iteration < 20; ++iteration) {
+      t -= (std::cos(phase(t)) - slice(t)) /
+           ((-2.0L * std::numbers::pi_v<long double> * kCarrier *
+             std::sin(phase(t))) -
+            slope_after(t));
+    }
+    worst = std::max(worst, static_cast<double>(std::abs(t - edge.time_s)));
+  }
+  EXPECT_GT(worst, 1e-12);
 }
 
 TEST(RecordingLimiterTest, SlicedEdgesDoNotDependOnTheBlockSplit) {

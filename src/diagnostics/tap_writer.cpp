@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <utility>
 
+#include "ld_creator/efm_input/efm_input.h"
 #include "ld_creator/playback_mechanics/spot_trajectory.h"
 #include "ld_creator/project/number_format.h"
 
@@ -31,6 +32,13 @@ constexpr std::size_t kFloat64Bytes = 8;
 
 void AppendFloat64(double value, std::vector<std::byte>* bytes) {
   const auto bits = std::bit_cast<std::uint64_t>(value);
+  for (std::size_t i = 0; i < kFloat64Bytes; ++i) {
+    bytes->push_back(static_cast<std::byte>(bits >> (8 * i)));
+  }
+}
+
+void AppendInt64(std::int64_t value, std::vector<std::byte>* bytes) {
+  const auto bits = static_cast<std::uint64_t>(value);
   for (std::size_t i = 0; i < kFloat64Bytes; ++i) {
     bytes->push_back(static_cast<std::byte>(bits >> (8 * i)));
   }
@@ -75,6 +83,10 @@ std::string TapSampleDataPath(const std::string& base_path) {
 
 std::string TapEdgeDataPath(const std::string& base_path) {
   return base_path + ".edges";
+}
+
+std::string TapRunDataPath(const std::string& base_path) {
+  return base_path + ".runs";
 }
 
 std::string TapDescriptorPath(const std::string& base_path) {
@@ -228,6 +240,55 @@ void EdgeTapWriter::Finish() {
   }
   text += "range_begin: " + FormatDouble(range_begin_) + "\n";
   text += "range_end: " + FormatDouble(range_end_) + "\n";
+  text += "record_count: " + std::to_string(written_) + "\n";
+  WriteDescriptor(factory_, base_path_, text);
+}
+
+EfmRunTapWriter::EfmRunTapWriter(IByteSinkFactory* factory,
+                                 std::string base_path, TapIdentity identity,
+                                 std::int64_t input_first_frame,
+                                 double range_begin_s, double range_end_s)
+    : factory_(factory),
+      base_path_(std::move(base_path)),
+      identity_(std::move(identity)),
+      input_first_frame_(input_first_frame),
+      range_begin_s_(range_begin_s),
+      range_end_s_(range_end_s) {
+  assert(factory_ != nullptr);
+  data_ = factory_->Create(TapRunDataPath(base_path_));
+}
+
+void EfmRunTapWriter::Write(std::span<const EfmRun> runs) {
+  std::vector<std::byte> bytes;
+  for (const EfmRun& run : runs) {
+    const double start = EfmBitTimeS(run.start_bit, input_first_frame_);
+    const double end =
+        EfmBitTimeS(run.start_bit + run.length_bits, input_first_frame_);
+    if (end > range_begin_s_ && start < range_end_s_) {
+      AppendInt64(run.start_bit, &bytes);
+      AppendInt64(run.length_bits, &bytes);
+      AppendInt8(run.level, &bytes);
+      ++written_;
+    }
+  }
+  if (!bytes.empty()) {
+    data_->Write(bytes);
+  }
+}
+
+void EfmRunTapWriter::Finish() {
+  data_->Close();
+  std::string text =
+      DescriptorHeader(identity_, "runs", TapRunDataPath(base_path_));
+  text += "record_bytes: 17\n";
+  text += "fields:\n";
+  text += "  - {name: start_bit, type: int64_le}\n";
+  text += "  - {name: length_bits, type: int64_le}\n";
+  text += "  - {name: level, type: int8}\n";
+  text += "bit_rate_hz: " + std::to_string(kEfmChannelBitRateHz) + "\n";
+  text += "input_first_frame: " + std::to_string(input_first_frame_) + "\n";
+  text += "range_begin_s: " + FormatDouble(range_begin_s_) + "\n";
+  text += "range_end_s: " + FormatDouble(range_end_s_) + "\n";
   text += "record_count: " + std::to_string(written_) + "\n";
   WriteDescriptor(factory_, base_path_, text);
 }

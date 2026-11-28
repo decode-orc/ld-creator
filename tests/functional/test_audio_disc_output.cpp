@@ -216,20 +216,5 @@ TEST_F(AudioDiscOutputTest, CarrierDiagnosticWritesTheAudioTaps) {
   EXPECT_LE(peak_slice, 2.0 * 0.0993675);
 }
 
-TEST_F(AudioDiscOutputTest, StillRefusesARunWithEfm) {
-  const fs::path project = ProjectWith("efm.yaml", "");
-  std::string text = ReadFile(project);
-  text.replace(
-      text.find("  audio_pair: 0\n"), 16,
-      "  audio_pair: 0\n  efm_path: \"{output}/ntsc_audio_efm.efm\"\n");
-  std::ofstream(project) << text;
-  const CommandResult run = Run(project, "");
-  EXPECT_NE(run.exit_code, EXIT_SUCCESS);
-  EXPECT_NE(run.output.find("input.efm_path is checked but cannot be recorded "
-                            "yet"),
-            std::string::npos)
-      << run.output;
-}
-
 }  // namespace
 }  // namespace ld_creator

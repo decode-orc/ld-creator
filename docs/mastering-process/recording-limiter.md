@@ -8,7 +8,7 @@ A LaserDisc's pits are either there or not: the cut has two levels only. So the 
 
 ## What ld-creator does
 
-Each laser switching time is where the carrier crosses the [slice level](signal-combination.md): zero for video alone, and the sum of the audio subcarriers on a disc with sound. The laser is on, cutting a pit, while the carrier is above it:
+Each laser switching time is where the carrier crosses the [slice level](signal-combination.md): zero for video alone, and the sum of the audio subcarriers and the filtered EFM on a disc with sound. The laser is on, cutting a pit, while the carrier is above it:
 
 ![The carrier, the laser switching at each zero crossing, and the pits cut](images/recording-limiter.svg)
 
@@ -40,12 +40,12 @@ With a slice level, edge \(k\) is where
 \varphi(t_k) = k\pi + \alpha_k\bigl(s(t_k)\bigr), \qquad \alpha_k(s) = \begin{cases} \arccos s & k \text{ even (a pit ends)} \\ \arccos(-s) & k \text{ odd (a pit starts)} \end{cases}
 \]
 
-which is \((k + \tfrac{1}{2})\pi\) again at \(s = 0\). Each edge is crossed exactly once while the slice level changes more slowly than the carrier phase, \(\lvert s'\rvert / \sqrt{1 - s^2} < \varphi'\). With the audio subcarriers the left side is about \(2 \times 10^6\ \text{s}^{-1}\), against \(\varphi' \ge 4.8 \times 10^7\ \text{s}^{-1}\) at the sync tip.
+which is \((k + \tfrac{1}{2})\pi\) again at \(s = 0\). Each edge is crossed exactly once while the slice level changes more slowly than the carrier phase, \(\lvert s'\rvert / \sqrt{1 - s^2} < \varphi'\). With the audio subcarriers the left side is about \(2 \times 10^6\ \text{s}^{-1}\), and with EFM digital silence about \(1.8 \times 10^7\ \text{s}^{-1}\), against \(\varphi' \ge 4.8 \times 10^7\ \text{s}^{-1}\) at the sync tip.
 
 | Symbol | Meaning | Value | Source |
 |--------|---------|-------|--------|
 | \(\varphi(t)\) | Carrier phase, between samples the cubic Hermite curve through \(\varphi_m\) and \(2\pi f_m\) | — | [FM modulation](fm-modulation.md) |
-| \(s(t)\) | Slice level, between samples the cubic Hermite curve through \(s_m\) and \(s'_m\) | 0 for video only | [Signal combination](signal-combination.md) |
+| \(s(t)\) | Slice level, between samples the cubic Hermite curve through \(s_m\) and \(s'_m\), in two pieces at an EFM transition | 0 for video only | [Signal combination](signal-combination.md) |
 | \(\varphi_0\) | Phase at the first sample | 0 rad by default | [FM modulation](fm-modulation.md) |
 | \(t_k\) | Time of edge \(k\), in seconds from the start of the run | — | — |
 
@@ -109,6 +109,7 @@ So the edge-time budget for rate conversion, FM modulation and this step togethe
 | Monotone slope ratio | 3 | The largest end slope, relative to the average, for which a cubic Hermite segment is monotone (Fritsch and Carlson 1980) |
 | Target phase | \((k + \tfrac{1}{2})\pi\), computed the same way in every interval | A crossing that falls exactly on a sample is assigned to exactly one interval, so no edge is lost or doubled |
 | Slice level | An interval where \(s\) and \(s'\) are 0 at both ends is solved exactly as for video alone | A video-only disc's edges are bit for bit those of the video-only solver |
+| EFM transitions | The slope of the filtered EFM jumps at each channel transition, so an interval that holds one is split there: the slice level is a Hermite curve on each side, through its value at the transition and its slope on that side | Without the split the curve would err by about \(1.5 \times 10^{-4}\) in \(s\), 5 ps of edge time; with it, edges on a test of straight pieces are exact to \(10^{-16}\) s |
 | Slope check | On every interval with a slice level, the least \(\varphi'\) and the largest \(\lvert s'\rvert / \sqrt{1 - s^2}\) are bounded from the two Hermite curves; the run stops if the second is not below the first | Guarantees one crossing per edge, so no edge is lost or doubled |
 | Phase | A phase that does not increase across an interval stops the run | The monotone check above |
 

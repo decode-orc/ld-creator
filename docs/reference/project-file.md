@@ -3,7 +3,7 @@
 An ld-creator run is described by a YAML **project file**: the input, every stage parameter and the output. Nothing that affects the RF comes from the command line or the environment, so the project file and the media it names determine the RF.
 
 !!! warning "Partly implemented"
-    ld-creator reads and checks project files, checks them against their input (`--validate`), and runs them. A disc run (`output.mode: disc`, the default) models the ideal NTSC disc, with the two analogue audio channels when `input.audio_pair` is set. The EFM keys are read and checked, and so is the stream they name, but EFM cannot be recorded yet: a run with `input.efm_path` stops with an error, and only `--validate` accepts one.
+    ld-creator reads and checks project files, checks them against their input (`--validate`), and runs them. A disc run (`output.mode: disc`, the default) models the ideal NTSC disc, with the two analogue audio channels when `input.audio_pair` is set and the EFM digital channel when `input.efm_path` is set.
 
 ```yaml
 project:
@@ -158,6 +158,8 @@ Only with `input.efm_path`; without it, the block is an error.
 | `pre_emphasis_t2_us` | float | 5 | 0.1–100, and `pre_emphasis_t2_us` × 1000 greater than `pre_emphasis_t3_ns` | 4.9–5.1 (Figure 24) |
 | `pre_emphasis_t3_ns` | float | 318 | 10–5000 | 312–324 (Figure 24) |
 
+The low-pass has no keys: it is the Figure 23 network (see [Signal combination](../mastering-process/signal-combination.md#the-efm-signal)). A time constant that falls within 0.1 % of another pole of the EFM filters is refused, since the filters' realisation would lose accuracy there.
+
 ## `recording_signal_combiner`
 
 | Key | Type | Default | Range | IEC tolerance |
@@ -167,7 +169,7 @@ Only with `input.efm_path`; without it, the block is an error.
 
 The levels are each subcarrier's and the EFM signal's level against the main carrier in the recorded spectrum: the spectrum of the cut pit pattern, with the subcarrier line read with silent audio. `analogue_level_db` needs `input.audio_pair`, and `efm_level_db` needs `input.efm_path`. A disc with EFM records the analogue subcarriers at −30 dB for the whole run, including frames without EFM.
 
-The subcarrier amplitude that gives `analogue_level_db` is solved exactly (see [Signal combination](../mastering-process/signal-combination.md#the-slice-level)). The highest level the combiner can record is −10.14 dB: above it the slice level would pass its limit of 0.95, and the project is refused. During a run, a slice level that reaches 0.95 stops the run.
+The subcarrier amplitude that gives `analogue_level_db`, and with EFM the EFM gain that gives `efm_level_db`, are solved exactly (see [Signal combination](../mastering-process/signal-combination.md#the-slice-level)). Without EFM the highest analogue level the combiner can record is −10.14 dB: above it the slice level would pass its limit of 0.95, and the project is refused. With EFM, a pair of levels that would need more than 0.95 on the reference digital silence is refused (−26 dB EFM and −29 dB analogue, the tolerances' upper ends, need 0.86). During a run, a slice level that reaches 0.95 stops the run.
 
 ## `disc_cutter`
 
@@ -313,14 +315,14 @@ diagnostics:
 | Key | Type | Required | Default | Description |
 |-----|------|----------|---------|-------------|
 | `taps` | list | Yes | — | One entry per tap |
-| `taps[].stage` | string | Yes | — | `cvbs_input`, `video_rate_converter`, `group_delay_predistorter`, `video_pre_emphasis`, `fm_phase_modulator`, `audio_input`, `audio_subcarrier_modulator`, `recording_signal_combiner`, `recording_limiter`, `disc_cutter`, `playback_mechanics`, `optical_readout`, `player_front_end` or `rf_capture`. `audio_input` and `audio_subcarrier_modulator` need `input.audio_pair` |
+| `taps[].stage` | string | Yes | — | `cvbs_input`, `video_rate_converter`, `group_delay_predistorter`, `video_pre_emphasis`, `fm_phase_modulator`, `audio_input`, `audio_subcarrier_modulator`, `efm_input`, `efm_signal_shaper`, `recording_signal_combiner`, `recording_limiter`, `disc_cutter`, `playback_mechanics`, `optical_readout`, `player_front_end` or `rf_capture`. `audio_input` and `audio_subcarrier_modulator` need `input.audio_pair`; `efm_input` and `efm_signal_shaper` need `input.efm_path` |
 | `taps[].path` | string | Yes | — | Base path; each tap needs its own |
 | `taps[].first_frame` | integer | No | 0 | First frame to write, counted from `input.first_frame` |
 | `taps[].frame_count` | integer | No | 1 | Frames to write; the range must lie within the run |
 
 Taps never change the RF. Their file formats are in [Diagnostic taps](diagnostic-taps.md).
 
-With `output.mode: carrier_diagnostic`, only the stages that run can be tapped: `cvbs_input`, `video_rate_converter`, `group_delay_predistorter`, `video_pre_emphasis`, `fm_phase_modulator`, `audio_input`, `audio_subcarrier_modulator` and `recording_signal_combiner`. A tap on a later stage is an error.
+With `output.mode: carrier_diagnostic`, only the stages that run can be tapped: `cvbs_input`, `video_rate_converter`, `group_delay_predistorter`, `video_pre_emphasis`, `fm_phase_modulator`, `audio_input`, `audio_subcarrier_modulator`, `efm_input`, `efm_signal_shaper` and `recording_signal_combiner`. A tap on a later stage is an error.
 
 ## `allow_out_of_tolerance`
 

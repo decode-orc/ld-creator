@@ -116,31 +116,43 @@ class EfmRunPlacer {
 // short read. O(file size), memory O(largest row).
 std::string CheckEfmStream(IByteSource* source, const EfmIndex& index);
 
-// E1 efm_input. Produces the DE1 runs that overlap a run of `frame_count`
-// frames from `first_frame`, [0, T_run). It reads from the first row of the
-// stretch that holds frame F − 1's row, since the runs that complete there
-// are the first that can reach t = 0 (E1 note, "What is read"): back to the
+// A source of DE1 runs, in order.
+class IEfmRunSource {
+ public:
+  virtual ~IEfmRunSource() = default;
+  // Replaces `runs` with the next runs, in order (possibly none); returns
+  // false once every run has been given.
+  virtual bool ReadRuns(std::vector<EfmRun>* runs) = 0;
+};
+
+// E1 efm_input. Produces the DE1 runs that overlap [−lead_in, T_run) for a
+// run of `frame_count` frames from `first_frame`. The lead-in is the history
+// E2's filters start from (E2 note, "Before the run"). E1 reads from the
+// first row of the stretch that holds the row of frame
+// F − 1 − ⌈lead_in · frame rate⌉, since the runs that complete there are the
+// first that can reach t = −lead_in (E1 note, "What is read"): back to the
 // row after the nearest empty one, or row 0. It stops at the first run that
 // starts at or after T_run.
 //
 // Thread safety: one thread at a time. Ownership: borrows `source` and
 // `index`.
-class EfmInput {
+class EfmInput final : public IEfmRunSource {
  public:
   // `index` must have passed CheckEfmIndex(), and the stream
-  // CheckEfmStream().
+  // CheckEfmStream(). lead_in_s ≥ 0.
   EfmInput(IByteSource* source, const EfmIndex* index, std::int64_t first_frame,
-           std::int64_t frame_count);
+           std::int64_t frame_count, double lead_in_s = 0.0);
 
   // Replaces `runs` with the next runs, in order (one row's worth, possibly
   // none); returns false once every overlapping run has been given. Throws
   // std::runtime_error if the stream breaks a check.
-  bool ReadRuns(std::vector<EfmRun>* runs);
+  bool ReadRuns(std::vector<EfmRun>* runs) override;
 
  private:
   IByteSource* source_;
   const EfmIndex* index_;
   std::int64_t first_frame_;
+  double begin_time_s_;
   double end_time_s_;
   std::int64_t next_row_;
   EfmRunPlacer placer_;

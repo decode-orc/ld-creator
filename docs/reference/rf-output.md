@@ -1,7 +1,7 @@
 # RF Output
 
 !!! warning "Partly implemented"
-    The RF carries the NTSC video signal and, with `input.audio_pair`, the two analogue audio channels. EFM and PAL are planned.
+    The RF carries the NTSC video signal and, with `input.audio_pair` and `input.efm_path`, the two analogue audio channels and the EFM digital channel. PAL is planned.
 
 ## File formats
 

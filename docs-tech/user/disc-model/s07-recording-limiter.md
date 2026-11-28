@@ -180,7 +180,13 @@ sample with s = 0 brackets edges as the video-only rule does),
 `SolveSlicedCrossing` (Newton on G = Δφ(u) − (kπ − φ₀) − α_k(s(u)) in the
 bracket, bisection fallback) and `CheckSliceSlope`. The Hermite interpolant
 of s is `HermiteValue` in `dsp/hermite_phase.h`, shared with the carrier
-diagnostic. The split at EFM transitions is designed (plan Task 4.4).
+diagnostic. An interval that holds a `SliceBreak` (an EFM transition) is
+split there: `SliceInterpolant` holds one Hermite piece on [0, u_b] and one
+on [u_b, 1], each on its own end values and one-sided slopes, and
+`CheckSliceSlope` bounds each piece. Without a break the first piece is the
+whole interval, computed exactly as before, so audio-only edges are
+unchanged (checked against the previous build's RF). The carrier diagnostic
+interpolates s in the same two pieces.
 
 ## Parameters
 
@@ -229,6 +235,11 @@ Unit tests (`tests/unit/test_recording_limiter.cpp`, plan Task 4.2):
   edge is within 0.1 ps of the analytic root (0.013 ps measured); edges are
   identical for blocks of 1, 7, 4096 and the whole run; a slice level that
   changes faster than the carrier is rejected.
+- With slice breaks: a triangle-wave s (±0.3, slope ±2 × 10⁶ s⁻¹), whose
+  kinks lie off the sample grid and are given as breaks. Each piece is
+  linear, which the split Hermite reproduces exactly, so every edge is the
+  analytic root to 10⁻¹⁶ s, for blocks of 1, 7 and 4096. Without the
+  breaks the same s errs by more than 1 ps.
 
 **Independent check.** `scripts/verify_stages.py` (plan Task 6.2) checks the taps of real runs with tools written independently of the implementation ([scripts/README.md](../../../scripts/README.md)). The reference edges are the roots of
 φ(t) = (k + ½)π found from the D3 tap alone, on the degree-5 Lagrange
@@ -255,4 +266,4 @@ with a descriptor.
 
 ## Open items
 
-- The split of an interval at an EFM transition (plan Task 4.4).
+None.

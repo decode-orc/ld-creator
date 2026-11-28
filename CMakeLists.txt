@@ -136,6 +136,8 @@ add_library(ld_creator_core
     src/dsp/response_fir.cpp
     src/efm_input/efm_index.cpp
     src/efm_input/efm_input.cpp
+    src/efm_signal_shaper/efm_low_pass.cpp
+    src/efm_signal_shaper/efm_signal_shaper.cpp
     src/fm_phase_modulator/fm_phase_modulator.cpp
     src/group_delay_predistorter/group_delay_predistorter.cpp
     src/optical_readout/edge_sum_renderer.cpp

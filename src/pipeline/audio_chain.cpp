@@ -1,7 +1,7 @@
 /*
  * File:        audio_chain.cpp
  * Module:      pipeline
- * Purpose:     Builds S6 and the analogue audio stages (A1, A3, A4) feeding it
+ * Purpose:     Builds S6 and the audio and EFM stages (A1–A4, E1–E2) feeding it
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  * SPDX-FileCopyrightText: 2026 Simon Inns
@@ -19,6 +19,7 @@
 
 #include "ld_creator/project/number_format.h"
 #include "ld_creator/standards/iec_60857.h"
+#include "ld_creator/standards/ntsc_timing.h"
 #include "ld_creator/video_rate_converter/video_rate_converter.h"
 
 namespace ld_creator {
@@ -65,24 +66,88 @@ void TappedAudioSource::Finish() {
   taps_.clear();
 }
 
+TappedEfmRunSource::TappedEfmRunSource(
+    IEfmRunSource* source, std::vector<std::unique_ptr<EfmRunTapWriter>> taps)
+    : source_(source), taps_(std::move(taps)) {
+  assert(source_ != nullptr);
+}
+
+bool TappedEfmRunSource::ReadRuns(std::vector<EfmRun>* runs) {
+  const bool more = source_->ReadRuns(runs);
+  for (const auto& tap : taps_) {
+    tap->Write(*runs);
+  }
+  return more;
+}
+
+void TappedEfmRunSource::Finish() {
+  for (const auto& tap : taps_) {
+    tap->Finish();
+  }
+  taps_.clear();
+}
+
+namespace {
+
+TapIdentity IdentityOf(const TapConfig& tap, const char* stage,
+                       const char* representation, const char* unit) {
+  return TapIdentity{.stage = stage,
+                     .representation = representation,
+                     .unit = unit,
+                     .first_frame = tap.first_frame,
+                     .frame_count = tap.frame_count};
+}
+
+}  // namespace
+
 RecordingSignalStages::RecordingSignalStages(const PreparedRun& run,
                                              IByteSourceFactory* sources,
                                              IByteSinkFactory* sinks) {
   const ProjectConfig& config = run.config;
-  if (!config.HasAnalogueAudio()) {
+  if (!config.HasAnalogueAudio() && !config.HasEfm()) {
     combiner_ = std::make_unique<PassThroughSignalCombiner>();
     return;
   }
-  const std::int64_t first_frame = config.input.first_frame;
-  const auto tap_identity = [](const TapConfig& tap, const char* stage,
-                               const char* representation, const char* unit) {
-    return TapIdentity{.stage = stage,
-                       .representation = representation,
-                       .unit = unit,
-                       .first_frame = tap.first_frame,
-                       .frame_count = tap.frame_count};
-  };
+  // The amplitudes setup solved, or the solve here for a run prepared
+  // without it.
+  RecordingAmplitudes amplitudes = run.amplitudes;
+  if ((config.HasAnalogueAudio() && amplitudes.subcarrier == 0.0) ||
+      (config.HasEfm() && amplitudes.efm == 0.0)) {
+    const RecordingSignalCombinerConfig& combiner =
+        config.recording_signal_combiner;
+    const double analogue_db = combiner.analogue_level_db.value_or(
+        config.HasEfm() ? iec60857::kAnalogueAudioLevelWithEfmDb
+                        : iec60857::kAnalogueAudioLevelDb);
+    const std::optional<RecordingAmplitudes> solved = RecordingAmplitudesFor(
+        config.HasAnalogueAudio() ? std::optional<double>(analogue_db)
+                                  : std::nullopt,
+        config.HasEfm() ? std::optional<double>(combiner.efm_level_db)
+                        : std::nullopt);
+    if (!solved) {
+      throw std::runtime_error(
+          "recording_signal_combiner: analogue_level_db = " +
+          FormatDouble(analogue_db) +
+          " and efm_level_db = " + FormatDouble(combiner.efm_level_db) +
+          " need a slice level beyond the S6 limit");
+    }
+    amplitudes = *solved;
+  }
+  if (config.HasAnalogueAudio()) {
+    BuildAudio(run, sources, sinks);
+  }
+  if (config.HasEfm()) {
+    BuildEfm(run, sources, sinks);
+  }
+  slice_peak_ = SlicePeakBound(amplitudes);
+  combiner_ = std::make_unique<SliceLevelCombiner>(amplitudes, modulator_.get(),
+                                                   shaper_.get());
+}
 
+void RecordingSignalStages::BuildAudio(const PreparedRun& run,
+                                       IByteSourceFactory* sources,
+                                       IByteSinkFactory* sinks) {
+  const ProjectConfig& config = run.config;
+  const std::int64_t first_frame = config.input.first_frame;
   // A1, with the run's audio_input taps: WAV sample index m, at
   // t_m = (m − N(0)/D)/48 000 Hz (AudioPositionNumerator).
   const SampleClock audio_clock{
@@ -98,16 +163,16 @@ RecordingSignalStages::RecordingSignalStages(const PreparedRun& run,
     if (tap.stage == "audio_input") {
       input_taps.push_back(std::make_unique<SampledTapWriter>(
           sinks, tap.path,
-          tap_identity(tap, "audio_input", "DA1", "full scale = 1"),
-          audio_clock, AudioSampleAtFrameStart(first_frame + tap.first_frame),
+          IdentityOf(tap, "audio_input", "DA1", "full scale = 1"), audio_clock,
+          AudioSampleAtFrameStart(first_frame + tap.first_frame),
           AudioSampleAtFrameStart(first_frame + tap.first_frame +
                                   tap.frame_count),
           ChannelNames()));
     } else if (tap.stage == "audio_subcarrier_modulator") {
       modulator_taps.push_back(std::make_unique<SampledTapWriter>(
           sinks, tap.path,
-          tap_identity(tap, "audio_subcarrier_modulator", "DA2", "Hz"),
-          fm_clock, tap.first_frame * kModellingSamplesPerFrame,
+          IdentityOf(tap, "audio_subcarrier_modulator", "DA2", "Hz"), fm_clock,
+          tap.first_frame * kModellingSamplesPerFrame,
           (tap.first_frame + tap.frame_count) * kModellingSamplesPerFrame,
           ChannelNames()));
     }
@@ -129,24 +194,51 @@ RecordingSignalStages::RecordingSignalStages(const PreparedRun& run,
   modulator_ = std::make_unique<AudioSubcarrierModulator>(
       config.audio_subcarrier_modulator, allow_over_deviation, first_frame,
       pre_emphasis_.get(), std::move(modulator_taps));
+}
 
-  const double level_db =
-      config.recording_signal_combiner.analogue_level_db.value_or(
-          iec60857::kAnalogueAudioLevelDb);
-  const std::optional<double> amplitude = AnalogueSubcarrierAmplitude(level_db);
-  if (!amplitude) {
-    throw std::runtime_error("recording_signal_combiner.analogue_level_db = " +
-                             FormatDouble(level_db) +
-                             " needs a slice level beyond the S6 limit");
+void RecordingSignalStages::BuildEfm(const PreparedRun& run,
+                                     IByteSourceFactory* sources,
+                                     IByteSinkFactory* sinks) {
+  const ProjectConfig& config = run.config;
+  const std::int64_t first_frame = config.input.first_frame;
+  std::vector<std::unique_ptr<EfmRunTapWriter>> input_taps;
+  std::vector<std::unique_ptr<SampledTapWriter>> shaper_taps;
+  const SampleClock fm_clock{.rate_hz = kModellingRateHz,
+                             .origin_samples = 0.0};
+  for (const TapConfig& tap : config.taps) {
+    if (tap.stage == "efm_input") {
+      input_taps.push_back(std::make_unique<EfmRunTapWriter>(
+          sinks, tap.path, IdentityOf(tap, "efm_input", "DE1", "channel bits"),
+          first_frame,
+          static_cast<double>(tap.first_frame) / ntsc::kFrameRateHz,
+          static_cast<double>(tap.first_frame + tap.frame_count) /
+              ntsc::kFrameRateHz));
+    } else if (tap.stage == "efm_signal_shaper") {
+      shaper_taps.push_back(std::make_unique<SampledTapWriter>(
+          sinks, tap.path, IdentityOf(tap, "efm_signal_shaper", "DE2", "e"),
+          fm_clock, tap.first_frame * kModellingSamplesPerFrame,
+          (tap.first_frame + tap.frame_count) * kModellingSamplesPerFrame));
+    }
   }
-  slice_peak_ = 2.0 * *amplitude;
-  combiner_ =
-      std::make_unique<AudioSignalCombiner>(*amplitude, modulator_.get());
+  shaper_response_ =
+      std::make_unique<EfmShaperResponse>(config.efm_signal_shaper);
+  efm_ = sources->Open(config.input.efm_path.value_or(""));
+  efm_input_ = std::make_unique<EfmInput>(
+      efm_.get(), &run.efm_index, first_frame, run.frame_count,
+      kEfmLeadInTimeConstants * shaper_response_->SlowestTimeConstantS());
+  tapped_efm_ = std::make_unique<TappedEfmRunSource>(efm_input_.get(),
+                                                     std::move(input_taps));
+  shaper_ = std::make_unique<EfmSignalShaper>(*shaper_response_, first_frame,
+                                              tapped_efm_.get(),
+                                              std::move(shaper_taps));
 }
 
 void RecordingSignalStages::Finish() {
   if (tapped_input_) {
     tapped_input_->Finish();
+  }
+  if (tapped_efm_) {
+    tapped_efm_->Finish();
   }
 }
 

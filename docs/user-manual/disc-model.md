@@ -3,7 +3,7 @@
 A disc run (`output.mode: disc`, the default) turns the video recording into the RF a capture device would record from a LaserDisc mastered with it. Each physical step between the two is a stage of its own, with its settings in a block of the [project file](../reference/project-file.md).
 
 !!! warning "Partly implemented"
-    The disc carries video and, with `input.audio_pair`, the two analogue audio channels. By default every stage runs at its ideal setting. The impairments below can be turned on: cutting exposure, pit geometry, surface noise, eccentricity, time-base error, focus error, tilt, tracking offset, crosstalk from the neighbouring tracks, a measured player's response and detector noise. There are no dropouts yet. EFM and PAL are planned.
+    The disc carries video and, with `input.audio_pair` and `input.efm_path`, the two analogue audio channels and the EFM digital channel. By default every stage runs at its ideal setting. The impairments below can be turned on: cutting exposure, pit geometry, surface noise, eccentricity, time-base error, focus error, tilt, tracking offset, crosstalk from the neighbouring tracks, a measured player's response and detector noise. There are no dropouts yet. PAL is planned.
 
 ## What a disc run does
 
@@ -30,7 +30,9 @@ Each channel is pre-emphasised (75 µs, §8.3), frequency-modulates its subcarri
 - **Without audio.** A project without `input.audio_pair` records video only, and its RF is the same, byte for byte, as before the audio stages existed.
 - **Taps.** The `audio_input`, `audio_subcarrier_modulator` and `recording_signal_combiner` [diagnostic taps](../reference/diagnostic-taps.md) write the audio as read, each subcarrier's deviation, and the slice level.
 
-The audio is not yet round-tripped through ld-decode, and CX noise reduction (§8.4) and EFM are planned.
+- **EFM.** With `input.efm_path`, the EFM t-values are recorded by pulse-width modulation too, at −27 dB during digital silence (Amendment 2 §13.1.5), and the analogue subcarriers drop to −30 dB (§13.4). EFM digital audio and EFM data are recorded the same way. The `efm_input` and `efm_signal_shaper` taps write the runs and the filtered EFM signal.
+
+The audio and EFM are not yet round-tripped through ld-decode, and CX noise reduction (§8.4) is planned.
 
 ## Disc impairments
 

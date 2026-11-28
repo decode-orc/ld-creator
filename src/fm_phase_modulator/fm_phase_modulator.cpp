@@ -58,6 +58,7 @@ void FmPhaseModulator::Emit(bool at_end, CarrierPhaseBlock* output) {
   output->frequency_hz.clear();
   output->slice_level.clear();
   output->slice_slope_per_s.clear();
+  output->slice_breaks.clear();
   // Samples 0 … M, M = input samples, the last only once the input has ended.
   const std::int64_t last_output = at_end ? input_count_ : input_count_ - 1;
   while (next_output_ <= last_output) {

@@ -1,8 +1,8 @@
 # Every key in the schema, at its default where it has one.
 # The resolved project of ideal-ntsc-cav.yaml looks like this, plus a
 # resolved: block, without the analogue audio and EFM keys (input.audio_pair,
-# input.efm_path and the blocks that need them). With them, this project
-# validates but cannot be run yet: the audio and EFM stages are designed.
+# input.efm_path and the blocks that need them). With them, it records the
+# analogue audio and the EFM as well.
 
 project:
   name: AllKeys

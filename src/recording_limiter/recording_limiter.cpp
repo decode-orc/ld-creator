@@ -60,20 +60,45 @@ double TargetPhaseAt(std::int64_t k, double slice) {
   return (static_cast<double>(k) * std::numbers::pi) + EdgeAngle(k, slice);
 }
 
-// The slice level's cubic Hermite interpolant on one interval, and its
-// derivative in u.
-struct SliceInterpolant {
+// The slice level's interpolant on one interval, and its derivative in u:
+// a cubic Hermite on [0, 1], or, when the interval holds a break (an EFM
+// transition, where s′ jumps), one on [0, split] and one on [split, 1],
+// each on its own end values and one-sided slopes (S7 note, "s between
+// samples"). Without a break, split = 1 and the first piece is the whole
+// interval.
+struct SlicePiece {
   double s0 = 0.0;
   double s1 = 0.0;
-  // Interval × end slopes: the slopes in u.
+  // The end slopes times the piece's length: slopes per unit of its own
+  // coordinate v ∈ [0, 1].
   double slope0 = 0.0;
   double slope1 = 0.0;
+};
+
+struct SliceInterpolant {
+  double split = 1.0;
+  SlicePiece first;
+  SlicePiece second;
 
   [[nodiscard]] double At(double u) const {
-    return HermiteValue(s0, s1, slope0, slope1, u);
+    if (u <= split) {
+      const double v = u / split;
+      return HermiteValue(first.s0, first.s1, first.slope0, first.slope1, v);
+    }
+    const double v = (u - split) / (1.0 - split);
+    return HermiteValue(second.s0, second.s1, second.slope0, second.slope1, v);
   }
   [[nodiscard]] double SlopeAt(double u) const {
-    return HermiteValueSlope(s0, s1, slope0, slope1, u);
+    if (u <= split) {
+      const double v = u / split;
+      return HermiteValueSlope(first.s0, first.s1, first.slope0, first.slope1,
+                               v) /
+             split;
+    }
+    const double v = (u - split) / (1.0 - split);
+    return HermiteValueSlope(second.s0, second.s1, second.slope0, second.slope1,
+                             v) /
+           (1.0 - split);
   }
 };
 
@@ -206,10 +231,10 @@ void CheckSliceSlope(double phase_step_rad, double frequency0_hz,
   // G_k(u) = Δφ(u) − kπ − α_k(s(u)) is increasing on the interval, so each
   // edge is crossed once, if
   //   min φ′(u) > max |s′(u)| / √(1 − max s(u)²)    (S7 note).
-  // φ′ and s′ are quadratics in u, bounded exactly on [0, 1]. |s(u)| is
-  // bounded by max(|s₀|, |s₁|) + (4/27)·(|h·s′₀| + |h·s′₁|), since the
-  // Hermite weights of the end values lie in [0, 1] and those of the
-  // slopes within ±4/27.
+  // φ′ and s′ are quadratics in u (on each piece of s), bounded exactly.
+  // On each piece |s| is bounded by max(|s₀|, |s₁|) + (4/27)·(|Δs′₀| +
+  // |Δs′₁|), since the Hermite weights of the end values lie in [0, 1] and
+  // those of the slopes within ±4/27.
   constexpr double kSlopeWeightBound = 4.0 / 27.0;
   // φ′(u) in u is the slope of the Hermite interpolant of φ on its ends.
   const QuadraticCoefficients phase_slope_terms = HermiteValueSlopeCoefficients(
@@ -217,15 +242,24 @@ void CheckSliceSlope(double phase_step_rad, double frequency0_hz,
       kIntervalS * kTwoPi * frequency1_hz);
   const QuadraticRange phase_slope = RangeOnUnitInterval(
       phase_slope_terms.a, phase_slope_terms.b, phase_slope_terms.c);
-  const QuadraticCoefficients slice_slope_terms = HermiteValueSlopeCoefficients(
-      slice.s0, slice.s1, slice.slope0, slice.slope1);
-  const QuadraticRange slice_slope = RangeOnUnitInterval(
-      slice_slope_terms.a, slice_slope_terms.b, slice_slope_terms.c);
-  const double largest_slice =
-      std::max(std::abs(slice.s0), std::abs(slice.s1)) +
-      (kSlopeWeightBound * (std::abs(slice.slope0) + std::abs(slice.slope1)));
-  const double largest_slice_slope =
-      std::max(std::abs(slice_slope.lowest), std::abs(slice_slope.highest));
+  double largest_slice = 0.0;
+  double largest_slice_slope = 0.0;
+  const auto bound_piece = [&](const SlicePiece& piece, double length) {
+    const QuadraticCoefficients terms = HermiteValueSlopeCoefficients(
+        piece.s0, piece.s1, piece.slope0, piece.slope1);
+    const QuadraticRange range = RangeOnUnitInterval(terms.a, terms.b, terms.c);
+    largest_slice = std::max(
+        largest_slice, std::max(std::abs(piece.s0), std::abs(piece.s1)) +
+                           (kSlopeWeightBound *
+                            (std::abs(piece.slope0) + std::abs(piece.slope1))));
+    largest_slice_slope = std::max(
+        largest_slice_slope,
+        std::max(std::abs(range.lowest), std::abs(range.highest)) / length);
+  };
+  bound_piece(slice.first, slice.split);
+  if (slice.split < 1.0) {
+    bound_piece(slice.second, 1.0 - slice.split);
+  }
   if (!(largest_slice < 1.0) ||
       !(largest_slice_slope <
         phase_slope.lowest *
@@ -246,6 +280,7 @@ void RecordingLimiter::Process(const CarrierPhaseBlock& input,
   assert(input.slice_level.size() == input.phase_rad.size());
   assert(input.slice_slope_per_s.size() == input.phase_rad.size());
   output->edges.clear();
+  std::size_t next_break = 0;
   for (std::size_t i = 0; i < input.phase_rad.size(); ++i) {
     const std::int64_t index =
         input.first_sample + static_cast<std::int64_t>(i);
@@ -263,8 +298,19 @@ void RecordingLimiter::Process(const CarrierPhaseBlock& input,
       started_ = true;
     } else {
       assert(index == previous_index_ + 1);
+      // The break, if any, in the interval that ends at this sample.
+      while (next_break < input.slice_breaks.size() &&
+             input.slice_breaks[next_break].interval < previous_index_) {
+        ++next_break;
+      }
+      const SliceBreak* slice_break = nullptr;
+      if (next_break < input.slice_breaks.size() &&
+          input.slice_breaks[next_break].interval == previous_index_) {
+        slice_break = &input.slice_breaks[next_break];
+        ++next_break;
+      }
       CutInterval(phase, input.frequency_hz[i], slice,
-                  input.slice_slope_per_s[i], output);
+                  input.slice_slope_per_s[i], slice_break, output);
     }
     previous_index_ = index;
     previous_phase_rad_ = phase;
@@ -282,6 +328,7 @@ void RecordingLimiter::Finish(RecordedEdgeBlock* output) {
 
 void RecordingLimiter::CutInterval(double phase1_rad, double frequency1_hz,
                                    double slice1, double slice_slope1_per_s,
+                                   const SliceBreak* slice_break,
                                    RecordedEdgeBlock* output) {
   const double phase0 = previous_phase_rad_;
   const double frequency0 = previous_frequency_hz_;
@@ -297,7 +344,7 @@ void RecordingLimiter::CutInterval(double phase1_rad, double frequency1_hz,
   }
   const bool sliced = previous_slice_ != 0.0 || slice1 != 0.0 ||
                       previous_slice_slope_per_s_ != 0.0 ||
-                      slice_slope1_per_s != 0.0;
+                      slice_slope1_per_s != 0.0 || slice_break != nullptr;
   if (!sliced) {
     // s ≡ 0 on the interval: the video-only crossings φ = (k + ½)π.
     while (TargetPhase(next_k_) <= phase1_rad) {
@@ -313,11 +360,29 @@ void RecordingLimiter::CutInterval(double phase1_rad, double frequency1_hz,
     return;
   }
 
-  const SliceInterpolant slice{
-      .s0 = previous_slice_,
-      .s1 = slice1,
-      .slope0 = previous_slice_slope_per_s_ * kIntervalS,
-      .slope1 = slice_slope1_per_s * kIntervalS};
+  SliceInterpolant slice;
+  if (slice_break == nullptr) {
+    slice.first = {.s0 = previous_slice_,
+                   .s1 = slice1,
+                   .slope0 = previous_slice_slope_per_s_ * kIntervalS,
+                   .slope1 = slice_slope1_per_s * kIntervalS};
+  } else {
+    // Split at the break: s is continuous there, s′ one-sided on each side.
+    const double split = slice_break->fraction;
+    slice.split = split;
+    const double before = split * kIntervalS;
+    slice.first = {.s0 = previous_slice_,
+                   .s1 = slice_break->slice_level,
+                   .slope0 = previous_slice_slope_per_s_ * before,
+                   .slope1 = slice_break->slope_before_per_s * before};
+    if (split < 1.0) {
+      const double after = (1.0 - split) * kIntervalS;
+      slice.second = {.s0 = slice_break->slice_level,
+                      .s1 = slice1,
+                      .slope0 = slice_break->slope_after_per_s * after,
+                      .slope1 = slice_slope1_per_s * after};
+    }
+  }
   CheckSliceSlope(step, frequency0, frequency1_hz, slice, previous_index_);
   while (TargetPhaseAt(next_k_, slice1) <= phase1_rad) {
     const double base =

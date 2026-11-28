@@ -62,9 +62,13 @@ The key is not part of the [project file](../reference/project-file.md) at that 
 
 IEC 60857 Amendment 2 §13.5 fixes the polarity of the analogue subcarriers on a disc that also carries EFM. Use `positive`, or list the key in `allow_out_of_tolerance`.
 
-### `"input.efm_path is checked but cannot be recorded yet"`
+### `recording_signal_combiner: the levels (analogue_level_db, efm_level_db) need a slice level beyond the S6 limit of 0.95`
 
-The project names an EFM stream. This version reads and checks it, but cannot put it on the disc yet. Run with `--validate` to check it; remove `input.efm_path` to write the disc with video and analogue audio only.
+On a disc with EFM, the analogue and EFM levels together would drive the slice level past its limit on digital silence, where a pit or land could vanish. Lower `efm_level_db` or `analogue_level_db`; the IEC tolerances (−26 dB EFM, −29 dB analogue at most) are well within the limit.
+
+### `efm_signal_shaper: a time constant coincides with another pole of the EFM filters`
+
+`efm_signal_shaper.high_pass_t1_us` or `pre_emphasis_t2_us` lies within 0.1 % of another time constant of the EFM filters, where their realisation would lose accuracy. Move it slightly; the IEC values are far from any other.
 
 ### `audio_subcarrier_modulator.deviation_khz_at_full_scale = …: the pre-emphasised programme peaks at ±… kHz on channel …, and first reaches ±150 kHz at frame …`
 

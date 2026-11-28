@@ -409,12 +409,15 @@ const std::vector<std::string>& TapStageNames();
 
 // True for the stages a carrier-diagnostic run (output.mode
 // carrier_diagnostic) runs, cvbs_input … fm_phase_modulator, audio_input,
-// audio_subcarrier_modulator and recording_signal_combiner: the only stages
-// whose taps it can write.
+// audio_subcarrier_modulator, efm_input, efm_signal_shaper and
+// recording_signal_combiner: the only stages whose taps it can write.
 bool IsCarrierDiagnosticTapStage(const std::string& stage);
 
 // True for the taps of the analogue audio stages (A1, A4), which need
 // input.audio_pair.
 bool IsAudioTapStage(const std::string& stage);
+
+// True for the taps of the EFM stages (E1, E2), which need input.efm_path.
+bool IsEfmTapStage(const std::string& stage);
 
 }  // namespace ld_creator

@@ -85,6 +85,7 @@ enum class EdgeRecordLayout {
 };
 
 class ISpotTrajectory;
+struct EfmRun;
 
 // Writes packed little-endian edge records to "<base>.edges" and on Finish()
 // a YAML descriptor. Only edges whose first field (time for D4 and D7, arc
@@ -110,6 +111,36 @@ class EdgeTapWriter {
   EdgeRecordLayout layout_;
   double range_begin_;
   double range_end_;
+  std::int64_t written_ = 0;
+  std::unique_ptr<IByteSink> data_;
+};
+
+// The data file for an EFM run tap.
+std::string TapRunDataPath(const std::string& base_path);
+
+// Writes DE1 runs (efm_input) as packed little-endian records to
+// "<base>.runs": int64 start_bit, int64 length_bits, int8 level (17 bytes),
+// and on Finish() a YAML descriptor that gives the run's input.first_frame,
+// so each bit's time is EfmBitTimeS(bit, input_first_frame) (E1 note, "Run
+// times"). Only runs that overlap [range_begin_s, range_end_s) are written.
+//
+// Thread safety and ownership as SampledTapWriter.
+class EfmRunTapWriter {
+ public:
+  EfmRunTapWriter(IByteSinkFactory* factory, std::string base_path,
+                  TapIdentity identity, std::int64_t input_first_frame,
+                  double range_begin_s, double range_end_s);
+
+  void Write(std::span<const EfmRun> runs);
+  void Finish();
+
+ private:
+  IByteSinkFactory* factory_;
+  std::string base_path_;
+  TapIdentity identity_;
+  std::int64_t input_first_frame_;
+  double range_begin_s_;
+  double range_end_s_;
   std::int64_t written_ = 0;
   std::unique_ptr<IByteSink> data_;
 };

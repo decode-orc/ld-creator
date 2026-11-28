@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <cmath>
 #include <stdexcept>
 
 #include "ld_creator/standards/ntsc_timing.h"
@@ -218,18 +219,22 @@ std::string CheckEfmStream(IByteSource* source, const EfmIndex& index) {
 
 namespace {
 
-// The first row EfmInput reads: the start of the stretch that holds frame
-// F − 1's row, or frame F when F is 0 or F − 1 has no t-values. The row after
-// an empty one always starts a stretch, since the row that closes a stretch
-// follows one with t-values (rule 4). A one-frame gap has no empty row, so
-// the walk can pass it and start a stretch earlier, which is still correct.
-std::int64_t StartRow(const EfmIndex& index, std::int64_t first_frame) {
-  if (first_frame == 0 ||
-      index.rows[static_cast<std::size_t>(first_frame - 1)].t_value_count ==
-          0) {
-    return first_frame;
+// The first row EfmInput reads: the start of the stretch that holds the row
+// of frame R = F − 1 − lead_frames, or row R + 1 when R has no t-values, or
+// row 0 when R < 0. The row after an empty one always starts a stretch, since
+// the row that closes a stretch follows one with t-values (rule 4). A
+// one-frame gap has no empty row, so the walk can pass it and start a
+// stretch earlier, which is still correct.
+std::int64_t StartRow(const EfmIndex& index, std::int64_t first_frame,
+                      std::int64_t lead_frames) {
+  const std::int64_t first_row = first_frame - 1 - lead_frames;
+  if (first_row < 0) {
+    return 0;
   }
-  std::int64_t row = first_frame - 1;
+  if (index.rows[static_cast<std::size_t>(first_row)].t_value_count == 0) {
+    return first_row + 1;
+  }
+  std::int64_t row = first_row;
   while (row > 0 &&
          index.rows[static_cast<std::size_t>(row - 1)].t_value_count > 0) {
     --row;
@@ -240,13 +245,18 @@ std::int64_t StartRow(const EfmIndex& index, std::int64_t first_frame) {
 }  // namespace
 
 EfmInput::EfmInput(IByteSource* source, const EfmIndex* index,
-                   std::int64_t first_frame, std::int64_t frame_count)
+                   std::int64_t first_frame, std::int64_t frame_count,
+                   double lead_in_s)
     : source_(source),
       index_(index),
       first_frame_(first_frame),
+      begin_time_s_(-lead_in_s),
       end_time_s_(static_cast<double>(frame_count) / ntsc::kFrameRateHz),
-      next_row_(StartRow(*index, first_frame)),
+      next_row_(StartRow(*index, first_frame,
+                         static_cast<std::int64_t>(
+                             std::ceil(lead_in_s * ntsc::kFrameRateHz)))),
       placer_(next_row_) {
+  assert(lead_in_s >= 0.0);
   assert(source_ != nullptr);
   assert(first_frame >= 0 && frame_count >= 1);
   assert(first_frame + frame_count <=
@@ -282,7 +292,8 @@ bool EfmInput::ReadRuns(std::vector<EfmRun>* runs) {
         done_ = true;
         break;
       }
-      if (EfmBitTimeS(run.start_bit + run.length_bits, first_frame_) > 0.0) {
+      if (EfmBitTimeS(run.start_bit + run.length_bits, first_frame_) >
+          begin_time_s_) {
         runs->push_back(run);
       }
     }

@@ -124,21 +124,15 @@ int RunProject(const ld_creator::CommandLineOptions& options) {
                  run.config.input.efm_path.value_or(""),
                  run.efm_index.rows.size());
   }
+  if (run.config.HasAnalogueAudio() || run.config.HasEfm()) {
+    spdlog::info("Slice level: subcarrier amplitude {:.6f}, EFM gain {:.6f}",
+                 run.amplitudes.subcarrier, run.amplitudes.efm);
+  }
   spdlog::info("Output: {}", run.config.output.rf_path);
 
   if (options.validate_only) {
     spdlog::info("Project is valid");
     return EXIT_SUCCESS;
-  }
-  // The EFM input is read and checked, but the stage that records it (E2)
-  // is not built yet. Writing a disc without it would silently drop the
-  // digital channel.
-  if (run.config.HasEfm()) {
-    spdlog::error(
-        "input.efm_path is checked but cannot be recorded yet: this build "
-        "records video and analogue audio. Use --validate to check the EFM "
-        "input");
-    return EXIT_FAILURE;
   }
   const bool carrier_diagnostic =
       run.config.output.mode == ld_creator::OutputMode::kCarrierDiagnostic;

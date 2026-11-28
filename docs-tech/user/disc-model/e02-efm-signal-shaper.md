@@ -118,31 +118,70 @@ no source for its shape between the table points.
 t₃ = 318 ns. The shelf passes the EFM's low-frequency content, which
 Figure 25 shows as the strongest part of the EFM spectrum.
 
-**Realisation (candidate).** H_E is rational, of order 23:
+**Realisation.** H_E is rational, of order 23:
 7 + 2 + 4 × 2 + 2 × 2 + 1 + 1. Its relative degree is 1, since
 the odd-order elliptic falls as 1/ω, so e(t) is continuous and e′(t) jumps
-at each NRZ transition. The NRZ is piecewise constant, so with a
-state-space realisation (A, B, C) the state propagates exactly between
-events, the transitions and the Fm samples:
+at each NRZ transition. Its 23 poles are simple and well apart, so H_E is
+exactly a sum of partial fractions,
 
 ```
-x(t + Δ) = e^{AΔ}·x(t) + A⁻¹(e^{AΔ} − I)·B·u,     e = C·x,     e′ = C·(A·x + B·u)
+H_E(s) = Σ r_i / (s − p_i),     g = lim s·H_E(s) = Σ r_i
 ```
 
-Every event lies on the 1/(3773·Fm) grid (E1), so Δ takes values from a
-finite set, and e^{AΔ} is tabulated once per run. This is exact apart from
-rounding, and it never samples the 4.32 Mbit/s NRZ. The plan's alternative,
-a sum of closed-form step responses, is the same computation in partial
-fractions, and is worse conditioned at order 23.
+with 13 modes: the front's real pole, ten conjugate pairs (four of the
+front, six of the all-pass sections), −1/t₁ and −1/t₂. The NRZ u(t) is
+piecewise constant, so each mode z′ = p·z + u propagates exactly between
+events, the level changes and the Fm samples:
 
-**The kink, and what S7 needs.** At a transition, e′ jumps by 2·g, where
-g = lim ω·|H_E(jω)| = 1.45 × 10⁴ s⁻¹. After S6's a_E ≈ 1.95 (S6 note),
-that is a jump in s′ of 5.7 × 10⁴ s⁻¹. A cubic Hermite interpolant across
-it would err by about Δs′·h/4 ≈ 1.7 × 10⁻⁴ in s within one Fm interval
-(h = 11.6 ns). That is about 6 ps of edge time, beyond the 4 ps S7 budget.
-So E2 also outputs each transition with s's value and one-sided slopes
-there, and S7 splits the interval at it (S7 note). There is at most one
-transition per Fm interval: runs are ≥ 3 bits = 694 ns.
+```
+z(t + Δ) = e^{pΔ}·z(t) + u·(e^{pΔ} − 1)/p,
+e = Σ w·Re(r·z),   e′ = Σ w·Re(r·(p·z + u)),   w = 2 for a pair, 1 if real
+```
+
+This is exact apart from rounding, and it never samples the 4.32 Mbit/s
+NRZ.
+
+- **Poles.** The front section (the ladder and the bridged-T, 9 states:
+  the node voltages and the currents in L1–L4, with the resistive node of
+  R1–R3 eliminated) is a pencil s·M − A. Its nine poles are the roots of
+  det(s·M − A), found together by the Aberth–Ehrlich iteration, whose
+  Newton step is 1/trace((s·M − A)⁻¹·M), so no polynomial is formed. The
+  all-pass poles follow from their quadratics.
+- **Residues.** Each by the trapezoidal rule on a circle about its pole, a
+  quarter of the way to the nearest other pole (64 points): exact for the
+  pole's own term, and (1/4)⁶⁴ for the rest. The sum reproduces the factors
+  to 10⁻¹² at 1 kHz–5 MHz, and g = 14 500.73 s⁻¹. A key that puts t₁ or t₂
+  within 0.1 % of another pole is refused, since the partial fractions would
+  lose accuracy there.
+- **Conditioning.** Σ|r_i/Re p_i| = 160, so the modes' terms cancel to e
+  with a rounding error of about 10⁻¹⁴ (measured: 3 × 10⁻¹³ at the end of a
+  4.7 ms step response). The plan's dense e^{AΔ} realisation would cost
+  O(23²) per sample against O(13) here.
+- **The grid.** Every event lies on a grid of 1/(18 865·Fm) = 0.62 ps: bit b
+  is at grid position 71 687 + 375 000·b − 18 865·2 866 500·F, since the
+  datum is 19/5 Fm samples after 0H and Fm/f_bit = 75 000/3773 (E1 note,
+  "Run times", whose 1/(3773·Fm) grid is offset by 0.8 of a sample). Each
+  step's Δ is an exact integer, and e^{pΔ} is formed from it with the
+  portable exponential, sine and cosine (one evaluation per mode per
+  transition, about 0.9 million per second of disc). The step of one Fm
+  interval is computed once.
+
+**Before the run (decided with the user).** The 75 µs high-pass remembers
+the EFM for milliseconds, so a run that starts mid-disc needs the stream
+before its first frame, as A1 reads the WAV around the run. E2 starts at rest
+40 slowest time constants (40·t₁ = 3 ms at the default) before t = 0, and E1
+gives it the runs from there (`EfmInput`'s lead-in): the start's transient
+has then decayed by e⁻⁴⁰ = 4 × 10⁻¹⁸. A run from frame 0 starts with the
+stream itself, from rest at bit 0.
+
+**The kink, and what S7 needs.** At a transition, e′ jumps by g·Δu: 2·g
+inside a stretch, g at the start or end of one. After S6's a_E = 1.84 (S6
+note), that is a jump in s′ of 5.3 × 10⁴ s⁻¹. A cubic Hermite interpolant
+across it would err by about Δs′·h/4 ≈ 1.5 × 10⁻⁴ in s within one Fm
+interval (h = 11.6 ns). That is about 5 ps of edge time, beyond the 4 ps S7
+budget. So E2 also outputs each transition with e's value and one-sided
+slopes there, and S7 splits the interval at it (S7 note). There is at most
+one transition per Fm interval: runs are ≥ 3 bits = 694 ns.
 
 **Bound on |e|.** For the digital-silence stream (60 NTSC frames from the
 pinned videosynth, after the high-pass has settled), the whole netlist
@@ -158,20 +197,27 @@ at run time instead of relying on a bound.
 | `E2.hp_t1` | 75 µs ± 5 µs |
 | `E2.pe_t2` | 5 µs ± 0.1 µs |
 | `E2.pe_t3` | 318 ns ± 6 ns |
-| `E2.propagation` | exact state-space propagation on the 1/(3773·Fm) grid |
+| `E2.propagation` | exact modal propagation (13 modes) between events on the 1/(18 865·Fm) grid |
+| `E2.lead_in` | 40 slowest time constants before t = 0 (decided with the user) |
 
 ## Assumptions and approximations
 
 | Approximation | Bound |
 |---------------|-------|
 | Ideal components with the Figure 23 values, tightly coupled coils | Each all-pass is exactly all-pass, which confirms the reading. Component tolerances are not given |
-| Exact propagation | Rounding only. e^{AΔ} to 10⁻¹⁴ relative |
+| Each all-pass section exactly constant-resistance, from its series coil and bridge (type A: T and C9; type B: L9 and C17) | The table's dual pairs agree to four digits (C11 = 1.2598, L6 = 1.2599; C12 = 8.7066, T2 = 8.7065), so the drawn type-A sections are all-pass only to about 10⁻⁴, and their interaction adds near-cancelled modes. The drawn network differs from the model by at most 7 × 10⁻⁵ in H (−83 dB) from 0.1 to 6 MHz; with exact duals, by 10⁻¹² (unit test) |
+| Exact propagation | Rounding only, about 10⁻¹⁴ in e |
+| Start at rest 40 slowest time constants before the run | e⁻⁴⁰ = 4 × 10⁻¹⁸ |
 
 ## Input/output contract
 
-- **In:** DE1.
-- **Out:** **DE2**: e and e′ at the Fm grid t_n = n/Fm, and for each
-  transition its time, e and the one-sided slopes e′(t⁻) and e′(t⁺).
+- **In:** DE1, from kEfmLeadInTimeConstants slowest time constants before
+  t = 0.
+- **Out:** **DE2**: e and its right-hand slope e′(t⁺) at the Fm grid
+  t_n = n/Fm, and for each transition the interval (t_n, t_{n+1}] that
+  holds it, its fraction of the interval, e there and the one-sided slopes
+  e′(t⁻) and e′(t⁺). A change exactly on a sample is the end (fraction 1) of
+  the interval before it.
 
 ## Project YAML block
 
@@ -190,21 +236,45 @@ The low-pass has no keys: it is the Figure 23 network.
 
 The nominal Figure 23 and Figure 24 responses.
 
+## Implementation
+
+`src/efm_signal_shaper/efm_low_pass.cpp`: the Figure 23 table, the front
+pencil, `EfmLowPassNormalisedResponse`, `EfmLowPassUnitFrequencyHz` (the
+bisection for 1.7302 MHz) and `EfmLowPassNormalisedPoles` (Aberth–Ehrlich).
+`src/efm_signal_shaper/efm_signal_shaper.cpp`: `EfmShaperResponse` (H_E,
+its modes and residues, g) and `EfmSignalShaper`, the stage, which pulls
+DE1 from E1 and is pulled by S6 for each D3 block.
+
 ## Verification
 
-- Unit tests:
-  - the state-space response against the nodal analysis of the netlist at
-    0.1–6 MHz, to 10⁻⁶, with ω = 1 at 1.7302 MHz;
-  - the §13.1.2 table;
-  - e for a single step and for a periodic T3/T11 pattern against closed
-    forms;
-  - identical output for any block split.
+- Unit tests (`tests/unit/test_efm_signal_shaper.cpp`):
+  - the model against an independent nodal analysis of the netlist, written
+    in the test (centre-tapped coils as their T-equivalent, so k = 1
+    exactly), at 0.1–6 MHz: within 7 × 10⁻⁵ as drawn, 10⁻¹² with exact
+    duals;
+  - ω = 1 at 1.7302 MHz, and −3 dB at 1.75 MHz to 10⁻⁹ dB;
+  - the §13.1.2 table, with the two departures at their recorded values;
+  - the partial fractions against the nodal analysis with Figure 24, to
+    10⁻¹², and g against lim s·H_E(s);
+  - a single step against its closed form Σ w·Re(r·(e^{pt} − 1)/p), to
+    10⁻¹², with its transition at fraction 0.8 of interval 3 (19/5 samples
+    after 0H);
+  - the periodic steady state for T3/T11, to 10⁻¹⁰, and for a random
+    40-run pattern, to 5 × 10⁻⁸ (the Fourier reference's own truncation),
+    each against a Fourier series built from the nodal analysis, with the
+    g/s term summed in closed form;
+  - identical output for blocks of 1, 7, 4096 and the whole run, and the
+    jump of g·Δu at each transition.
+- On the reference digital silence (a disc run's tap), e peaks at 0.3595
+  with rms 0.1298, against 0.3593 and 0.1299 from the script's independent
+  FFT shaper.
 - Independent check (plan Task 5.4): the EFM spectrum taken from the RF
   against |H_E|² times the NRZ spectrum.
 
 ## Diagnostic tap
 
-`efm_signal_shaper`: e at Fm (`float64`).
+`efm_signal_shaper`: e at Fm (`float64`, unit `e`), from the run's D3
+grid.
 
 ## Open items
 
