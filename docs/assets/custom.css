@@ -223,3 +223,30 @@ img {
     max-width: 100%;
     height: auto;
 }
+
+/* Mermaid diagrams ------------------------------------------------------ */
+
+/* Material draws subgraph boxes with --md-default-fg-color--lightest and
+ * nodes with a translucent accent.  The palette above makes that variable
+ * an opaque mid-grey, which leaves node text low-contrast in both schemes,
+ * so the diagram gets its own colours.  Custom properties inherit into the
+ * diagram's shadow root, so setting them on the host element is enough. */
+[data-md-color-scheme="default"] .mermaid {
+    --md-default-fg-color--lightest: #f6f8fa;
+    --md-default-fg-color--lighter: #d0d7de;
+    --md-mermaid-node-bg-color: #ddf4ff;
+    --md-mermaid-node-fg-color: #0969da;
+    --md-mermaid-label-fg-color: #1f2328;
+    --md-mermaid-label-bg-color: #ffffff;
+    --md-mermaid-edge-color: #57606a;
+}
+
+[data-md-color-scheme="slate"] .mermaid {
+    --md-default-fg-color--lightest: #161b22;
+    --md-default-fg-color--lighter: #30363d;
+    --md-mermaid-node-bg-color: #1c2d41;
+    --md-mermaid-node-fg-color: #58a6ff;
+    --md-mermaid-label-fg-color: #e6edf3;
+    --md-mermaid-label-bg-color: #0d1117;
+    --md-mermaid-edge-color: #9da7b3;
+}
