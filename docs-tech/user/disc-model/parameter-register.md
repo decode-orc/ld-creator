@@ -159,13 +159,13 @@ amendment to it.
 | S6.slice_level | Slice level *s* | −[a_A(cos θ_I + cos θ_II) + a_E·e]; 0 with neither input | exact | — | [S6](s06-recording-signal-combiner.md); Amd 2 Figure 22 | derived | fixed |
 | S6.analogue_level | Audio subcarrier level | −26; −30 on a run with EFM (decision 4) | ±1 | dB re carrier | §7.2.2; Amd 2 §13.4 | sourced | `recording_signal_combiner.analogue_level_db` |
 | S6.efm_level | EFM level | −27 | ±1 | dB re carrier, 30 kHz RBW at 400–500 kHz | Amd 2 §13.1.5, Figure 25 | sourced | `recording_signal_combiner.efm_level_db` |
-| S6.a_A | Subcarrier amplitude in the slice level | solved for `analogue_level_db`: 0.099367 (−26 dB), 0.063025 (−30 dB) without EFM; 0.059260 at −30 dB with −27 dB EFM; at most 0.475, −10.14 dB, without EFM | solve to 10⁻¹⁴ | — | [S6](s06-recording-signal-combiner.md); Task 4.4 recomputes with EFM | derived | fixed |
+| S6.a_A | Subcarrier amplitude in the slice level | solved for `analogue_level_db`: 0.099367 (−26 dB), 0.063025 (−30 dB) without EFM; 0.059260 at −30 dB with −27 dB EFM; at most 0.4995, −9.25 dB, without EFM | solve to 10⁻¹⁴ | — | [S6](s06-recording-signal-combiner.md); Task 4.4 recomputes with EFM | derived | fixed |
 | S6.a_E | EFM amplitude in the slice level | solved with a_A for `efm_level_db`: 1.836891 (−27 dB, −30 dB analogue), 1.843791 (−27 dB, no analogue audio); 1.947 first order | solve to 10⁻¹³ | — | [S6](s06-recording-signal-combiner.md#levels-with-efm) | derived | fixed |
 | S6.efm_reference | Reference digital-silence statistics | P_RBW = 1.052320 × 10⁻³ at 446 kHz; \|e\| in 64 equal-probability bins (peak 0.359, rms 0.130) | — | — | `scripts/audio_efm_derivations.py efm-statistics` on `ntsc_efm_digital_silence_videosynth.yaml`; [S6](s06-recording-signal-combiner.md#levels-with-efm) | derived | fixed |
 | S6.efm_gain_model | EFM gain through arcsin | G = E[x_E·arcsin x]/E[x_E²] (projection) | 0.006 dB against an exact time-domain computation | — | [S6](s06-recording-signal-combiner.md#levels-with-efm) | derived | fixed |
 | S6.level_reference | Where a level is measured | line ratio on D4, carrier in the same spectrum | — | — | Decision 5 | declared | fixed |
 | S6.efm_detector | EFM level reading | 30 kHz Gaussian RBW, rms power, peak over 400–500 kHz | — | — | Amd 2 Figure 25; [S6](s06-recording-signal-combiner.md) | declared | fixed |
-| S6.slice_limit | Largest \|s\| | < 0.95, checked at every Fm sample and EFM transition | — | — | [S6](s06-recording-signal-combiner.md) | declared | fixed |
+| S6.slice_limit | Largest \|s\| | < 0.999, checked at every Fm sample and EFM transition | — | — | [S6](s06-recording-signal-combiner.md) | declared | fixed |
 
 ## S7 — Recording limiter
 

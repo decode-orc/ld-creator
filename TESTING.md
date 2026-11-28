@@ -179,17 +179,22 @@ against the stage notes by analysis tools that share no code with
 ld-creator or ld-decode (`scripts/`, see `scripts/README.md`):
 
 - `scripts/test_rf_analysis.py` tests the tools themselves on synthetic
-  signals, `scripts/test_cvbs_compare.py` the round-trip comparator and
-  `scripts/test_reference_demod.py` the reference demodulator
+  signals, `scripts/test_cvbs_compare.py` the round-trip comparator,
+  `scripts/test_reference_demod.py` the reference demodulator (video and
+  audio) and `scripts/test_efm_measure.py` the EFM truth placement
   (`python3 -E -B -m unittest discover -s scripts -p 'test_*.py'`).
 - `scripts/verify_stages.py` runs the pinned videosynth and the built
-  ld-creator on `scripts/projects/` into `build/verification/`, checks
-  each stage's tap against its note, and exits non-zero on a failure. Its
-  results are recorded in the stage notes.
+  ld-creator on `scripts/projects/` and, for audio and EFM, on the
+  committed `tests/functional/projects/ntsc_*_round_trip_videosynth.yaml`
+  projects (with seeded media from `scripts/audio_efm_test_media.py`), into
+  `build/verification/`. It checks each stage's tap against its note, and
+  the EFM recovered from the pit pattern against the `.efm` truth, and
+  exits non-zero on a failure. Its results are recorded in the stage
+  notes.
 
 These are developer checks, run in the dev shell. They are not ctest
 targets: the packaged build has no Python, and the stage checks take about
-a minute.
+a quarter of an hour.
 
 ## Round-trip verification
 

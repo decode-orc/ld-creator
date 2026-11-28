@@ -173,14 +173,39 @@ model towards the decoder.
 ### Test material
 
 The videosynth projects of plan Task 5.1, each NTSC CAV with the round
-trip's lead-in and VBI codes:
+trip's VITS and VBI codes and no `laserdisc.channel` impairments. Their
+media are generated into the build tree; the multitone WAV and the sector
+image come from the seeded `scripts/audio_efm_test_media.py`.
 
-| Project | Analogue pair (A1) | EFM (E1) | Used by |
-|---------|--------------------|----------|---------|
-| Tones | Channel I: 1 kHz at −10 dBFS, then a 20 Hz–20 kHz logarithmic sweep at −20 dBFS; channel II: silence, then the same with the channels swapped | none | AU1–AU7 |
-| Silence | Both channels digital zero | none | AU4 |
-| Tones with EFM | As Tones | `efm_audio` on the same pair (digital silence for the first 2 s, then tones) | AU1–AU5 at −30 dB, EF1–EF3, EF5 |
-| Data | Silence | `efm_data`: a sector image whose every sector holds its own address, with one gap | EF1, EF2, EF4 |
+`tests/functional/projects/ntsc_audio_efm_round_trip_videosynth.yaml`
+(330 frames; ld-creator project `ntsc_audio_efm_round_trip.yaml`):
+
+| Section | Frames | Analogue pair 0 (A1) | EFM audio, pair 1 (E1) | Used by |
+|---------|--------|----------------------|------------------------|---------|
+| LeadIn | 0–59 | silence | table of contents | — |
+| Silence | 60–119 | both channels digital zero | digital silence (track 1's 2 s pause) | AU4, EF1–EF3 |
+| ToneI | 120–149 | channel I: 1 kHz at −10 dBFS; channel II silent | 440 Hz and 3 kHz | AU1, AU3, AU5, AU6 |
+| ToneII | 150–179 | the same with the channels swapped | 3 kHz and 440 Hz | AU1, AU3, AU5 |
+| Sweep | 180–269 | 20 Hz–20 kHz linear sweep at −20 dBFS on both channels (videosynth sweeps linearly, which gives a flat spectrum) | a 20 kHz–20 Hz sweep and 1 kHz | AU2 |
+| Multitone | 270–299 | the seeded multitone: 15 whole-hertz tones per channel, 31 Hz–19 kHz, interleaved between I and II, 100 kHz peak deviation | 250 Hz triangle and 7 kHz | AU2, AU5, AU7 |
+| LeadOut | 300–329 | silence | lead-out subcode | — |
+
+All of it is recorded at the run's levels with EFM: analogue −30 dB, EFM
+−27 dB. The same video and WAV without `input.efm_path` gives the
+analogue-only disc at −26 dB.
+
+`tests/functional/projects/ntsc_efm_data_round_trip_videosynth.yaml`
+(235 frames; ld-creator project `ntsc_efm_data_round_trip.yaml`): no
+analogue audio, so the EFM-only level. `efm_data` with a 338-sector image,
+addresses 152–489, each sector holding its own address in bytes 0–3:
+
+| Section | Frames | EFM | Used by |
+|---------|--------|-----|---------|
+| LeadIn | 0–69 | table of contents, then Mode 0 sectors from address 0 | — |
+| DataA | 70–129 | image sectors 152–301 | EF1, EF2, EF4 |
+| DataGap | 130–144 | none (the stream stops and restarts) | the gap's sectors are listed, not scored |
+| DataB | 145–204 | image sectors 340–489 (302–339 fall in the gap) | EF1, EF2, EF4 |
+| LeadOut | 205–234 | lead-out | — |
 
 ### Alignment
 

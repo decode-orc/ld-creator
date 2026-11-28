@@ -326,15 +326,8 @@ void ValidateCombiner(ProjectConfig* config, Checker* checker) {
     const std::string path = "recording_signal_combiner.analogue_level_db";
     if (checker->Range(path, *combiner.analogue_level_db,
                        kSignalLevelRangeDb)) {
-      // Above this the subcarriers would need |s| beyond the S6 limit.
-      const double highest = MaximumAnalogueSubcarrierLevelDb();
-      if (*combiner.analogue_level_db > highest) {
-        checker->Error(path + " = " +
-                       FormatDouble(*combiner.analogue_level_db) +
-                       " dB needs a slice level beyond the S6 limit of 0.95; "
-                       "the highest level the combiner can record is " +
-                       FormatDouble(highest) + " dB");
-      }
+      // The key's range ends below −9.25 dB, the most S6 can record
+      // without EFM; with EFM, run setup's solve checks the pair of levels.
       checker->NumericTolerance(
           path, *combiner.analogue_level_db,
           Interval{nominal - iec60857::kAnalogueAudioLevelToleranceDb,

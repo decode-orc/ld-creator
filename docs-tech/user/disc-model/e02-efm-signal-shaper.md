@@ -268,8 +268,41 @@ DE1 from E1 and is pulled by S6 for each D3 block.
 - On the reference digital silence (a disc run's tap), e peaks at 0.3595
   with rms 0.1298, against 0.3593 and 0.1299 from the script's independent
   FFT shaper.
-- Independent check (plan Task 5.4): the EFM spectrum taken from the RF
-  against |H_E|² times the NRZ spectrum.
+- Independent check (plan Task 5.4; `scripts/efm_measure.py`, run by
+  `scripts/verify_stages.py`). The ideal disc at CAV 55 mm:
+  - **E2's input recovered from the pit pattern.** b is averaged exactly
+    over cells of 1/(32 f_bit) from the D4 edges. Its baseband is low-passed
+    to 3.5 MHz and inverted through the arcsin (S6), then low-passed to
+    2 MHz. Figure 24 is undone: its shelf divided out, its 75 µs
+    high-pass inverted by integration per stretch. The result is sampled
+    at the truth's bit centres plus the delay of best correlation
+    (3536–3543 ns, against the netlist's group delay of 3537.1 ns at
+    0.72 MHz), and sliced at zero. Every t-value equals the truth:
+
+    | Run (video blanked) | t-values | Wrong | Eye |
+    |---|---|---|---|
+    | Digital silence, frames 62–71 | 282 257 | 0 | 0.368 |
+    | Programme audio (ToneI), frames 135–138 | 117 784 | 0 | 0.342 |
+    | Data across the gap, frames 125–149 | 300 871 | 0 | 0.372 |
+    | The same two from the captured DdD RF | 117 784, 300 871 | 0, 0 | 0.216, 0.180 |
+
+    The eye is the smallest bit-centre sample, signed by the truth, over
+    the mean. From the RF, only Figure 24 is undone. The DdD's 3.18 kHz
+    AC coupling and its amplifier shelf are left in, and the EFM is still
+    decoded exactly (rf-occupancy.md, "With audio and EFM").
+  - **With the programme video** (75 % bars on the same frames;
+    reported), one bit in 568 076 is wrong, both from D4 and from the RF
+    (two t-values), with the eye at −0.009. Data on the bars and multiburst
+    of its own project is exact, eye 0.028. The baseband term of b,
+    −(2/π)·arcsin s, holds no video. The carrier term's FM sidebands do
+    reach the EFM band, however, and they are what closes the eye: the
+    same frames with blanked video have an eye of 0.342. It is part of
+    the recorded signal, so it is not corrected. Phase 6 judges it through
+    BLER (open items).
+  - **Spectrum.** The spectrum of b on digital silence, in 30 kHz bands
+    every 10 kHz over 50 kHz–1.5 MHz, against |H_E|² times the truth
+    NRZ's spectrum (`audio_efm_derivations.efm_shaper`), is flat to
+    0.22 dB rms and 0.94 dB worst. The level is −27.015 dB (S6 note).
 
 ## Diagnostic tap
 
@@ -283,3 +316,6 @@ grid.
   (7.8 MHz). They are kept, not corrected.
 - The component tolerances of Figure 23 are not given, so no tolerance
   sweep of the low-pass is defined.
+- The video carrier's FM sidebands in the EFM band close an ideal zero
+  slicer's eye on 75 % bars: one bit in 568 076 (Verification). Phase 6's
+  BLER (§13.1.6) measures whether that matters to a decoder.

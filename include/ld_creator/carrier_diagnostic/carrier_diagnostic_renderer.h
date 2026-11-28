@@ -36,7 +36,7 @@ CaptureToModellingRatio CaptureToModellingRate();
 // the ADC input is
 //   u = level_fraction · (cos φ(τ_n) − s(τ_n)) / (1 + slice_peak),
 // where slice_peak bounds |s| (0 for video only, 2a_A with analogue audio
-// only, and the S6 limit 0.95 with EFM, which S6 checks at run time),
+// only, and the S6 limit 0.999 with EFM, which S6 checks at run time),
 // so the peak-to-peak amplitude is at most level_fraction of full scale:
 // the S13 level rule applied to the pre-limiter sum. With s ≡ 0 this is
 // level_fraction · cos φ. u is quantised by the S13 profile's Q. Samples are

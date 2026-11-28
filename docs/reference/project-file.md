@@ -169,7 +169,7 @@ The low-pass has no keys: it is the Figure 23 network (see [Signal combination](
 
 The levels are each subcarrier's and the EFM signal's level against the main carrier in the recorded spectrum: the spectrum of the cut pit pattern, with the subcarrier line read with silent audio. `analogue_level_db` needs `input.audio_pair`, and `efm_level_db` needs `input.efm_path`. A disc with EFM records the analogue subcarriers at −30 dB for the whole run, including frames without EFM.
 
-The subcarrier amplitude that gives `analogue_level_db`, and with EFM the EFM gain that gives `efm_level_db`, are solved exactly (see [Signal combination](../mastering-process/signal-combination.md#the-slice-level)). Without EFM the highest analogue level the combiner can record is −10.14 dB: above it the slice level would pass its limit of 0.95, and the project is refused. With EFM, a pair of levels that would need more than 0.95 on the reference digital silence is refused (−26 dB EFM and −29 dB analogue, the tolerances' upper ends, need 0.86). During a run, a slice level that reaches 0.95 stops the run.
+The subcarrier amplitude that gives `analogue_level_db`, and with EFM the EFM gain that gives `efm_level_db`, are solved exactly (see [Signal combination](../mastering-process/signal-combination.md#the-slice-level)). Without EFM every analogue level in the key's range can be recorded: the slice level's limit of 0.999 allows up to −9.25 dB. With EFM, a pair of levels that would need more than 0.999 on the reference digital silence is refused (−26 dB EFM and −29 dB analogue, the tolerances' upper ends, need 0.86). During a run, a slice level that reaches 0.999 stops the run; programme EFM at the default levels peaks near 0.99.
 
 ## `disc_cutter`
 

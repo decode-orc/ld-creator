@@ -13,16 +13,20 @@ keeps Python's bytecode cache out of the source tree.
 
 | File | Contents |
 |------|----------|
-| `rf_analysis.py` | The tools: tap reader, `.s16` reader, analytic-signal instantaneous frequency, phase-slope frequency over a window, sinusoid and harmonic fits, sub-sample level and phase crossings, Welch spectra, transfer functions and group delay, occupied band, the readout transfer H(ν), the aberrated readout transfer (focus and tilt), the pit transfer at a cross-track offset (crosstalk, tracking offset), the surface-noise spectrum and calibration, the detector-noise density, the predicted video signal-to-noise ratio, the `bbc_vlp830` response, the S8 disc geometry, and the phase-pit photocurrent of a pit train, by pupil integration (`phase_pit_train`) and by a brute-force field simulation of the exact pit (`phase_pit_train_brute`) |
-| `test_rf_analysis.py` | Self-tests on synthetic signals (plan Task 6.1) |
-| `verify_stages.py` | Stage-by-stage checks and the RF occupancy survey (plan Tasks 6.2 and 6.3), the disc-impairment checks (plan Phase 8), the phase-pit readout check (plan Task 10.1), and the noise, crosstalk and player checks (plan Phase 9) |
+| `rf_analysis.py` | The tools: tap reader, `.s16` reader, analytic-signal instantaneous frequency, phase-slope frequency over a window, sinusoid and harmonic fits, sub-sample level and phase crossings, Welch spectra, transfer functions and group delay, occupied band, the readout transfer H(ν), the aberrated readout transfer (focus and tilt), the pit transfer at a cross-track offset (crosstalk, tracking offset), the surface-noise spectrum and calibration, the detector-noise density, the predicted video signal-to-noise ratio, the `bbc_vlp830` response, the S8 disc geometry, the line amplitudes and cell averages of the recorded pulse train integrated exactly from D4 edges, and the phase-pit photocurrent of a pit train, by pupil integration (`phase_pit_train`) and by a brute-force field simulation of the exact pit (`phase_pit_train_brute`) |
+| `test_rf_analysis.py` | Self-tests on synthetic signals (plan Task 6.1), including the exact pulse-train transforms of a D4 tap |
+| `verify_stages.py` | Stage-by-stage checks and the RF occupancy survey (plan Tasks 6.2 and 6.3), the disc-impairment checks (plan Phase 8), the phase-pit readout check (plan Task 10.1), the noise, crosstalk and player checks (plan Phase 9), and the audio and EFM checks of `audio_efm_checks.py` |
 | `projects/` | The videosynth projects `verify_stages.py` runs; `projects/end_to_end/` holds the programme and disc projects `end_to_end.py` runs |
+| `audio_efm_checks.py` | The audio and EFM checks `verify_stages.py` runs (audio and EFM plan, Phase 5): the projects' validation, the S6 lines and the subcarrier frequencies from the D4 edges, the A4 deviation from its tap, the A3 pre-emphasis of the sweep from the RF, the reference demodulator's audio against the WAV, the EFM checks of `efm_measure.py`, and the audio and EFM occupancy |
+| `audio_efm_test_media.py` | Seeded media the audio and EFM videosynth projects read (audio and EFM plan Task 5.1): a one-second stereo multitone WAV and an EFM data sector image whose every sector holds its own address. Writes into a given directory, which must be the projects' output root |
+| `efm_measure.py` | The EFM recovered from the pit pattern (D4) or the captured RF with an ideal clock, against the `.efm` truth placed by the E1 timing contract; the Figure 25 EFM level; the recorded EFM spectrum against \|H_E\|² times the truth NRZ's (audio and EFM plan Task 5.4) |
+| `test_efm_measure.py` | Self-tests of its truth placement: the NTSC 44.1 kHz sequence, frame spans and a gap |
 | `cvbs_compare.py` | The round-trip comparator: CVBS reader, IEC 60857 §10 VBI decoders, frame alignment and the measurements of `docs-tech/user/ntsc-round-trip-metrics.md` |
 | `test_cvbs_compare.py` | Self-tests of the comparator on synthetic lines |
 | `round_trip.py` | The round-trip runner: videosynth, ld-creator, ld-decode, the reference demodulator and the comparator (plan Tasks 7.2 and 7.4), and the A/B runs and sweeps of the disc impairments, noise and crosstalk, the phase-pit readout and the IEC tolerance edges (plan Tasks 8.5, 9.4, 10.1 and 10.3) |
 | `end_to_end.py` | Runs a programme of stills and moving clips through videosynth, ld-creator and ld-decode on five discs, for viewing: leaves the original and decoded CVBS side by side for decode-orc, with the comparator's measurements of each |
-| `reference_demod.py` | A reference NTSC demodulator written from IEC 60857 alone: FM demodulation, de-emphasis, the §9.1.7 playback equaliser and the inverse readout transfer; writes CVBS the comparator scores |
-| `test_reference_demod.py` | Self-tests of the reference demodulator on synthetic FM |
+| `reference_demod.py` | A reference NTSC demodulator written from IEC 60857 alone: FM demodulation, de-emphasis, the §9.1.7 playback equaliser and the inverse readout transfer; writes CVBS the comparator scores. Its `audio` mode recovers analogue channels I and II from the RF by §8 alone (audio and EFM plan Task 5.3) and writes a WAV aligned sample for sample with the truth's |
+| `test_reference_demod.py` | Self-tests of the reference demodulator on synthetic FM, video and audio |
 | `vits_measure.py` | Absolute VITS measurements without a truth file: burst level and timing, VIRS, the NTC-7 composite and combination lines, found by content. Measures a decoded `.cvbs`, or raw RF through a line-locked IEC 60857 demodulation with an optional FM sideband fit; used on real captures |
 | `standard_burst.py` | Copies an NTSC truth with every colour burst replaced by the BT.470-6 burst (5.3 µs, 9 cycles), for the burst bisection of `docs-tech/user/ld-decode-findings.md`. The pinned videosynth's burst is already standard, so it matters only for truths from earlier videosynth versions |
 | `test_vits_measure.py` | Self-tests of both on synthetic lines and synthetic FM |
@@ -74,6 +78,8 @@ Options:
 - `--skip-impairments`: leave out the disc-impairment checks (Phase 8).
 - `--skip-noise`: leave out the noise, crosstalk and player checks
   (Phase 9).
+- `--skip-audio`: leave out the audio and EFM checks.
+- `--only-audio`: run only the audio and EFM checks.
 
 The script does the following:
 
@@ -125,14 +131,50 @@ The script does the following:
    through ld-creator three times: at 55 mm and 144.99 mm with the
    DdD profile, and at 144.99 mm with the ideal profile. It records each
    pattern's frequency range, occupied band and residual above 20 MHz.
+5. The audio and EFM checks (audio and EFM plan, Phase 5;
+   `audio_efm_checks.py`). It writes the seeded media of
+   `audio_efm_test_media.py`, then runs videosynth and ld-creator
+   `--validate` and videosynth on the two committed projects,
+   `tests/functional/projects/ntsc_audio_efm_round_trip_videosynth.yaml`
+   (analogue test audio on pair 0, EFM digital audio on pair 1) and
+   `ntsc_efm_data_round_trip_videosynth.yaml` (EFM data with a gap). All runs
+   are CAV at 55 mm. It checks:
+   - The S6 lines on 10 frames of the Silence section, with the video
+     replaced by blanking so that the carrier is one line: with analogue
+     audio only, the subcarriers at −26 dB, their frequencies, and the
+     intermodulation and carrier sidebands against the S6 closed form;
+     with EFM as well, the subcarriers at −30 dB and the EFM beside them.
+     Each line is integrated exactly from the D4 edges.
+   - The A4 deviation of the 1 kHz tone, from its tap, against
+     100 kHz·A·(1 + jωt₁) fitted to the WAV.
+   - The A3 pre-emphasis of the sweep, demodulated from the RF of the
+     programme (Silence to Multitone), against 100 kHz·|1 + jωt₁|.
+   - The reference demodulator's audio from the same RF against the WAV:
+     level, response, THD+N, noise, crosstalk, polarity and delay.
+   - `efm_measure.py`: the EFM t-values from D4 with an ideal clock on
+     digital silence, programme audio and data across the gap, and from
+     the captured RF; the Figure 25 level and the spectrum's shape.
+   - The RF spectrum below 3.5 MHz, the residual above 20 MHz with and
+     without audio and EFM, and the DdD capture chain's transfer over the
+     EFM band against its AC coupling and shelf (S13).
 
 The results go to `<dir>/verification/results.md` and `results.json`, and
 the tool commands and their output to `runs.log`. The exit status is 1 if
-any check fails. A full run takes a few minutes.
+any check fails. A full run takes about a quarter of an hour, the audio
+and EFM checks about half of it.
 
 The recorded results are in the stage notes' Verification sections
-(`docs-tech/user/disc-model/s03…s11`) and in
-`docs-tech/user/disc-model/rf-occupancy.md`.
+(`docs-tech/user/disc-model/s03…s11`, `a03`, `a04`, `s06`, `e01`, `e02`)
+and in `docs-tech/user/disc-model/rf-occupancy.md`.
+
+`efm_measure.py` and the reference demodulator's audio mode also run on
+their own, on any run's resolved project and taps:
+
+```bash
+python3 -E -B scripts/efm_measure.py <run>/rf.resolved.yaml <run>/taps/recording_limiter \
+    [--begin S] [--end S] [--level] [--rf <run>/rf.s16] [--json out.json]
+python3 -E -B scripts/reference_demod.py audio <rf.s16> <rf.resolved.yaml> <out.wav>
+```
 
 ## Round trip
 

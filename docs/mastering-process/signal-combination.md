@@ -175,12 +175,12 @@ L_A = 20\log_{10}\frac{\beta_1}{2C}, \qquad L_E = 20\log_{10}\frac{a_E\,G\,\sqrt
 | Evaluation | Per 48 kHz interval, the 40 samples around it are combined into one polynomial for \(P\) and one for \(y\); each modelling-rate instant costs one Horner evaluation of each | 1790 modelling-rate samples share each interval |
 | Integral | \(X\) is an exact 64-bit prefix sum of the integer codes plus 40 kernel terms | No rounding accumulates over a run of any length |
 | Images in \(y\) | The kernel's images, raised by the pre-emphasis \(\lvert 1 + j\omega t_1\rvert\), reach −80.4 dB of full scale at 28 kHz | They lie above the audio band, and the player's de-emphasis returns them to −103 dB before its low-pass |
-| \(a_A\) solver | False position (Illinois) on \(0 < a \le 0.475\); expectations by the 512 × 512 periodic trapezoidal rule | Exact to rounding for these smooth periodic functions |
+| \(a_A\) solver | False position (Illinois) on \(0 < a \le 0.4995\); expectations by the 512 × 512 periodic trapezoidal rule | Exact to rounding for these smooth periodic functions |
 | Levels with EFM | \(a_A\) and \(a_E\) by false position in turn until neither moves; the phases by a 64 × 64 rule, \(|e|\) by 64 equal-probability bins of the reference | Both levels returned to \(10^{-9}\) dB; the bins reproduce \(E[e^2]\) exactly |
 | EFM filters | 13 modes (one per real pole or conjugate pair), poles of the ladder and bridged-T by the Aberth–Ehrlich iteration, residues by a 64-point contour | The sum reproduces the filters to \(10^{-12}\); rounding in \(e\) about \(10^{-14}\) |
 | EFM grid | Every transition and modelling-rate sample lies on a grid of 1/(18 865 \(F_m\)), 0.62 ps | Each step is an exact number of grid units |
 | EFM start | At rest 40 slowest time constants before the run | The start's transient has decayed by \(e^{-40}\) |
-| Slice limit | \(\lvert s\rvert < 0.95\) at every sample and EFM transition, or the run stops | At \(\lvert s\rvert \ge 1\) a pit or land would vanish. Without EFM the highest level the limit allows is −10.14 dB |
+| Slice limit | \(\lvert s\rvert < 0.999\) at every sample and EFM transition, or the run stops | At \(\lvert s\rvert \ge 1\) a pit or land would vanish. Programme EFM at −27 dB reaches 0.988 at its rare peaks, so the limit sits just below 1. Without EFM it allows up to −9.25 dB, above the key's range |
 | §8.1 scan | \(y\) of the run's programme on a grid of 16 points per 48 kHz sample | Between grid points a single tone's peak falls at most 0.48 % |
 | Run-time check | \(\lvert k_d\,y\rvert < 150\) kHz at every modelling-rate sample | Catches a peak that falls between the scan's points |
 

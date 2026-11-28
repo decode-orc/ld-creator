@@ -78,3 +78,71 @@ rounding error.
   the legal ramp.
 
 Nothing here contradicts a stage note, so Task 6.3 raises no open item.
+
+## With audio and EFM
+
+Results of the audio and EFM plan's Task 5.5, from the same script
+(`scripts/audio_efm_checks.py`). The disc is the ideal disc at CAV 55 mm
+with the DdD capture, recording
+`tests/functional/projects/ntsc_audio_efm_round_trip_videosynth.yaml`:
+analogue audio at −30 dB and EFM digital audio at −27 dB.
+
+**Spectrum below 3.5 MHz.** The captured RF of frames 60–309 (the Silence,
+tone, sweep and multitone sections; Welch, 2²⁰-sample Hann segments),
+as each band's share of the RF's total power:
+
+| Band (MHz) | Holds | Power re total |
+|------------|-------|----------------|
+| 0–0.02 | EFM below 20 kHz, after Figure 24's 75 µs high-pass and the DdD's coupling | −18.4 dB |
+| 0.02–0.5 | EFM, the bulk of its power (Figure 24's shelf boosts below 32 kHz) | −4.4 dB |
+| 0.5–1.0 | EFM | −12.9 dB |
+| 1.0–1.75 | EFM to the Figure 23 corner | −22.8 dB |
+| 1.75–2.15 | Figure 23 stop band, and 2f_I − f_II | −38.6 dB |
+| 2.15–2.45 | Subcarrier I, ±150 kHz | −20.4 dB |
+| 2.45–2.66 | Between the subcarriers (f_c − 2f_II, EFM intermodulation) | −48.3 dB |
+| 2.66–2.96 | Subcarrier II | −21.2 dB |
+| 2.96–3.5 | f_c − f_I − f_II and the carrier's lower sidebands | −37.5 dB |
+
+The EFM holds a large share because the readout passes low spatial
+frequencies almost fully, while it attenuates the 8 MHz carrier at 55 mm
+(S11). Nothing above it is unexpected: the subcarrier bands and the gaps
+around them stand where S6 puts their lines.
+
+**Residual above Nyquist.** For one frame of 75 % bars (frame 135), the
+capture filter's output above 20 MHz is −193.6 dB of its total with audio
+and EFM, against −191.4 dB without. That is rounding, as at 55 mm in the
+table above: the readout leaves nothing above 13 MHz. Audio and EFM add
+power at low frequencies only, so they cannot raise the residual.
+
+**The DdD capture chain over the EFM band.** The `player_front_end` →
+`rf_capture` transfer on the same frame, re 1 MHz, against the S13
+note's AC coupling (3.18 kHz) and amplifier shelf (zero 936 Hz, pole
+7.96 kHz) alone:
+
+| f | Measured | Coupling and shelf |
+|---|---|---|
+| 2 kHz | −16.35 dB | −16.89 dB |
+| 5 kHz | −6.57 dB | −6.81 dB |
+| 10 kHz | −2.29 dB | −2.51 dB |
+| 20 kHz | −0.55 dB | −0.74 dB |
+| 50 kHz | +0.07 dB | −0.13 dB |
+| 100 kHz | +0.16 dB | −0.03 dB |
+| 300 kHz | +0.17 dB | −0.00 dB |
+| 1.5 MHz | −0.24 dB | −0.00 dB |
+| 1.75 MHz | −0.33 dB | −0.00 dB |
+
+The coupling and shelf account for the low end. The rest, +0.17 dB at
+100–300 kHz and −0.33 dB at 1.75 MHz, is the rest of the fitted S13 chain,
+whose measured board response the model follows. Below 10 kHz the DdD
+removes part of the EFM's lowest frequencies, which Figure 24's 75 µs
+high-pass has already reduced. Whether the band is still intact is shown
+by decoding it. From the captured RF, with only Figure 24 undone and the
+coupling left in, every t-value of the programme EFM (117 784) and of the
+data run across its gap (300 871) equals the truth with an ideal clock,
+with eyes of 0.216 and 0.180, against 0.342 and 0.372 from the pit
+pattern (E2 note, "Verification"). The S13 coupling therefore leaves the
+EFM band intact.
+
+Nothing here contradicts a stage note. One effect is raised as an open item
+in the E2 note: on 75 % bars the video carrier's sidebands reach the EFM
+band, enough to cost an ideal slicer one bit in 568 076.

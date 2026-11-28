@@ -103,7 +103,7 @@ class SampledTap:
         return float(self.descriptor["time_of_first_sample_s"])
 
     def times(self) -> np.ndarray:
-        return self.t0 + np.arange(self.samples.size) / self.rate_hz
+        return self.t0 + np.arange(self.samples.shape[0]) / self.rate_hz
 
     def index_of(self, t: float) -> int:
         return int(round((t - self.t0) * self.rate_hz))
@@ -111,7 +111,7 @@ class SampledTap:
     def window(self, t_begin: float, t_end: float):
         """Samples and their times with t_begin <= t < t_end."""
         first = max(0, math.ceil((t_begin - self.t0) * self.rate_hz))
-        last = min(self.samples.size, math.ceil((t_end - self.t0) * self.rate_hz))
+        last = min(self.samples.shape[0], math.ceil((t_end - self.t0) * self.rate_hz))
         n = np.arange(first, last)
         return self.t0 + n / self.rate_hz, self.samples[first:last]
 
@@ -132,8 +132,12 @@ def read_tap(base_path) -> SampledTap | EdgeTap:
         if descriptor["sample_type"] != "float64_le":
             raise ValueError("unsupported sample type")
         samples = np.fromfile(data_path, dtype="<f8")
-        if samples.size != descriptor["sample_count"]:
+        channels = int(descriptor.get("channels", 1))
+        if samples.size != descriptor["sample_count"] * channels:
             raise ValueError("sample count does not match the descriptor")
+        if channels > 1:
+            # Interleaved in the order of channel_names: one column each.
+            samples = samples.reshape(-1, channels)
         return SampledTap(descriptor, samples)
     if descriptor["kind"] == "edges":
         dtype = EDGE_DTYPES[descriptor["representation"]]
@@ -394,6 +398,90 @@ def occupied_band(f, psd, fraction: float = 0.99):
 
 def power_fraction_above(f, psd, cutoff_hz: float) -> float:
     return float(np.sum(psd[f > cutoff_hz]) / np.sum(psd))
+
+
+# ---------------------------------------------------------------------------
+# The recorded pulse train b(t), from D4 edges (S6 and S7 notes)
+# ---------------------------------------------------------------------------
+#
+# b = +1 on a pit and −1 on land, between the edges of a D4 tap (polarity +1
+# at a pit start). Everything below integrates b exactly from the edge times,
+# so no sampling of the pulse train, and no aliasing of its carrier
+# harmonics, enters a measurement.
+
+
+def pulse_level_before(polarity: np.ndarray) -> int:
+    """The level of b before the first edge: land (−1) if it starts a pit."""
+    return -1 if polarity[0] > 0 else 1
+
+
+def pulse_spectrum_line(times: np.ndarray, polarity: np.ndarray, frequency_hz,
+                        t_begin: float, t_end: float, window: str = "hann"):
+    """The complex amplitude of b at `frequency_hz` over [t_begin, t_end).
+
+    A one-sided line A·cos(2πft + ψ) gives A·e^{jψ}. With `window="hann"`
+    the record is Hann-weighted (coherent gain ½ divided out), so a line
+    falling between the bins of the record still reads its amplitude to
+    within the window's scalloping at the frequency's error, and lines
+    hundreds of kHz away leak nothing measurable. With `"rect"` the record
+    is unweighted, which is exact for lines periodic in the record.
+    b is integrated in closed form between edges:
+    ∫ b·e^{−jΩt} dt = [b·e^{−jΩt}/(−jΩ)] + (1/(jΩ))·Σ Δb_k·e^{−jΩt_k}.
+    """
+    sel = (times >= t_begin) & (times < t_end)
+    t, p = times[sel], polarity[sel].astype(float)
+    first = pulse_level_before(polarity[sel]) if t.size else 1
+    last = -first if t.size % 2 else first
+    span = t_end - t_begin
+
+    def raw(omega):
+        # ∫_{t_begin}^{t_end} b e^{−jΩt} dt, Ω ≠ 0.
+        boundary = (last * np.exp(-1j * omega * t_end)
+                    - first * np.exp(-1j * omega * t_begin)) / (-1j * omega)
+        return boundary + np.sum(2.0 * p * np.exp(-1j * omega * t)) / (1j * omega)
+
+    freqs = np.atleast_1d(np.asarray(frequency_hz, dtype=float))
+    out = []
+    for f in freqs:
+        omega = 2.0 * np.pi * f
+        if window == "rect":
+            out.append(2.0 * raw(omega) / span)
+            continue
+        # w(t) = ½ − ½cos(2π(t − t_begin)/T): three shifted exponentials.
+        omega0 = 2.0 * np.pi / span
+        shift = np.exp(1j * omega0 * t_begin)
+        x = (0.5 * raw(omega) - 0.25 * shift * raw(omega + omega0)
+             - 0.25 * np.conj(shift) * raw(omega - omega0))
+        out.append(2.0 * x / (0.5 * span))
+    out = np.array(out)
+    return out if np.ndim(frequency_hz) else out[0]
+
+
+def pulse_cell_averages(times: np.ndarray, polarity: np.ndarray, t_begin: float,
+                        rate_hz: float, count: int) -> np.ndarray:
+    """The mean of b over each cell [t_begin + k/rate, t_begin + (k+1)/rate).
+
+    Exact: the integral of b is piecewise linear between edges. As a filter
+    the cell average is a box of one cell, |sinc(f/rate)|, which a caller
+    divides out in its band.
+    """
+    grid = t_begin + np.arange(count + 1) / rate_hz
+    lo = np.searchsorted(times, grid[0])
+    hi = np.searchsorted(times, grid[-1])
+    t, p = times[lo:hi], polarity[lo:hi]
+    level0 = pulse_level_before(polarity[lo:]) if lo < times.size else -1
+    # Pit time accumulated up to each edge, from grid[0].
+    in_pit_after = p > 0
+    seg = np.diff(np.concatenate([[grid[0]], t]))
+    in_pit_before = np.concatenate([[level0 > 0], in_pit_after[:-1]]) if t.size else \
+        np.array([level0 > 0])
+    pit_before_edge = np.concatenate([[0.0], np.cumsum(seg * in_pit_before[:t.size])])
+    k = np.searchsorted(t, grid, side="right")  # edges at or before each grid point
+    last_edge = np.where(k > 0, t[np.maximum(k - 1, 0)], grid[0])
+    state = np.where(k > 0, in_pit_after[np.maximum(k - 1, 0)], level0 > 0)
+    pit = pit_before_edge[k] + np.where(state, grid - last_edge, 0.0)
+    integral = 2.0 * pit - (grid - grid[0])  # ∫ b = pit − land
+    return np.diff(integral) * rate_hz
 
 
 # ---------------------------------------------------------------------------

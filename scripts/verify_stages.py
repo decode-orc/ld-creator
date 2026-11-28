@@ -11,7 +11,8 @@ status 1 if any check fails.
     nix develop "git+file://$PWD" --command python3 -E scripts/verify_stages.py
 
 Options: --build-dir (default build), --skip-patterns (no Task 6.3 survey),
---skip-impairments (no Phase 8 checks).
+--skip-impairments (no Phase 8 checks), --skip-noise (no Phase 9 checks),
+--skip-audio (no audio and EFM checks), --only-audio (only those).
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from pathlib import Path
 
 import numpy as np
 
+import audio_efm_checks
 import rf_analysis as ra
 from scipy import special
 
@@ -157,7 +159,7 @@ class Runner:
             self.log)
 
     def disc(self, name, cvbs, frame, geometry, profile, stages, blocks=None,
-             cutter_keys=None, frames=1) -> Run:
+             cutter_keys=None, frames=1, inputs=None) -> Run:
         directory = self.out / name
         (directory / "taps").mkdir(parents=True, exist_ok=True)
         taps = {s: directory / "taps" / s for s in stages}
@@ -170,12 +172,12 @@ class Runner:
         project = {
             "project": {"name": name, "description": "plan Task 6 verification run"},
             "input": {"video_path": str(cvbs), "first_frame": frame,
-                      "frame_count": frames},
+                      "frame_count": frames, **(inputs or {})},
             "disc_cutter": cutter,
             "rf_capture": {"profile": profile},
             "output": {"rf_path": str(directory / "rf.s16")},
-            "diagnostics": {"taps": [{"stage": s, "path": str(p), "frame_count": frames}
-                                     for s, p in taps.items()]},
+            **({"diagnostics": {"taps": [{"stage": s, "path": str(p), "frame_count": frames}
+                                         for s, p in taps.items()]}} if taps else {}),
             **(blocks or {}),
         }
         # JSON is a subset of YAML, so the project is written as JSON.
@@ -793,158 +795,161 @@ def report(results) -> str:
     lines = ["# Stage checks and RF occupancy (plan Tasks 6.2, 6.3)", "",
              f"ld-creator `{results['versions']['ld-creator']}`, "
              f"videosynth `{results['versions']['videosynth']}`.", ""]
-    lines += ["## S5 carrier frequency", "",
-              "| Level | Nominal | Windows | φ (D3) | Photocurrent (D8) | RF (.s16) | D1 level | Pass |",
-              "|---|---|---|---|---|---|---|---|"]
-    for r in results["s5"]:
-        lines.append(f"| {r['level']} ({r['ire']:g} IRE) | {r['nominal_hz'] / 1e6:.6f} MHz "
-                     f"| {r['windows']} | {r['phase_error_hz']:+.3f} Hz "
-                     f"| {r['photocurrent_error_hz']:+.1f} Hz | {r['rf_error_hz']:+.1f} Hz "
-                     f"| {r['d1_level_error_ire']:+.4f} IRE | {'yes' if r['pass'] else 'NO'} |")
-    s3 = results["s3"]
-    lines += ["", "## S3 group delay relative to 0.5 MHz", "",
-              "| f (MHz) | Nominal (ns) | Measured (ns) | Note's realised (ns) | Middle third | Pass |",
-              "|---|---|---|---|---|---|"]
-    for r in s3["delay"]:
-        lines.append(f"| {r['mhz']} | {r['nominal_ns']} | {r['measured_ns']:.1f} "
-                     f"| {r['note_realised_ns']} | ±{r['middle_third_ns']:.1f} "
-                     f"| {'yes' if r['pass'] else 'NO'} |")
-    lines += ["", f"Largest magnitude error 0.1–4.2 MHz: {s3['worst_magnitude_db']:+.4f} dB "
-              f"(limit ±{S3_MAGNITUDE_DB} dB)."]
-    s4 = results["s4"]
-    lines += ["", "## S4 pre-emphasis against (1 + s·t₁)/(1 + s·t₂)", "",
-              "| f (MHz) | Analytic | Magnitude error | Phase error | Group delay | Analytic delay | Pass |",
-              "|---|---|---|---|---|---|---|"]
-    for r in s4["points"]:
-        lines.append(f"| {r['mhz']:.4g} | {r['analytic_db']:+.3f} dB | {r['magnitude_error_db']:+.4f} dB "
-                     f"| {r['phase_error_deg']:+.3f}° | {r['group_delay_ns']:+.2f} ns "
-                     f"| {r['analytic_group_delay_ns']:+.2f} ns | {'yes' if r['pass'] else 'NO'} |")
-    lines += ["", f"Input level at 6 MHz: {s4['input_level_6mhz_db']:.1f} dB re the spectrum's peak."]
-    lines += ["", "## S7 edge timing and S8 track position", "",
-              "| Run | Edges | Count | Polarity | S7 max | S7 rms | S8 arc error | S8 radius error | S8 time equiv. | Pass |",
-              "|---|---|---|---|---|---|---|---|---|---|"]
-    for name, s7, s8 in results["s7_s8"]:
-        lines.append(f"| {name} | {s7['edges']} | {'ok' if s7['edges'] == s7['expected_edges'] else 'NO'} "
-                     f"| {'ok' if s7['polarity_ok'] else 'NO'} | {s7['max_error_ps']:.3f} ps "
-                     f"| {s7['rms_error_ps']:.3f} ps | {s8['max_arc_error_nm']:.3g} nm "
-                     f"| {s8['max_radius_error_nm']:.3g} nm | {s8['max_time_equivalent_ps']:.3g} ps "
-                     f"| {'yes' if s7['pass'] and s8['pass'] else 'NO'} |")
-    lines += ["", "## S11 modulation depth against radius", "",
-              "| Run | Level | r (mm) | v (m/s) | Carrier (MHz) | cycles/mm | ν/fc | Fundamental: predicted | measured | worst error | 3rd: predicted | measured | Mean error | Pass |",
-              "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
-    for r in results["s11_depth"]:
-        lines.append(f"| {r['run']} | {r['level']} | {r['radius_mm']:.3f} | {r['speed_m_s']:.3f} "
-                     f"| {r['carrier_mhz']:.4f} | {r['cycles_per_mm']:.1f} | {r['nu_over_fc']:.3f} "
-                     f"| {r['predicted_fundamental']:.5f} | {r['measured_fundamental']:.5f} "
-                     f"| {r['worst_fundamental_error']:+.1e} | {r['predicted_third']:.5f} "
-                     f"| {r['measured_third']:.5f} | {r['worst_mean_error']:+.1e} "
-                     f"| {'yes' if r['pass'] else 'NO'} |")
-    lines += ["", f"Tolerance: (2/π)·m·{S11_TRANSFER_BOUND:g} = {results['s11_depth'][0]['tolerance']:.1e}.",
-              "", "## S11 demodulated video gain (multiburst, line 18)", "",
-              "| Run | f (MHz) | Carrier (MHz) | Index | Measured | Narrow-band estimate |",
-              "|---|---|---|---|---|---|"]
-    for r in results["s11_gain"]:
-        lines.append(f"| {r['run']} | {r['mhz']:.3f} | {r['carrier_mhz']:.3f} | {r['modulation_index']:.2f} "
-                     f"| {r['measured_db']:+.2f} dB | {r['narrowband_db']:+.2f} dB |")
-    if results.get("patterns"):
-        lines += ["", "## RF occupancy by test pattern (Task 6.3)", "",
-                  f"Inner radius {INNER_MM} mm, outer {OUTER_MM} mm (CAV). Occupied band: 99 % of the "
-                  "player RF's AC power. Residual: capture-filter output power above 20 MHz, re its total.", "",
-                  "| Pattern | f min (MHz) | f max (MHz) | In S4 limits | H(f max) re blanking, inner | Occupied, inner (MHz) | Occupied, outer (MHz) "
-                  "| Player RF > 20 MHz, outer | Residual DdD inner | Residual DdD outer | Residual ideal outer "
-                  "| DdD rejection | Ideal rejection |",
-                  "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
-        for r in results["patterns"]:
-            lines.append(
-                f"| {r['pattern']} | {r['f_min_mhz']:.3f} | {r['f_max_mhz']:.3f} "
-                f"| {'yes' if r['within_s4_limits'] else 'NO'} "
-                f"| {r['readout_at_f_max_inner_db']:.1f} dB "
-                f"| {r['occupied_inner_mhz'][0]:.2f}–{r['occupied_inner_mhz'][1]:.2f} "
-                f"| {r['occupied_outer_mhz'][0]:.2f}–{r['occupied_outer_mhz'][1]:.2f} "
-                f"| {r['player_above_nyquist_outer_db']:.1f} dB | {r['residual_ddd_inner_db']:.1f} dB "
-                f"| {r['residual_ddd_outer_db']:.1f} dB | {r['residual_ideal_outer_db']:.1f} dB "
-                f"| {r['ddd_rejection_outer_db']:.1f} dB | {r['ideal_rejection_outer_db']:.1f} dB |")
-    imp = results.get("impairments")
-    if imp:
-        s10, s8 = imp["s10"], imp["s8"]
-        lines += ["", "## Disc impairments (plan Phase 8)", "",
-                  f"S10, eccentricity {ECCENTRICITY_UM} µm at {INNER_MM} mm (CAV): carrier modulation "
-                  f"at the rotation rate {s10['modulation']:.4e} (derived e/r "
-                  f"{s10['predicted_modulation']:.4e}), {s10['carrier_shift_hz'] / 1e3:.2f} kHz at "
-                  f"blanking ({s10['level_shift_ire']:.2f} IRE); timing swing "
-                  f"{s10['swing_us']:.3f} µs p-p (derived {s10['predicted_swing_us']:.3f}). "
-                  f"Pass: {'yes' if s10['pass'] else 'NO'}.", "",
-                  f"S8, Gaussian spot {CUTTING_SPOT_UM} µm FWHM, threshold {EXPOSURE_THRESHOLD}: "
-                  f"{s8['edges']} edges, {s8['dropped']} dropped; largest difference from the "
-                  f"independent exposure crossings {s8['max_error_m']:.2e} m; each pit end moved "
-                  f"out by {s8['mean_pit_shift_nm']:.1f} nm on average, mean pit − land "
-                  f"{s8['mean_pit_minus_land_nm']:.1f} nm. Pass: {'yes' if s8['pass'] else 'NO'}.", "",
-                  "S11 with focus error, tilt and pit geometry, against the transfer recomputed in "
-                  "`rf_analysis.readout_transfer_aberrated` and `readout_transfer_pit`:", "",
-                  "| Run | Level | Fundamental: predicted | measured | worst error | Pass |",
+    if "s5" in results:
+        lines += ["## S5 carrier frequency", "",
+                  "| Level | Nominal | Windows | φ (D3) | Photocurrent (D8) | RF (.s16) | D1 level | Pass |",
+                  "|---|---|---|---|---|---|---|---|"]
+        for r in results["s5"]:
+            lines.append(f"| {r['level']} ({r['ire']:g} IRE) | {r['nominal_hz'] / 1e6:.6f} MHz "
+                         f"| {r['windows']} | {r['phase_error_hz']:+.3f} Hz "
+                         f"| {r['photocurrent_error_hz']:+.1f} Hz | {r['rf_error_hz']:+.1f} Hz "
+                         f"| {r['d1_level_error_ire']:+.4f} IRE | {'yes' if r['pass'] else 'NO'} |")
+        s3 = results["s3"]
+        lines += ["", "## S3 group delay relative to 0.5 MHz", "",
+                  "| f (MHz) | Nominal (ns) | Measured (ns) | Note's realised (ns) | Middle third | Pass |",
                   "|---|---|---|---|---|---|"]
-        for r in imp["s11"]:
-            lines.append(f"| {r['run']} | {r['level']} | {r['predicted_fundamental']:.5f} "
-                         f"| {r['measured_fundamental']:.5f} | {r['worst_fundamental_error']:+.1e} "
+        for r in s3["delay"]:
+            lines.append(f"| {r['mhz']} | {r['nominal_ns']} | {r['measured_ns']:.1f} "
+                         f"| {r['note_realised_ns']} | ±{r['middle_third_ns']:.1f} "
                          f"| {'yes' if r['pass'] else 'NO'} |")
-    phase = results.get("phase_pit")
-    if phase:
-        lines += ["", "## Phase-pit readout (plan Task 10.1)", "",
-                  "D8 in constant-level windows against `rf_analysis.phase_pit_train`, an "
-                  "independent pupil integration of the S11 note's phase-pit model (45° walls, "
-                  f"optimum depth). Bounds: harmonics {PHASE_PIT_HARMONIC_BOUND:g}, mean "
-                  f"{PHASE_PIT_MEAN_BOUND:g}.", "",
-                  "| Run | Level | cycles/mm | Mean | Fundamental | 2nd | 3rd "
-                  "| Worst harmonic error | Worst mean error | Pass |",
+        lines += ["", f"Largest magnitude error 0.1–4.2 MHz: {s3['worst_magnitude_db']:+.4f} dB "
+                  f"(limit ±{S3_MAGNITUDE_DB} dB)."]
+        s4 = results["s4"]
+        lines += ["", "## S4 pre-emphasis against (1 + s·t₁)/(1 + s·t₂)", "",
+                  "| f (MHz) | Analytic | Magnitude error | Phase error | Group delay | Analytic delay | Pass |",
+                  "|---|---|---|---|---|---|---|"]
+        for r in s4["points"]:
+            lines.append(f"| {r['mhz']:.4g} | {r['analytic_db']:+.3f} dB | {r['magnitude_error_db']:+.4f} dB "
+                         f"| {r['phase_error_deg']:+.3f}° | {r['group_delay_ns']:+.2f} ns "
+                         f"| {r['analytic_group_delay_ns']:+.2f} ns | {'yes' if r['pass'] else 'NO'} |")
+        lines += ["", f"Input level at 6 MHz: {s4['input_level_6mhz_db']:.1f} dB re the spectrum's peak."]
+        lines += ["", "## S7 edge timing and S8 track position", "",
+                  "| Run | Edges | Count | Polarity | S7 max | S7 rms | S8 arc error | S8 radius error | S8 time equiv. | Pass |",
                   "|---|---|---|---|---|---|---|---|---|---|"]
-        for r in phase:
-            p_, m_ = r["predicted"], r["measured"]
-            lines.append(f"| {r['run']} | {r['level']} | {r['cycles_per_mm']:.1f} "
-                         f"| {m_[3]:.5f} / {p_[3]:.5f} | {m_[0]:.5f} / {p_[0]:.5f} "
-                         f"| {m_[1]:.5f} / {p_[1]:.5f} | {m_[2]:.5f} / {p_[2]:.5f} "
-                         f"| {r['worst_harmonic_error']:+.1e} | {r['worst_mean_error']:+.1e} "
+        for name, s7, s8 in results["s7_s8"]:
+            lines.append(f"| {name} | {s7['edges']} | {'ok' if s7['edges'] == s7['expected_edges'] else 'NO'} "
+                         f"| {'ok' if s7['polarity_ok'] else 'NO'} | {s7['max_error_ps']:.3f} ps "
+                         f"| {s7['rms_error_ps']:.3f} ps | {s8['max_arc_error_nm']:.3g} nm "
+                         f"| {s8['max_radius_error_nm']:.3g} nm | {s8['max_time_equivalent_ps']:.3g} ps "
+                         f"| {'yes' if s7['pass'] and s8['pass'] else 'NO'} |")
+        lines += ["", "## S11 modulation depth against radius", "",
+                  "| Run | Level | r (mm) | v (m/s) | Carrier (MHz) | cycles/mm | ν/fc | Fundamental: predicted | measured | worst error | 3rd: predicted | measured | Mean error | Pass |",
+                  "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+        for r in results["s11_depth"]:
+            lines.append(f"| {r['run']} | {r['level']} | {r['radius_mm']:.3f} | {r['speed_m_s']:.3f} "
+                         f"| {r['carrier_mhz']:.4f} | {r['cycles_per_mm']:.1f} | {r['nu_over_fc']:.3f} "
+                         f"| {r['predicted_fundamental']:.5f} | {r['measured_fundamental']:.5f} "
+                         f"| {r['worst_fundamental_error']:+.1e} | {r['predicted_third']:.5f} "
+                         f"| {r['measured_third']:.5f} | {r['worst_mean_error']:+.1e} "
                          f"| {'yes' if r['pass'] else 'NO'} |")
-    noise = results.get("noise")
-    if noise:
-        lines += ["", "## Noise, crosstalk and the player front end (plan Phase 9)", "",
-                  f"S11 surface noise at CNR {SURFACE_CNR_DB:g} dB: the A/B difference of the "
-                  "photocurrent against 2ρ·R(f/v)/v (`rf_analysis.surface_noise_density`), "
-                  "1 MHz bands:", "",
-                  "| Run | v (m/s) | Band (MHz) | Predicted density | Error | Pass |",
+        lines += ["", f"Tolerance: (2/π)·m·{S11_TRANSFER_BOUND:g} = {results['s11_depth'][0]['tolerance']:.1e}.",
+                  "", "## S11 demodulated video gain (multiburst, line 18)", "",
+                  "| Run | f (MHz) | Carrier (MHz) | Index | Measured | Narrow-band estimate |",
                   "|---|---|---|---|---|---|"]
-        for r in noise["surface"]:
-            lines.append(f"| {r['run']} | {r['speed_m_s']:.3f} | {r['band_mhz']:g}–"
-                         f"{r['band_mhz'] + 1:g} | {r['predicted_db']:.1f} dB/Hz "
-                         f"| {r['error_db']:+.2f} dB | {'yes' if r['pass'] else 'NO'} |")
-        v = noise["video_snr"]
-        lines += ["", f"Video SNR at blanking (IEC 60857 §12.2.2), {v['run']}, carrier "
-                  f"{v['carrier_mhz']:.4f} MHz at {v['speed_m_s']:.3f} m/s: measured "
-                  f"{v['measured_db']:.2f} dB, predicted {v['predicted_db']:.2f} dB. "
-                  f"Pass: {'yes' if v['pass'] else 'NO'}."]
-        x = noise["crosstalk"]
-        lines += ["", "S11 crosstalk, middle of three CAV frames at 55 mm, 0.8 µm pits: the "
-                  "A/B difference against the followed track one frame either side:", "",
-                  "| f (MHz) | cycles/mm | C predicted | C measured | Relative error | Pass |",
-                  "|---|---|---|---|---|---|"]
-        for r in x["rows"]:
-            lines.append(f"| {r['mhz']:g} | {r['cycles_per_mm']:.1f} | {r['predicted_db']:.1f} dB "
-                         f"| {r['measured_db']:.1f} dB | {r['relative_error']:.3f} "
-                         f"| {'yes' if r['pass'] else 'NO'} |")
-        lines += ["", f"Mean change {x['mean']:.3e} (predicted {x['mean_predicted']:.3e})."]
-        worst = max((r["worst_fundamental_error"] for r in noise["tracking_offset"]), key=abs)
-        lines += ["", f"S11 tracking offset {TRACKING_OFFSET_UM} µm, 0.8 µm pits: worst fundamental "
-                  f"error {worst:+.1e} against `readout_transfer_pit` with the offset (blanking "
-                  f"fundamental {noise['tracking_offset'][1]['measured_fundamental']:.5f}). Pass: "
-                  f"{'yes' if all(r['pass'] for r in noise['tracking_offset']) else 'NO'}."]
-        d = noise["detector"]
-        lines += ["", f"S12 detector noise at CNR {DETECTOR_CNR_DB:g} dB: level "
-                  f"{d['level_error_db']:+.3f} dB from the calibration, worst 2 MHz band "
-                  f"{d['worst_band_error_db']:.2f} dB. Pass: {'yes' if d['pass'] else 'NO'}.",
-                  "", "S12 `bbc_vlp830`: D8 → D9 against the fitted Fig. 8 response:", "",
-                  "| f (MHz) | Fit | Error | Group delay | Pass |", "|---|---|---|---|---|"]
-        for r in noise["vlp830"]:
-            lines.append(f"| {r['mhz']:g} | {r['expected_db']:+.3f} dB | {r['error_db']:+.4f} dB "
-                         f"| {r['group_delay_ns']:.1f} ns | {'yes' if r['pass'] else 'NO'} |")
+        for r in results["s11_gain"]:
+            lines.append(f"| {r['run']} | {r['mhz']:.3f} | {r['carrier_mhz']:.3f} | {r['modulation_index']:.2f} "
+                         f"| {r['measured_db']:+.2f} dB | {r['narrowband_db']:+.2f} dB |")
+        if results.get("patterns"):
+            lines += ["", "## RF occupancy by test pattern (Task 6.3)", "",
+                      f"Inner radius {INNER_MM} mm, outer {OUTER_MM} mm (CAV). Occupied band: 99 % of the "
+                      "player RF's AC power. Residual: capture-filter output power above 20 MHz, re its total.", "",
+                      "| Pattern | f min (MHz) | f max (MHz) | In S4 limits | H(f max) re blanking, inner | Occupied, inner (MHz) | Occupied, outer (MHz) "
+                      "| Player RF > 20 MHz, outer | Residual DdD inner | Residual DdD outer | Residual ideal outer "
+                      "| DdD rejection | Ideal rejection |",
+                      "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+            for r in results["patterns"]:
+                lines.append(
+                    f"| {r['pattern']} | {r['f_min_mhz']:.3f} | {r['f_max_mhz']:.3f} "
+                    f"| {'yes' if r['within_s4_limits'] else 'NO'} "
+                    f"| {r['readout_at_f_max_inner_db']:.1f} dB "
+                    f"| {r['occupied_inner_mhz'][0]:.2f}–{r['occupied_inner_mhz'][1]:.2f} "
+                    f"| {r['occupied_outer_mhz'][0]:.2f}–{r['occupied_outer_mhz'][1]:.2f} "
+                    f"| {r['player_above_nyquist_outer_db']:.1f} dB | {r['residual_ddd_inner_db']:.1f} dB "
+                    f"| {r['residual_ddd_outer_db']:.1f} dB | {r['residual_ideal_outer_db']:.1f} dB "
+                    f"| {r['ddd_rejection_outer_db']:.1f} dB | {r['ideal_rejection_outer_db']:.1f} dB |")
+        imp = results.get("impairments")
+        if imp:
+            s10, s8 = imp["s10"], imp["s8"]
+            lines += ["", "## Disc impairments (plan Phase 8)", "",
+                      f"S10, eccentricity {ECCENTRICITY_UM} µm at {INNER_MM} mm (CAV): carrier modulation "
+                      f"at the rotation rate {s10['modulation']:.4e} (derived e/r "
+                      f"{s10['predicted_modulation']:.4e}), {s10['carrier_shift_hz'] / 1e3:.2f} kHz at "
+                      f"blanking ({s10['level_shift_ire']:.2f} IRE); timing swing "
+                      f"{s10['swing_us']:.3f} µs p-p (derived {s10['predicted_swing_us']:.3f}). "
+                      f"Pass: {'yes' if s10['pass'] else 'NO'}.", "",
+                      f"S8, Gaussian spot {CUTTING_SPOT_UM} µm FWHM, threshold {EXPOSURE_THRESHOLD}: "
+                      f"{s8['edges']} edges, {s8['dropped']} dropped; largest difference from the "
+                      f"independent exposure crossings {s8['max_error_m']:.2e} m; each pit end moved "
+                      f"out by {s8['mean_pit_shift_nm']:.1f} nm on average, mean pit − land "
+                      f"{s8['mean_pit_minus_land_nm']:.1f} nm. Pass: {'yes' if s8['pass'] else 'NO'}.", "",
+                      "S11 with focus error, tilt and pit geometry, against the transfer recomputed in "
+                      "`rf_analysis.readout_transfer_aberrated` and `readout_transfer_pit`:", "",
+                      "| Run | Level | Fundamental: predicted | measured | worst error | Pass |",
+                      "|---|---|---|---|---|---|"]
+            for r in imp["s11"]:
+                lines.append(f"| {r['run']} | {r['level']} | {r['predicted_fundamental']:.5f} "
+                             f"| {r['measured_fundamental']:.5f} | {r['worst_fundamental_error']:+.1e} "
+                             f"| {'yes' if r['pass'] else 'NO'} |")
+        phase = results.get("phase_pit")
+        if phase:
+            lines += ["", "## Phase-pit readout (plan Task 10.1)", "",
+                      "D8 in constant-level windows against `rf_analysis.phase_pit_train`, an "
+                      "independent pupil integration of the S11 note's phase-pit model (45° walls, "
+                      f"optimum depth). Bounds: harmonics {PHASE_PIT_HARMONIC_BOUND:g}, mean "
+                      f"{PHASE_PIT_MEAN_BOUND:g}.", "",
+                      "| Run | Level | cycles/mm | Mean | Fundamental | 2nd | 3rd "
+                      "| Worst harmonic error | Worst mean error | Pass |",
+                      "|---|---|---|---|---|---|---|---|---|---|"]
+            for r in phase:
+                p_, m_ = r["predicted"], r["measured"]
+                lines.append(f"| {r['run']} | {r['level']} | {r['cycles_per_mm']:.1f} "
+                             f"| {m_[3]:.5f} / {p_[3]:.5f} | {m_[0]:.5f} / {p_[0]:.5f} "
+                             f"| {m_[1]:.5f} / {p_[1]:.5f} | {m_[2]:.5f} / {p_[2]:.5f} "
+                             f"| {r['worst_harmonic_error']:+.1e} | {r['worst_mean_error']:+.1e} "
+                             f"| {'yes' if r['pass'] else 'NO'} |")
+        noise = results.get("noise")
+        if noise:
+            lines += ["", "## Noise, crosstalk and the player front end (plan Phase 9)", "",
+                      f"S11 surface noise at CNR {SURFACE_CNR_DB:g} dB: the A/B difference of the "
+                      "photocurrent against 2ρ·R(f/v)/v (`rf_analysis.surface_noise_density`), "
+                      "1 MHz bands:", "",
+                      "| Run | v (m/s) | Band (MHz) | Predicted density | Error | Pass |",
+                      "|---|---|---|---|---|---|"]
+            for r in noise["surface"]:
+                lines.append(f"| {r['run']} | {r['speed_m_s']:.3f} | {r['band_mhz']:g}–"
+                             f"{r['band_mhz'] + 1:g} | {r['predicted_db']:.1f} dB/Hz "
+                             f"| {r['error_db']:+.2f} dB | {'yes' if r['pass'] else 'NO'} |")
+            v = noise["video_snr"]
+            lines += ["", f"Video SNR at blanking (IEC 60857 §12.2.2), {v['run']}, carrier "
+                      f"{v['carrier_mhz']:.4f} MHz at {v['speed_m_s']:.3f} m/s: measured "
+                      f"{v['measured_db']:.2f} dB, predicted {v['predicted_db']:.2f} dB. "
+                      f"Pass: {'yes' if v['pass'] else 'NO'}."]
+            x = noise["crosstalk"]
+            lines += ["", "S11 crosstalk, middle of three CAV frames at 55 mm, 0.8 µm pits: the "
+                      "A/B difference against the followed track one frame either side:", "",
+                      "| f (MHz) | cycles/mm | C predicted | C measured | Relative error | Pass |",
+                      "|---|---|---|---|---|---|"]
+            for r in x["rows"]:
+                lines.append(f"| {r['mhz']:g} | {r['cycles_per_mm']:.1f} | {r['predicted_db']:.1f} dB "
+                             f"| {r['measured_db']:.1f} dB | {r['relative_error']:.3f} "
+                             f"| {'yes' if r['pass'] else 'NO'} |")
+            lines += ["", f"Mean change {x['mean']:.3e} (predicted {x['mean_predicted']:.3e})."]
+            worst = max((r["worst_fundamental_error"] for r in noise["tracking_offset"]), key=abs)
+            lines += ["", f"S11 tracking offset {TRACKING_OFFSET_UM} µm, 0.8 µm pits: worst fundamental "
+                      f"error {worst:+.1e} against `readout_transfer_pit` with the offset (blanking "
+                      f"fundamental {noise['tracking_offset'][1]['measured_fundamental']:.5f}). Pass: "
+                      f"{'yes' if all(r['pass'] for r in noise['tracking_offset']) else 'NO'}."]
+            d = noise["detector"]
+            lines += ["", f"S12 detector noise at CNR {DETECTOR_CNR_DB:g} dB: level "
+                      f"{d['level_error_db']:+.3f} dB from the calibration, worst 2 MHz band "
+                      f"{d['worst_band_error_db']:.2f} dB. Pass: {'yes' if d['pass'] else 'NO'}.",
+                      "", "S12 `bbc_vlp830`: D8 → D9 against the fitted Fig. 8 response:", "",
+                      "| f (MHz) | Fit | Error | Group delay | Pass |", "|---|---|---|---|---|"]
+            for r in noise["vlp830"]:
+                lines.append(f"| {r['mhz']:g} | {r['expected_db']:+.3f} dB | {r['error_db']:+.4f} dB "
+                             f"| {r['group_delay_ns']:.1f} ns | {'yes' if r['pass'] else 'NO'} |")
+    if "audio_efm" in results:
+        lines += audio_efm_checks.report(results["audio_efm"])
     lines += ["", "## Summary", ""]
     for name, passed in results["checks"]:
         lines.append(f"- {name}: {'pass' if passed else 'FAIL'}")
@@ -957,207 +962,216 @@ def main() -> int:
     parser.add_argument("--skip-patterns", action="store_true")
     parser.add_argument("--skip-impairments", action="store_true")
     parser.add_argument("--skip-noise", action="store_true")
+    parser.add_argument("--skip-audio", action="store_true")
+    parser.add_argument("--only-audio", action="store_true",
+                        help="run only the audio and EFM checks (audio and EFM plan, Phase 5)")
     args = parser.parse_args()
 
     runner = Runner(args.build_dir.resolve())
     results = {"versions": {"ld-creator": tool_version([runner.ld_creator]),
                             "videosynth": tool_version(["videosynth"])},
                "checks": []}
-    print("videosynth: stage-check frame", flush=True)
-    runner.videosynth(PROJECTS / "vits_videosynth.yaml")
-    vits = runner.out / "vits.cvbs"
+    if not args.only_audio:
+        print("videosynth: stage-check frame", flush=True)
+        runner.videosynth(PROJECTS / "vits_videosynth.yaml")
+        vits = runner.out / "vits.cvbs"
 
-    all_taps = ["cvbs_input", "video_rate_converter", "group_delay_predistorter",
-                "video_pre_emphasis", "fm_phase_modulator", "recording_limiter",
-                "disc_cutter", "optical_readout", "rf_capture"]
-    sweep_taps = ["video_pre_emphasis", "fm_phase_modulator", "recording_limiter",
-                  "disc_cutter", "optical_readout"]
-    print("ld-creator: radius sweep", flush=True)
-    base = runner.disc("cav_055", vits, 0, cav(INNER_MM), "domesday_duplicator", all_taps)
-    sweep = [base] + [runner.disc(name, vits, 0, g, "domesday_duplicator", sweep_taps)
-                      for name, g in (("cav_080", cav(80.0)), ("cav_110", cav(110.0)),
-                                      ("cav_145", cav(OUTER_MM)),
-                                      ("clv_10.1", clv(10.1)), ("clv_11.4", clv(11.4)))]
+        all_taps = ["cvbs_input", "video_rate_converter", "group_delay_predistorter",
+                    "video_pre_emphasis", "fm_phase_modulator", "recording_limiter",
+                    "disc_cutter", "optical_readout", "rf_capture"]
+        sweep_taps = ["video_pre_emphasis", "fm_phase_modulator", "recording_limiter",
+                      "disc_cutter", "optical_readout"]
+        print("ld-creator: radius sweep", flush=True)
+        base = runner.disc("cav_055", vits, 0, cav(INNER_MM), "domesday_duplicator", all_taps)
+        sweep = [base] + [runner.disc(name, vits, 0, g, "domesday_duplicator", sweep_taps)
+                          for name, g in (("cav_080", cav(80.0)), ("cav_110", cav(110.0)),
+                                          ("cav_145", cav(OUTER_MM)),
+                                          ("clv_10.1", clv(10.1)), ("clv_11.4", clv(11.4)))]
 
-    print("checking S5, S3, S4", flush=True)
-    results["s5"], ok = check_s5(base.tap("cvbs_input"), base)
-    results["checks"].append(("S5 carrier at sync tip, blanking and white within ±5 kHz", ok))
-    results["s3"], ok = check_s3(base.tap("video_rate_converter"),
-                                 base.tap("group_delay_predistorter"))
-    results["checks"].append(("S3 group delay in the middle third; magnitude ±0.1 dB", ok))
-    results["s4"], ok = check_s4(base.tap("group_delay_predistorter"),
-                                 base.tap("video_pre_emphasis"))
-    results["checks"].append(("S4 magnitude within 0.05 dB of the analytic shelf", ok))
+        print("checking S5, S3, S4", flush=True)
+        results["s5"], ok = check_s5(base.tap("cvbs_input"), base)
+        results["checks"].append(("S5 carrier at sync tip, blanking and white within ±5 kHz", ok))
+        results["s3"], ok = check_s3(base.tap("video_rate_converter"),
+                                     base.tap("group_delay_predistorter"))
+        results["checks"].append(("S3 group delay in the middle third; magnitude ±0.1 dB", ok))
+        results["s4"], ok = check_s4(base.tap("group_delay_predistorter"),
+                                     base.tap("video_pre_emphasis"))
+        results["checks"].append(("S4 magnitude within 0.05 dB of the analytic shelf", ok))
 
-    print("checking S7, S8, S11", flush=True)
-    results["s7_s8"], all_ok = [], True
-    results["s11_depth"], depth_ok = [], True
-    results["s11_gain"] = []
-    for r in sweep:
-        s7, ok7 = check_s7(r)
-        s8, ok8 = check_s8(r)
-        results["s7_s8"].append((r.name, s7, s8))
-        all_ok &= ok7 and ok8
-        rows, ok = check_s11_depth(r)
-        results["s11_depth"] += rows
-        depth_ok &= ok
-        if r.name in ("cav_055", "cav_145"):
-            results["s11_gain"] += check_s11_video_gain(r)
-    results["checks"].append(("S7 edges within 4 ps of φ = (k + ½)π; S8 track position", all_ok))
-    results["checks"].append(("S11 modulation depth against radius", depth_ok))
+        print("checking S7, S8, S11", flush=True)
+        results["s7_s8"], all_ok = [], True
+        results["s11_depth"], depth_ok = [], True
+        results["s11_gain"] = []
+        for r in sweep:
+            s7, ok7 = check_s7(r)
+            s8, ok8 = check_s8(r)
+            results["s7_s8"].append((r.name, s7, s8))
+            all_ok &= ok7 and ok8
+            rows, ok = check_s11_depth(r)
+            results["s11_depth"] += rows
+            depth_ok &= ok
+            if r.name in ("cav_055", "cav_145"):
+                results["s11_gain"] += check_s11_video_gain(r)
+        results["checks"].append(("S7 edges within 4 ps of φ = (k + ½)π; S8 track position", all_ok))
+        results["checks"].append(("S11 modulation depth against radius", depth_ok))
 
-    if not args.skip_impairments:
-        print("ld-creator: disc impairments (plan Phase 8)", flush=True)
-        results["impairments"] = {}
-        ecc = runner.disc("cav_055_eccentric", vits, 0, cav(INNER_MM), "domesday_duplicator",
-                          ["recording_limiter", "playback_mechanics"],
-                          blocks={"playback_mechanics": {"eccentricity_um": ECCENTRICITY_UM}})
-        results["impairments"]["s10"], ok = check_s10_eccentricity(ecc, ECCENTRICITY_UM * 1e-6)
-        results["checks"].append(("S10 eccentricity: carrier modulation e/r and timing swing", ok))
-        expo = runner.disc("cav_055_exposure", vits, 0, cav(INNER_MM), "domesday_duplicator",
-                           ["recording_limiter", "disc_cutter"],
-                           cutter_keys={"exposure_model": "gaussian_spot",
-                                        "cutting_spot_fwhm_um": CUTTING_SPOT_UM,
-                                        "exposure_threshold": EXPOSURE_THRESHOLD})
-        results["impairments"]["s8"], ok = check_s8_exposure(
-            expo, CUTTING_SPOT_UM * 1e-6, EXPOSURE_THRESHOLD)
-        results["checks"].append(("S8 cutting exposure: edges against the model", ok))
-        results["impairments"]["s11"] = []
-        focus_ok = True
-        for name, mechanics in (("focus", {"focus_error_um": FOCUS_UM}),
-                                ("tangential_tilt",
-                                 {"tangential_tilt_mrad": TANGENTIAL_TILT_MRAD})):
-            run_ = runner.disc(f"cav_055_{name}", vits, 0, cav(INNER_MM), "domesday_duplicator",
-                               ["fm_phase_modulator", "optical_readout"],
-                               blocks={"playback_mechanics": mechanics})
-            aberration = ra.pupil_aberration(mechanics.get("focus_error_um", 0.0) * 1e-6, 0.0,
-                                             mechanics.get("tangential_tilt_mrad", 0.0) * 1e-3)
-            rows, ok = check_s11_depth(
-                run_, lambda v, a=aberration: abs(ra.readout_transfer_aberrated(v, a)))
+        if not args.skip_impairments:
+            print("ld-creator: disc impairments (plan Phase 8)", flush=True)
+            results["impairments"] = {}
+            ecc = runner.disc("cav_055_eccentric", vits, 0, cav(INNER_MM), "domesday_duplicator",
+                              ["recording_limiter", "playback_mechanics"],
+                              blocks={"playback_mechanics": {"eccentricity_um": ECCENTRICITY_UM}})
+            results["impairments"]["s10"], ok = check_s10_eccentricity(ecc, ECCENTRICITY_UM * 1e-6)
+            results["checks"].append(("S10 eccentricity: carrier modulation e/r and timing swing", ok))
+            expo = runner.disc("cav_055_exposure", vits, 0, cav(INNER_MM), "domesday_duplicator",
+                               ["recording_limiter", "disc_cutter"],
+                               cutter_keys={"exposure_model": "gaussian_spot",
+                                            "cutting_spot_fwhm_um": CUTTING_SPOT_UM,
+                                            "exposure_threshold": EXPOSURE_THRESHOLD})
+            results["impairments"]["s8"], ok = check_s8_exposure(
+                expo, CUTTING_SPOT_UM * 1e-6, EXPOSURE_THRESHOLD)
+            results["checks"].append(("S8 cutting exposure: edges against the model", ok))
+            results["impairments"]["s11"] = []
+            focus_ok = True
+            for name, mechanics in (("focus", {"focus_error_um": FOCUS_UM}),
+                                    ("tangential_tilt",
+                                     {"tangential_tilt_mrad": TANGENTIAL_TILT_MRAD})):
+                run_ = runner.disc(f"cav_055_{name}", vits, 0, cav(INNER_MM), "domesday_duplicator",
+                                   ["fm_phase_modulator", "optical_readout"],
+                                   blocks={"playback_mechanics": mechanics})
+                aberration = ra.pupil_aberration(mechanics.get("focus_error_um", 0.0) * 1e-6, 0.0,
+                                                 mechanics.get("tangential_tilt_mrad", 0.0) * 1e-3)
+                rows, ok = check_s11_depth(
+                    run_, lambda v, a=aberration: abs(ra.readout_transfer_aberrated(v, a)))
+                results["impairments"]["s11"] += rows
+                focus_ok &= ok
+            results["checks"].append(("S11 focus and tilt: modulation depth against the aberrated MTF",
+                                      focus_ok))
+            geometry = runner.disc("cav_055_pit_geometry", vits, 0, cav(INNER_MM), "domesday_duplicator",
+                                   ["fm_phase_modulator", "optical_readout"],
+                                   blocks={"disc_replicator": {"pit_width_um": PIT_WIDTH_UM,
+                                                               "wall_angle_deg": WALL_ANGLE_DEG},
+                                           "optical_readout": dict(LINEAR)})
+            depth = ra.READOUT_WAVELENGTH_M / (4 * ra.SUBSTRATE_INDEX)
+            run_m = depth * math.tan(math.radians(WALL_ANGLE_DEG))
+            pit_h = lambda v: abs(ra.readout_transfer_pit(v, PIT_WIDTH_UM * 1e-6, run_m))
+            rows, ok = check_s11_depth(geometry, pit_h, contrast=1.0,
+                                       dc_gain=ra.readout_transfer_pit(0.0, PIT_WIDTH_UM * 1e-6, run_m))
             results["impairments"]["s11"] += rows
-            focus_ok &= ok
-        results["checks"].append(("S11 focus and tilt: modulation depth against the aberrated MTF",
-                                  focus_ok))
-        geometry = runner.disc("cav_055_pit_geometry", vits, 0, cav(INNER_MM), "domesday_duplicator",
-                               ["fm_phase_modulator", "optical_readout"],
-                               blocks={"disc_replicator": {"pit_width_um": PIT_WIDTH_UM,
-                                                           "wall_angle_deg": WALL_ANGLE_DEG},
-                                       "optical_readout": dict(LINEAR)})
-        depth = ra.READOUT_WAVELENGTH_M / (4 * ra.SUBSTRATE_INDEX)
-        run_m = depth * math.tan(math.radians(WALL_ANGLE_DEG))
-        pit_h = lambda v: abs(ra.readout_transfer_pit(v, PIT_WIDTH_UM * 1e-6, run_m))
-        rows, ok = check_s11_depth(geometry, pit_h, contrast=1.0,
-                                   dc_gain=ra.readout_transfer_pit(0.0, PIT_WIDTH_UM * 1e-6, run_m))
-        results["impairments"]["s11"] += rows
-        results["checks"].append(("S11 pit geometry: modulation depth against the pit transfer",
-                                  ok))
+            results["checks"].append(("S11 pit geometry: modulation depth against the pit transfer",
+                                      ok))
 
-    if not args.skip_impairments:
-        print("ld-creator: phase-pit readout (plan Task 10.1)", flush=True)
-        depth = ra.READOUT_WAVELENGTH_M / (4 * ra.SUBSTRATE_INDEX)
-        run_m = depth * math.tan(math.radians(WALL_ANGLE_DEG))
-        results["phase_pit"], phase_ok = [], True
-        for name, radius, width in (("055", INNER_MM, PRODUCTION_PIT_UM),
-                                    ("055_wide", INNER_MM, PIT_WIDTH_UM),
-                                    ("145", OUTER_MM, PRODUCTION_PIT_UM)):
-            run_ = runner.disc(f"cav_{name}_phase_pit", vits, 0, cav(radius),
-                               "domesday_duplicator", ["fm_phase_modulator", "optical_readout"],
-                               blocks={"disc_replicator": {"pit_width_um": width,
-                                                           "wall_angle_deg": WALL_ANGLE_DEG}})
-            rows, ok = check_s11_phase_pit(run_, width * 1e-6, run_m)
-            results["phase_pit"] += rows
-            phase_ok &= ok
-        results["checks"].append(("S11 phase-pit readout: mean and harmonics 1–3 against an "
-                                  "independent pupil integration", phase_ok))
+        if not args.skip_impairments:
+            print("ld-creator: phase-pit readout (plan Task 10.1)", flush=True)
+            depth = ra.READOUT_WAVELENGTH_M / (4 * ra.SUBSTRATE_INDEX)
+            run_m = depth * math.tan(math.radians(WALL_ANGLE_DEG))
+            results["phase_pit"], phase_ok = [], True
+            for name, radius, width in (("055", INNER_MM, PRODUCTION_PIT_UM),
+                                        ("055_wide", INNER_MM, PIT_WIDTH_UM),
+                                        ("145", OUTER_MM, PRODUCTION_PIT_UM)):
+                run_ = runner.disc(f"cav_{name}_phase_pit", vits, 0, cav(radius),
+                                   "domesday_duplicator", ["fm_phase_modulator", "optical_readout"],
+                                   blocks={"disc_replicator": {"pit_width_um": width,
+                                                               "wall_angle_deg": WALL_ANGLE_DEG}})
+                rows, ok = check_s11_phase_pit(run_, width * 1e-6, run_m)
+                results["phase_pit"] += rows
+                phase_ok &= ok
+            results["checks"].append(("S11 phase-pit readout: mean and harmonics 1–3 against an "
+                                      "independent pupil integration", phase_ok))
 
-    if not args.skip_noise:
-        print("ld-creator: noise, crosstalk and player front end (plan Phase 9)", flush=True)
-        noise = results["noise"] = {"surface": []}
-        print("rf_analysis: roughness spectrum table", flush=True)
-        roughness = ra.RoughnessTable()
-        surface_ok = True
-        for name, radius in (("055", INNER_MM), ("145", OUTER_MM)):
-            clean = runner.disc(f"cav_{name}_clean", vits, 0, cav(radius), "domesday_duplicator",
-                                ["optical_readout"])
-            noisy = runner.disc(f"cav_{name}_surface_noise", vits, 0, cav(radius),
+        if not args.skip_noise:
+            print("ld-creator: noise, crosstalk and player front end (plan Phase 9)", flush=True)
+            noise = results["noise"] = {"surface": []}
+            print("rf_analysis: roughness spectrum table", flush=True)
+            roughness = ra.RoughnessTable()
+            surface_ok = True
+            for name, radius in (("055", INNER_MM), ("145", OUTER_MM)):
+                clean = runner.disc(f"cav_{name}_clean", vits, 0, cav(radius), "domesday_duplicator",
+                                    ["optical_readout"])
+                noisy = runner.disc(f"cav_{name}_surface_noise", vits, 0, cav(radius),
+                                    "domesday_duplicator", ["optical_readout"],
+                                    blocks={"disc_replicator": {"noise_cnr_db": SURFACE_CNR_DB}})
+                rows, ok = check_surface_noise(clean, noisy, roughness, SURFACE_CNR_DB)
+                noise["surface"] += rows
+                surface_ok &= ok
+                if name == "055":
+                    noise["video_snr"], ok = check_video_snr(clean, noisy, roughness,
+                                                             SURFACE_CNR_DB)
+                    results["checks"].append(("S11 surface noise: video SNR at blanking against the "
+                                              "prediction (§12.2.2)", ok))
+            results["checks"].append(("S11 surface noise: density against 2ρ·R(f/v)/v at 55 and "
+                                      "145 mm", surface_ok))
+
+            print("videosynth: test patterns (crosstalk frames)", flush=True)
+            runner.videosynth(PROJECTS / "patterns_videosynth.yaml")
+            patterns = runner.out / "patterns.cvbs"
+            depth = ra.READOUT_WAVELENGTH_M / (4 * ra.SUBSTRATE_INDEX)
+            wall_run = depth * math.tan(math.radians(WALL_ANGLE_DEG))
+            pits = {"pit_width_um": PIT_WIDTH_UM, "wall_angle_deg": WALL_ANGLE_DEG}
+            blank = runner.disc("cav_055_pits_3frames", patterns, 0, cav(INNER_MM),
                                 "domesday_duplicator", ["optical_readout"],
-                                blocks={"disc_replicator": {"noise_cnr_db": SURFACE_CNR_DB}})
-            rows, ok = check_surface_noise(clean, noisy, roughness, SURFACE_CNR_DB)
-            noise["surface"] += rows
-            surface_ok &= ok
-            if name == "055":
-                noise["video_snr"], ok = check_video_snr(clean, noisy, roughness,
-                                                         SURFACE_CNR_DB)
-                results["checks"].append(("S11 surface noise: video SNR at blanking against the "
-                                          "prediction (§12.2.2)", ok))
-        results["checks"].append(("S11 surface noise: density against 2ρ·R(f/v)/v at 55 and "
-                                  "145 mm", surface_ok))
+                                blocks={"disc_replicator": pits,
+                                        "optical_readout": dict(LINEAR)}, frames=3)
+            recorded = runner.disc("cav_055_crosstalk_3frames", patterns, 0, cav(INNER_MM),
+                                   "domesday_duplicator", ["optical_readout"],
+                                   blocks={"disc_replicator": pits,
+                                           "optical_readout": {**LINEAR,
+                                                               "adjacent_tracks": "recorded"}},
+                                   frames=3)
+            noise["crosstalk"], ok = check_crosstalk(blank, recorded, PIT_WIDTH_UM * 1e-6, wall_run)
+            results["checks"].append(("S11 crosstalk: neighbour transfer H(ν; p)/H(ν; 0) and mean",
+                                      ok))
 
-        print("videosynth: test patterns (crosstalk frames)", flush=True)
-        runner.videosynth(PROJECTS / "patterns_videosynth.yaml")
-        patterns = runner.out / "patterns.cvbs"
-        depth = ra.READOUT_WAVELENGTH_M / (4 * ra.SUBSTRATE_INDEX)
-        wall_run = depth * math.tan(math.radians(WALL_ANGLE_DEG))
-        pits = {"pit_width_um": PIT_WIDTH_UM, "wall_angle_deg": WALL_ANGLE_DEG}
-        blank = runner.disc("cav_055_pits_3frames", patterns, 0, cav(INNER_MM),
-                            "domesday_duplicator", ["optical_readout"],
-                            blocks={"disc_replicator": pits,
-                                    "optical_readout": dict(LINEAR)}, frames=3)
-        recorded = runner.disc("cav_055_crosstalk_3frames", patterns, 0, cav(INNER_MM),
-                               "domesday_duplicator", ["optical_readout"],
-                               blocks={"disc_replicator": pits,
-                                       "optical_readout": {**LINEAR,
-                                                           "adjacent_tracks": "recorded"}},
-                               frames=3)
-        noise["crosstalk"], ok = check_crosstalk(blank, recorded, PIT_WIDTH_UM * 1e-6, wall_run)
-        results["checks"].append(("S11 crosstalk: neighbour transfer H(ν; p)/H(ν; 0) and mean",
-                                  ok))
+            offset = runner.disc("cav_055_tracking_offset", vits, 0, cav(INNER_MM),
+                                 "domesday_duplicator", ["fm_phase_modulator", "optical_readout"],
+                                 blocks={"disc_replicator": pits,
+                                         "optical_readout": dict(LINEAR),
+                                         "playback_mechanics": {"tracking_offset_um":
+                                                                TRACKING_OFFSET_UM}})
+            offset_m = TRACKING_OFFSET_UM * 1e-6
+            rows, ok = check_s11_depth(
+                offset, lambda v: abs(ra.readout_transfer_pit(v, PIT_WIDTH_UM * 1e-6, wall_run,
+                                                              offset_m=offset_m)),
+                contrast=1.0,
+                dc_gain=ra.readout_transfer_pit(0.0, PIT_WIDTH_UM * 1e-6, wall_run,
+                                                offset_m=offset_m))
+            noise["tracking_offset"] = rows
+            results["checks"].append(("S11 tracking offset: modulation depth against the offset "
+                                      "transfer", ok))
 
-        offset = runner.disc("cav_055_tracking_offset", vits, 0, cav(INNER_MM),
-                             "domesday_duplicator", ["fm_phase_modulator", "optical_readout"],
-                             blocks={"disc_replicator": pits,
-                                     "optical_readout": dict(LINEAR),
-                                     "playback_mechanics": {"tracking_offset_um":
-                                                            TRACKING_OFFSET_UM}})
-        offset_m = TRACKING_OFFSET_UM * 1e-6
-        rows, ok = check_s11_depth(
-            offset, lambda v: abs(ra.readout_transfer_pit(v, PIT_WIDTH_UM * 1e-6, wall_run,
-                                                          offset_m=offset_m)),
-            contrast=1.0,
-            dc_gain=ra.readout_transfer_pit(0.0, PIT_WIDTH_UM * 1e-6, wall_run,
-                                            offset_m=offset_m))
-        noise["tracking_offset"] = rows
-        results["checks"].append(("S11 tracking offset: modulation depth against the offset "
-                                  "transfer", ok))
+            clean = runner.disc("cav_055_front_end_clean", vits, 0, cav(INNER_MM),
+                                "domesday_duplicator", ["optical_readout", "player_front_end"])
+            noisy = runner.disc("cav_055_detector_noise", vits, 0, cav(INNER_MM),
+                                "domesday_duplicator", ["optical_readout", "player_front_end"],
+                                blocks={"player_front_end": {"noise_cnr_db": DETECTOR_CNR_DB}})
+            noise["detector"], ok = check_detector_noise(clean, noisy, DETECTOR_CNR_DB)
+            results["checks"].append(("S12 detector noise: white at the calibrated level", ok))
+            vlp = runner.disc("cav_055_vlp830", vits, 0, cav(INNER_MM), "domesday_duplicator",
+                              ["optical_readout", "player_front_end"],
+                              blocks={"player_front_end": {"profile": "bbc_vlp830"}})
+            noise["vlp830"], ok = check_vlp830(vlp)
+            results["checks"].append(("S12 bbc_vlp830: D8 → D9 against the fitted response", ok))
 
-        clean = runner.disc("cav_055_front_end_clean", vits, 0, cav(INNER_MM),
-                            "domesday_duplicator", ["optical_readout", "player_front_end"])
-        noisy = runner.disc("cav_055_detector_noise", vits, 0, cav(INNER_MM),
-                            "domesday_duplicator", ["optical_readout", "player_front_end"],
-                            blocks={"player_front_end": {"noise_cnr_db": DETECTOR_CNR_DB}})
-        noise["detector"], ok = check_detector_noise(clean, noisy, DETECTOR_CNR_DB)
-        results["checks"].append(("S12 detector noise: white at the calibrated level", ok))
-        vlp = runner.disc("cav_055_vlp830", vits, 0, cav(INNER_MM), "domesday_duplicator",
-                          ["optical_readout", "player_front_end"],
-                          blocks={"player_front_end": {"profile": "bbc_vlp830"}})
-        noise["vlp830"], ok = check_vlp830(vlp)
-        results["checks"].append(("S12 bbc_vlp830: D8 → D9 against the fitted response", ok))
+        if not args.skip_patterns:
+            print("videosynth: test patterns", flush=True)
+            runner.videosynth(PROJECTS / "patterns_videosynth.yaml")
+            patterns = runner.out / "patterns.cvbs"
+            results["patterns"] = []
+            for i, name in enumerate(PATTERNS):
+                print(f"pattern {name}", flush=True)
+                inner = runner.disc(f"pattern_{i:02d}_inner", patterns, i, cav(INNER_MM),
+                                    "domesday_duplicator",
+                                    ["fm_phase_modulator", "player_front_end", "rf_capture"])
+                outer = runner.disc(f"pattern_{i:02d}_outer", patterns, i, cav(OUTER_MM),
+                                    "domesday_duplicator", ["player_front_end", "rf_capture"])
+                ideal = runner.disc(f"pattern_{i:02d}_outer_ideal", patterns, i, cav(OUTER_MM),
+                                    "ideal", ["rf_capture"])
+                results["patterns"].append(survey_pattern(i, inner, outer, ideal))
 
-    if not args.skip_patterns:
-        print("videosynth: test patterns", flush=True)
-        runner.videosynth(PROJECTS / "patterns_videosynth.yaml")
-        patterns = runner.out / "patterns.cvbs"
-        results["patterns"] = []
-        for i, name in enumerate(PATTERNS):
-            print(f"pattern {name}", flush=True)
-            inner = runner.disc(f"pattern_{i:02d}_inner", patterns, i, cav(INNER_MM),
-                                "domesday_duplicator",
-                                ["fm_phase_modulator", "player_front_end", "rf_capture"])
-            outer = runner.disc(f"pattern_{i:02d}_outer", patterns, i, cav(OUTER_MM),
-                                "domesday_duplicator", ["player_front_end", "rf_capture"])
-            ideal = runner.disc(f"pattern_{i:02d}_outer_ideal", patterns, i, cav(OUTER_MM),
-                                "ideal", ["rf_capture"])
-            results["patterns"].append(survey_pattern(i, inner, outer, ideal))
+    if not args.skip_audio:
+        audio_results, audio_checks = audio_efm_checks.run_checks(runner, cav(INNER_MM))
+        results["audio_efm"] = audio_results
+        results["checks"] += audio_checks
 
     text = report(results)
     (runner.out / "results.md").write_text(text)

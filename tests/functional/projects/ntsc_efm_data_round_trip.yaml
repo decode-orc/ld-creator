@@ -1,0 +1,22 @@
+# ld-creator project for the EFM data verification and round trip (audio and
+# EFM plan Tasks 5.1 and 6.3): the ideal NTSC CAV disc at the inner radius,
+# recording ntsc_efm_data_round_trip_videosynth.yaml's video and its EFM
+# data, with no analogue audio (the EFM-only level). Every key not shown
+# takes its ideal default.
+
+project:
+  name: NtscEfmDataRoundTrip
+  version: "1.0"
+  description: Ideal NTSC CAV disc with EFM data and one gap
+
+input:
+  video_path: "{output}/efm_data_round_trip.cvbs"
+  efm_path: "{output}/efm_data_round_trip.efm"
+
+disc_cutter:
+  format: cav
+  start_radius_mm: 55.0
+  track_pitch_um: 1.6667
+
+output:
+  rf_path: "{output}/efm_data_round_trip.s16"

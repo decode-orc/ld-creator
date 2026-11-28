@@ -62,7 +62,7 @@ The key is not part of the [project file](../reference/project-file.md) at that 
 
 IEC 60857 Amendment 2 §13.5 fixes the polarity of the analogue subcarriers on a disc that also carries EFM. Use `positive`, or list the key in `allow_out_of_tolerance`.
 
-### `recording_signal_combiner: the levels (analogue_level_db, efm_level_db) need a slice level beyond the S6 limit of 0.95`
+### `recording_signal_combiner: the levels (analogue_level_db, efm_level_db) need a slice level beyond the S6 limit of 0.999`
 
 On a disc with EFM, the analogue and EFM levels together would drive the slice level past its limit on digital silence, where a pit or land could vanish. Lower `efm_level_db` or `analogue_level_db`; the IEC tolerances (−26 dB EFM, −29 dB analogue at most) are well within the limit.
 
@@ -84,13 +84,9 @@ A run that starts mid-programme sees the WAV continue on both sides of it, so it
 
 The run checks the deviation at every modelling-rate sample, more finely than the `--validate` scan. A peak that falls between the scan's points can stop the run here. The remedies are the same as for the scan's error above.
 
-### `recording_signal_combiner.analogue_level_db = … dB needs a slice level beyond the S6 limit of 0.95`
-
-The two subcarriers add to the slice level that sets each pit's length. Above −10.14 dB they would take it past 0.95, where a pit or land would nearly vanish. Use a lower level.
-
 ### `"recording_signal_combiner: the slice level reaches …"` / `"recording_limiter: the slice level changes too fast for the carrier …"`
 
-The slice level has left the range in which every pit edge is cut once. With the analogue subcarriers within their range neither should occur; report it with the project (see [Issue reporting](issue-reporting.md)).
+The slice level has left the range in which every pit edge is cut once. With the analogue subcarriers alone neither should occur. With EFM at the IEC levels, programme EFM takes the slice level to about 0.99 at its rare peaks, just inside the 0.999 limit; louder EFM (`efm_level_db` above its −27 dB default) can reach it. Lower `efm_level_db`, or report it with the project (see [Issue reporting](issue-reporting.md)).
 
 ### `diagnostics.taps[…].stage = 'audio_input' needs input.audio_pair` (or `'audio_subcarrier_modulator'`)
 

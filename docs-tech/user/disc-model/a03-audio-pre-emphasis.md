@@ -219,8 +219,31 @@ Unit tests (`tests/unit/test_audio_pre_emphasis.cpp`):
 The plan's Task 3.1 acceptance, |1 + jωt₁| and its phase to 0.01 dB and
 0.1° from 20 Hz to 20 kHz measured from θ′, is the A4 test
 `DeviationFollowsThePreEmphasisResponse`.
-- Independent check (plan Task 5.2): the A4 deviation of a tone sweep,
-  measured from the RF, against 100 kHz · |1 + jωt₁|.
+- Independent check (plan Task 5.2; `scripts/verify_stages.py`, see
+  `scripts/audio_efm_checks.py`). The ideal disc at CAV 55 mm with the DdD
+  capture, recording frames 60–309 of
+  `tests/functional/projects/ntsc_audio_efm_round_trip_videosynth.yaml`
+  (analogue at −30 dB, with EFM). Each subcarrier's deviation is
+  demodulated from the captured RF by `reference_demod.py`'s §8 chain
+  before its de-emphasis and set against the WAV. On the 20 Hz–20 kHz
+  linear sweep at −20 dBFS, the transfer in 1/6-octave bands is set
+  against the same band average of 100 kHz·|1 + jωt₁|, with the record
+  tapered over its last 10 ms. On the multitone each tone is set against
+  100 kHz·(1 + jωt₁) on its own bin:
+
+  | f | \|1 + jωt₁\| (band) | Error, I | Error, II |
+  |---|---|---|---|
+  | 20 Hz | +0.000 dB | +0.0001 dB | +0.023 dB |
+  | 100 Hz | +0.010 dB | +0.0001 dB | −0.013 dB |
+  | 1 kHz | +0.881 dB | −0.0001 dB | −0.0004 dB |
+  | 5 kHz | +8.201 dB | −0.0004 dB | +0.0006 dB |
+  | 10 kHz | +13.670 dB | +0.0004 dB | −0.0005 dB |
+  | 15 kHz | +16.999 dB | +0.0000 dB | +0.0001 dB |
+  | 20 kHz | +19.123 dB | +0.0008 dB | −0.0001 dB |
+  | Multitone, 31 Hz–19 kHz, 15 tones each | — | 0.0002 dB, 0.26° worst | 0.0003 dB, 0.31° worst |
+
+  The tolerance is ±0.05 dB. The low bands of the sweep are the noisiest,
+  because a linear sweep spends little time there.
 
 ## Diagnostic tap
 

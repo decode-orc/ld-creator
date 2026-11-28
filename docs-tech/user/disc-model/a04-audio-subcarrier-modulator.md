@@ -161,8 +161,46 @@ The block is valid only with `input.audio_pair`.
   pinned videosynth's 0.5 full-scale 1 kHz tone, `--validate` reports a
   peak of 55.27 kHz (50 kHz·|1 + jωt₁|), and the tap's peak deviation
   matches it.
-- Independent check (plan Task 5.2): the subcarrier frequency and deviation
-  measured from the S7 edge tap and from the RF.
+- Independent check (plan Task 5.2; `scripts/verify_stages.py`, see
+  `scripts/audio_efm_checks.py`), on
+  `tests/functional/projects/ntsc_audio_efm_round_trip_videosynth.yaml` at
+  CAV 55 mm:
+  - **Frequency, from the S7 edges.** On 10 frames of silent audio, with
+    the video blanked so that the carrier is a line, each subcarrier's
+    line phase is integrated exactly from the D4 edges over the two
+    halves of the record. Both are on frequency to < 0.001 mHz:
+    2 301 136.3636 Hz and 2 812 500.0000 Hz (tolerance 0.01 Hz).
+  - **Deviation, from the tap.** 1 kHz at −10 dBFS (ToneI, frames
+    130–131): the tap's fitted peak is 34.9582 kHz, against
+    100 kHz·A·|1 + jωt₁| = 34.9581 kHz from a fit to the WAV:
+    +0.00002 dB and +0.0000° (tolerance 0.01 dB and 0.1°). Channel II,
+    silent, is exactly 0 Hz.
+  - **Deviation, from the RF**: the A3 note's sweep and multitone table.
+- Independent demodulation (plan Task 5.3): `reference_demod.py audio`
+  recovers channels I and II from the captured DdD RF of the same disc by
+  §8 alone, and the result is set against the WAV (the round-trip
+  metrics' AU measurements, on the reference decoder):
+
+  | Measurement | Channel I | Channel II | Prediction |
+  |---|---|---|---|
+  | Level, 1 kHz at −10 dBFS (AU1) | +0.0000 dB, −0.02° | +0.0000 dB, −0.02° | 0 dB ± 0.1 dB |
+  | Response re 1 kHz, sweep, 20 Hz–15 kHz (AU2) | within 0.0005 dB | within 0.0011 dB | 0 dB ± 0.5 dB |
+  | Response at 20 kHz | +0.0009 dB | +0.0003 dB | reported |
+  | Multitone, each tone's gain | 0.000 dB worst | 0.000 dB worst | 0 dB |
+  | THD+N, 1 kHz at −10 dBFS, 20 Hz–20 kHz (AU3) | −60.9 dB | −63.7 dB | reported; flagged above −60 dB |
+  | Noise on silence, re 100 % (AU4) | −71.6 dB | −71.1 dB | reported; flagged above −60 dB |
+  | Crosstalk, 1 kHz into the other channel (AU5) | −122.1 dB | −130.0 dB | reported; flagged above −60 dB |
+  | Multitone leak into the other channel's tones | −91.3 dB | −87.8 dB | reported |
+  | Polarity (AU6) | positive | positive | positive |
+  | Delay, multitone phase slope (AU7) | 0.05 µs | 0.05 µs | reported |
+
+  The THD+N is the noise floor, not distortion: the 1 kHz tone sits 10 dB
+  below full scale, and its residual of −70.9 dB re full scale equals the
+  silent channels' −71 dB. That floor comes from the RF the disc model
+  gives a decoder, namely the DdD's 10-bit converter and the video
+  carrier's sidebands. It is not the model's own ≤ −100 dB budget above,
+  which only a noiseless decode would show. The level and response show
+  that the RF carries the WAV through §8 alone, independently of ld-decode.
 
 ## Diagnostic tap
 

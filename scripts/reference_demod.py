@@ -22,6 +22,27 @@ Chain, per frame, in the frequency domain:
 
     python3 -E -B scripts/reference_demod.py <rf.s16> <truth.cvbs> <out.cvbs>
         [--playback-equaliser] [--mtf <resolved project>]
+
+The analogue audio (audio and EFM plan Task 5.3), from IEC 60857 §8 alone:
+
+    python3 -E -B scripts/reference_demod.py audio <rf.s16> <resolved project> <out.wav>
+
+1. Each subcarrier, 146.25 fH (channel I) and 178.75 fH (channel II, §8),
+   mixed to 0 Hz with its exact phase (f/40 MHz = 81/1408 and 9/128), and
+   band-limited to ±200 kHz (zero from ±330 kHz: the other subcarrier's
+   nearest deviation is 361 kHz away).
+2. Its instantaneous frequency from z and its exact derivative, at 1.6 MHz:
+   the deviation, positive for a higher frequency (§8.2).
+3. A zero-phase audio low-pass (flat to 21 kHz, zero from 24 kHz), 64 kHz.
+4. The exact inverse of the §8.3 pre-emphasis, 1/(1 + jωt₁) with
+   t₁ = 75 µs, and 100 % modulation as ±100 kHz (§8.1), so full scale is
+   1.0 as in the WAV (A4, decision 1).
+5. Band-limited resampling onto the WAV's own 48 kHz instants: sample m of
+   the run's WAV is at (m − 8008·F/5)/48 000 Hz + (57/90)/4fsc from the
+   run's 0H (CVBS spec, "Audio–Video Synchronisation").
+
+The output is a 32-bit float stereo WAV whose sample m is the truth WAV's
+sample m (silent before the run), so the two compare sample for sample.
 """
 
 from __future__ import annotations
@@ -192,7 +213,125 @@ def write_cvbs_s16(frames_ire, path: Path):
             out.write(((code - 240) * 32).astype("<i2").tobytes())
 
 
+# --- Analogue audio (IEC 60857 §8) --------------------------------------------
+
+# §8: channel I at 146.25 fH, channel II at 178.75 fH; as fractions of the
+# 40 MHz RF rate, 146.25·4.5 MHz/(286·40 MHz) = 81/1408 and 9/128 exactly.
+SUBCARRIERS = (("I", 81, 1408), ("II", 9, 128))
+AUDIO_FULL_SCALE_HZ = 100e3  # §8.1: 100 % modulation is ±100 kHz
+AUDIO_T1_S = 75e-6  # §8.3 Figure 5 (A3 note)
+AUDIO_RATE_HZ = 48_000  # the WAV's rate (CVBS spec, audio data)
+SUBCARRIER_PASS_HZ, SUBCARRIER_STOP_HZ = 200e3, 330e3
+FIRST_DECIMATION = 25  # 1.6 MHz
+SECOND_DECIMATION = 25  # 64 kHz = 4/3 of 48 kHz
+# Zero from 24 kHz, so the resampling to 48 kHz truncates nothing and rings
+# nowhere; flat over the 20 kHz audio band.
+AUDIO_PASS_HZ, AUDIO_STOP_HZ = 21e3, 24e3
+# Block and overlap are whole numbers of 64 kHz samples (625 RF samples), so
+# every block's output falls on one grid, k/64 kHz from the run's start.
+AUDIO_CHUNK = 625 * 13_440  # RF samples per block (0.21 s)
+AUDIO_OVERLAP = 625 * 105  # each side (1.6 ms); every filter settles in < 0.2 ms
+
+
+def raised_cosine_lowpass(f, pass_hz, stop_hz):
+    x = np.clip((np.abs(f) - pass_hz) / (stop_hz - pass_hz), 0.0, 1.0)
+    return 0.5 * (1.0 + np.cos(np.pi * x))
+
+
+def subcarrier_deviation(rf, numerator: int, denominator: int) -> np.ndarray:
+    """The subcarrier's deviation in Hz at 64 kHz; sample k at k/64 kHz."""
+    step = AUDIO_CHUNK - 2 * AUDIO_OVERLAP
+    out = []
+    n_all = np.arange(AUDIO_CHUNK, dtype=np.int64)
+    f = np.fft.fftfreq(AUDIO_CHUNK, 1 / RF_RATE_HZ)
+    band = raised_cosine_lowpass(f, SUBCARRIER_PASS_HZ, SUBCARRIER_STOP_HZ)
+    mid_rate = RF_RATE_HZ / FIRST_DECIMATION
+    m = AUDIO_CHUNK // FIRST_DECIMATION
+    f_mid = np.fft.rfftfreq(m, 1 / mid_rate)
+    audio_band = raised_cosine_lowpass(f_mid, AUDIO_PASS_HZ, AUDIO_STOP_HZ)
+    keep = AUDIO_OVERLAP // (FIRST_DECIMATION * SECOND_DECIMATION)
+    for first in range(0, rf.size, step):
+        start = first - AUDIO_OVERLAP
+        x = np.zeros(AUDIO_CHUNK)
+        lo, hi = max(start, 0), min(start + AUDIO_CHUNK, rf.size)
+        x[lo - start:hi - start] = rf[lo:hi]
+        cycles = ((start + n_all) * numerator) % denominator  # exact carrier phase
+        z_spec = np.fft.fft(x * np.exp(-2j * np.pi * cycles / denominator)) * band
+        z = np.fft.ifft(z_spec)[::FIRST_DECIMATION]
+        dz = np.fft.ifft(2j * np.pi * f * z_spec)[::FIRST_DECIMATION]
+        inst = np.imag(np.conj(z) * dz) / (2 * np.pi * np.maximum(np.abs(z) ** 2, 1e-300))
+        smooth = np.fft.irfft(np.fft.rfft(inst) * audio_band, m)[::SECOND_DECIMATION]
+        count = min(step, rf.size - first) // (FIRST_DECIMATION * SECOND_DECIMATION)
+        out.append(smooth[keep:keep + count])
+    return np.concatenate(out)
+
+
+def demodulate_audio(rf, first_frame: int):
+    """Channels I and II as fractions of full scale on the run's WAV grid.
+
+    Returns (m0, deviation_hz, audio): sample j of each is the WAV's sample
+    m0 + j; `deviation_hz` is before de-emphasis (the A4 deviation), `audio`
+    after it.
+    """
+    rate64 = RF_RATE_HZ / (FIRST_DECIMATION * SECOND_DECIMATION)
+    origin = -8008 * first_frame / 5 + AUDIO_RATE_HZ * ORIGIN_S  # WAV m at (m + origin)/48 kHz
+    m0 = math.ceil(-origin)
+    advance = (m0 + origin) / AUDIO_RATE_HZ
+    devs, audio = [], []
+    for _, numerator, denominator in SUBCARRIERS:
+        d = subcarrier_deviation(rf, numerator, denominator)
+        n = d.size - d.size % 4
+        spectrum = np.fft.rfft(d[:n])
+        f = np.fft.rfftfreq(n, 1 / rate64)
+        spectrum = spectrum * np.exp(2j * np.pi * f * advance)
+        out_n = 3 * n // 4
+        f_out = f[:out_n // 2 + 1]
+        # The same smooth edge again: the record's ends do not join, and a hard
+        # cut at 24 kHz would ring from them across the record.
+        kept = spectrum[:out_n // 2 + 1] * (out_n / n) * raised_cosine_lowpass(
+            f_out, AUDIO_PASS_HZ, AUDIO_STOP_HZ)
+        devs.append(np.fft.irfft(kept, out_n))
+        audio.append(np.fft.irfft(kept / (1 + 2j * np.pi * f_out * AUDIO_T1_S), out_n)
+                     / AUDIO_FULL_SCALE_HZ)
+    return m0, np.stack(devs, axis=1), np.stack(audio, axis=1)
+
+
+def resolved_first_frame_and_profile(text: str):
+    frame = int(re.search(r"^input:\n(?:  .*\n)*?  first_frame: (\d+)$", text, re.M).group(1))
+    profile = re.search(r"^rf_capture:\n(?:  .*\n)*?  profile: (\S+)$", text, re.M).group(1)
+    return frame, profile
+
+
+def write_wav_float(path: Path, samples: np.ndarray, rate_hz: int = AUDIO_RATE_HZ):
+    data = np.ascontiguousarray(samples, dtype="<f4").tobytes()
+    channels = samples.shape[1]
+    header = b"".join([
+        b"RIFF", (36 + len(data)).to_bytes(4, "little"), b"WAVE", b"fmt ",
+        (16).to_bytes(4, "little"), (3).to_bytes(2, "little"),
+        channels.to_bytes(2, "little"), rate_hz.to_bytes(4, "little"),
+        (rate_hz * 4 * channels).to_bytes(4, "little"), (4 * channels).to_bytes(2, "little"),
+        (32).to_bytes(2, "little"), b"data", len(data).to_bytes(4, "little")])
+    path.write_bytes(header + data)
+
+
+def audio_main(argv) -> int:
+    parser = argparse.ArgumentParser(description="Reference IEC 60857 §8 audio demodulator")
+    parser.add_argument("rf", type=Path)
+    parser.add_argument("resolved", type=Path, help="the run's resolved project")
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args(argv)
+    first_frame, profile = resolved_first_frame_and_profile(args.resolved.read_text())
+    rf = ra.read_rf_s16(args.rf, profile)
+    m0, _, audio = demodulate_audio(rf, first_frame)
+    write_wav_float(args.output, np.concatenate([np.zeros((m0, 2)), audio]))
+    print(f"{audio.shape[0]} samples from WAV sample {m0} → {args.output}")
+    return 0
+
+
 def main(argv=None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "audio":
+        return audio_main(argv[1:])
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("rf", type=Path)
     parser.add_argument("truth", type=Path, help="the truth .cvbs (its .meta is copied)")

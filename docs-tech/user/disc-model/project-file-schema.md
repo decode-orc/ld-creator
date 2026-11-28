@@ -112,10 +112,11 @@ How they relate to the model:
   `allow_out_of_tolerance` can list; that key is therefore in the
   tolerance list. The A1 sample-count and E1 run-length and frame-budget
   checks are input errors, never out-of-tolerance settings.
-- **A level the combiner cannot reach.** `analogue_level_db` above
-  −10.14 dB would need |s| beyond S6's 0.95 limit; it is a validation error,
-  whatever `allow_out_of_tolerance` lists (S6 note, "Solving a_A for a
-  level").
+- **A level the combiner cannot reach.** Without EFM, every
+  `analogue_level_db` in the key's range can be recorded: S6's 0.999 limit
+  allows up to −9.25 dB (S6 note, "Solving a_A for a level"). With EFM, a
+  pair of levels whose solve needs |s| beyond the limit is a validation
+  error, whatever `allow_out_of_tolerance` lists.
 - **Resolved project.** It adds `resolved.audio_sha256`,
   `resolved.efm_sha256` and `resolved.efm_meta_sha256`, present exactly
   when the run has the input, and checked like the video's hashes.

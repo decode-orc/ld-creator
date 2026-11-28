@@ -230,7 +230,7 @@ statistics of a reference digital-silence stream (decided with the user):
 - **The solve.** a_A by false position on L_A with a_E held, then a_E on
   L_E with a_A held, in turn until neither moves by 10⁻¹³ (three or four
   rounds, about 0.1 s). The brackets keep 2a_A + a_E·max|e| below the
-  |s| < 0.95 limit on the bins, and a level that needs more is a validation
+  |s| < 0.999 limit on the bins, and a level that needs more is a validation
   error. Run setup solves once, so `--validate` reports it.
 
 | Levels | a_A | a_E |
@@ -262,30 +262,43 @@ the subcarriers' neighbourhood, and the low-pass's stop band passes a little
 of it directly. On digital silence (the script's time-domain computation):
 in 30 kHz, relative to each subcarrier line, −44 dB at 100 kHz from it and
 −47 dB (I) or −50 dB (II) at 200 kHz, against below −190 dB without EFM.
-Phase 6 measures its effect as analogue noise with EFM on.
+On the pit pattern (plan Task 5.2, "Verification" below) it measures
+−42.8/−44.0 dB (I, 100 kHz below/above), −44.1/−43.1 dB (II), and
+−46.1 dB (I) and −46.9 dB (II) at 200 kHz below. Phase 6 measures its
+effect as analogue noise with EFM on.
 
 ### Bound on |s|
 
 - With digital silence and silent audio: |s| ≤ 2·0.0593 + 1.837·0.359 =
   **0.78**, a duty cycle of 0.21–0.79 (measured: 0.75 on the reference).
 - Analogue audio only: |s| ≤ 2·0.0994 = 0.20.
-- Programme EFM may peak higher than silence, and the worst case over all
-  NRZ sequences (a_E·‖h_E‖₁ ≈ 3) is not reachable under the EFM rules, so
-  no static bound is useful. S6 checks |s| < 0.95 at every Fm sample, and
-  stops with an error naming the time when the check fails (declared
-  limit). At |s| ≥ 1, cos φ = s has no solution, and a pit or land would
-  vanish (over-modulation). Below 0.95, 1/√(1 − s²) ≤ 3.2 bounds how much
-  an error in s moves an edge (S7).
+- Programme EFM peaks higher than silence. On the 11 s disc of
+  `tests/functional/projects/ntsc_audio_efm_round_trip_videosynth.yaml`
+  (plan Task 5.2; the script's FFT shaper on its `.efm`), e peaks at 0.359
+  in the lead-in and on digital silence, but at 0.45–0.50 under tones,
+  a sweep, a multitone and even the lead-out's silent subcode, with the
+  rms unchanged (0.120–0.130). With the actual subcarrier phases, |s|
+  reaches **0.988**: above 0.95 in 31 excursions, above 0.9 in 370, never
+  at 1. The worst case over all NRZ sequences (a_E·‖h_E‖₁ ≈ 3) is not
+  reachable under the EFM rules, so no static bound is useful.
+- S6 checks |s| < 0.999 at every Fm sample and EFM transition, and stops
+  with an error naming the time when the check fails (declared limit,
+  decided with the user). At |s| ≥ 1, cos φ = s has no solution, and a pit
+  or land would vanish (over-modulation), which S7 does not model. The
+  limit was first 0.95, which left a margin that the programme above
+  crosses, so it sits just below 1. Below 0.999, 1/√(1 − s²) ≤ 22.4
+  bounds how much an error in s moves an edge, which keeps S7 within its
+  budget (S7 note, "Edge-time error added by s").
 
 ### Solving a_A for a level
 
 The level the key asks for is solved exactly for a_A, not taken to first
 order: L(a) above is increasing in a, so a is found by false position with
 the Illinois modification on (0, a_max], to a bracket of 10⁻¹⁴·a.
-a_max = 0.475 is the largest amplitude for which 2a stays below the
-|s| < 0.95 limit; L(a_max) = −10.14 dB is therefore the highest level S6
-can record, and a higher `analogue_level_db` (the key's range reaches
-−10 dB) is a validation error. By symmetry, cos θ_j = cos θ_{512−j}, so the
+a_max = 0.4995 is the largest amplitude for which 2a stays below the
+|s| < 0.999 limit, and L(a_max) = −9.25 dB is therefore the highest level
+S6 can record without EFM: above the key's range, which ends at −10 dB, so
+every level the key accepts can be recorded. By symmetry, cos θ_j = cos θ_{512−j}, so the
 512 × 512 rule needs only 257 × 257 points, weighted 1 at j = 0 and 256 and
 2 between. arcsin is formed as arctan(x/√(1 − x²)) with the portable
 arctangent, so the solve is the same on every host.
@@ -321,12 +334,12 @@ amplitudes once (`PreparedRun::amplitudes`).
 | `S6.slice_level` | s as above; 0 with neither input |
 | `S6.analogue_level` | −26 dB, or −30 dB with EFM; ±1 dB |
 | `S6.efm_level` | −27 dB ± 1 dB |
-| `S6.a_A` | solved for the level: 0.099367 (−26 dB) or 0.063025 (−30 dB) without EFM; 0.059260 at −30 dB with EFM at −27 dB; at most 0.475 (−10.14 dB) without EFM, derived |
+| `S6.a_A` | solved for the level: 0.099367 (−26 dB) or 0.063025 (−30 dB) without EFM; 0.059260 at −30 dB with EFM at −27 dB; at most 0.4995 (−9.25 dB) without EFM, derived |
 | `S6.a_E` | solved with a_A: 1.836891 at −27 dB with −30 dB analogue, 1.843791 without analogue audio (1.947 first order), derived |
 | `S6.efm_reference` | P_RBW = 1.052320 × 10⁻³ and 64 bins of \|e\| from the reference digital silence, derived |
 | `S6.level_reference` | line ratio on D4, carrier in the same spectrum (declared, decision 5) |
 | `S6.efm_detector` | 30 kHz Gaussian RBW, rms power, peak over 400–500 kHz (declared) |
-| `S6.slice_limit` | \|s\| < 0.95 (declared) |
+| `S6.slice_limit` | \|s\| < 0.999 (declared) |
 
 ## Assumptions and approximations
 
@@ -373,7 +386,7 @@ their IEC nominal values.
   - the |s| limit error;
   - the a_A solve against the table above (to 5 × 10⁻⁷), the level it
     gives back (to 10⁻⁹ dB), the first-order −25.923 dB, and the refusal
-    above −10.14 dB;
+    above −9.25 dB, with −10 dB accepted;
   - with EFM, both levels given back to 10⁻⁹ dB, the EFM-only solve, the
     unchanged solve without EFM, and the refusal of −20 dB EFM.
 - Functional (`tests/functional/test_audio_disc_output.cpp`): on a 1 kHz
@@ -384,9 +397,31 @@ their IEC nominal values.
   the pit pattern above; a disc run with EFM differs from the same run
   without it, and is byte-identical across thread counts and from its
   resolved project.
-- Independent check (plan Task 5.2 and 5.4): the line and band levels
-  measured from the S7 edge tap, by the same method as the numerical
-  check, against −26/−30 and −27 dB.
+- Independent check (plan Task 5.2 and 5.4; `scripts/verify_stages.py`,
+  see `scripts/audio_efm_checks.py`). The ideal disc at CAV 55 mm
+  records 10 frames of the Silence section of
+  `tests/functional/projects/ntsc_audio_efm_round_trip_videosynth.yaml`,
+  with every video sample replaced by blanking so that the carrier is the
+  8.1 MHz line. Each line is integrated exactly from the D4 edges,
+  Hann-weighted, and set against this note's closed form (the Fourier
+  series of b, by a 256 × 256 quadrature over the two phases, a_A solved
+  for the level independently of the code). Without EFM (−26 dB,
+  a_A = 0.099367):
+
+  | Line | f | Measured | Closed form |
+  |---|---|---|---|
+  | Subcarrier I, II | 2.301136, 2.812500 MHz | −26.0000 dB | −26.0000 dB |
+  | 2f_I − f_II, 2f_II − f_I | 1.789773, 3.323864 MHz | −84.0418 dB | −84.0417 dB |
+  | f_c ± 2f_I, f_c ± 2f_II | 3.4977, 12.7023, 2.4750, 13.7250 MHz | −58.0420 dB | −58.0420 dB |
+  | f_c ± (f_I + f_II), f_c ± (f_II − f_I) | 2.9864, 13.2136, 7.5886, 8.6114 MHz | −52.0432 dB | −52.0431 dB |
+  | 2f_c ± f_I | 13.8989, 18.5011 MHz | −26.1302 dB | −26.1302 dB |
+
+  (The baseband products are a³/8-order, −84 dB re the carrier, which is
+  −58 dB re each subcarrier, as the first-order estimate above gives.)
+  With EFM (−30 dB and −27 dB): subcarriers I and II at −30.0005 and
+  −30.0006 dB. The EFM level, by `scripts/efm_measure.py` as Figure 25
+  measures it, is −27.015 dB at 446 kHz (tolerance ±0.1 dB). The EFM
+  beside the subcarriers is above ("EFM in the subcarrier band").
 
 ## Diagnostic tap
 

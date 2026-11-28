@@ -233,5 +233,48 @@ class NoiseTest(unittest.TestCase):
             self.assertLess(abs(fitted - db), 0.45, mhz)
 
 
+
+class PulseTrainTest(unittest.TestCase):
+    """The exact pulse-train transforms behind the S6 and EFM checks."""
+
+    F0 = 1e6
+
+    def square(self, duty, periods=200, offset=0.123e-6):
+        starts = offset + np.arange(periods) / self.F0
+        times = np.sort(np.concatenate([starts, starts + duty / self.F0]))
+        polarity = np.tile([1, -1], periods).astype(np.int8)
+        return times, polarity
+
+    def test_square_wave_lines_are_its_fourier_series(self):
+        times, polarity = self.square(0.5)
+        t0, t1 = 1e-6, 1e-6 + 150 / self.F0
+        for n, expected in ((1, 4 / math.pi), (2, 0.0), (3, 4 / (3 * math.pi))):
+            for window in ("rect", "hann"):
+                a = abs(ra.pulse_spectrum_line(times, polarity, n * self.F0, t0, t1, window))
+                self.assertAlmostEqual(a, expected, delta=1e-9 if window == "rect" else 1e-6)
+
+    def test_duty_cycle_line_follows_the_s6_series(self):
+        duty = 0.3  # c_1 = (4/π)·sin(π·duty), the mean 2·duty − 1
+        times, polarity = self.square(duty)
+        t0, t1 = 1e-6, 1e-6 + 150 / self.F0
+        a = abs(ra.pulse_spectrum_line(times, polarity, self.F0, t0, t1, "rect"))
+        self.assertAlmostEqual(a, 4 / math.pi * math.sin(math.pi * duty), delta=1e-9)
+
+    def test_hann_line_between_bins_reads_its_amplitude(self):
+        times, polarity = self.square(0.5)
+        a = abs(ra.pulse_spectrum_line(times, polarity, self.F0, 1e-6, 1e-6 + 150.37 / self.F0))
+        self.assertAlmostEqual(a, 4 / math.pi, delta=1e-4)
+
+    def test_cell_averages_match_brute_force_sampling(self):
+        times, polarity = self.square(0.37, periods=20)
+        rate, count, t0 = 13.7e6, 200, 0.4e-6
+        cells = ra.pulse_cell_averages(times, polarity, t0, rate, count)
+        fine = 4000
+        t = t0 + (np.arange(count * fine) + 0.5) / (rate * fine)
+        k = np.searchsorted(times, t, side="right")
+        b = np.where((k % 2) == 1, 1.0, -1.0)  # odd count of edges passed: in a pit
+        np.testing.assert_allclose(cells, b.reshape(count, fine).mean(axis=1), atol=1e-3)
+
+
 if __name__ == "__main__":
     unittest.main()

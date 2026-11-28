@@ -165,11 +165,6 @@ double AnalogueSubcarrierLevelDb(double amplitude) {
   return kDecibelsPerLog * PortableLog(LevelRatio(amplitude)) / kLn10;
 }
 
-double MaximumAnalogueSubcarrierLevelDb() {
-  static const double level = AnalogueSubcarrierLevelDb(kSliceLevelLimit / 2.0);
-  return level;
-}
-
 std::optional<double> AnalogueSubcarrierAmplitude(double level_db) {
   return SolveAmplitude(LevelRatio, LevelAsRatio(level_db),
                         kSliceLevelLimit / 2.0);
@@ -363,7 +358,7 @@ namespace {
   throw std::runtime_error(
       "recording_signal_combiner: the slice level reaches " +
       FormatDouble(slice) + " at t = " + FormatDouble(time_s) +
-      " s; |s| must stay below 0.95 (register S6.slice_limit)");
+      " s; |s| must stay below 0.999 (register S6.slice_limit)");
 }
 
 }  // namespace

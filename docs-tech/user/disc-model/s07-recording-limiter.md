@@ -106,7 +106,7 @@ video-only solver. Any other interval takes the slice-level solver below.
 
 ### With a slice level
 
-**Edges.** With |s| < 1 (S6 guarantees |s| < 0.95), the solutions of
+**Edges.** With |s| < 1 (S6 guarantees |s| < 0.999), the solutions of
 cos φ = s on carrier cycle k are
 
 ```
@@ -156,16 +156,19 @@ transition per interval.
 s, and Newton's method on g± with bisection fallback.
 
 **Edge-time error added by s.** An error δs in s moves an edge by
-δt = δs/(φ′·√(1 − s²)). For |s| ≤ 0.95 (1/√(1 − s²) ≤ 3.2), at the
-7.6 MHz sync tip (φ′ = 4.8 × 10⁷ s⁻¹):
+δt = δs/(φ′·√(1 − s²)). At the 7.6 MHz sync tip (φ′ = 4.8 × 10⁷ s⁻¹),
+for |s| ≤ 0.83 (digital silence; 1/√(1 − s²) ≤ 1.8) and at the S6 limit
+|s| < 0.999 (1/√(1 − s²) ≤ 22.4), which programme EFM approaches only at
+its rare peaks (S6 note, "Bound on |s|"):
 
-| Source | δs | δt |
-|--------|----|----|
-| s interpolation, subcarriers | 5 × 10⁻⁷ | 0.03 ps |
-| s interpolation, EFM (split at transitions) | 1.5 × 10⁻⁶ | 0.10 ps |
-| arccos rounding (`portable_math`, a few ulp) | 10⁻¹⁵ | negligible |
+| Source | δs | δt, \|s\| ≤ 0.83 | δt, \|s\| < 0.999 |
+|--------|----|----|----|
+| s interpolation, subcarriers | 5 × 10⁻⁷ | 0.02 ps | 0.23 ps |
+| s interpolation, EFM (split at transitions) | 1.5 × 10⁻⁶ | 0.06 ps | 0.70 ps |
+| arccos rounding (`portable_math`, a few ulp) | 10⁻¹⁵ | negligible | negligible |
 
-This keeps the total within the 4 ps budget. Measured on an 8.1 MHz
+Even at the limit this keeps the total within the 4 ps budget (with the
+1.45 ps S2 bound, 2.4 ps). Measured on an 8.1 MHz
 carrier with s = −0.1·(sin ω_I t + sin ω_II t) (both subcarriers at about
 the −26 dB amplitude, switched on mid-run so that video-only and sliced
 intervals meet), the worst edge differs from the root of cos φ = s found by

@@ -714,16 +714,12 @@ TEST(ProjectValidatorTest, ChecksTheAnalogueLevelAgainstTheApplicableDefault) {
                        "analogue_level_db = -5 is outside the range -60–-10"));
 }
 
-TEST(ProjectValidatorTest, RefusesAnAnalogueLevelBeyondTheSliceLimit) {
+// The key's whole range is within the slice limit without EFM.
+TEST(ProjectValidatorTest, AcceptsTheHighestAnalogueLevelOutOfTolerance) {
   ProjectConfig config = WithAudio(false);
-  config.recording_signal_combiner.analogue_level_db = -10.05;
+  config.recording_signal_combiner.analogue_level_db = -10.0;
   config.allow_out_of_tolerance = {
       "recording_signal_combiner.analogue_level_db"};
-  EXPECT_TRUE(
-      Contains(Validate(config).errors,
-               "analogue_level_db = -10.05 dB needs a slice level beyond "
-               "the S6 limit of 0.95"));
-  config.recording_signal_combiner.analogue_level_db = -20.0;
   EXPECT_TRUE(Validate(config).errors.empty());
 }
 

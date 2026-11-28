@@ -111,9 +111,9 @@ TEST(RecordingSignalCombinerTest, SliceLevelIsTheNegatedSubcarrierSum) {
 }
 
 TEST(RecordingSignalCombinerTest, StopsWhenTheSliceLevelReachesTheLimit) {
-  // Both subcarriers at phase 0 with a = 0.48: s = −0.96.
+  // Both subcarriers at phase 0 with a = 0.4996: s = −0.9992.
   FixedSubcarriers audio(0.0, 0.0);
-  SliceLevelCombiner combiner({.subcarrier = 0.48, .efm = 0.0}, &audio,
+  SliceLevelCombiner combiner({.subcarrier = 0.4996, .efm = 0.0}, &audio,
                               nullptr);
   CarrierPhaseBlock output;
   EXPECT_THROW(combiner.Process(VideoBlock(0, 3), &output), std::runtime_error);
@@ -134,12 +134,12 @@ TEST(RecordingSignalCombinerTest, SolvesTheSubcarrierAmplitudeForALevel) {
 }
 
 TEST(RecordingSignalCombinerTest, RefusesALevelBeyondTheSliceLimit) {
-  const double highest = MaximumAnalogueSubcarrierLevelDb();
-  // −10.14 dB, just inside the key's −10 dB range limit.
-  EXPECT_GT(highest, -10.2);
-  EXPECT_LT(highest, -10.0);
+  // a_max = 0.999/2 gives −9.253 dB (S6 note), above the key's −10 dB.
+  const double highest = AnalogueSubcarrierLevelDb(kSliceLevelLimit / 2.0);
+  EXPECT_NEAR(highest, -9.2533, 1e-3);
   EXPECT_FALSE(AnalogueSubcarrierAmplitude(highest + 0.01).has_value());
   EXPECT_TRUE(AnalogueSubcarrierAmplitude(highest - 0.01).has_value());
+  EXPECT_TRUE(AnalogueSubcarrierAmplitude(-10.0).has_value());
 }
 
 // With EFM, a_A and a_E solve both levels at once on the reference

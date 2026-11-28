@@ -21,9 +21,11 @@
 namespace ld_creator {
 
 // The largest |s| S6 lets through (register S6.slice_limit, declared): at
-// |s| ≥ 1, cos φ = s has no solution and a pit or land would vanish; below
-// 0.95, 1/√(1 − s²) ≤ 3.2 bounds how far an error in s moves an edge (S7).
-inline constexpr double kSliceLevelLimit = 0.95;
+// |s| ≥ 1, cos φ = s has no solution and a pit or land would vanish. Below
+// 0.999, 1/√(1 − s²) ≤ 22.4 bounds how far an error in s moves an edge
+// (S7). Programme EFM at −27 dB reaches |s| = 0.988 (S6 note, "Bound on
+// |s|"), so the limit sits just below 1 rather than leaving a margin.
+inline constexpr double kSliceLevelLimit = 0.999;
 
 // The level of each subcarrier line against the carrier line in the
 // spectrum of the cut pit pattern (S6 note, "Analogue level: closed form";
@@ -39,12 +41,9 @@ double AnalogueSubcarrierLevelDb(double amplitude);
 // The amplitude a_A whose level is `level_db` (register S6.a_A): 0.099367
 // at −26 dB and 0.063025 at −30 dB. Solved by false position on (0, a_max],
 // a_max = kSliceLevelLimit/2, the most for which |s| stays within the S6
-// limit. Returns nothing if the level needs more. Pure function.
+// limit (−9.25 dB, above the key's −10 dB range). Returns nothing if the
+// level needs more. Pure function.
 std::optional<double> AnalogueSubcarrierAmplitude(double level_db);
-
-// The highest analogue level S6 can reach, at a_max = kSliceLevelLimit/2
-// (−10.14 dB). Computed once (thread-safe).
-double MaximumAnalogueSubcarrierLevelDb();
 
 // S6 recording_signal_combiner, video only: D3 → D3 unchanged. The slice
 // level s is 0 (register S6.slice_level), so S7 cuts at φ = (k + ½)π.

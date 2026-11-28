@@ -1,0 +1,175 @@
+# videosynth project for the audio and EFM verification and round trip
+# (audio and EFM plan Task 5.1; docs-tech/user/ntsc-round-trip-metrics.md,
+# "Audio and EFM"): an NTSC CAV disc with the round trip's VITS and VBI
+# codes, analogue test audio on channel pair 0 and EFM digital audio on
+# pair 1. No laserdisc.channel impairments (fm_beat included): the beat and
+# every other disc effect come only from ld-creator.
+#
+# Pair 0 (analogue, channels I and II), section by section:
+#   Silence      both channels digital zero (levels, SNR, EFM level)
+#   ToneI        1 kHz at -10 dBFS on channel I, channel II silent
+#   ToneII       the same with the channels swapped (crosstalk both ways)
+#   Sweep        20 Hz - 20 kHz linear sweep at -20 dBFS on both channels
+#                (the -20 dBFS keeps 20 kHz inside the IEC 60857 §8.1
+#                ±150 kHz: 10 kHz · |1 + jωt1| = 94.8 kHz)
+#   Multitone    the seeded multitone of scripts/audio_efm_test_media.py,
+#                different tones on I and II
+# Pair 1 (EFM digital audio) carries different content: digital silence in
+# Silence, which is also track 1's 2 s pause, then tones and a sweep unlike
+# pair 0's. The lead-in carries the EFM table of contents (60 frames, many
+# TOC cycles of the six tracks).
+#
+# Needs `scripts/audio_efm_test_media.py <output root>` first, which writes
+# the multitone WAV into the same output root. Generated into the build
+# tree, never committed.
+
+project:
+  name: LdCreatorNtscAudioEfmRoundTrip
+  version: "1.0"
+  description: NTSC CAV disc with analogue test audio and EFM digital audio
+
+cvbs_presets:
+  video_standard_preset: NTSC
+  # Signed: the VBI burst on the broad pulses dips below sync tip.
+  sample_encoding_preset: CVBS_S16_4FSC
+  signal_state_preset: STANDARD_STABLE_LOCKED
+
+laserdisc:
+  disc_type: CAV
+  vbi_burst: true
+  efm_audio:
+    pair: 1
+
+line_injections:
+  placement: laserdisc
+  vits:
+    - vits_type: virs
+      target_lines: [19, 282]
+    - vits_type: ntc7-composite
+      target_lines: [20]
+    - vits_type: ntc7-combination
+      target_lines: [283]
+
+output:
+  video_path: "{output}/audio_efm_round_trip.cvbs"
+
+sections:
+  - name: LeadIn
+    type: progressive
+    source: "{bundled}/exr/720x486/BLACK.exr"
+    duration_frames: 60
+    laserdisc:
+      area: lead_in
+      codes:
+        - code_type: lead_in
+        # IEC 60857 §10.2.3: FM picture number 0 throughout the lead-in.
+        - code_type: fm_picture_number
+        - code_type: fm_white_flag
+
+  - name: Silence
+    type: progressive
+    source: "{bundled}/exr/720x486/BLACK.exr"
+    duration_frames: 60
+    laserdisc:
+      area: programme_area
+      codes:
+        - code_type: picture_number
+          start_value: 1
+        - code_type: fm_picture_number
+          start_value: 1
+        - code_type: fm_white_flag
+
+  - name: ToneI
+    type: progressive
+    source: "{bundled}/exr/720x486/75_BARS.exr"
+    duration_frames: 30
+    laserdisc:
+      area: programme_area
+      codes:
+        - code_type: picture_number
+        - code_type: fm_picture_number
+        - code_type: fm_white_flag
+    audio:
+      channel_pairs:
+        - pair: 0
+          description: Analogue channels I and II
+          left: { waveform: sine, frequency: 1000.0, amplitude: 0.31622776601683794 }
+        - pair: 1
+          description: EFM digital audio
+          left: { waveform: sine, frequency: 440.0, amplitude: 0.5 }
+          right: { waveform: sine, frequency: 3000.0, amplitude: 0.25 }
+
+  - name: ToneII
+    type: progressive
+    source: "{bundled}/exr/720x486/LUMA_RAMP.exr"
+    duration_frames: 30
+    laserdisc:
+      area: programme_area
+      codes:
+        - code_type: picture_number
+        - code_type: fm_picture_number
+        - code_type: fm_white_flag
+    audio:
+      channel_pairs:
+        - pair: 0
+          right: { waveform: sine, frequency: 1000.0, amplitude: 0.31622776601683794 }
+        - pair: 1
+          left: { waveform: sine, frequency: 3000.0, amplitude: 0.25 }
+          right: { waveform: sine, frequency: 440.0, amplitude: 0.5 }
+
+  - name: Sweep
+    type: progressive
+    source: "{bundled}/exr/720x486/MULTIBURST.exr"
+    duration_frames: 90
+    laserdisc:
+      area: programme_area
+      codes:
+        - code_type: picture_number
+        - code_type: fm_picture_number
+        - code_type: fm_white_flag
+    audio:
+      channel_pairs:
+        - pair: 0
+          left:
+            waveform: sine
+            amplitude: 0.1
+            ramp: { start: 20.0, end: 20000.0, mode: up }
+          right:
+            waveform: sine
+            amplitude: 0.1
+            ramp: { start: 20.0, end: 20000.0, mode: up }
+        - pair: 1
+          left:
+            waveform: sine
+            amplitude: 0.5
+            ramp: { start: 20000.0, end: 20.0, mode: up }
+          right: { waveform: sine, frequency: 1000.0, amplitude: 0.5 }
+
+  - name: Multitone
+    type: progressive
+    source: "{bundled}/exr/720x486/BLACK.exr"
+    duration_frames: 30
+    laserdisc:
+      area: programme_area
+      codes:
+        - code_type: picture_number
+        - code_type: fm_picture_number
+        - code_type: fm_white_flag
+    audio:
+      channel_pairs:
+        - pair: 0
+          file: { path: "{output}/audio_efm_multitone.wav", repeat: true }
+        - pair: 1
+          left: { waveform: triangle, frequency: 250.0, amplitude: 0.5 }
+          right: { waveform: sine, frequency: 7000.0, amplitude: 0.25 }
+
+  - name: LeadOut
+    type: progressive
+    source: "{bundled}/exr/720x486/BLACK.exr"
+    duration_frames: 30
+    laserdisc:
+      area: lead_out
+      codes:
+        - code_type: lead_out
+        - code_type: fm_picture_number
+        - code_type: fm_white_flag

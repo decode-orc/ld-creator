@@ -269,6 +269,14 @@ No EFM.
   6–8, from frames 0, 5, 7 (inside the gap) and 9. The EFM audio project is recorded as a disc,
   and the gap project from frames 5 (into the gap) and 8 (inside it, on past
   the restart).
+- Independent check (plan Task 5.4; `scripts/efm_measure.py`, which places
+  the truth from this note's rules in its own code). The runs that E2
+  records are recovered from the pit pattern with an ideal clock and set
+  against the `.efm`, t-value for t-value. On 25 frames of
+  `tests/functional/projects/ntsc_efm_data_round_trip_videosynth.yaml` that
+  run into its gap and restart after it (frames 125–149), all 300 871
+  t-values match, so the placement of each stretch from its span start
+  agrees with the disc (E2 note, "Verification").
 
 ## Diagnostic tap
 
