@@ -112,7 +112,10 @@ All inputs follow the CVBS file format specification
 - The EFM extension's t-value stream is the natural input to the EFM pulse
   generator — no CIRC or EFM *encoding* is needed in ld-creator; videosynth
   already produces the channel-bit-level t-values.
-- Audio channel pair 1 maps to analogue channels I (left) and II (right).
+- One audio channel pair is chosen to be recorded. CVBS channel pairs are
+  numbered 0–7, and the project names the pair. The pair's first interleaved
+  channel (left) maps to analogue channel I, and its second (right) to
+  channel II (IEC 60857 §8).
 
 ### 2.3 Outputs — *implemented*
 
@@ -282,18 +285,20 @@ WAV (48 kHz) → [optional CX compression, §8.4/App. B] → pre-emphasis (§8.3
 
 | Parameter | PAL (IEC 60856 §8) | NTSC (IEC 60857 §8) |
 |-----------|--------------------|---------------------|
-| Channel I | 43.75 fH = 683 593.75 Hz | 146.25 fH = 2 301 136 Hz |
-| Channel II | 68.25 fH = 1 066 406.25 Hz | 178.75 fH = 2 812 499 Hz |
+| Channel I | 43.75 fH = 683 593.75 Hz | 146.25 fH = 2 301 136.36… Hz |
+| Channel II | 68.25 fH = 1 066 406.25 Hz | 178.75 fH = 2 812 500 Hz (exact) |
 | Deviation | ±100 kHz at 100 %, peak < ±150 kHz (§8.1) | same |
-| Subcarrier level | −26 ± 1 dB re unmodulated main carrier (§7.2.2) | same |
+| Subcarrier level | −26 ± 1 dB re unmodulated main carrier (§7.2.2) | −26 ± 1 dB (§7.2.2); −30 ± 1 dB on a disc with EFM (Amendment 2 §13.4) |
 
 - Subcarrier frequencies are derived from fH (line-locked), not rounded
-  constants.
+  constants. IEC 60857 §8 rounds the NTSC values to "2 301 136 Hz" and
+  "2 812 499 Hz (nominal)". The second is a rounding error: with
+  fH = 4.5 MHz / 286, 178.75 fH is exactly 2 812 500 Hz.
 
 ### 3.4 EFM path
 
 ```
-.efm t-values → NRZ channel bits at 4.3218 Mbit/s → low-pass + high-pass + pre-emphasis (Amendment 2 §13.1) → PWM in S6
+.efm t-values → NRZ channel bits at 4 321 800 bit/s → low-pass + high-pass + pre-emphasis (Amendment 2 §13.1) → PWM in S6
 ```
 
 - Filters per IEC 60856/60857 Amendment 2 §13.1.2 (low-pass −3 dB at
@@ -303,8 +308,15 @@ WAV (48 kHz) → [optional CX compression, §8.4/App. B] → pre-emphasis (§8.3
   the analogue audio subcarriers; a PAL disc carries either analogue or digital
   audio on that band. The PAL rule must be confirmed against Amendment 2 before
   implementation — **open question**.
-- Channel-bit clock relationship to video: the EFM stream is not line-locked;
-  the frame index in `.efm.meta` aligns it to video frames.
+- Channel-bit clock relationship to video: the EFM clock is locked to fH.
+  Amendment 2 §13.2 sets the audio sample rate to Fs = 7007/2500 fH for NTSC
+  and 1764/625 fH for PAL, both exactly 44 100 Hz. The channel-bit rate is
+  98 Fs = 4 321 800 bit/s, which is (343 343/1 250) fH for NTSC. EFM frames
+  do not align with video frames: NTSC has 245.245 EFM frames per video
+  frame, so the pattern repeats every 200 video frames (49 049 EFM frames).
+  The frame index in `.efm.meta` assigns t-values to video frames. Each
+  run's position follows from the bit clock and the run lengths before it
+  ([plan](../user/ntsc-audio-and-efm-plan.md), Task 1.4).
 
 ### 3.5 Pulse-width combination
 

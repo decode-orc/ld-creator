@@ -10,6 +10,7 @@ Nothing here is published to the user site; user documentation belongs in
 | Document | Contents |
 |----------|----------|
 | [ntsc-video-modulation-plan.md](ntsc-video-modulation-plan.md) | Phased plan for NTSC video on a modelled disc |
+| [ntsc-audio-and-efm-plan.md](ntsc-audio-and-efm-plan.md) | Phased plan for NTSC analogue audio, EFM digital audio and EFM data on the modelled disc |
 | [real-disc-validation-plan.md](real-disc-validation-plan.md) | Phased plan for validating the disc model against real disc captures and mathematical checks |
 | [disc-model/](disc-model/README.md) | Stage notes, parameter register, project-file schema and secondary sources for the disc model |
 | [ntsc-round-trip-metrics.md](ntsc-round-trip-metrics.md) | Alignment, measurements and thresholds for the NTSC round trip, and the baseline results |

@@ -50,7 +50,7 @@ CHROMA_PRESENT_IRE = 8.0     # subcarrier amplitude (peak) taken as present
 FLAG = (12.5, 15.5)          # combination line's white flag, before the 0.5 MHz packet
 
 # RF mode: the FM band passed to the demodulator. The default lower edge is
-# above the analogue audio carriers (2.3 and 2.8 MHz, IEC 60857 §9.3), which
+# above the analogue audio carriers (2.3 and 2.8 MHz, IEC 60857 §8), which
 # a real disc carries and ld-creator's RF does not yet; the lowest chroma
 # sideband used (fc − 3.58 MHz at blanking) is 4.5 MHz.
 RF_BAND_HZ = (4.0e6, 18.5e6)

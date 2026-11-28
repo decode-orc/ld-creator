@@ -65,7 +65,7 @@ apply unchanged. In addition:
 The model carries no analogue audio, no EFM and no disc defects. Real
 captures carry all three. Every comparison masks:
 
-- the analogue audio carriers (2.3 and 2.8 MHz, §9.3) ± 150 kHz, and their
+- the analogue audio carriers (2.3 and 2.8 MHz, §8) ± 150 kHz, and their
   intermodulation products listed by Task 3.5;
 - 0–1.75 MHz on discs with EFM (HLD §3.4);
 - lines and fields flagged by a dropout detector (Task 1.4).

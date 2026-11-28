@@ -95,7 +95,7 @@ amendment to it.
 | ID | Name | Value | Tolerance | Unit | Source | Status | Project key |
 |----|------|-------|-----------|------|--------|--------|-------------|
 | S6.slice_level | Slice level *s* (video only) | 0 | exact | — | [S6](s06-recording-signal-combiner.md) | derived | fixed |
-| S6.audio_level | Audio subcarrier level (later) | −26 | ±1 | dB re carrier | §7.2.2 | sourced | — |
+| S6.audio_level | Audio subcarrier level (later) | −26; −30 on a disc with EFM | ±1 | dB re carrier | §7.2.2; Amd 2 §13.4 | sourced | — |
 | S6.efm_level | EFM level (later) | −27 | ±1 | dB re carrier | Amd 2 §13.1.5 | sourced | — |
 
 ## S7 — Recording limiter

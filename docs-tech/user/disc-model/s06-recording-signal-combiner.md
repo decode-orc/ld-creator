@@ -14,7 +14,8 @@ spacing.
   pulsewidth modulated on the main carrier", citing Panter, *Modulation,
   Noise and Spectral Analysis*, p. 542.
 - §7.2.2: subcarrier level −26 ± 1 dB relative to the unmodulated main
-  carrier.
+  carrier. On a disc with EFM, Amendment 2 §13.4 changes it to
+  −30 ± 1 dB.
 - Amendment 2 §13.1.5: EFM, symmetrical double-edge PWM, −27 ± 1 dB.
 - BBC RD 1986/01 §1.2: "the composite video signal directly modulates the
   spacing of the pits, while the sound channel modulates the duty cycle".
