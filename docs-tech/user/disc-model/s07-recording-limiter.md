@@ -104,6 +104,61 @@ is a worst case over the whole video band, which these signals do not reach.
 *s*, so that audio or EFM cannot reach it before the `cos φ = s` solver
 exists.
 
+### With a slice level (designed: audio and EFM plan, Task 3.4)
+
+**Edges.** With |s| < 1 (S6 guarantees |s| < 0.95), the solutions of
+cos φ = s on carrier cycle k are
+
+```
+pit end:   φ(t) = 2πk + arccos s(t)
+pit start: φ(t) = 2π(k + 1) − arccos s(t)
+```
+
+With s = 0 these are (2k + ½)π and (2k + 1½)π, the crossings above.
+
+**Monotone branches.** Each edge is a root of
+g±(t) = φ(t) − ψ±(t), where ψ± = 2πk ± arccos s(t). Since
+ψ±′ = ∓s′/√(1 − s²), g± is increasing, so each edge is found exactly once
+in its bracket, while
+
+```
+|s′(t)| / √(1 − s(t)²)  <  φ′(t) = 2π f(t)
+```
+
+The stage checks this at every Fm sample. Between samples, it checks it
+with a margin that covers the interpolants' variation over one interval.
+If the check fails, it stops with an error naming the time. With digital
+silence at |s| ≤ 0.83 (S6), |s′| is about 10⁷ s⁻¹, so the left side is
+about 1.8 × 10⁷ s⁻¹ against φ′ ≥ 4.8 × 10⁷ s⁻¹ at the 7.6 MHz sync tip.
+
+**s between samples.** D3 carries s and s′ at Fm, and the cubic Hermite
+interpolant on them gives s between samples, as φ is given. The subcarrier
+term (≤ 2.9 MHz) and the smooth part of e (≤ 2.3 MHz before the
+stop band) have interpolation error ≤ (ω·h)⁴·|a|/384: ≤ 5 × 10⁻⁷ for the
+subcarriers and ≤ 1.5 × 10⁻⁶ for EFM. e′ jumps at each EFM transition
+(E2 note), so an interval that holds a transition is split there. Each
+part has its own Hermite interpolant, using the transition's value of s
+and its one-sided slopes from the S6 event list. There is at most one
+transition per interval.
+
+**Bracketing.** As above, by the sample values of g±, with the target
+2πk ± arccos s evaluated with `portable_math` arccos on the interpolated
+s, and Newton's method on g± with bisection fallback.
+
+**Edge-time error added by s.** An error δs in s moves an edge by
+δt = δs/(φ′·√(1 − s²)). For |s| ≤ 0.95 (1/√(1 − s²) ≤ 3.2), at the
+7.6 MHz sync tip (φ′ = 4.8 × 10⁷ s⁻¹):
+
+| Source | δs | δt |
+|--------|----|----|
+| s interpolation, subcarriers | 5 × 10⁻⁷ | 0.03 ps |
+| s interpolation, EFM (split at transitions) | 1.5 × 10⁻⁶ | 0.10 ps |
+| arccos rounding (`portable_math`, a few ulp) | 10⁻¹⁵ | negligible |
+
+This keeps the total within the 4 ps budget, which Task 3.4 re-measures
+with the slice level present. The subcarrier and EFM timing they cause
+is the recorded signal itself, as S6 defines it.
+
 ## Parameters
 
 | Register row | Value |
@@ -121,7 +176,8 @@ exists.
 
 ## Input/output contract
 
-- **In:** D3 (φ and *s* at `Fm`).
+- **In:** D3 (φ and *s* at `Fm`; with audio or EFM, also s′ and the EFM
+  transition events from S6).
 - **Out:** D4 — ordered edge times `t_k` (`double`, seconds from the D1
   origin), with polarity alternating pit-start / pit-end.
 
@@ -171,4 +227,4 @@ with a descriptor.
 
 ## Open items
 
-None.
+- The slice-level solver is designed, not implemented (plan Task 3.4).

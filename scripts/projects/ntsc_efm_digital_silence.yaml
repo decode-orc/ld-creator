@@ -1,0 +1,37 @@
+# Two seconds of NTSC EFM digital silence, for the EFM level calibration of
+# the S6 note (scripts/audio_efm_derivations.py efm-level). The first 2 s of
+# track 1 are the IEC 60908 17.5.1 pause, which videosynth fills with
+# digital silence whatever the section's tone, so all 60 frames are silence.
+# Generated into the build tree:
+#   videosynth --project scripts/projects/ntsc_efm_digital_silence.yaml \
+#       --output-root build/derivations
+
+project:
+  name: NtscEfmDigitalSilence
+  version: "1.0"
+  description: Two seconds of NTSC EFM digital silence (the track 1 pause)
+
+cvbs_presets:
+  video_standard_preset: NTSC
+  sample_encoding_preset: CVBS_U10_4FSC
+  signal_state_preset: STANDARD_STABLE_LOCKED
+
+output:
+  video_path: "{output}/digital_silence.cvbs"
+
+laserdisc:
+  efm_audio:
+    pair: 0
+
+sections:
+  - name: Pause
+    type: progressive
+    source: "{bundled}/exr/720x486/BLACK.exr"
+    duration_frames: 60
+    laserdisc:
+      area: programme_area
+    audio:
+      channel_pairs:
+        - pair: 0
+          left:  { waveform: sine, frequency: 1000.0, amplitude: 0.5 }
+          right: { waveform: sine, frequency: 1000.0, amplitude: 0.5 }

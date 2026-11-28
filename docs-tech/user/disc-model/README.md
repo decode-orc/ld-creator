@@ -14,6 +14,7 @@ implemented.
 | Document | Contents |
 |----------|----------|
 | [s01-cvbs-input.md](s01-cvbs-input.md) … [s14-rf-sample-writer.md](s14-rf-sample-writer.md) | One note per stage |
+| [a01-audio-input.md](a01-audio-input.md) … [a04-audio-subcarrier-modulator.md](a04-audio-subcarrier-modulator.md), [e01-efm-input.md](e01-efm-input.md), [e02-efm-signal-shaper.md](e02-efm-signal-shaper.md) | The audio (A) and EFM (E) source branches that feed S6 ([plan](../ntsc-audio-and-efm-plan.md)); designed |
 | [parameter-register.md](parameter-register.md) | Every parameter, its value, tolerance, source, status and project key |
 | [project-file-schema.md](project-file-schema.md) | How the project YAML relates to the model; keys reserved for later phases. The key-by-key reference is [docs/reference/project-file.md](../../../docs/reference/project-file.md) |
 | [examples/](examples/) | Example projects: the ideal CAV disc, and a project with every key set |
@@ -31,7 +32,13 @@ implemented.
 | S3 | [s03-group-delay-predistorter.md](s03-group-delay-predistorter.md) | `group_delay_predistorter` | D2 → D2 |
 | S4 | [s04-video-pre-emphasis.md](s04-video-pre-emphasis.md) | `video_pre_emphasis` | D2 → D2 |
 | S5 | [s05-fm-phase-modulator.md](s05-fm-phase-modulator.md) | `fm_phase_modulator` | D2 → D3 |
-| S6 | [s06-recording-signal-combiner.md](s06-recording-signal-combiner.md) | `recording_signal_combiner` | D3 → D3 |
+| A1 | [a01-audio-input.md](a01-audio-input.md) | `audio_input` | `_audio_<pair>.wav` → DA1 (designed) |
+| A2 | [a02-audio-compressor.md](a02-audio-compressor.md) | `audio_compressor` | DA1 → DA1 (designed; pass-through) |
+| A3 | [a03-audio-pre-emphasis.md](a03-audio-pre-emphasis.md) | `audio_pre_emphasis` | DA1 → DA1′ (designed) |
+| A4 | [a04-audio-subcarrier-modulator.md](a04-audio-subcarrier-modulator.md) | `audio_subcarrier_modulator` | DA1′ → DA2 (designed) |
+| E1 | [e01-efm-input.md](e01-efm-input.md) | `efm_input` | `.efm` + `.efm.meta` → DE1 (designed) |
+| E2 | [e02-efm-signal-shaper.md](e02-efm-signal-shaper.md) | `efm_signal_shaper` | DE1 → DE2 (designed) |
+| S6 | [s06-recording-signal-combiner.md](s06-recording-signal-combiner.md) | `recording_signal_combiner` | D3 (+ DA2, DE2) → D3 |
 | S7 | [s07-recording-limiter.md](s07-recording-limiter.md) | `recording_limiter` | D3 → D4 |
 | S8 | [s08-disc-cutter.md](s08-disc-cutter.md) | `disc_cutter` | D4 → D5 |
 | S9 | [s09-disc-replicator.md](s09-disc-replicator.md) | `disc_replicator` | D5 → D6 |
@@ -57,7 +64,11 @@ Two time axes run through the model:
 |---|-------------|----------|-------|----------------|
 | D1 | S1 | Composite video | IRE | `double` samples at 4fsc. Sample *n* is at `t = (n + 57/90) / 4fsc` (S1) |
 | D2 | S2–S4 | Composite video | IRE | `double` samples at the modelling rate `Fm`, same time origin |
-| D3 | S5–S6 | Carrier phase φ, its frequency f = φ′/2π, and slice level *s* | rad; Hz; dimensionless | Three `double` sequences at `Fm`, one sample more than D2 (the end of the run). *s* ≡ 0 for video only (S6) |
+| D3 | S5–S6 | Carrier phase φ, its frequency f = φ′/2π, and slice level *s* | rad; Hz; dimensionless | Three `double` sequences at `Fm`, one sample more than D2 (the end of the run). *s* ≡ 0 for video only (S6). With audio or EFM (designed), also s′ and the EFM transition events |
+| DA1 | A1–A3 | Audio channels I and II | full scale = ±1 | `double` sample pairs at 48 kHz with their times (A1); A3's DA1′ adds the pre-emphasised pair (X + t₁x, y) at any t |
+| DA2 | A4 | Subcarrier phases θ_I, θ_II and their slopes | rad; rad/s | `double` at `Fm`, on the D3 grid |
+| DE1 | E1 | EFM runs | bits; ±1 | Ordered runs: exact start (integer bit index on the f_bit grid), length, NRZ level; gaps explicit |
+| DE2 | E2 | Filtered EFM e and e′, and each transition with its value and one-sided slopes | dimensionless | `double` at `Fm`, plus an event list |
 | D4 | S7 | Recorded transitions | s | Ordered list of (`t_k`, polarity), `double`. Polarity alternates pit-start/pit-end |
 | D5 | S8 | Cut pit map | m | Ordered list of pit edges as (arc length `x_k` along the spiral, radius `r_k`, polarity), plus the cutting trajectory `x(t)`, `r(t)` |
 | D6 | S9 | Pressed pit map | m | D5 after replication (equal to D5), plus the disc-wide pit cross-section (width, depth, wall slope) when S9 sets one |
@@ -123,3 +134,16 @@ Decisions taken in Phase 9, with the user:
 | How is the noise level given? | As the carrier-to-noise ratio in 30 kHz of the ideal disc's carrier at a fixed reference (802 pits/mm, 10.1 m/s), so one key means one disc at any radius; the 1/speed trend follows from the model | [S9](s09-disc-replicator.md) |
 | Can noise be combined with the diagnostic inverse equaliser? | No: a validation error. The equaliser stays a noiseless diagnostic, with no gain limit to choose | [S12](s12-player-front-end.md) |
 | How does BBC Fig. 8 become a player profile? | Digitised with a stated reading error, fitted by a low-order response taken as minimum phase: `bbc_vlp830`, off by default | [S12](s12-player-front-end.md) |
+
+Decisions taken with the user before the audio and EFM work
+([plan](../ntsc-audio-and-efm-plan.md), Task 1.5):
+
+| Question | Decision | Recorded in |
+|----------|----------|-------------|
+| What WAV level is 100 % modulation? | A low-frequency full-scale signal (±1.0, where the Figure 5 pre-emphasis has unity gain) is ±100 kHz. Key `audio_subcarrier_modulator.deviation_khz_at_full_scale`, default 100. A full-scale 1 kHz sine then gives ±110.5 kHz, and full scale reaches ±150 kHz at 2.37 kHz | [A4](a04-audio-subcarrier-modulator.md), [A1](a01-audio-input.md) |
+| What happens to over-deviation? | A pre-emphasised peak beyond ±150 kHz (§8.1) is a validation error naming the first frame, unless the key is in `allow_out_of_tolerance`; then the audio is recorded unclipped. Nothing is ever clipped | [A4](a04-audio-subcarrier-modulator.md) |
+| Which subcarrier polarity? | Key `audio_subcarrier_modulator.polarity`, `positive` (default) or `negative` (§8.2). `negative` with EFM is outside Amendment 2 §13.5, so out of tolerance | [A4](a04-audio-subcarrier-modulator.md) |
+| When does the −30 dB analogue level apply? | When the run has any EFM input, audio or data, for the whole run, gaps included (§13.4); −26 dB otherwise (§7.2.2). Key `recording_signal_combiner.analogue_level_db`, ±1 dB about whichever default applies | [S6](s06-recording-signal-combiner.md) |
+| Where are the IEC levels measured? | On the cut pit pattern (D4), as line ratios in the spectrum of the pit waveform, independent of radius and readout. Readout-side levels are a prediction for Task 8.3 | [S6](s06-recording-signal-combiner.md) |
+| How is EFM checked in the round trip? | Three instruments: `scripts/efm_compare.py` for the t-value error rate, an independent C1 check from IEC 60908 for BLER (§13.1.6), and decode-orc, pinned in `flake.lock`, for byte-level PCM and sector comparison (its tests skip when it is absent). decode-orc failures are triaged separately from ld-decode's | [metrics](../ntsc-round-trip-metrics.md#audio-and-efm) |
+| Is CX compression modelled? | Deferred, with the slot kept: A2 is a pass-through and `audio_compressor` a reserved block until plan Phase 7, which runs after the Phase 6 baselines | [A2](a02-audio-compressor.md) |

@@ -63,6 +63,50 @@ relates to the model, and the keys reserved for later phases.
   rate `Fm`, are fixed in the code, listed as `fixed` in the register, and
   covered by `resolved.ld_creator_version`.
 
+## Audio and EFM keys (designed)
+
+The audio and EFM plan ([ntsc-audio-and-efm-plan.md](../ntsc-audio-and-efm-plan.md),
+Task 1.6) adds these keys. They are designed, not implemented: until plan
+Phase 2 the parser rejects them. Each has a register row.
+
+| Key | Type | Default | Range | IEC tolerance | Note |
+|-----|------|---------|-------|---------------|------|
+| `input.audio_pair` | int | absent: no analogue audio | 0–7 | — | [A1](a01-audio-input.md) |
+| `input.efm_path` | path | absent: no EFM | a `.efm` with its `.efm.meta` | — | [E1](e01-efm-input.md) |
+| `audio_pre_emphasis.t1_us` | float | 75 | 1–1000 | 73.5–76.5 | [A3](a03-audio-pre-emphasis.md) |
+| `audio_subcarrier_modulator.deviation_khz_at_full_scale` | float | 100 | 1–150 | — (the §8.1 ±150 kHz peak is checked on the programme) | [A4](a04-audio-subcarrier-modulator.md), decisions 1–2 |
+| `audio_subcarrier_modulator.polarity` | string | `positive` | `positive`, `negative` | `negative` with EFM (Amd 2 §13.5) | [A4](a04-audio-subcarrier-modulator.md), decision 3 |
+| `efm_signal_shaper.high_pass_t1_us` | float | 75 | 1–1000 | 70–80 | [E2](e02-efm-signal-shaper.md) |
+| `efm_signal_shaper.pre_emphasis_t2_us` | float | 5 | 0.1–100 | 4.9–5.1 | [E2](e02-efm-signal-shaper.md) |
+| `efm_signal_shaper.pre_emphasis_t3_ns` | float | 318 | 10–5000 | 312–324 | [E2](e02-efm-signal-shaper.md) |
+| `recording_signal_combiner.analogue_level_db` | float | −26, or −30 if the run has EFM | −60 to −10 | default ± 1 | [S6](s06-recording-signal-combiner.md), decision 4 |
+| `recording_signal_combiner.efm_level_db` | float | −27 | −60 to −10 | −28 to −26 | [S6](s06-recording-signal-combiner.md) |
+
+How they relate to the model:
+
+- **Absent inputs change nothing.** With neither `input.audio_pair` nor
+  `input.efm_path`, the A and E stages do not run, S6 is the pass-through,
+  and the RF is byte-identical to a project without these keys. The
+  `audio_*` blocks need `input.audio_pair`, and the `efm_*` block and
+  `efm_level_db` need `input.efm_path`; a block without its input is an
+  error.
+- **Explicit inputs.** The `.efm` is used only when named. Nothing is
+  picked up because it sits beside the `.cvbs`, since the project is the
+  complete description of the run. The WAV is
+  `<base>_audio_<audio_pair>.wav`, beside the `.cvbs`.
+- **A default that depends on another key.** `analogue_level_db` defaults
+  to −30 dB when `input.efm_path` is set (Amd 2 §13.4) and −26 dB
+  otherwise, and its ±1 dB tolerance is about that default. The resolved
+  project writes the value in use.
+- **Tolerances checked on the input.** The §8.1 peak deviation depends on
+  the programme, so `--validate` scans the WAV pair and reports the peak
+  and the first frame beyond ±150 kHz. It is reported under
+  `audio_subcarrier_modulator.deviation_khz_at_full_scale`, which
+  `allow_out_of_tolerance` can list. The E1 run-length and frame-budget
+  checks are input errors, never out-of-tolerance settings.
+- **Resolved project.** It adds the SHA-256 of the WAV and of the `.efm`
+  and `.efm.meta` to the input hashes.
+
 ## Decisions in the resolved project
 
 - **Absolute paths.** The resolved project lives beside the RF, not beside
@@ -90,12 +134,14 @@ relates to the model, and the keys reserved for later phases.
 
 | Block or key | Phase | Purpose |
 |--------------|-------|---------|
-| `recording_signal_combiner.*` | audio, EFM | PWM sources and levels |
+| `recording_signal_combiner.*`, `input.audio_pair`, `input.efm_path`, `audio_pre_emphasis.*`, `audio_subcarrier_modulator.*`, `efm_signal_shaper.*` | audio and EFM plan, Phases 2–4 | Designed above; rejected until implemented |
+| `audio_compressor.*` | audio and EFM plan, Phase 7 | CX compression (decision 7) |
 | `disc_replicator` defect keys | later | dropouts (S9 note, open items) |
 | `optical_readout.model` | 10 | `linear` or `phase_pit` |
 
 The reserved `recording_signal_combiner` block is accepted when empty; any
-key in it is an error until the phase that adds it. The impairment
+key in it is an error until the phase that adds it. From plan Phase 2,
+`audio_compressor` is reserved the same way until Phase 7 (decision 7). The impairment
 keys of `disc_cutter`, `disc_replicator`, `playback_mechanics`,
 `optical_readout` and `player_front_end` are implemented and defined in
 the published reference.

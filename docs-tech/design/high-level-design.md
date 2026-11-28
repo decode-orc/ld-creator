@@ -113,9 +113,20 @@ All inputs follow the CVBS file format specification
   generator — no CIRC or EFM *encoding* is needed in ld-creator; videosynth
   already produces the channel-bit-level t-values.
 - One audio channel pair is chosen to be recorded. CVBS channel pairs are
-  numbered 0–7, and the project names the pair. The pair's first interleaved
-  channel (left) maps to analogue channel I, and its second (right) to
-  channel II (IEC 60857 §8).
+  numbered 0–7, and the project names the pair (`input.audio_pair`). The
+  pair's first interleaved channel (left) maps to analogue channel I, and
+  its second (right) to channel II (IEC 60857 §8).
+- The `.efm` is recorded only when the project names it (`input.efm_path`).
+  Without either key the RF is unchanged.
+- **Alignment with `input.first_frame`** (designed). The run's t = 0 is 0H
+  of frame F = `first_frame`.
+  - WAV sample m is at (57/90)/4fsc + (m − 8008F/5)/48 kHz. A frame starts
+    between audio samples unless F is a multiple of 5, and the exact time is
+    kept ([A1](../user/disc-model/a01-audio-input.md)).
+  - EFM channel bit 0 is at frame 0's first stored sample. Bits run at
+    f_bit from there, and each stretch after a gap restarts at the F1 frame
+    ⌊S_k/6⌋ of the first frame k with EFM
+    ([E1](../user/disc-model/e01-efm-input.md)).
 
 ### 2.3 Outputs — *implemented*
 
@@ -183,7 +194,13 @@ parameter.
 | S3 | `group_delay_predistorter` | §9.1.7 group-delay pre-distortion | implemented |
 | S4 | `video_pre_emphasis` | §9.2.4 pre-emphasis | implemented |
 | S5 | `fm_phase_modulator` | §9.2 FM: carrier phase | implemented |
-| S6 | `recording_signal_combiner` | §7.2.1 / Amd 2 §13.1.5 PWM of audio and EFM (video only: pass-through) | implemented (pass-through) |
+| A1 | `audio_input` | Programme sound: WAV pair to channels I and II at 48 kHz | designed |
+| A2 | `audio_compressor` | §8.4 CX compression (deferred: pass-through) | designed |
+| A3 | `audio_pre_emphasis` | §8.3 pre-emphasis, 1 + jωt₁, t₁ = 75 µs | designed |
+| A4 | `audio_subcarrier_modulator` | §8 FM subcarriers at 146.25 fH and 178.75 fH | designed |
+| E1 | `efm_input` | EFM t-values to runs on the 4.3218 Mbit/s grid | designed |
+| E2 | `efm_signal_shaper` | Amd 2 §13.1.2 low-pass and Figure 24 high-pass and pre-emphasis | designed |
+| S6 | `recording_signal_combiner` | §7.2.1 / Amd 2 §13.1.5 PWM of audio and EFM (video only: pass-through) | implemented (pass-through); audio and EFM designed |
 | S7 | `recording_limiter` | Binary cut: pit-edge times | implemented |
 | S8 | `disc_cutter` | Laser beam recorder: time → track position (§4.7, §4.15); cutting exposure | implemented (perfect step; Gaussian-spot exposure) |
 | S9 | `disc_replicator` | Master → stamper → pressed disc | implemented (exact copy; optional pit cross-section) |
@@ -192,6 +209,10 @@ parameter.
 | S12 | `player_front_end` | Photodiode, preamplifier (§11.2); diagnostic MTF equaliser | implemented (with detector noise and the `bbc_vlp830` profile) |
 | S13 | `rf_capture` | Capture device (DomesdayDuplicator by default) | implemented |
 | S14 | `rf_sample_writer` | `.s16` and resolved project | implemented |
+
+The A and E stages are two source branches that feed S6, numbered apart so
+that S1–S14 keep their numbers
+([plan](../user/ntsc-audio-and-efm-plan.md), "Pipeline additions").
 
 Each stage has an `I`-prefixed streaming interface
 (`include/ld_creator/pipeline/stage_interfaces.h`) over the typed D1–D10
@@ -277,17 +298,27 @@ The carrier diagnostic (`src/carrier_diagnostic/`) renders `cos φ` at the
 capture rate from that interpolant, quantised by S13's rule. It is not a
 disc, and exists to place a fault before or after S7.
 
-### 3.3 Analogue audio path
+### 3.3 Analogue audio path — *designed*
 
 ```
-WAV (48 kHz) → [optional CX compression, §8.4/App. B] → pre-emphasis (§8.3) → resample → FM subcarrier → PWM in S6
+WAV (48 kHz) → A1 → A2 [CX, deferred] → A3 pre-emphasis (§8.3) → A4 FM subcarriers at Fm → PWM in S6
 ```
+
+The stage notes are
+[A1](../user/disc-model/a01-audio-input.md)–[A4](../user/disc-model/a04-audio-subcarrier-modulator.md).
+A3 needs no discrete filter. The phase is the integral of the deviation,
+∝ X + t₁·x, where X is the integral of the WAV's band-limited interpolant,
+taken as an exact integer prefix sum plus a windowed-sinc kernel's
+integral. A4 forms the carrier term in integer arithmetic, since
+f_I/Fm = 3/112 and f_II/Fm = 11/336 exactly.
 
 | Parameter | PAL (IEC 60856 §8) | NTSC (IEC 60857 §8) |
 |-----------|--------------------|---------------------|
 | Channel I | 43.75 fH = 683 593.75 Hz | 146.25 fH = 2 301 136.36… Hz |
 | Channel II | 68.25 fH = 1 066 406.25 Hz | 178.75 fH = 2 812 500 Hz (exact) |
-| Deviation | ±100 kHz at 100 %, peak < ±150 kHz (§8.1) | same |
+| Deviation | ±100 kHz at 100 %, peak < ±150 kHz (§8.1) | same; 100 % is digital full scale at low frequency (decision 1); a peak beyond ±150 kHz is a validation error, never clipped |
+| Pre-emphasis | 1 + jωt₁, t₁ = 75 ± 1.5 µs (Figure 5) | 1 + jωt₁, t₁ = 75 µs (Figure 5 transcription lacks t₁; Isailović §1.9.1) |
+| Polarity | positive or negative, both the same (§8.2) | same; positive with EFM (Amd 2 §13.5) |
 | Subcarrier level | −26 ± 1 dB re unmodulated main carrier (§7.2.2) | −26 ± 1 dB (§7.2.2); −30 ± 1 dB on a disc with EFM (Amendment 2 §13.4) |
 
 - Subcarrier frequencies are derived from fH (line-locked), not rounded
@@ -295,15 +326,27 @@ WAV (48 kHz) → [optional CX compression, §8.4/App. B] → pre-emphasis (§8.3
   "2 812 499 Hz (nominal)". The second is a rounding error: with
   fH = 4.5 MHz / 286, 178.75 fH is exactly 2 812 500 Hz.
 
-### 3.4 EFM path
+### 3.4 EFM path — *designed*
 
 ```
-.efm t-values → NRZ channel bits at 4 321 800 bit/s → low-pass + high-pass + pre-emphasis (Amendment 2 §13.1) → PWM in S6
+.efm t-values → E1 runs at 4 321 800 bit/s → E2 low-pass + high-pass + pre-emphasis (Amendment 2 §13.1) → PWM in S6
 ```
 
-- Filters per IEC 60856/60857 Amendment 2 §13.1.2 (low-pass −3 dB at
+- E1 ([note](../user/disc-model/e01-efm-input.md)) places each run from the
+  stream's datum and the run lengths before it, and checks each frame's
+  t-value sum against its channel-bit span (the timing contract with
+  videosynth).
+- Filters per IEC 60857 Amendment 2 §13.1.2 (low-pass −3 dB at
   1.75 MHz, < −50 dB above 2.3 MHz, with specified group-delay
-  pre-distortion) and Figure 24 (high-pass, pre-emphasis).
+  pre-distortion) and Figure 24: high-pass t₁ = 75 µs, and a falling
+  shelf (1 + jωt₃)/(1 + jωt₂) with t₂ = 5 µs and t₃ = 318 ns. E2
+  ([note](../user/disc-model/e02-efm-signal-shaper.md)) derives the
+  low-pass from the Figure 23 netlist: a 7th-order elliptic ladder, a
+  bridged-T amplitude equaliser and six all-pass sections. The table's
+  ω = 1 is 1.7302 MHz, which puts the whole filter's −3 dB at
+  F_c = 1.75 MHz. It propagates the order-23
+  state-space system exactly between transitions, which lie on a
+  1/(3773·Fm) grid.
 - The EFM channel occupies the spectrum below ~1.75 MHz, which in PAL overlaps
   the analogue audio subcarriers; a PAL disc carries either analogue or digital
   audio on that band. The PAL rule must be confirmed against Amendment 2 before
@@ -325,10 +368,29 @@ Audio and EFM shift the zero crossings of the limited FM carrier
 the RF. S6 forms a slice level *s*(t) from them, and S7 places pit edges where
 `cos φ(t) = s(t)`. With video only, *s* ≡ 0.
 
+The recorder sums the signals before its limiter (Amendment 2 Figure 22), so
+the slice level is the negated sum of the other signals (designed):
+
+```
+s(t) = −[ a_A·(cos θ_I(t) + cos θ_II(t)) + a_E·e(t) ]
+```
+
+The pit waveform is exactly
+b = −(2/π)·arcsin s + Σ (4/(nπ))·sin(n·arccos s)·cos nφ
+([S6](../user/disc-model/s06-recording-signal-combiner.md)). From it:
+
+- a_A = 0.099367 for −26 dB, and 0.063025 for −30 dB before the EFM's
+  correction, checked against a numerical pit-train spectrum to 10⁻⁴ dB;
+- a_E ≈ 1.95 for −27 dB in Figure 25's 30 kHz bandwidth on digital
+  silence.
+
+The levels are measured on the cut pit pattern (D4). With an audio or EFM
+source, S7 solves φ = 2πk ± arccos s on each branch.
+
 Their realisations, from the S6–S8 notes:
 
 - S6: a pass-through. Audio and EFM sources will implement the same
-  interface by setting *s*.
+  interface by setting *s* and *s′* (designed).
 - S7: each crossing φ = (k + ½)π is solved on the S5 Hermite interpolant by
   Newton's method inside the interval's bracket, with a bisection fallback.
   The stage checks that the interpolant is monotone in every interval, and
@@ -384,8 +446,12 @@ Implemented modules are marked ✔; the rest are planned.
 | ✔ project | `src/project/` | Project YAML loading, validation, ideal defaults, resolved-project writing |
 | ✔ standards | `include/ld_creator/standards/` | Exact NTSC timing constants (header only) |
 | ✔ cvbs_input | `src/cvbs_input/` | S1: read `.cvbs` and `.meta`, convert to IRE |
-| audio_input | `src/audio_input/` | Read WAV channel pairs |
-| efm_input | `src/efm_input/` | Read `.efm` t-values and `.efm.meta` frame index |
+| audio_input | `src/audio_input/` | A1: read WAV channel pairs |
+| audio_compressor | `src/audio_compressor/` | A2: CX (deferred: pass-through) |
+| audio_pre_emphasis | `src/audio_pre_emphasis/` | A3 |
+| audio_subcarrier_modulator | `src/audio_subcarrier_modulator/` | A4 |
+| efm_input | `src/efm_input/` | E1: read `.efm` t-values and `.efm.meta` frame index |
+| efm_signal_shaper | `src/efm_signal_shaper/` | E2 |
 | ✔ dsp | `src/dsp/` | Host-independent transcendental functions and complex arithmetic, FFT, Gauss–Legendre rules, edge-response tables, Kaiser window, Cholesky solver, monotone cubic, FIR response, FIR design from a response and streaming FIR, Hermite phase interpolation, counter-based Gaussian noise, Hermitian eigen-decomposition and pivoted Cholesky factors, a deterministic parallel-for |
 | ✔ video_rate_converter | `src/video_rate_converter/` | S2 |
 | ✔ group_delay_predistorter | `src/group_delay_predistorter/` | S3 |
@@ -496,6 +562,12 @@ metrics document, "Disc impairments".
 ## 7. Open questions
 
 - PAL analogue/digital audio coexistence on the low band (§3.4).
+- The EFM timing contract with videosynth: the datum's exact instant, the
+  run before a gap, and the CIRC flush in the last frame's row
+  ([E1 note](../user/disc-model/e01-efm-input.md), to be raised
+  upstream).
+- The EFM level detector behind Amendment 2 Figure 25 is not stated; rms
+  power is declared ([S6 note](../user/disc-model/s06-recording-signal-combiner.md)).
 - The DomesdayDuplicator filter is fitted to one board's measurement,
   because the nominal components are 0.5–2.9 dB off it from 6.8 to 12.1 MHz
   ([S13 note](../user/disc-model/s13-rf-capture.md)). The physical cause,

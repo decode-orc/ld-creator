@@ -163,6 +163,68 @@ diagnostic also checks that `-m 0` gives a flat channel; if F1 fails there,
 the decoder settings are triaged before any disc baseline is judged. The
 ld-decode command line is recorded with each result.
 
+## Audio and EFM
+
+Designed ([audio and EFM plan](ntsc-audio-and-efm-plan.md), Phase 6). The
+runner and comparators of plan Task 6.1 are written from this section. As
+for video, a refuted prediction is triaged, never fixed by moving the disc
+model towards the decoder.
+
+### Test material
+
+The videosynth projects of plan Task 5.1, each NTSC CAV with the round
+trip's lead-in and VBI codes:
+
+| Project | Analogue pair (A1) | EFM (E1) | Used by |
+|---------|--------------------|----------|---------|
+| Tones | Channel I: 1 kHz at −10 dBFS, then a 20 Hz–20 kHz logarithmic sweep at −20 dBFS; channel II: silence, then the same with the channels swapped | none | AU1–AU7 |
+| Silence | Both channels digital zero | none | AU4 |
+| Tones with EFM | As Tones | `efm_audio` on the same pair (digital silence for the first 2 s, then tones) | AU1–AU5 at −30 dB, EF1–EF3, EF5 |
+| Data | Silence | `efm_data`: a sector image whose every sector holds its own address, with one gap | EF1, EF2, EF4 |
+
+### Alignment
+
+- **Analogue.** ld-decode writes 16-bit stereo `.pcm` at 44 100 Hz by
+  default, not frame-locked for NTSC (`--ntsc_audio_rate` gives
+  1470 samples per frame). The comparator resamples the 48 kHz truth to
+  the decode's rate with its own band-limited interpolator (images and
+  ripple ≤ −100 dB, the A3 target, written independently). It then finds
+  the delay by cross-correlating a broadband stretch, to a sub-sample
+  fraction, and reports it (AU7). No measurement depends on the absolute
+  delay.
+- **EFM.** The decoded and truth t-value streams are aligned by matching
+  a window of 1000 run lengths exactly, then compared with a banded edit
+  distance, so that a slip (an inserted or lost run) is counted once and
+  does not misalign the rest. PCM and sectors are aligned by the decoded
+  subcode Q absolute time, never by file offset.
+
+### Measurements
+
+The truth level is the WAV's. 100 % modulation is digital full scale at
+low frequency ([A4](disc-model/a04-audio-subcarrier-modulator.md),
+decision 1).
+
+| # | Measurement | Method | Prediction | Threshold | Reason |
+|---|-------------|--------|------------|-----------|--------|
+| AU1 | Level | 1 kHz least-squares sinusoid, ratio decoded / truth per channel | −11.39 dB: ld-decode's full scale is 371 081 Hz of deviation (`lddecode/dsp.py`, `dsa_rescale_and_clip`), against 100 kHz for the truth | ±0.1 dB | The §8.3 t₁ tolerance (±1.5 µs) moves the 1 kHz gain by 0.03 dB; ±0.1 dB is three times that. The model's own error is ≤ −100 dB |
+| AU2 | Frequency response | Sweep, decoded / truth, relative to 1 kHz | 0 dB | ±0.5 dB to 15 kHz; reported to 20 kHz | t₁ ± 1.5 µs gives ±0.17 dB at 15 kHz; a decoder's audio low-pass may act above 15 kHz |
+| AU3 | THD+N | 1 kHz at −10 dBFS, residual after removing the fitted tone, 20 Hz–20 kHz | ≤ −100 dB from the disc (A4 budget; the S6 intermodulation lies outside the audio band after demodulation) | reported; flagged above −60 dB | 60 dB is the system's audio S/N (Isailović §1.9.1) |
+| AU4 | Signal-to-noise ratio | Silence, rms 20 Hz–20 kHz unweighted, relative to 100 % | ≤ −100 dB from the ideal disc | reported; flagged above −60 dB | as AU3 |
+| AU5 | Crosstalk | Tone on one channel, level in the other | No third-order PWM product falls in the other channel's ±150 kHz band (S6); ≤ −100 dB from the disc | reported; flagged above −60 dB | as AU3 |
+| AU6 | Polarity | Sign of the AU1 fit | Positive (§8.2, decision 3). ld-decode negates its output in `_downscale_audio_to_output` | reported | Polarity is a convention; a sign error is reported, not failed |
+| AU7 | Delay | Cross-correlation | — | reported | The truth is synchronous; ld-decode places audio by its line timing |
+| EF1 | t-value error rate | (substitutions + insertions + deletions) / truth runs, over the aligned stream | 0 on the ideal disc | reported; judged through EF2 | The standard specifies BLER, not a run error rate |
+| EF2 | BLER | `scripts/efm_compare.py`: EFM frames found by their sync, 14-to-8 demodulated, and checked by an independent C1 (32, 28) syndrome written from IEC 60908; erroneous frames per second / 7350, averaged over every 10 s | 0 on the ideal disc | ≤ 3 × 10⁻² (recommended); ≤ 8 × 10⁻² (limit) | Amendment 2 §13.1.6 |
+| EF3 | Digital audio | decode-orc on the decoded `.efm` against decode-orc on the truth `.efm`; PCM compared after Q-time alignment | identical | identical (every sample) | C2 corrects all errors at a BLER within §13.1.6. Both sides go through the same decoder, so a difference comes from the disc and ld-decode, not decode-orc |
+| EF4 | Data sectors | As EF3, by sector address; each sector's user data against the image | identical | identical; the sectors the gap cuts are listed, not scored | as EF3 |
+| EF5 | Subcode | Decoded Q (track, index, absolute time) against the truth's | identical | 100 % | Codes are digital |
+| AV1 | Video with audio and EFM | L1–P1 as an A/B against the same disc without audio and EFM | no change beyond each measurement's threshold | each video threshold | The subcarriers and EFM move the carrier's edges symmetrically (S6), which an FM demodulator ignores to first order |
+
+A decode-orc failure (EF3, EF4) is triaged separately from ld-decode's
+(decision 6): the same `.efm` through the independent C1 check (EF2)
+shows which tool is responsible. decode-orc is pinned in `flake.lock` from
+plan Task 6.2, and its tests skip when it is absent.
+
 ## Results
 
 For each baseline (carrier diagnostic; CAV at 55 mm; CAV at 145 mm; CLV), the

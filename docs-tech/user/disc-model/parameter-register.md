@@ -90,13 +90,77 @@ amendment to it.
 | S5.integration_rule | Phase integration over one Fm interval | (11, −93, 802, 802, −93, 11)/1440 on samples m−2 … m+3 | response error ≤ 2.2 × 10⁻⁵ to 6 MHz | — | [S5](s05-fm-phase-modulator.md) | derived | fixed |
 | S5.phase_interpolant | φ between samples | cubic Hermite on φ and 2πf | ≤ 1.1 × 10⁻⁴ rad (S2 bound) | — | [S5](s05-fm-phase-modulator.md), [S2](s02-video-rate-converter.md) | declared | fixed |
 
+## A1 — Audio input (designed)
+
+| ID | Name | Value | Tolerance | Unit | Source | Status | Project key |
+|----|------|-------|-----------|------|--------|--------|-------------|
+| A1.audio_pair | Channel pair recorded | none (no analogue audio) | — | — | [A1](a01-audio-input.md); HLD §2.2 | declared | `input.audio_pair` |
+| A1.sample_rate | Audio sample rate | 48 000, synchronous (8008 per 5 frames) | exact | Hz | CVBS spec, audio data | sourced | fixed |
+| A1.full_scale | Full scale | ±2²³ codes = ±1.0 | exact | — | [A1](a01-audio-input.md), decision 1 | declared | fixed |
+| A1.time_origin | Time of WAV sample m | (57/90)/4fsc + (m − 8008F/5)/48 000 | exact | s | CVBS spec audio–video synchronisation; [S1](s01-cvbs-input.md) | derived | fixed |
+| A1.outside_run | Samples outside the run or file | 0 | — | — | [A1](a01-audio-input.md) | declared | fixed |
+
+## A2 — Audio compressor (designed)
+
+| ID | Name | Value | Tolerance | Unit | Source | Status | Project key |
+|----|------|-------|-----------|------|--------|--------|-------------|
+| A2.enabled | CX compression | off (pass-through) | — | — | §8.4 ("may"); decision 7 | declared | reserved block `audio_compressor` |
+
+## A3 — Audio pre-emphasis (designed)
+
+| ID | Name | Value | Tolerance | Unit | Source | Status | Project key |
+|----|------|-------|-----------|------|--------|--------|-------------|
+| A3.t1 | Pre-emphasis time constant t₁ | 75 | ±1.5 | µs | §8.3, Figure 5 (no value in the NTSC transcription); Isailović §1.9.1 (75 µs); tolerance from IEC 60856 Figure 5 | sourced (tolerance declared) | `audio_pre_emphasis.t1_us` |
+| A3.kernel | Interpolation kernel | Kaiser-windowed sinc, β = 10.06, half-width 20 samples, flat ≤ 10⁻⁵ to 20 kHz, images ≤ −100 dB from 28 kHz | — | — | [A3](a03-audio-pre-emphasis.md); Kaiser 1974 | derived | fixed |
+| A3.pole | Pole above the audio band | none | ≤ 0.043 dB at 24 kHz for any pole ≥ 240 kHz | — | [A3](a03-audio-pre-emphasis.md) | declared | fixed |
+
+## A4 — Audio subcarrier modulator (designed)
+
+| ID | Name | Value | Tolerance | Unit | Source | Status | Project key |
+|----|------|-------|-----------|------|--------|--------|-------------|
+| A4.f1 | Channel I subcarrier | 146.25 fH = 2 301 136.36… | exact | Hz | §8 | sourced | fixed |
+| A4.f2 | Channel II subcarrier | 178.75 fH = 2 812 500 (the standard's "2 812 499" is a rounding) | exact | Hz | §8 | sourced | fixed |
+| A4.deviation | Deviation at full scale (100 %) | 100 | — | kHz | §8.1; decision 1 | sourced | `audio_subcarrier_modulator.deviation_khz_at_full_scale` |
+| A4.peak_limit | Peak deviation | < 150 | — | kHz | §8.1; decision 2 | sourced | — (checked on the programme) |
+| A4.polarity | Modulation polarity | positive | `negative` out of tolerance with EFM | — | §8.2; Amd 2 §13.5; decision 3 | sourced | `audio_subcarrier_modulator.polarity` |
+| A4.initial_phase | θ_I(0), θ_II(0) | 0 | — | rad | [A4](a04-audio-subcarrier-modulator.md) | declared | fixed |
+| A4.validator_grid | Over-deviation scan | 16 × 48 kHz; A4 rechecks every Fm sample | 0.48 % between grid points | — | [A4](a04-audio-subcarrier-modulator.md) | declared | fixed |
+
+## E1 — EFM input (designed)
+
+| ID | Name | Value | Tolerance | Unit | Source | Status | Project key |
+|----|------|-------|-----------|------|--------|--------|-------------|
+| E1.efm_path | EFM t-value file | none (no EFM) | — | — | [E1](e01-efm-input.md) | declared | `input.efm_path` |
+| E1.sample_rate | EFM audio sample rate Fs | 7007/2500 fH = 44 100 | exact | Hz | Amd 2 §13.2 | sourced | fixed |
+| E1.bit_rate | Channel bit rate | 98 Fs = (343 343/1250) fH = 4 321 800 | exact | bit/s | Amd 2 §13.2; IEC 60908 | derived | fixed |
+| E1.frame_bits | Channel bits per EFM frame | 588 | exact | bits | IEC 60908 | sourced | fixed |
+| E1.frame_samples_44k | 44.1 kHz samples per video frame | 1472 (odd frame numbers) / 1471 (even, and 23, 47, 71), 147 147 per 100 frames | exact | samples | videosynth `timing_constants.h` (pinned) | sourced | fixed |
+| E1.datum | Channel bit 0 | at video frame 0's first stored sample | — | — | videosynth HLD (pinned); CVBS audio–video rule | declared | fixed |
+| E1.first_run_level | NRZ level of the first run of each stretch | +1 | — | — | [E1](e01-efm-input.md) | declared | fixed |
+
+## E2 — EFM signal shaper (designed)
+
+| ID | Name | Value | Tolerance | Unit | Source | Status | Project key |
+|----|------|-------|-----------|------|--------|--------|-------------|
+| E2.lowpass | Low-pass and group-delay pre-distortion | Figure 23 netlist as drawn, 1 Ω, k = 1 | §13.1.2 table (meets it within +0.009 dB passband and 0.4 dB stop band) | — | Amd 2 §13.1.2, Figure 23; [E2](e02-efm-signal-shaper.md) | sourced | fixed |
+| E2.lowpass_normalisation | Frequency of the table's ω = 1 | 1.7302 (whole filter −3 dB at F_c = 1.75 MHz) | — | MHz | Amd 2 §13.1.2, Figure 23; [E2](e02-efm-signal-shaper.md) | derived | fixed |
+| E2.hp_t1 | High-pass time constant | 75 | ±5 | µs | Amd 2 Figure 24 | sourced | `efm_signal_shaper.high_pass_t1_us` |
+| E2.pe_t2 | Pre-emphasis pole | 5 | ±0.1 | µs | Amd 2 Figure 24 | sourced | `efm_signal_shaper.pre_emphasis_t2_us` |
+| E2.pe_t3 | Pre-emphasis zero | 318 | ±6 | ns | Amd 2 Figure 24 | sourced | `efm_signal_shaper.pre_emphasis_t3_ns` |
+| E2.propagation | Discretisation | exact state-space propagation between events on the 1/(3773·Fm) grid | rounding | — | [E2](e02-efm-signal-shaper.md) | declared | fixed |
+
 ## S6 — Recording signal combiner
 
 | ID | Name | Value | Tolerance | Unit | Source | Status | Project key |
 |----|------|-------|-----------|------|--------|--------|-------------|
-| S6.slice_level | Slice level *s* (video only) | 0 | exact | — | [S6](s06-recording-signal-combiner.md) | derived | fixed |
-| S6.audio_level | Audio subcarrier level (later) | −26; −30 on a disc with EFM | ±1 | dB re carrier | §7.2.2; Amd 2 §13.4 | sourced | — |
-| S6.efm_level | EFM level (later) | −27 | ±1 | dB re carrier | Amd 2 §13.1.5 | sourced | — |
+| S6.slice_level | Slice level *s* | −[a_A(cos θ_I + cos θ_II) + a_E·e]; 0 with neither input | exact | — | [S6](s06-recording-signal-combiner.md); Amd 2 Figure 22 | derived | fixed |
+| S6.analogue_level | Audio subcarrier level (designed) | −26; −30 on a run with EFM (decision 4) | ±1 | dB re carrier | §7.2.2; Amd 2 §13.4 | sourced | `recording_signal_combiner.analogue_level_db` |
+| S6.efm_level | EFM level (designed) | −27 | ±1 | dB re carrier, 30 kHz RBW at 400–500 kHz | Amd 2 §13.1.5, Figure 25 | sourced | `recording_signal_combiner.efm_level_db` |
+| S6.a_A | Subcarrier amplitude in the slice level | 0.099367 (−26 dB), 0.063025 (−30 dB, before the EFM correction) | — | — | [S6](s06-recording-signal-combiner.md); Task 4.4 recomputes with EFM | derived | fixed |
+| S6.a_E | EFM amplitude in the slice level | 1.947 (first order) | — | — | [S6](s06-recording-signal-combiner.md); Task 4.4 solves on D4 | derived | fixed |
+| S6.level_reference | Where a level is measured | line ratio on D4, carrier in the same spectrum | — | — | Decision 5 | declared | fixed |
+| S6.efm_detector | EFM level reading | 30 kHz Gaussian RBW, rms power, peak over 400–500 kHz | — | — | Amd 2 Figure 25; [S6](s06-recording-signal-combiner.md) | declared | fixed |
+| S6.slice_limit | Largest \|s\| | < 0.95, checked per Fm sample | — | — | [S6](s06-recording-signal-combiner.md) | declared | fixed |
 
 ## S7 — Recording limiter
 
@@ -105,6 +169,7 @@ amendment to it.
 | S7.edge_budget | Edge-time error budget (S2 + S5 + S7) | 4 | — | ps | [S7](s07-recording-limiter.md): δf = 2f²δt ≤ 0.1 IRE at 12.15 MHz | derived | fixed |
 | S7.pit_polarity | Pit half-cycle | cos φ > s | — | — | [S7](s07-recording-limiter.md) | declared | fixed |
 | S7.root_solver | Edge solver | Newton in the interval bracket, bisection fallback; stops at a step of 2ε in u or 64 iterations | < 10⁻²³ s | — | [S7](s07-recording-limiter.md) | derived | fixed |
+| S7.slice_branches | Edges with a slice level (designed) | φ = 2πk ± arccos s; monotone while \|s′\|/√(1 − s²) < φ′; s Hermite on (s, s′), split at EFM transitions | ≤ 0.1 ps added | — | [S7](s07-recording-limiter.md) | derived | fixed |
 | S7.monotone_slope_ratio | Largest end slope of a monotone Hermite segment, relative to its secant | 3 | — | — | Fritsch & Carlson 1980; [S7](s07-recording-limiter.md) | sourced | fixed |
 
 ## S8 — Disc cutter
@@ -262,6 +327,7 @@ DdD = DomesdayDuplicator repository, commit `0f015fa0c5d7`.
 
 | Row | What would resolve it |
 |-----|-----------------------|
+| A3.t1 (tolerance) | The NTSC Figure 5 text (formula and t₁) is missing from the transcription; the tolerance is the PAL figure's |
 | S8.cutting_spot, S8.exposure_threshold | Implemented with sourced defaults; the spot is an "effective" size read as FWHM, and the recorder's resist constants at 457.9 nm are missing: Jacobs (Applied Optics 1978); Pasman et al. (SPIE 529, 1985). Bouwhuis et al. (1985), Mastering chapter, gives recording NA 0.6–0.8 at 457.9 nm, resist 100–170 nm and an exposure tolerance of about ±10 %, but no resist constants ([secondary sources](secondary-sources.md#bouwhuis-et-al-principles-of-optical-disc-systems-1985)). Legierse & Pasman (1989) give the mechanism (development rate ∝ exposure², depth capped by the resist, then lateral widening; development stopped at a set first-order intensity) but no constants, and their NA 0.6 spot at ½ cuts 0.38 µm, narrower than the replica's 0.53 µm: spot, threshold and NA are not separately sourced. Dil & Wesdorp (Applied Optics 1979) may give the production setting |
 | S9.copy, S9.depth_transfer, S9.wall_angle, S9.pit_width | Mechanisms sourced (Isailović 1985 §2.3, §6.2: edge blur by metallization, bump shape); Bouwhuis et al. (1985) gives production pits about 0.6 µm wide (pp. 189–190), video-disc widths usually 0.5–0.7 µm (p. 51), master resist about 0.12 µm and wall slopes of 20–60° set by the exposure (Fig. 3.17), all for masters. Legierse & Pasman (1989) confirm 0.12 µm master depth and give an SEM of a LaserVision replica (apparent top width 0.53 ± 0.05 µm, measured from the micrograph), but no transfer, shrinkage or wall angle; values for pressed discs need Dil & Wesdorp (1979), Legierse (Trans. IMF 1987) or measurement of a pressed disc. The linear readout cannot meet Figure 18 below about 0.69 µm width; the phase-pit readout can |
 | S10.time_base_error (spectrum) | Magnitudes at harmonics of the rotation rate; a source for servo residuals |
