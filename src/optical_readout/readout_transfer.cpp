@@ -20,8 +20,8 @@ namespace ld_creator {
 
 namespace {
 
-// Quadrature order. 64 points integrate the smooth integrand far below the
-// ±0.002 numerical tolerance of register S11.mtf_at_reference.
+// Quadrature order. 64 points integrate the smooth integrand to better than
+// 10⁻¹² (register S11.mtf_at_reference).
 constexpr std::size_t kQuadratureOrder = 64;
 
 const GaussLegendreRule& Rule() {
@@ -52,6 +52,7 @@ double ReadoutTransfer(double frequency_per_m, double numerical_aperture,
                        double rim_intensity, double wavelength_m) {
   const double nu =
       std::abs(frequency_per_m) * wavelength_m / numerical_aperture;
+  // Zero from the incoherent cut-off, 2 in units of NA/λ.
   if (nu >= 2.0) {
     return 0.0;
   }

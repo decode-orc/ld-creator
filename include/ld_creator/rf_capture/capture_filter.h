@@ -25,24 +25,34 @@ namespace ld_creator {
 // to C; C407 shunts C; R411 takes C to the ADS825 input, which is unloaded
 // (its current is neglected), so the output is the voltage at C. The
 // defaults are the schematic's nominal values (register
-// S13.filter_components).
+// S13.filter_components), named by reference designator.
+inline constexpr double kDddR410Ohm = 47.0;
+inline constexpr double kDddC403F = 330e-12;
+inline constexpr double kDddL401H = 680e-9;
+inline constexpr double kDddC404F = 33e-12;
+inline constexpr double kDddC405F = 470e-12;
+inline constexpr double kDddL402H = 560e-9;
+inline constexpr double kDddC406F = 100e-12;
+inline constexpr double kDddC407F = 270e-12;
+
 struct DddFilterComponents {
-  double r410_ohm = 47.0;
-  double c403_f = 330e-12;
-  double l401_h = 680e-9;
-  double c404_f = 33e-12;
-  double c405_f = 470e-12;
-  double l402_h = 560e-9;
-  double c406_f = 100e-12;
-  double c407_f = 270e-12;
+  double r410_ohm = kDddR410Ohm;
+  double c403_f = kDddC403F;
+  double l401_h = kDddL401H;
+  double c404_f = kDddC404F;
+  double c405_f = kDddC405F;
+  double l402_h = kDddL402H;
+  double c406_f = kDddC406F;
+  double c407_f = kDddC407F;
 };
 
 // Effective component values fitted to the measured board (register
 // S13.filter_fit): in the netlist's topology, with the amplifier bandwidth
 // below, they reproduce the DdD spreadsheet's sheet 1 magnitude within
-// 0.18 dB to 17.8 MHz and its sheet 2 phase within 6° to 16 MHz. They
-// describe the board's response, not its parts: the nominal values within
-// their tolerances do not reach the measurement (S13 note).
+// 0.17 dB to 17.8 MHz (the unit test allows 0.18 dB) and its sheet 2 phase
+// within 6° to 16 MHz. They describe the board's response, not its parts: the
+// nominal values within their tolerances do not reach the measurement (S13
+// note).
 DddFilterComponents DddFittedFilterComponents();
 
 // The LC filter's voltage transfer from the amplifier output to node C at

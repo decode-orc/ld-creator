@@ -35,37 +35,51 @@ constexpr std::array<std::uint32_t, 8> kInitialState = {
     0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
     0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
 
+// FIPS 180-4 §5.1.1, §5.2.1: 512-bit message blocks, a 64-bit length.
 constexpr std::size_t kBlockBytes = 64;
 constexpr std::size_t kLengthBytes = 8;
+constexpr std::size_t kWordBytes = 4;
+constexpr unsigned kByteBits = 8;
+
+// Hex output: each 32-bit word as eight digits, most significant first.
+constexpr int kNibbleBits = 4;
+constexpr int kTopNibbleShift = 32 - kNibbleBits;
+constexpr std::uint32_t kNibbleMask = 0xF;
 
 }  // namespace
 
 Sha256::Sha256() : state_(kInitialState) {}
 
+// FIPS 180-4 §6.2.2: the SHA-256 hash computation on one 512-bit block. The
+// shift and rotation amounts are those of the standard's equations, written
+// as it writes them.
 void Sha256::Compress(const std::uint8_t* block) {
+  // Step 1: the message schedule. W0…W15 are the block's big-endian words
+  // (§3.1, §5.2.1).
   std::array<std::uint32_t, 64> w{};
   for (std::size_t i = 0; i < 16; ++i) {
-    w[i] = (static_cast<std::uint32_t>(block[4 * i]) << 24) |
-           (static_cast<std::uint32_t>(block[4 * i + 1]) << 16) |
-           (static_cast<std::uint32_t>(block[4 * i + 2]) << 8) |
-           static_cast<std::uint32_t>(block[4 * i + 3]);
+    std::uint32_t word = 0;
+    for (std::size_t j = 0; j < kWordBytes; ++j) {
+      word = (word << kByteBits) | block[(kWordBytes * i) + j];
+    }
+    w[i] = word;
   }
   for (std::size_t i = 16; i < 64; ++i) {
+    // §4.1.2 (4.6) σ0 and (4.7) σ1.
     const std::uint32_t s0 =
         std::rotr(w[i - 15], 7) ^ std::rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
     const std::uint32_t s1 =
         std::rotr(w[i - 2], 17) ^ std::rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
+    // Wt = σ1(Wt−2) + Wt−7 + σ0(Wt−15) + Wt−16 (mod 2³²).
+    // NOLINTNEXTLINE(readability-magic-numbers): the standard's lags.
     w[i] = w[i - 16] + s0 + w[i - 7] + s1;
   }
-  std::uint32_t a = state_[0];
-  std::uint32_t b = state_[1];
-  std::uint32_t c = state_[2];
-  std::uint32_t d = state_[3];
-  std::uint32_t e = state_[4];
-  std::uint32_t f = state_[5];
-  std::uint32_t g = state_[6];
-  std::uint32_t h = state_[7];
+  // Step 2: the working variables a…h start at the previous hash value.
+  std::array<std::uint32_t, 8> working = state_;
+  auto& [a, b, c, d, e, f, g, h] = working;
+  // Step 3: 64 rounds.
   for (std::size_t i = 0; i < 64; ++i) {
+    // §4.1.2 (4.5) Σ1, (4.2) Ch, (4.4) Σ0 and (4.3) Maj.
     const std::uint32_t s1 =
         std::rotr(e, 6) ^ std::rotr(e, 11) ^ std::rotr(e, 25);
     const std::uint32_t choose = (e & f) ^ (~e & g);
@@ -83,14 +97,10 @@ void Sha256::Compress(const std::uint8_t* block) {
     b = a;
     a = t1 + t2;
   }
-  state_[0] += a;
-  state_[1] += b;
-  state_[2] += c;
-  state_[3] += d;
-  state_[4] += e;
-  state_[5] += f;
-  state_[6] += g;
-  state_[7] += h;
+  // Step 4: the intermediate hash value.
+  for (std::size_t i = 0; i < state_.size(); ++i) {
+    state_[i] += working[i];
+  }
 }
 
 void Sha256::Update(std::span<const std::byte> data) {
@@ -113,7 +123,7 @@ void Sha256::Update(std::span<const std::byte> data) {
 
 std::string Sha256::HexDigest() {
   // FIPS 180-4 §5.1.1: append 0x80, zeros, then the bit length (big-endian).
-  const std::uint64_t total_bits = total_bytes_ * 8;
+  const std::uint64_t total_bits = total_bytes_ * kByteBits;
   buffer_[buffered_++] = 0x80;
   if (buffered_ > kBlockBytes - kLengthBytes) {
     std::fill(buffer_.begin() + static_cast<std::ptrdiff_t>(buffered_),
@@ -125,7 +135,7 @@ std::string Sha256::HexDigest() {
             buffer_.end() - kLengthBytes, 0);
   for (std::size_t i = 0; i < kLengthBytes; ++i) {
     buffer_[kBlockBytes - 1 - i] =
-        static_cast<std::uint8_t>(total_bits >> (8 * i));
+        static_cast<std::uint8_t>(total_bits >> (kByteBits * i));
   }
   Compress(buffer_.data());
 
@@ -133,8 +143,8 @@ std::string Sha256::HexDigest() {
   std::string hex;
   hex.reserve(64);
   for (const std::uint32_t word : state_) {
-    for (int shift = 28; shift >= 0; shift -= 4) {
-      hex.push_back(kHexDigits[(word >> shift) & 0xF]);
+    for (int shift = kTopNibbleShift; shift >= 0; shift -= kNibbleBits) {
+      hex.push_back(kHexDigits[(word >> shift) & kNibbleMask]);
     }
   }
   return hex;

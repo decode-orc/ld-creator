@@ -40,7 +40,7 @@ The stage is a filter with:
 
 The stage then advances its output by `τ_b` (an exact shift of the time
 origin, possible because the model is not real time). So a 0.5 MHz component
-leaves with zero delay, which is what "0.5 MHz reference" means. Signals are
+leaves with no delay to within 0.3 ns (the fit's residual), which is what "0.5 MHz reference" means. Signals are
 never delayed by S3 as a whole.
 
 ### Design (plan Task 3.2)
@@ -85,8 +85,8 @@ so that removing it is an exact shift. For the §9.1.7 table, D = 150
 | 4 | −135 | −141.1 | ±10 |
 | 4.2 | −200 | −193.2 | ±16.7 |
 
-The magnitude is within 0.0064 dB from 0 to 4.2 MHz and within 0.041 dB to
-6.5 MHz. Above 6.8 MHz, outside the fit, it falls (−4.4 dB at 7 MHz,
+The magnitude is within 0.0064 dB from 0 to 4.2 MHz and within 0.054 dB to
+6.5 MHz (the largest deviation, between 6.4 and 6.5 MHz). Above 6.8 MHz, outside the fit, it falls (−4.4 dB at 7 MHz,
 −16 dB at 2fsc), where D2 has no content. The 4 MHz point is the furthest
 from nominal because the target's slope goes to zero at 4.2 MHz.
 

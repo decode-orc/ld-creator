@@ -22,4 +22,26 @@ double BesselI0(double x);
 // window function", 1974). Pure function.
 double KaiserWindow(double x, double beta);
 
+// Kaiser's empirical design formulas for a windowed-sinc low-pass with
+// stopband attenuation A dB (Kaiser 1974; Oppenheim & Schafer,
+// Discrete-Time Signal Processing, "Kaiser window filter design method"):
+//   β = 0.1102·(A − 8.7)                  for A > 50 dB,
+//   D = (A − 7.95)/14.36 = Δf·N/Fs,
+// where D is the transition width Δf times the length N, in units of the
+// sample rate Fs.
+inline constexpr double kKaiserBetaSlope = 0.1102;
+inline constexpr double kKaiserBetaOffsetDb = 8.7;
+inline constexpr double kKaiserLengthOffsetDb = 7.95;
+inline constexpr double kKaiserLengthDbPerUnit = 14.36;
+
+// β for an attenuation of `attenuation_db` (> 50 dB). Pure function.
+constexpr double KaiserBeta(double attenuation_db) {
+  return kKaiserBetaSlope * (attenuation_db - kKaiserBetaOffsetDb);
+}
+
+// D = Δf·N/Fs for an attenuation of `attenuation_db`. Pure function.
+constexpr double KaiserTransitionProduct(double attenuation_db) {
+  return (attenuation_db - kKaiserLengthOffsetDb) / kKaiserLengthDbPerUnit;
+}
+
 }  // namespace ld_creator

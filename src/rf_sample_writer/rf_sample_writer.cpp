@@ -26,6 +26,11 @@ constexpr std::int32_t kDddMaximumCode = 1023;
 constexpr std::int32_t kDddCentreCode = 512;
 constexpr std::int32_t kDddWordScale = 64;
 
+// The 16-bit word is written little-endian, low byte first (register
+// S14.format).
+constexpr std::uint16_t kLowByteMask = 0xFF;
+constexpr unsigned kByteBits = 8;
+
 }  // namespace
 
 std::int16_t RfWordForCode(CaptureProfile profile, std::int32_t code) {
@@ -59,8 +64,8 @@ void RfSampleWriter::Write(const RfCodeBlock& block) {
   bytes.reserve(block.codes.size() * 2);
   for (const std::int32_t code : block.codes) {
     const auto word = static_cast<std::uint16_t>(RfWordForCode(profile_, code));
-    bytes.push_back(static_cast<std::byte>(word & 0xFF));
-    bytes.push_back(static_cast<std::byte>(word >> 8));
+    bytes.push_back(static_cast<std::byte>(word & kLowByteMask));
+    bytes.push_back(static_cast<std::byte>(word >> kByteBits));
   }
   sink_->Write(bytes);
   written_ += static_cast<std::int64_t>(block.codes.size());

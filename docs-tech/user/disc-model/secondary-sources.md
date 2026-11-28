@@ -87,6 +87,31 @@ disc. Section numbers below are the chapter's.
 | S11 | §6.2, before eq 18 | For a reflective system the collecting lens function is set to `g(X′,Y′) = f(−X,−Y)`. Read literally, that applies the Gaussian weighting on the return path too. Physically the Gaussian is the incoming beam's profile, not a transmission of the lens, so S11 applies it once (incident) with a uniform collecting aperture. The chapter does not settle this; see the S11 open item |
 | S11 (Task 10.1) | §6.2–6.3, eqs 18–23 | Harmonic-coefficient method for periodic (synthetic-period) pit patterns, with the imaging integral computed once and reused. A candidate method for the phase-pit model |
 
+### Bouwhuis et al., *Principles of Optical Disc Systems* (1985)
+
+G. Bouwhuis, J. Braat, A. Huijser, J. Pasman, G. van Rosmalen,
+K. Schouhamer Immink, Adam Hilger, 1985, ISBN 0-85274-785-3, read through
+archive.org controlled lending. Its figure data were digitised into a
+private extract kept outside the repository (the book is not ours to
+republish); `scripts/bouwhuis_tables.py` turns the extract's tables into
+CSV and `scripts/compare_bouwhuis.py` compares them with the book's
+equations and with the model. Page numbers are the book's.
+
+| Stage | Location | What it establishes |
+|-------|----------|---------------------|
+| S11 | p. 30, eq. 2.47; p. 39 | Gaussian pupil amplitude `t(r) = exp(−σr²/2)`, rim intensity `e^{−σ}`; σ = 1.5 (rim 0.22) is the LaserVision compromise. **Confirms** S11's `β = −ln(rim intensity)` |
+| S11 | p. 28, eqs. 2.41, 2.42; p. 29, Fig. 2.15 | Detector field as a sum of shifted pupil copies weighted by the disc's diffraction orders, integrated over the detector; the detector drawn the size of the pupil (γ = 1). **Confirms** S11's detection model |
+| S11 | p. 36, eqs. 2.51–2.53; p. 37, Fig. 2.20 | Orders of rectangular phase pits and the phase ψ₁₀ between zeroth and first order. Fig. 2.20 re-traced agrees with eq. 2.53 within ±0.015π |
+| S11 | p. 31, Fig. 2.16 | Spot amplitude against σ, u in λ/NA (axis checked to about 1 %); eq. 2.47 reproduces it |
+| S11 | p. 41, eq. 2.56; p. 43, eq. 2.60; p. 44, eq. 2.61 | Defocus `Δz = 2W₂₀λ/NA²` (Δz as a displacement in air: S11's focus error, measured in the substrate, gives W₂₀ smaller by n), substrate spherical aberration and tilt coma. S11's tilt gives W₃₁ within 1 % of eq. 2.61 at its own n and d, once fifth-order coma is separated |
+| S11 | p. 115, eq. 3.20; Figs. 3.21, 3.22 | CA and push-pull signals from two diffraction orders; with Fig. 3.21's vector orders it reproduces Fig. 3.22's push-pull within 0.003–0.023 |
+| S11 | pp. 40–47, Figs. 2.22–2.29 | Frequency response against σ, NA and aberrations. **Not reproduced**: the book does not state the pit geometry behind these curves, and both of S11's models depart from them by more than the book's own spread (S11 note, "Calibration against measured data") |
+| S11 | pp. 120–123, Figs. 3.27, 3.28 | Vector theory of LaserVision pits (W measured at the top, aligned neighbours, M of the CA signal). **Disagrees** with S11's scalar phase-pit model for wide pits (S11 note, open items) |
+| S11 | p. 49–52, Figs. 2.31–2.34 | Five-track crosstalk model, −34 dB acceptable against the carrier; crosstalk at 1.67 µm with 0.2 µm tracking error and a comatic spot about −29 dB at NA 0.40 |
+| S9, S8 | pp. 34–35, Fig. 2.18; pp. 189–203 | Pit model (length at the surface, round ends, wall slope); production pits about 0.6 µm wide, master resist about 0.12 µm; video-disc pit widths usually 0.5–0.7 µm (p. 51) |
+| S6–S8 | pp. 55–58, eqs. 2.62–2.70; Figs. 2.37, 5.2 | Asymmetry and intermodulation of duty-cycle-modulated pits against recording level; exposure tolerance about ±10 % |
+| S9, S11 | pp. 65–70, eqs. 2.73–2.89 | Shot noise (CNR = m²i/(4Be)) and substrate roughness noise: roughness scatters coherently with the pits as an additive background; 3 nm rms roughness measured as 64 dB CNR in 30 kHz at 10 m/s |
+
 ### Isailović, *Videodisc and Optical Memory Systems* (1985)
 
 J. Isailović, *Videodisc and Optical Memory Systems*, Prentice-Hall, 1985,
@@ -202,7 +227,6 @@ The order in which to acquire these, with links, is in
 
 | Source | Access | Expected to cover | Resolves |
 |--------|--------|-------------------|----------|
-| G. Bouwhuis, J. Braat, A. Huijser, J. Pasman, G. van Rosmalen, K. Schouhamer Immink, *Principles of Optical Disc Systems*, Adam Hilger, 1985, ISBN 0-85274-785-3 | Loan only (archive.org controlled lending) | Chapters "Read-out of optical discs" (Braat), "Vector theory of diffraction" and "Mastering" (Pasman) | S11 transfer function and phase-pit model; S8 exposure; S9 pit geometry |
 | H.H. Hopkins, "Diffraction theory of laser read-out systems for optical video discs", JOSA 69(1), 4–24 (1979), doi:10.1364/JOSA.69.000004 | Paywalled | λ/4 pits, fundamental and harmonic signal formulae, focus error and aberrations | S11 linear model confirmation; Task 10.1 phase-pit model; Task 8.4 focus |
 | G. Bouwhuis & J. Braat, "Video disk player optics", Applied Optics 17(13), 1993–2000 (1978), doi:10.1364/AO.17.001993 | Paywalled | Readout objective, NA ≥ 0.4 for 12 MHz bandwidth, error signals | S11 |
 | B.A.J. Jacobs, "Laser beam recording of video master disks", Applied Optics 17(13), 2001–2006 (1978), doi:10.1364/AO.17.002001 | Paywalled | Real-time recording on positive photoresist with an electro-optic modulator | S8 exposure model, pit length bias |

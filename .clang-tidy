@@ -1,3 +1,24 @@
-Checks: '-*,google-*,bugprone-*,-bugprone-easily-swappable-parameters,-bugprone-exception-escape,modernize-use-override'
+# readability-magic-numbers enforces AGENTS.md 4.3.5: a value with a source
+# (an IEC/ITU/SMPTE limit, a component value, a fitted or declared model
+# constant) is a named constexpr that cites it, never a bare literal. The
+# ignored values below are structure, not data, and naming them would hide
+# the formula they belong to:
+#   - integers 1-4: loop strides, neighbour offsets, small polynomial orders
+#     (0 is always accepted);
+#   - powers of two: byte and word widths, shifts and masks of 8, 16, 32, 64
+#     bits, block sizes of standard algorithms (SHA-256's 64-byte block);
+#   - 0.5, 1.0, 2.0, 4.0: the coefficients of halves, midpoints, doubling,
+#     squares and 2·NA/λ, the Gaussian's 1/2, trapezoid and Gauss rules,
+#     raised cosines and the 4/π square-wave fundamental. Each such formula
+#     carries a comment stating or citing it where it is not self-evident.
+# Tests hold expected values; tests/.clang-tidy turns the check off there.
+Checks: '-*,google-*,bugprone-*,-bugprone-easily-swappable-parameters,-bugprone-exception-escape,modernize-use-override,readability-magic-numbers'
 WarningsAsErrors: '*'
 HeaderFilterRegex: '(include|src|tests)/'
+CheckOptions:
+  - key: readability-magic-numbers.IgnoredIntegerValues
+    value: '1;2;3;4'
+  - key: readability-magic-numbers.IgnorePowersOf2IntegerValues
+    value: true
+  - key: readability-magic-numbers.IgnoredFloatingPointValues
+    value: '0.5;1.0;2.0;4.0'

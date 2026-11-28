@@ -26,6 +26,7 @@
 #include "ld_creator/optical_readout/readout_optics.h"
 #include "ld_creator/optical_readout/readout_transfer.h"
 #include "ld_creator/project/number_format.h"
+#include "ld_creator/standards/iec_60857.h"
 #include "ld_creator/standards/ntsc_timing.h"
 
 namespace ld_creator {
@@ -101,6 +102,12 @@ constexpr double kMaximumEndRadiusMm = 145.0;
 constexpr double kGroupDelayToleranceNs[] = {0.0, 15.0, 15.0, 15.0, 30.0, 50.0};
 // Frequencies are compared to the table's to this precision (MHz).
 constexpr double kFrequencyMatchMhz = 1e-9;
+
+// Unit conversion and the precision of values quoted in messages: the
+// predicted signal-to-noise ratio to 0.1 dB, the speed to 0.01 m/s.
+constexpr double kUmPerMetre = 1e6;
+constexpr double kSnrMessageStepsPerDb = 10.0;
+constexpr double kSpeedMessageStepsPerMS = 100.0;
 
 // IEC 60857-1986 Amendment 2 Figure 18: HFMI band, read from the figure
 // (register S11.hfmi_limits): 0.16–0.40 at 1.4 µm to 0.18–0.42 at 2.0 µm,
@@ -358,8 +365,7 @@ void Figure18Tolerance(const std::string& path, const std::string& what,
 
 void ValidateDiscReplicator(const DiscReplicatorConfig& config,
                             const OpticalReadoutConfig& readout,
-                            double track_pitch_um, bool optics_ok,
-                            Checker* checker) {
+                            double track_pitch_um, Checker* checker) {
   const std::string width = "disc_replicator.pit_width_um";
   if (!config.HasGeometry()) {
     if (config.pit_depth_nm || config.depth_transfer != 1.0 ||
@@ -400,18 +406,19 @@ void ValidateDiscReplicator(const DiscReplicatorConfig& config,
     checker->Error("disc_replicator.wall_angle_deg = " +
                    FormatDouble(config.wall_angle_deg) +
                    " leaves no pit floor: the walls' horizontal run, " +
-                   FormatDouble(pit.wall_run_m * 1e6) +
+                   FormatDouble(pit.wall_run_m * kUmPerMetre) +
                    " µm, must be less than disc_replicator.pit_width_um");
     return;
   }
-  if (!optics_ok) {
-    return;
-  }
-  const double hfmi = readout.model == ReadoutModel::kLinear
-                          ? PredictedHfmi(readout.numerical_aperture,
-                                          readout.rim_intensity, pit)
-                          : PredictedPhasePitHfmi(readout.numerical_aperture,
-                                                  readout.rim_intensity, pit);
+  // IEC 60857-1986 12.3: the HFMI is a property of the disc, measured on the
+  // 11 reference system, so it is predicted with the reference optics, not
+  // the player's (S9 note, "Predicted HFMI").
+  const double hfmi =
+      readout.model == ReadoutModel::kLinear
+          ? PredictedHfmi(iec60857::kReadoutNumericalAperture,
+                          iec60857::kReadoutRimIntensity, pit)
+          : PredictedPhasePitHfmi(iec60857::kReadoutNumericalAperture,
+                                  iec60857::kReadoutRimIntensity, pit);
   Figure18Tolerance(
       width,
       "the HFMI predicted from the pit geometry, " + FormatDouble(hfmi) + ",",
@@ -670,11 +677,8 @@ void ValidateProject(ProjectConfig* config, ProjectDiagnostics* diagnostics) {
                          config->disc_cutter.track_pitch_um, has_geometry,
                          &checker);
   const OpticalReadoutConfig& readout = config->optical_readout;
-  ValidateDiscReplicator(
-      config->disc_replicator, readout, config->disc_cutter.track_pitch_um,
-      kNumericalApertureRange.Contains(readout.numerical_aperture) &&
-          kRimIntensityRange.Contains(readout.rim_intensity),
-      &checker);
+  ValidateDiscReplicator(config->disc_replicator, readout,
+                         config->disc_cutter.track_pitch_um, &checker);
   ValidateNoiseKeys("disc_replicator", config->disc_replicator.noise_cnr_db,
                     config->disc_replicator.seed, &checker);
   ValidatePlaybackMechanics(*config, &checker);
@@ -852,8 +856,12 @@ void ValidateNoiseAgainstRun(const ProjectConfig& config,
       path, snr >= kMinimumVideoSnrDb,
       path + " = " + FormatDouble(*config.disc_replicator.noise_cnr_db) +
           " (predicted video signal-to-noise ratio " +
-          FormatDouble(std::round(snr * 10.0) / 10.0) + " dB at " +
-          FormatDouble(std::round(speed * 100.0) / 100.0) + " m/s)",
+          FormatDouble(std::round(snr * kSnrMessageStepsPerDb) /
+                       kSnrMessageStepsPerDb) +
+          " dB at " +
+          FormatDouble(std::round(speed * kSpeedMessageStepsPerMS) /
+                       kSpeedMessageStepsPerMS) +
+          " m/s)",
       "IEC 60857 §12.2.2 minimum of 30 dB");
 }
 

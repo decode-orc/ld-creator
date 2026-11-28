@@ -1,0 +1,5 @@
+# Tests state expected values, tolerances and fixture parameters as literals
+# beside the assertion that uses them; naming each would separate the value
+# from the check it documents. Every other check of the parent applies.
+InheritParentConfig: true
+Checks: '-readability-magic-numbers'

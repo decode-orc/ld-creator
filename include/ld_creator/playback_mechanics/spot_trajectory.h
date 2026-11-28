@@ -14,9 +14,8 @@ namespace ld_creator {
 // Where the readout spot is at playback time τ (seconds from the D1 origin;
 // S10 note): arc length x_s(τ) along the track, in metres, on the same
 // scale as the D5–D7 pit edges, and the track speed dx_s/dτ in m/s.
-// x_s is strictly increasing. The radial offset ρ(τ) joins this interface
-// when tracking error is modelled (plan Task 8.1); the ideal player has
-// ρ = 0.
+// x_s is strictly increasing. A tracking offset is not part of this
+// interface: S11 applies it as the tracks' cross-track position.
 //
 // Implementations are immutable once built and safe to share between
 // threads.

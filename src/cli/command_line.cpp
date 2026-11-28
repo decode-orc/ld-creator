@@ -37,6 +37,7 @@ std::optional<int> ParseThreads(std::string_view text) {
     return 0;
   }
   constexpr int kMaximumThreads = 4096;
+  constexpr int kDecimalBase = 10;
   int value = 0;
   if (text.empty()) {
     return std::nullopt;
@@ -45,7 +46,7 @@ std::optional<int> ParseThreads(std::string_view text) {
     if (c < '0' || c > '9') {
       return std::nullopt;
     }
-    value = value * 10 + (c - '0');
+    value = value * kDecimalBase + (c - '0');
     if (value > kMaximumThreads) {
       return std::nullopt;
     }

@@ -179,8 +179,9 @@ class ReadoutTransferModel {
   PupilAberration pupil_;
 };
 
-// The HFMI a disc with this geometry gives on the IEC §11 reference
-// system (S9 note): m·(4/π)·|H_eff(802 pits/mm)|, nominal focus.
+// The HFMI a disc with this geometry gives (S9 note):
+// m·(4/π)·|H_eff(802 pits/mm)|, nominal focus. The validator and the resolved
+// project pass the IEC 60857 11 reference optics, where 12.3 measures it.
 double PredictedHfmi(double numerical_aperture, double rim_intensity,
                      const PitCrossSection& pit);
 

@@ -579,7 +579,8 @@ pairs of diffracted orders weighted by the overlap of displaced pupils.
 
 - **The linear term is the linear model's.** H_k is the conjugate of
   `ReadoutTransferModel` for track k (the linear model's edge kernel's
-  transform), within 1e-6 for any focus, tilt and offset (unit test). Its
+  transform), within 1e-6 for any focus, tilt and offset when the walls
+  are vertical, so that Q is real (unit test). Its
   coefficient is `2·Re c = −2(1 − cos φ)`, which is `4m` with the linear
   model's `m = (1 − cos φ)/2`. The linear model normalised that term to
   m = 1 at the optimum depth, which keeps a stripe's intensity in [0, 1]
@@ -776,8 +777,9 @@ calibration unchanged. A phase roughness read through the phase-pit model
 would make the noise depend on the pits; that is an open item.
 
 **Cost.** Building the spectra and kernels takes a few seconds, shared over
-the worker threads, and a run builds them for both of its passes. Rendering reads 13 complex kernels per edge within ±10 µm on one
-track (37 over three tracks). The 100-frame CAV 55 mm round trip with
+the worker threads, and a run builds them for both of its passes. Rendering reads 14 complex kernels per edge within ±10 µm on one
+track (the 13 modes and the linear kernel; over three tracks, up to the 37
+modes and the linear kernel per track). The 100-frame CAV 55 mm round trip with
 0.8 µm pits renders in 78 s on 32 threads (14 CPU-minutes), against 104 s
 for the linear model's single-threaded renderer.
 
@@ -837,6 +839,31 @@ phase pits: NA 0.386, +4.5 dB. A project can read a disc as the VLP830 did
 with `numerical_aperture: 0.386` (listed in `allow_out_of_tolerance`) and
 the `bbc_vlp830` profile; the remaining electronic loss is not modelled.
 
+**Against Bouwhuis et al. (1985)**
+([secondary sources](secondary-sources.md#bouwhuis-et-al-principles-of-optical-disc-systems-1985);
+`scripts/compare_bouwhuis.py`). The model's linear transfer equals an
+independent implementation of the book's Hopkins integral (eqs. 2.41,
+2.42, 2.47, 2.48) within 0.01 dB, and its defocus and tilt terms match
+eqs. 2.56 and 2.61 (W₂₀ per µm of focus error smaller by n, as the
+substrate requires; W₃₁ within 1 %). Two sets of the book's figures are
+not reproduced:
+
+- **Frequency response, Figs. 2.22–2.29.** The book's unaberrated curve
+  (σ = 1.5, NA 0.40) is 1 dB above the weak-structure transfer at
+  600 cycles/mm and 3–4 dB below it near 1130 cycles/mm; it varies by only
+  0.24 dB rms between the four figures that show it. The book does not give
+  the pit geometry behind these curves. The phase-pit model's fundamental
+  comes closest with 0.4 µm pits at 40 % duty and aligned neighbours,
+  0.65 dB rms, against 1.16 dB for the weak-structure transfer; neither
+  places Fig. 2.24's two defocus nulls (book 437 and 793 cycles/mm; linear
+  420 and 892, phase pits 328 and 796).
+- **Vector modulation of LaserVision pits, Fig. 3.28** (NA 0.45, 45°
+  walls, 60 % duty, Q = 1.67 µm). With the book's geometry the phase-pit
+  model matches the vector curves for 525 nm pits 210 nm long (0.58–0.60
+  against 0.58), but gives about 0.9 for 625 nm pits where the vector
+  results give 0.5–0.7. The model's modulation rises with pit width and the
+  vector results' falls.
+
 **Against a real capture.** Through the IEC chain without compensation,
 0.5–0.6 µm phase pits at 55 mm reproduce the burst, VIRS chroma and the 2
 and 3.58 MHz multiburst of the GGV1069 captures within about 0.3 dB, where
@@ -867,6 +894,7 @@ the ideal disc carried 0.5–0.8 dB more chroma
 | `S11.phase_pit_grid` | f_m = m/Per, \|m\| ≤ 80, Per = 40·λ/NA (declared) |
 | `S11.phase_pit_quadrature` | pupil cut at every grid frequency, 6 × 24 points per panel; chord 32 points; Q at 1/512 NA/λ (declared) |
 | `S11.phase_pit_modes` | λ_j ≥ 1e-4·λ₁; a track's part dropped below 1e-10·λ₁ (declared) |
+| `S11.phase_pit_train` | periodic-train response: pupil cut at ±1 and every m·ν ± 1, breaks within 1e-12 NA/λ merged, 16 × 64 points per panel, extremes from 4096 points (declared) |
 | `S11.vlp830_equivalent_optics` | NA_eff 0.386 with +4.5 dB at 17 MHz (0.4 µm phase pits; 0.379–0.386 over the models), fitted to BBC RD 1986/01 Fig. 6 (calibrated) |
 | `S11.phase_pit_rendering` | window 5.0 µm flat, raised cosine to 10.0 µm; tables at Per/8192, Boole's rule on 4 sub-steps (declared) |
 
@@ -1172,6 +1200,14 @@ or surface noise it carries them.
   how strongly: its strength depends on the pit width (−24 dB at 0.4 µm,
   −15 dB at 0.8 µm in 0–1 MHz). A capture's spectrum below the analogue
   audio carriers would show it (plan Task 10.2).
+- The scalar phase-pit model departs from Bouwhuis et al.'s vector results
+  for wide LaserVision pits (Fig. 3.28: about 0.9 against 0.5–0.7 at
+  625 nm), though the book says scalar theory "may also be applied" there
+  ("Calibration against measured data"). A rigorous vector calculation
+  would bound it (validation plan Task 2.5).
+- The book's frequency-response curves (Figs. 2.22–2.29) are not
+  reproduced by either model; the pit geometry they were computed for is not
+  stated ("Calibration against measured data").
 - The walls' even part, neglected, raises the mean by up to 0.013 of land
   at 802 pits/mm ("Phase-pit readout"); a non-separable wall model would
   remove that error.

@@ -17,6 +17,7 @@
 #include "ld_creator/optical_readout/phase_pit_optics.h"
 #include "ld_creator/optical_readout/readout_optics.h"
 #include "ld_creator/project/number_format.h"
+#include "ld_creator/standards/iec_60857.h"
 
 namespace ld_creator {
 
@@ -27,6 +28,9 @@ std::string Quote(const std::string& text) {
   constexpr const char* kHexDigits = "0123456789ABCDEF";
   constexpr unsigned char kFirstPrintable = 0x20;
   constexpr unsigned char kDelete = 0x7F;
+  // \xHH: the byte's high and low hexadecimal digits.
+  constexpr unsigned kNibbleBits = 4;
+  constexpr unsigned char kLowNibbleMask = 0x0F;
   std::string quoted = "\"";
   for (const char c : text) {
     const auto byte = static_cast<unsigned char>(c);
@@ -39,8 +43,8 @@ std::string Quote(const std::string& text) {
       quoted += "\\t";
     } else if (byte < kFirstPrintable || byte == kDelete) {
       quoted += "\\x";
-      quoted += kHexDigits[byte >> 4];
-      quoted += kHexDigits[byte & 0xF];
+      quoted += kHexDigits[byte >> kNibbleBits];
+      quoted += kHexDigits[byte & kLowNibbleMask];
     } else {
       quoted += c;
     }
@@ -191,13 +195,14 @@ std::string EmitResolvedProject(const ProjectConfig& config,
     // Not a key here: with pit geometry the HFMI follows from it.
     if (const std::optional<PitCrossSection> pit =
             PitCrossSectionFromConfig(replicator)) {
+      // IEC 60857-1986 12.3: a property of the disc, predicted on the 11
+      // reference system whatever the player's optics.
       const double hfmi =
           EffectiveReadoutModel(config) == ReadoutModel::kPhasePit
-              ? PredictedPhasePitHfmi(config.optical_readout.numerical_aperture,
-                                      config.optical_readout.rim_intensity,
-                                      *pit)
-              : PredictedHfmi(config.optical_readout.numerical_aperture,
-                              config.optical_readout.rim_intensity, *pit);
+              ? PredictedPhasePitHfmi(iec60857::kReadoutNumericalAperture,
+                                      iec60857::kReadoutRimIntensity, *pit)
+              : PredictedHfmi(iec60857::kReadoutNumericalAperture,
+                              iec60857::kReadoutRimIntensity, *pit);
       yaml.Line("  # hfmi (predicted from disc_replicator): " +
                 FormatDouble(hfmi));
     }

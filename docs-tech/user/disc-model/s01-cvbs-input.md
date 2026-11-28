@@ -78,7 +78,7 @@ with `t = 0` at 0H of frame line 1 of the first frame read.
 | `S1.fh` | 4.5 MHz / 286 |
 | `S1.fsc` | 455/2 · fH |
 | `S1.sample_rate` | 4 fsc |
-| `S1.blanking_code`, `S1.white_code` | 240, 800 (or `.meta` override) |
+| `S1.blanking_code`, `S1.white_code` | 240, 800 (fixed; no `.meta` key overrides them) |
 | `S1.ire_scale` | 100 IRE = white − blanking |
 | `S1.h_origin` | 57/90 sample after 0H |
 

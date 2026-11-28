@@ -80,7 +80,7 @@ interpolant:
 - **Solver.** Newton's method on `φ(u) − φ_m = (k + ½)π − φ_m`, u ∈ [0, 1],
   from the linear estimate. The bracket narrows with each iterate, and a
   step that would leave it is replaced by bisection. The solver stops when a
-  step is below 2ε in u (2.6 × 10⁻²⁴ s), or after 64 iterations. The
+  step is below 2ε in u (5.2 × 10⁻²⁴ s), or after 64 iterations. The
   interpolant is nearly linear, so Newton converges in 3–4 steps.
 - **Time.** `t_k = (m + u) / Fm`.
 

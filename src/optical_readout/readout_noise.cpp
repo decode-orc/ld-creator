@@ -21,14 +21,16 @@
 #include "ld_creator/optical_readout/phase_pit_optics.h"
 #include "ld_creator/optical_readout/readout_kernel.h"
 #include "ld_creator/optical_readout/readout_transfer.h"
+#include "ld_creator/standards/iec_60857.h"
 
 namespace ld_creator {
 
 namespace {
 
 // IEC 60857-1986 11.1.2, 11.1.3: the reference optics.
-constexpr double kReferenceNumericalAperture = 0.40;
-constexpr double kReferenceRimIntensity = 0.23;
+constexpr double kReferenceNumericalAperture =
+    iec60857::kReadoutNumericalAperture;
+constexpr double kReferenceRimIntensity = iec60857::kReadoutRimIntensity;
 
 // Cross-track quadrature of R(ν): points on each half.
 constexpr std::size_t kRoughnessAcrossOrder = 32;
@@ -49,8 +51,14 @@ constexpr double kHundredIreFraction = 100.0 / 140.0;
 
 constexpr double kNsPerSecond = 1e9;
 constexpr double kLnTen = 2.302585092994046;
+// 10·log10: a power ratio in bels is a tenth of it in decibels.
+constexpr double kDecibelsPerBel = 10.0;
+constexpr double kBelsPerDecibel = 0.1;
 
-double DecibelsToPower(double db) { return PortableExp(0.1 * db * kLnTen); }
+// 10^(dB/10) = e^(dB/10 · ln 10).
+double DecibelsToPower(double db) {
+  return PortableExp(kBelsPerDecibel * db * kLnTen);
+}
 
 }  // namespace
 
@@ -166,6 +174,8 @@ double PredictedVideoSnrDb(const ProjectConfig& config, double speed_m_s) {
                             optics.numerical_aperture, optics.rim_intensity)),
                         optics.numerical_aperture, optics.rim_intensity);
   const double carrier_hz = config.fm_phase_modulator.blanking_hz;
+  // The fundamental of a 50 %-duty train of contrast m, (2/π)·m·|H|: the
+  // square wave's (4/π) on its half-amplitude m/2.
   double amplitude = contrast * 2.0 / std::numbers::pi *
                      Magnitude(carrier_model(carrier_hz / speed_m_s));
   if (pit && EffectiveReadoutModel(config) == ReadoutModel::kPhasePit) {
@@ -201,7 +211,8 @@ double PredictedVideoSnrDb(const ProjectConfig& config, double speed_m_s) {
   variance *= 0.5 * kVideoBandHz / (amplitude * amplitude);
   const double hundred_ire =
       config.fm_phase_modulator.deviation_hz * kHundredIreFraction;
-  return 10.0 * PortableLog(hundred_ire * hundred_ire / variance) / kLnTen;
+  return kDecibelsPerBel * PortableLog(hundred_ire * hundred_ire / variance) /
+         kLnTen;
 }
 
 }  // namespace ld_creator

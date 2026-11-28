@@ -21,6 +21,10 @@ namespace {
 
 constexpr std::size_t kIntervalQuadratureOrder = 5;
 
+// Relative tolerance on W = per_side·h: allows for the rounding of W and h
+// from their decimal settings (W/h is a whole number in exact arithmetic).
+constexpr double kWholeSpacingTolerance = 1e-9;
+
 }  // namespace
 
 EdgeResponseTable::EdgeResponseTable(
@@ -32,8 +36,9 @@ EdgeResponseTable::EdgeResponseTable(
   }
   const auto per_side =
       static_cast<std::size_t>(std::llround(half_width / spacing));
-  if (per_side < 1 || std::abs((static_cast<double>(per_side) * spacing) -
-                               half_width) > 1e-9 * half_width) {
+  if (per_side < 1 ||
+      std::abs((static_cast<double>(per_side) * spacing) - half_width) >
+          kWholeSpacingTolerance * half_width) {
     throw std::invalid_argument(
         "edge response table: W must be a whole number of spacings");
   }

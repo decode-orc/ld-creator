@@ -64,6 +64,12 @@ select the configuration at build time.
 | `-DLD_CREATOR_ENABLE_CLANG_TIDY=OFF` | `ON` | Skip clang-tidy static analysis during the build |
 | `-DPROJECT_VERSION_OVERRIDE=<v>` | git short hash | Version string reported by `--version` |
 
+clang-tidy reads `.clang-tidy`, and every warning is an error. Its
+`readability-magic-numbers` check rejects a bare literal in `src/` and
+`include/` (AGENTS.md §4.3.5): give the value a named `constexpr` that cites
+its source. The values it accepts, and why, are in `.clang-tidy`;
+`tests/.clang-tidy` turns the check off for tests, which hold expected values.
+
 ## Tests
 
 ```bash

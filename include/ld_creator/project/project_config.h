@@ -9,10 +9,13 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
+
+#include "ld_creator/standards/iec_60857.h"
 
 namespace ld_creator {
 
@@ -48,9 +51,17 @@ struct GroupDelayPoint {
 
 // IEC 60857-1986 9.1.7, Figure 8 (Amendment 2): group-delay pre-distortion
 // table, relative to 0.5 MHz (register S3.delay_points).
+inline constexpr std::array<GroupDelayPoint, 6> kIecGroupDelayTable = {{
+    {.frequency_mhz = 0.5, .delay_ns = 0.0},
+    {.frequency_mhz = 2.0, .delay_ns = -15.0},
+    {.frequency_mhz = 3.0, .delay_ns = -45.0},
+    {.frequency_mhz = 3.58, .delay_ns = -80.0},
+    {.frequency_mhz = 4.0, .delay_ns = -135.0},
+    {.frequency_mhz = 4.2, .delay_ns = -200.0},
+}};
+
 inline std::vector<GroupDelayPoint> DefaultGroupDelayTable() {
-  return {{0.5, 0.0},    {2.0, -15.0},  {3.0, -45.0},
-          {3.58, -80.0}, {4.0, -135.0}, {4.2, -200.0}};
+  return {kIecGroupDelayTable.begin(), kIecGroupDelayTable.end()};
 }
 
 // `group_delay_predistorter` block (S3).
@@ -64,24 +75,31 @@ struct GroupDelayPredistorterConfig {
 // `video_pre_emphasis` block (S4).
 struct VideoPreEmphasisConfig {
   // IEC 60857-1986 9.2.4, Figure 9: zero time constant (register S4.t1).
-  double t1_ns = 320.0;
+  double t1_ns = iec60857::kPreEmphasisT1Ns;
   // IEC 60857-1986 9.2.4, Figure 9: pole time constant (register S4.t2).
-  double t2_ns = 120.0;
+  double t2_ns = iec60857::kPreEmphasisT2Ns;
 };
 
 // `fm_phase_modulator` block (S5).
 struct FmPhaseModulatorConfig {
   // IEC 60857-1986 9.2.2: carrier at blanking (register
   // S5.blanking_frequency).
-  double blanking_hz = 8.1e6;
+  double blanking_hz = iec60857::kBlankingCarrierHz;
   // IEC 60857-1986 9.2.3: sync tip to white deviation (register
   // S5.deviation).
-  double deviation_hz = 1.7e6;
+  double deviation_hz = iec60857::kSyncToWhiteDeviationHz;
   // Register S5.initial_phase (declared).
   double initial_phase_rad = 0.0;
 };
 
 enum class DiscFormat { kCav, kClv };
+
+// BBC RD 1986/01 3.6: effective cutting spot about 0.6 µm, read as the
+// Gaussian's full width at half maximum (register S8.cutting_spot).
+inline constexpr double kBbcCuttingSpotFwhmUm = 0.6;
+// US 4,456,914: half the peak exposure equals the resist threshold
+// (register S8.exposure_threshold).
+inline constexpr double kHalfPeakExposureThreshold = 0.5;
 
 // How the cut edge follows from the laser's on/off signal (S8 note, "Edge
 // profile"; register S8.edge_profile).
@@ -103,13 +121,10 @@ struct DiscCutterConfig {
   std::optional<double> linear_velocity_m_s;
   // Register S8.edge_profile.
   ExposureModel exposure_model = ExposureModel::kPerfectStep;
-  // BBC RD 1986/01 3.6: effective cutting spot about 0.6 µm, read as the
-  // Gaussian's full width at half maximum (register S8.cutting_spot). Used
-  // with kGaussianSpot only.
-  double cutting_spot_fwhm_um = 0.6;
-  // US 4,456,914: half the peak exposure equals the resist threshold
-  // (register S8.exposure_threshold). Used with kGaussianSpot only.
-  double exposure_threshold = 0.5;
+  // Register S8.cutting_spot. Used with kGaussianSpot only.
+  double cutting_spot_fwhm_um = kBbcCuttingSpotFwhmUm;
+  // Register S8.exposure_threshold. Used with kGaussianSpot only.
+  double exposure_threshold = kHalfPeakExposureThreshold;
 };
 
 // `disc_replicator` block (S9). Without `pit_width_um` the pressed disc is
@@ -148,9 +163,9 @@ struct PlaybackMechanicsConfig {
   // Register S10.time_base_error: peak-to-peak of a sinusoidal time-base
   // error (IEC 60857-1986 4.19.1).
   double time_base_error_us_pp = 0.0;
-  // Register S10.time_base_error_frequency: the 4.19.1 roll-off corner.
-  double time_base_error_hz = 30.0;
-  // Register S10.time_base_error_phase.
+  // Register S10.time_base_error: the 4.19.1 roll-off corner.
+  double time_base_error_hz = iec60857::kTimeBaseErrorCornerHz;
+  // Register S10.time_base_error: the phase of the error.
   double time_base_error_phase_deg = 0.0;
   // Register S10.focus_error: information plane behind (+) or in front of
   // (−) the spot's focus, in the substrate (IEC 60857-1986 11.3.2).
@@ -197,9 +212,9 @@ enum class ReadoutModel {
 // `optical_readout` block (S11).
 struct OpticalReadoutConfig {
   // IEC 60857-1986 11.1.2 (Amendment 2): register S11.numerical_aperture.
-  double numerical_aperture = 0.40;
+  double numerical_aperture = iec60857::kReadoutNumericalAperture;
   // IEC 60857-1986 11.1.3: register S11.rim_intensity.
-  double rim_intensity = 0.23;
+  double rim_intensity = iec60857::kReadoutRimIntensity;
   // Register S11.hfmi. Unset in a parsed project means "the largest value
   // with pit contrast m ≤ 1"; validation computes it from the optics keys.
   // With disc_replicator geometry it must be unset: validation then
@@ -238,12 +253,16 @@ struct PlayerFrontEndConfig {
 
 enum class CaptureProfile { kDomesdayDuplicator, kIdeal };
 
+// DomesdayDuplicator hardware guide, gain table: "Aim for (75%)" of the
+// ADC's full scale (register S13.level_fraction).
+inline constexpr double kDddReferenceLevelFraction = 0.75;
+
 // `rf_capture` block (S13).
 struct RfCaptureConfig {
   // Register S13.profile.
   CaptureProfile profile = CaptureProfile::kDomesdayDuplicator;
-  // Register S13.level_fraction: DdD hardware guide, "Aim for (75%)".
-  double level_fraction = 0.75;
+  // Register S13.level_fraction.
+  double level_fraction = kDddReferenceLevelFraction;
 };
 
 enum class OutputMode { kDisc, kCarrierDiagnostic };

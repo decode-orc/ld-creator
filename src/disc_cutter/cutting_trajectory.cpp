@@ -61,6 +61,8 @@ double CuttingTrajectory::TurnsAt(double time_s) const {
   if (format_ == DiscFormat::kCav) {
     return ntsc::kFrameRateHz * time_s;
   }
+  // Turns = (r − r₀)/p, and r² − r₀² = p·v·t/π (RadiusAt), so
+  // (r − r₀)/p = v·t/(π·(r + r₀)), free of the cancellation in r − r₀.
   return linear_velocity_m_s_ * time_s /
          (std::numbers::pi * (RadiusAt(time_s) + start_radius_m_));
 }
@@ -69,6 +71,7 @@ double CuttingTrajectory::RadialSpeedAt(double time_s) const {
   if (format_ == DiscFormat::kCav) {
     return track_pitch_m_ * ntsc::kFrameRateHz;
   }
+  // dr/dt from 2π·r·dr = p·v·dt.
   return track_pitch_m_ * linear_velocity_m_s_ /
          (2.0 * std::numbers::pi * RadiusAt(time_s));
 }
@@ -80,6 +83,8 @@ double CuttingTrajectory::TimeAtArcLength(double arc_length_m) const {
         2.0 * std::numbers::pi * ntsc::kFrameRateHz * start_radius_m_;
     const double b = 2.0 * std::numbers::pi * ntsc::kFrameRateHz *
                      ntsc::kFrameRateHz * track_pitch_m_;
+    // The positive root of b·t²/2 + a·t − x = 0, in the form
+    // t = 2x/(a + √(a² + 2bx)) that has no cancellation.
     return 2.0 * arc_length_m /
            (a + std::sqrt((a * a) + (2.0 * b * arc_length_m)));
   }

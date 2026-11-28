@@ -120,6 +120,12 @@
 
 #### 4.3.5 Constants & Clarity
 - Avoid magic numbers; define named constants with descriptive comments.
+  clang-tidy's `readability-magic-numbers` enforces this in application code
+  (`.clang-tidy`; tests are exempt through `tests/.clang-tidy`). It does not
+  look inside `const`/`constexpr` initialisers, so give those their source
+  comment by hand.
+- Every constant and formula the model uses also appears, with its source, on
+  its process page (§9.2.1, *The equations* and *Numerical settings*).
 - Reference authoritative specs when implementing standards (see §9.4).
 
 #### 4.3.6 Specification References
@@ -222,7 +228,8 @@ Rules:
   - `reference/` — exact meaning, type, default and valid range of every CLI
     option, input file and output format.
   - `misc/` — troubleshooting, issue reporting.
-  - `assets/` — logo, icons and `custom.css` only.
+  - `assets/` — logo, icons, `custom.css` and `javascripts/mathjax.js` (the
+    MathJax configuration) only.
 - Navigation is assembled by `awesome-nav` from `.nav.yml`. **Every new page
   must be added to its directory's `.nav.yml`**, or it will not appear in the
   site navigation.
@@ -234,6 +241,8 @@ Rules:
     admonitions for caveats.
   - Cite the governing standard inline where behaviour is spec-driven
     (e.g. `IEC 60856 §9.2.2`), matching the format in §4.3.6.
+  - Equations are LaTeX for `pymdownx.arithmatex`: `\( … \)` inline and
+    `\[ … \]` displayed. Never write an equation as code or plain text.
 - New user-facing feature ⇒ a `user-manual/` page (or section) **and** the
   corresponding `reference/` entries.
 - Verify the site still builds before finishing:
@@ -261,6 +270,15 @@ It must always describe the flow as implemented.
   3. *What ld-creator does*: what the model does, with a diagram wherever one
      helps. For each effect the process can simulate, a subsection gives the
      physical cause, what changes in the RF, the defaults and the IEC limit.
+     It ends with two subsections, so that no number or formula in the code
+     is unexplained:
+     - *The equations*: every equation the process computes, in plain words
+       first, each followed by a table of its symbols with their meaning,
+       value and source (an IEC section, another process page, a calibration
+       dataset, or a derivation given on the page);
+     - *Numerical settings*: every discretisation, quadrature, window,
+       tolerance or table the code uses, with its value and why (the accuracy
+       it achieves, or the requirement it meets).
   4. *Settings*: the project block and its keys, linked to
      `reference/project-file.md`. Key details stay in the reference.
   5. *Checking it*: its diagnostic tap, if it has one.

@@ -166,7 +166,7 @@ at 802 pits/mm on every track read. It is subtracted before the filters,
 and D9 is taken to equal it before τ = 0 and after the end of the run, so the filters start in the steady state of a disc that was already
 playing; with the `ideal` profile, which has no AC coupling, the
 subtraction centres the signal on the converter as the DdD's coupling
-does. Only the first and last ~3 µs (the FIR's span) see the padding.
+does. Only the first 6.1 µs and the last 3.3 µs see the padding: the 757-tap FIR reaches 491 taps back and 265 forward.
 
 **Sampling.** D9 is at Fr = 80 MHz (S11). After the continuous-time chain
 (realised at Fr), the ADC samples every second value:
@@ -194,8 +194,8 @@ is `level_fraction` × full scale:
 scale = 2 · level_fraction / (y_max − y_min)
 ```
 
-The extremes are taken only where the FIR reads no padding (the first and
-last ~3 µs of the run), because the padding's start-up is not signal. They
+The extremes are taken only where the FIR reads no padding (the first 6.1 µs and
+the last 3.3 µs of the run), because the padding's start-up is not signal. They
 are taken at the converter's samples, so the run cannot clip unless its
 waveform is more than 2:1 asymmetric about its centre. On programme
 material, whose carrier is not locked to the sampling, the samples reach

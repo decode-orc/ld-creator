@@ -23,15 +23,14 @@ namespace ld_creator {
 
 namespace {
 
-// Kaiser (1974): β = 0.1102·(A − 8.7) for A > 50 dB, and the transition
-// width × length product D = (A − 7.95)/14.36.
-double KaiserBeta() { return 0.1102 * (kEqualiserStopbandDb - 8.7); }
 // Register S12.profile_realisation: as the S13 DdD filter.
 constexpr double kProfileTaperStartHz = 36.0e6;
 constexpr double kProfileTaperEndHz = 40.0e6;
 
+// Kaiser (1974): the transition width for a kernel of length 2W,
+// Δν = D/(2W) (KaiserTransitionProduct).
 double KaiserTransitionWidthPerM() {
-  const double product = (kEqualiserStopbandDb - 7.95) / 14.36;
+  const double product = KaiserTransitionProduct(kEqualiserStopbandDb);
   return product / (2.0 * kEqualiserHalfWidthM);
 }
 
@@ -43,7 +42,7 @@ double EqualiserBandEdgePerM(double cutoff_per_m) {
 
 EdgeResponseTable MakeBandLimitedEdgeResponse(double cutoff_per_m) {
   const double band_edge = EqualiserBandEdgePerM(cutoff_per_m);
-  const double beta = KaiserBeta();
+  const double beta = KaiserBeta(kEqualiserStopbandDb);
   const auto kernel = [band_edge, beta](double u) {
     // 2·fe·sinc(2·fe·u), sinc x = sin(πx)/(πx).
     const double sinc = u == 0.0
@@ -67,6 +66,7 @@ InverseMtfEqualiser::InverseMtfEqualiser(double numerical_aperture,
                                          double contrast,
                                          const ISpotTrajectory* trajectory,
                                          ReadoutExtent extent)
+    // Band-limited at the readout's incoherent cut-off 2·NA/λ.
     : response_(MakeBandLimitedEdgeResponse(2.0 * numerical_aperture /
                                             kReadoutWavelengthM)),
       renderer_(&response_, trajectory, contrast, extent) {}

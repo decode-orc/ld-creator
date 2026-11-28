@@ -36,7 +36,7 @@ constexpr double kTapIntervalS = 1.0 / ntsc::kSampleRateHz;
 constexpr std::int64_t kTapStride = kModellingRateMultiple;
 
 // Ridge term, relative to the Gram matrix diagonal. It bounds the response
-// in the 6 MHz–2fsc band the fit leaves free (the input has no content
+// in the 6.8 MHz–2fsc band the fit leaves free (the input has no content
 // there), which otherwise makes the system nearly singular.
 constexpr double kRidgeFraction = 1.0e-6;
 

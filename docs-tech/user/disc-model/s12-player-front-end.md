@@ -105,7 +105,7 @@ and samples of variance σ² at Fr have N₀ = 2σ²/Fr, so
 σ² = (A²/2)·Fr / (2·30 kHz·10^(CNR/10))
 ```
 
-(3.5·10⁻³ at 60 dB). Unlike the surface noise it does not fall with the
+(σ = 3.5·10⁻³ at 60 dB). Unlike the surface noise it does not fall with the
 readout MTF or change with radius, and it extends to the 40 MHz Nyquist
 frequency, where the S13 filter removes it. BBC §3.3 puts it 10–20 dB below
 the disc's noise, so with a surface-noise key of 60 dB a detector key of
@@ -151,8 +151,8 @@ fits the 24 points from 1 to 24 MHz by least squares in dB within 0.13 dB
 rms and 0.42 dB worst, inside the reading error
 (`scripts/fit_vlp830_response.py`). One pole pair alone leaves 0.55 dB rms;
 more poles do not improve the fit. At the FM band the profile attenuates
-by 0.23 dB at 8.1 MHz and 0.62 dB at 12 MHz, with a group delay rising from
-22.4 to 26.9 ns, so it slightly narrows the RF and delays it by about 22 ns.
+by 0.23 dB at 8.1 MHz and 0.63 dB at 12 MHz, with a group delay rising from
+22.4 to 26.8 ns, so it slightly narrows the RF and delays it by about 22 ns.
 
 The figure's fall below about 50 kHz (−6.5 dB at 12 kHz) is not modelled:
 the FM signal has no content there, the DdD AC-couples at 3.18 kHz (S13),

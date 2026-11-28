@@ -139,6 +139,7 @@ ComplexValue AberratedTransfer(double along_per_m, double across_per_m,
   const double vx = along_per_m * scale;
   const double vy = across_per_m * scale;
   const double nu = std::sqrt((vx * vx) + (vy * vy));
+  // Zero from the incoherent cut-off, 2 in units of NA/λ.
   if (nu >= 2.0) {
     return {};
   }
@@ -204,6 +205,7 @@ std::optional<PitCrossSection> PitCrossSectionFromConfig(
   const double depth =
       MasterPitDepthNm(config) * kMetresPerNm * config.depth_transfer;
   const SinCosValue wall = SinCosTurns(config.wall_angle_deg / kDegreesPerTurn);
+  // The floor's round-trip phase against the land: φ = 4π·n·d/λ.
   return PitCrossSection{.width_m = *config.pit_width_um * kMetresPerUm,
                          .wall_run_m = depth * wall.sin / wall.cos,
                          .floor_phase_rad = 4.0 * std::numbers::pi *
@@ -272,6 +274,7 @@ ReadoutTransferModel::ReadoutTransferModel(double numerical_aperture,
                                            double cross_track_offset_m)
     : numerical_aperture_(numerical_aperture),
       rim_intensity_(rim_intensity),
+      // The incoherent cut-off 2·NA/λ.
       cutoff_per_m_(2.0 * numerical_aperture / kReadoutWavelengthM),
       pit_(pit),
       aberration_(aberration),

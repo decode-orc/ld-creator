@@ -43,6 +43,7 @@ CaptureLevel LevelFromExtremes(const RfCaptureConfig& config, double mean,
     throw std::invalid_argument(
         "The captured RF has no peak-to-peak to set the level from");
   }
+  // The converter's window is u in [−1, 1], a peak-to-peak of 2.
   const double peak_to_peak = highest - lowest;
   return {.mean = mean,
           .scale = 2.0 * config.level_fraction / peak_to_peak,

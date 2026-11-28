@@ -14,14 +14,16 @@
 
 #include "ld_creator/dsp/complex_value.h"
 #include "ld_creator/optical_readout/readout_optics.h"
+#include "ld_creator/standards/iec_60857.h"
 
 namespace ld_creator {
 
 // The readout optics and pressed pit that the phase-pit model reads (S11
-// note, "Phase-pit readout").
+// note, "Phase-pit readout"). The defaults are the IEC 60857 reference
+// objective's (registers S11.numerical_aperture, S11.rim_intensity).
 struct PhasePitOptics {
-  double numerical_aperture = 0.40;
-  double rim_intensity = 0.23;
+  double numerical_aperture = iec60857::kReadoutNumericalAperture;
+  double rim_intensity = iec60857::kReadoutRimIntensity;
   PitCrossSection pit;
   ReadoutAberration aberration;
 };
@@ -120,16 +122,17 @@ struct PhasePitTrainResponse {
 };
 
 // The train's photocurrent by direct quadrature over the pupil: the pupil
-// is cut into panels at ±1 and at every m·ν ± 1, each integrated with eight
-// points in θ (ξ = a + (b − a)(1 − cos θ)/2, which makes the chord ends'
-// square roots smooth) and 32 across. The minimum and maximum are taken
-// from 4096 points of one period. Pure function.
+// is cut into panels at ±1 and at every m·ν ± 1 (breaks closer than 1e-12
+// merged), each integrated with 16 points in θ (ξ = a + (b − a)(1 − cos θ)/2,
+// which makes the chord ends' square roots smooth) and 64 across. The minimum
+// and maximum are taken from 4096 points of one period. Pure function.
 PhasePitTrainResponse PhasePitPeriodicResponse(const PhasePitPupilField& field,
                                                double frequency_per_m);
 
-// The HFMI that the phase-pit model predicts on the IEC 60857-1986 11
-// reference system (nominal focus, one track): the peak-to-peak of the
-// 802 pits/mm train's photocurrent, (V₂ − V₃)/V₁ with V₁ = 1 (§12.3.1).
+// The HFMI that the phase-pit model predicts with these optics (nominal
+// focus, one track): the peak-to-peak of the 802 pits/mm train's
+// photocurrent, (V₂ − V₃)/V₁ with V₁ = 1 (IEC 60857-1986 12.3.1). The
+// validator and the resolved project pass the 11 reference optics.
 double PredictedPhasePitHfmi(double numerical_aperture, double rim_intensity,
                              const PitCrossSection& pit);
 

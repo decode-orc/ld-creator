@@ -32,7 +32,7 @@ with nominal f_b = 8.1 MHz, Δf_dev = 1.7 MHz and k = 12 142.857 Hz/IRE.
 | Blanking | 0 | 8.100 000 MHz |
 | Black (setup) | 7.5 | 8.191 071 MHz |
 | White | 100 | 9.314 286 MHz |
-| Peak (code 1019) | 139.1 | 9.789 158 MHz |
+| Peak (code 1019) | 139.107 | 9.789 158 MHz |
 
 Pre-emphasis overshoot extends the instantaneous range to about 4.8–12.2 MHz
 for the largest steps ([S4](s04-video-pre-emphasis.md)).
@@ -113,7 +113,7 @@ The input is 0 IRE outside the run (as S2), so f = f_b there.
 
 - **In:** D2 (IRE at `Fm`).
 - **Out:** D3 — φ(t_m) in radians and f(t_m) in Hz at `Fm`, same time
-  origin, with the slice level *s* ≡ 0 (filled by S6). For M D2 samples
+  origin, with the slice level *s* ≡ 0 (set here; S6 passes it through). For M D2 samples
   there are M + 1 D3 samples: the last is at the end of the run, so the
   interpolant covers every instant of it.
 

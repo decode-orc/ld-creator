@@ -24,8 +24,9 @@ namespace ld_creator {
 inline constexpr int kGroupDelayFilterTaps = 48;
 
 // Least-squares design band (register S3.design_band): the fit runs from 0
-// to 6 MHz, the S2 passband. Above the table's last frequency the target
-// holds the last delay, with this weight relative to the table range.
+// to 6.8 MHz, beyond the S2 passband (6 MHz). Above the table's last frequency
+// the target holds the last delay, with this weight relative to the table
+// range.
 inline constexpr double kGroupDelayDesignBandHz = 6.8e6;
 inline constexpr double kGroupDelayDesignStepHz = 10.0e3;
 inline constexpr double kGroupDelayOutOfTableWeight = 0.1;
@@ -45,7 +46,7 @@ struct GroupDelayFilter {
 };
 
 // Designs the filter for `table` (validated: ascending, first point
-// [0.5, 0]). Weighted least squares over 0–6 MHz on a 10 kHz grid, solved by
+// [0.5, 0]). Weighted least squares over 0–6.8 MHz on a 10 kHz grid, solved by
 // Cholesky; the taps are then divided by their sum so the DC gain is 1 and
 // constant video levels pass unchanged. Deterministic. O(grid · taps²).
 GroupDelayFilter DesignGroupDelayFilter(

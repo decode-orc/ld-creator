@@ -12,11 +12,105 @@ Each laser switching time is where the carrier crosses the [slice level](signal-
 
 ![The carrier, the laser switching at each zero crossing, and the pits cut](images/recording-limiter.svg)
 
-With video only, the crossings are where the carrier phase φ = (k + ½)π. ld-creator solves each one exactly from the [FM modulator's](fm-modulation.md) phase, to well within the 4 ps budget that keeps the decoded video's error negligible.
+With video only, the crossings are where the carrier phase \(\varphi = (k + \tfrac{1}{2})\pi\). ld-creator solves each one from the [FM modulator's](fm-modulation.md) phase, to well within the 4 ps budget that keeps the decoded video's error negligible.
 
 From here until the [optical readout](optical-readout.md), the disc is carried as a list of these edges, not as samples. Nothing is lost to sampling on the way.
 
 Which half of each cycle becomes the pit is not stated by any source. ld-creator cuts the pit where the carrier is above the slice level. An FM decoder cannot tell the difference, so the choice cannot change the decoded video.
+
+### The equations
+
+A pit edge is where the carrier equals the slice level, and the pit is present while the carrier is above it:
+
+\[
+\cos\varphi(t_k) = s, \qquad \text{pit while } \cos\varphi(t) > s
+\]
+
+With \(s = 0\) the edges are where the phase reaches an odd multiple of \(\pi/2\):
+
+\[
+\varphi(t_k) = \left(k + \tfrac{1}{2}\right)\pi
+\]
+
+At even \(k\) the carrier falls through zero and a pit ends; at odd \(k\) it rises through zero and a pit starts. The first edge is the smallest \(k\) with \((k + \tfrac{1}{2})\pi > \varphi_0\), so from \(\varphi_0 = 0\) the first edge, at \(\pi/2\), ends a pit.
+
+| Symbol | Meaning | Value | Source |
+|--------|---------|-------|--------|
+| \(\varphi(t)\) | Carrier phase, between samples the cubic Hermite curve through \(\varphi_m\) and \(2\pi f_m\) | — | [FM modulation](fm-modulation.md) |
+| \(s\) | Slice level | 0 | [Signal combination](signal-combination.md) |
+| \(\varphi_0\) | Phase at the first sample | 0 rad by default | [FM modulation](fm-modulation.md) |
+| \(t_k\) | Time of edge \(k\), in seconds from the start of the run | — | — |
+
+Edge \(k\) belongs to the modelling-rate interval \(m\) in which its target phase is reached:
+
+\[
+\varphi_m < \left(k + \tfrac{1}{2}\right)\pi \le \varphi_{m+1}
+\]
+
+Within that interval, ld-creator finds the fraction \(u\) at which the [Hermite curve](fm-modulation.md#the-equations) has risen by the remaining phase \(\Delta = (k + \tfrac{1}{2})\pi - \varphi_m\), and turns it into a time:
+
+\[
+r(u) = H_{01}(u)\,(\varphi_{m+1} - \varphi_m) + 2\pi h \bigl(H_{10}(u)\, f_m + H_{11}(u)\, f_{m+1}\bigr) - \Delta = 0, \qquad
+t_k = \frac{m + u}{F_m}
+\]
+
+It solves \(r(u) = 0\) by Newton's method, starting from the straight-line estimate \(u_0 = \Delta/(\varphi_{m+1} - \varphi_m)\):
+
+\[
+u_{i+1} = u_i - \frac{r(u_i)}{r'(u_i)}, \qquad
+r'(u) = (6u - 6u^2)(\varphi_{m+1} - \varphi_m) + 2\pi h \bigl((3u^2 - 4u + 1)\, f_m + (3u^2 - 2u)\, f_{m+1}\bigr)
+\]
+
+| Symbol | Meaning | Value | Source |
+|--------|---------|-------|--------|
+| \(F_m\), \(h\) | Modelling rate and its interval \(1/F_m\) | 945/11 MHz ≈ 85.91 MHz; 11.64 ns | [Rate conversion](rate-conversion.md) |
+| \(\varphi_m\), \(f_m\) | Carrier phase and frequency at sample \(m\) | — | [FM modulation](fm-modulation.md) |
+| \(H_{01}\), \(H_{10}\), \(H_{11}\) | Hermite basis functions | \(3u^2 - 2u^3\), \(u^3 - 2u^2 + u\), \(u^3 - u^2\) | [FM modulation](fm-modulation.md#the-equations) |
+
+Each crossing is unique in its interval only if the curve rises steadily there. A cubic Hermite segment does when both end slopes lie between 0 and 3 times its average slope (Fritsch and Carlson, *SIAM J. Numer. Anal.* 17 (1980) 238–246), so every interval must satisfy
+
+\[
+\varphi_{m+1} > \varphi_m, \qquad 0 < \rho_0,\ \rho_1 \le 3, \qquad
+\rho_0 = \frac{2\pi f_m h}{\varphi_{m+1} - \varphi_m}, \quad \rho_1 = \frac{2\pi f_{m+1} h}{\varphi_{m+1} - \varphi_m}
+\]
+
+At \(F_m\) the carrier frequency changes by well under 1 % per interval, so both ratios are close to 1; a run that breaks the condition stops with an error.
+
+The accuracy the edges need comes from the decoded video. An error \(\delta t\) in one edge changes the length of one half-cycle, and so the frequency measured from it by
+
+\[
+\delta f = 2 f^2\, \delta t
+\]
+
+Holding \(\delta f\) below 0.1 IRE (\(0.1k = 1214\) Hz), a tenth of the ±1 IRE level threshold of the [round-trip metrics](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/ntsc-round-trip-metrics.md){target="_blank"}, allows \(\delta t = 0.1k / 2f^2\):
+
+| Carrier | Allowed \(\delta t\) |
+|---------|-----------|
+| 8.1 MHz (blanking) | 9.3 ps |
+| 9.31 MHz (white) | 7.0 ps |
+| 12.15 MHz (largest pre-emphasis overshoot, [FM modulation](fm-modulation.md#the-equations)) | 4.1 ps |
+
+So the edge-time budget for rate conversion, FM modulation and this step together is 4 ps per edge. A decoder averages over several half-cycles, so the bound is conservative.
+
+### Numerical settings
+
+| Setting | Value | Why |
+|---------|-------|-----|
+| Root finder | Newton's method inside the bracket \(0 \le u \le 1\); a step that would leave the bracket is replaced by bisection | The curve is nearly a straight line, so Newton converges in 3–4 steps; the bracket narrows with every iterate, so the solver cannot leave the interval |
+| Stopping rule | A step below \(2\varepsilon = 4.4 \times 10^{-16}\) in \(u\), or 64 iterations | \(2\varepsilon\) is the resolution of a double near 1: \(5 \times 10^{-24}\) s of edge time. 64 iterations only bounds the bisection fallback, which halves the bracket each step |
+| Monotone slope ratio | 3 | The largest end slope, relative to the average, for which a cubic Hermite segment is monotone (Fritsch and Carlson 1980) |
+| Target phase | \((k + \tfrac{1}{2})\pi\), computed the same way in every interval | A crossing that falls exactly on a sample is assigned to exactly one interval, so no edge is lost or doubled |
+| Slice level | 0 only | A non-zero slice level is rejected, as is a phase that does not increase |
+
+Over a run of up to one hour, at the 12.15 MHz worst-case carrier, the edge-time error is bounded by:
+
+| Source | Bound |
+|--------|-------|
+| Hermite interpolation of the phase ([S2 note](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/s02-video-rate-converter.md){target="_blank"}) | 1.45 ps |
+| Rounding of the phase and the target, each half the spacing of doubles near \(1.8 \times 10^{11}\) rad: \(3.05 \times 10^{-5}\) rad in all | 0.40 ps |
+| Rounding of the edge time, half the spacing of doubles near 3600 s | 0.23 ps |
+| Solver | below \(10^{-23}\) s |
+| **Total** | **2.1 ps**, inside the 4 ps budget |
 
 ## Settings
 

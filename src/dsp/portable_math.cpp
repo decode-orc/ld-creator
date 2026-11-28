@@ -132,6 +132,8 @@ double PortableExp(double x) {
 }
 
 double PortableExpm1(double x) {
+  // The series where |x| ≤ ln 2/2, the range PortableExp reduces to;
+  // e^x − 1 beyond it, where the subtraction loses no significant bits.
   if (std::abs(x) <= 0.5 * kLn2) {
     return SeriesExpm1(x);
   }
@@ -145,6 +147,8 @@ double PortableLog(double x) {
   if (std::isinf(x)) {
     return x;
   }
+  // x = m·2^e with m in [√2/2, √2), so ln x = e·ln 2 + 2·atanh z with
+  // z = (m − 1)/(m + 1), |z| ≤ 0.172.
   int exponent = 0;
   double mantissa = std::frexp(x, &exponent);  // [0.5, 1)
   if (mantissa < std::numbers::sqrt2 / 2.0) {
@@ -173,6 +177,8 @@ double PortableErf(double x) {
   if (magnitude > kErfSaturation) {
     value = 1.0;
   } else if (magnitude <= kSeriesLimit) {
+    // erf x = 2/√π · e^(−x²) · Σ 2ⁿ·x^(2n+1)/(1·3·…·(2n + 1)), every term
+    // positive (Abramowitz & Stegun 7.1.6).
     const double x2 = magnitude * magnitude;
     double term = magnitude;
     double sum = magnitude;
@@ -207,6 +213,8 @@ double PortableAtan(double x) {
   for (int i = 0; i < kHalvings; ++i) {
     t = t / (1.0 + std::sqrt(1.0 + (t * t)));
   }
+  // Each halving is atan t = 2·atan(t/(1 + √(1 + t²))), so atan of the
+  // original t is 4·atan of the reduced one; atan(1/x) = π/2 − atan x.
   const double t2 = t * t;
   constexpr int kAtanSeriesTerms = 20;
   double sum = 0.0;
@@ -233,6 +241,7 @@ double SmoothStepDown(double s) {
   return falling / (rising + falling);
 }
 
+// acos y = 2·atan √((1 − y)/(1 + y)).
 double PortableAcos(double y) {
   return 2.0 * PortableAtan(std::sqrt((1.0 - y) / (1.0 + y)));
 }

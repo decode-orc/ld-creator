@@ -42,8 +42,8 @@ amendment to it.
 | S1.sample_rate | Input sample rate | 4 fsc = 14 318 181.81… | exact | Hz | CVBS spec `NTSC` preset | sourced | fixed |
 | S1.frame_rate | Frame rate | fH / 525 = 30000/1001 | exact | Hz | SMPTE 170M-2004 | sourced | fixed |
 | S1.line_samples | Samples per line | 910 | exact | — | CVBS spec `NTSC` preset | sourced | fixed |
-| S1.blanking_code | Blanking level | 240 | `.meta` override | 10-bit | SMPTE 244M-2003 §4.2.1 | sourced | fixed |
-| S1.white_code | White level | 800 | `.meta` override | 10-bit | SMPTE 244M-2003 §4.2.1 | sourced | fixed |
+| S1.blanking_code | Blanking level | 240 | exact (no `.meta` key overrides it) | 10-bit | SMPTE 244M-2003 §4.2.1 | sourced | fixed |
+| S1.white_code | White level | 800 | exact (no `.meta` key overrides it) | 10-bit | SMPTE 244M-2003 §4.2.1 | sourced | fixed |
 | S1.ire_scale | IRE scale | 100 IRE = white − blanking | exact | IRE | §9.1.6 note | sourced | fixed |
 | S1.h_origin | 0H to stored sample 0 | 57/90 | exact | sample | CVBS spec, NTSC stored line alignment | sourced | fixed |
 
@@ -185,6 +185,7 @@ amendment to it.
 | S11.phase_pit_walls | Phase-pit wall contrast | separable `c·a(x)·q(y)`, walls (e^{iφf} − 1)/(e^{iφ} − 1); signed part as S(ν); even part e_s neglected | mean +0.005 to +0.013, p-p within 0.005 (brute force, 0.4–0.8 µm, 45°) | — | [S11](s11-optical-readout.md), Phase-pit readout | declared | fixed |
 | S11.phase_pit_grid | Phase-pit frequency grid | f_m = m/Per, \|m\| ≤ 80, Per = 40·λ/NA (63.3 µm at NA 0.40) | aliasing below the window's error | — | [S11](s11-optical-readout.md), Phase-pit readout | declared | fixed |
 | S11.phase_pit_quadrature | Phase-pit pupil quadrature | cut at every grid frequency; 6 points in θ × 24 across per panel; chord 32 points; Q tabulated at 1/512 NA/λ | converged to 1e-10 | — | [S11](s11-optical-readout.md), Phase-pit readout | declared | fixed |
+| S11.phase_pit_train | Phase-pit periodic-train response (`PhasePitPeriodicResponse`: capture mean, predicted SNR) | pupil cut at ±1 and every m·ν ± 1, breaks closer than 1e-12 NA/λ merged; 16 points in θ × 64 across per panel; extremes from 4096 points of one period | — | — | [S11](s11-optical-readout.md), Phase-pit readout | declared | fixed |
 | S11.phase_pit_modes | Phase-pit modes kept | λ_j ≥ 1e-4·λ₁ (13 for one track, 37 for three, 0.6 µm pits); a track's part dropped below 1e-10·λ₁ | harmonics within 1e-4, level within 2e-4 (one track) and 4e-4 (three) | — | [S11](s11-optical-readout.md), Phase-pit readout | declared | fixed |
 | S11.vlp830_equivalent_optics | A VLP830 with pressed copies, as the readout sees it | NA_eff 0.386 and +4.5 dB of electronic loss at 17 MHz beyond the Fig. 8 preamplifier (0.4 µm phase pits; NA_eff 0.379–0.386 and +3.4 to +6.9 dB over the models) | fit 0.76 dB rms, worst 1.29 dB on 10 points | — | BBC RD 1986/01 Fig. 6 (VLP830 curve, from Fig. 9), least squares in dB over 91–135 mm excluding points within 10 dB of the noise floor; `scripts/compare_bbc_fig6.py`; [S11](s11-optical-readout.md), Calibration against measured data | calibrated | `optical_readout.numerical_aperture` (with `allow_out_of_tolerance`) |
 | S11.phase_pit_rendering | Phase-pit kernels | window 5.0 µm flat, raised cosine to zero at 10.0 µm; far field from the pattern's mean; tables at Per/8192 by Boole's rule on 4 sub-steps, cubic Hermite | window under 1.5·10⁻⁵ of land | — | [S11](s11-optical-readout.md), Phase-pit readout | declared | fixed |
@@ -219,7 +220,7 @@ amendment to it.
 | S12.profile_realisation | Profile FIR at Fr | 2^15 response samples, smooth step 36–40 MHz, truncation 10⁻⁹ | within 10⁻⁶ to 35 MHz | — | [S12](s12-player-front-end.md) | declared | fixed |
 | S12.noise_cnr | Detector noise, as carrier-to-noise ratio in 30 kHz of the reference carrier (S9.noise_reference) | none (noiseless) | 10–20 dB below the disc's noise (BBC §3.3) | dB | [S12](s12-player-front-end.md), Detector noise | declared | `player_front_end.noise_cnr_db` |
 | S12.noise_model | Detector noise | white Gaussian at the preamplifier input, σ per Fr sample | — | — | [S12](s12-player-front-end.md) | declared | fixed |
-| S12.seed | Detector-noise seed | 0 | — | — | Plan Phase 9 | declared | `player_front_end.seed` |
+| S12.seed | Detector-noise seed | 0 | — | — | any seed is valid; 0 reproduces the committed results | declared | `player_front_end.seed` |
 | S12.equaliser_kernel | `inverse` kernel | Kaiser-windowed sinc, A = 122 dB (β = 0.1102(A − 8.7)), W = 20 µm, fe = fc − Δν/2, Δν = (A − 7.95)/(14.36 · 2W) | 1 ± 10⁻⁶ to 0.843·fc; < 10⁻⁶ from fc | — | Kaiser 1974; [S12](s12-player-front-end.md) | declared | fixed |
 
 ## S13 — RF capture
@@ -261,12 +262,12 @@ DdD = DomesdayDuplicator repository, commit `0f015fa0c5d7`.
 
 | Row | What would resolve it |
 |-----|-----------------------|
-| S8.cutting_spot, S8.exposure_threshold | Implemented with sourced defaults; the spot is an "effective" size read as FWHM, and the recorder's resist constants at 457.9 nm are missing: Jacobs (Applied Optics 1978); Pasman et al. (SPIE 529, 1985); Bouwhuis et al. (1985), Mastering chapter |
-| S9.copy, S9.depth_transfer, S9.wall_angle, S9.pit_width | Mechanisms sourced (Isailović 1985 §2.3, §6.2: edge blur by metallization, bump shape); single values need Bouwhuis et al. (1985), Legierse & Pasman (1989), or measurement of a pressed disc. The linear readout cannot meet Figure 18 below about 0.69 µm width; the phase-pit readout can |
+| S8.cutting_spot, S8.exposure_threshold | Implemented with sourced defaults; the spot is an "effective" size read as FWHM, and the recorder's resist constants at 457.9 nm are missing: Jacobs (Applied Optics 1978); Pasman et al. (SPIE 529, 1985). Bouwhuis et al. (1985), Mastering chapter, gives recording NA 0.6–0.8 at 457.9 nm, resist 100–170 nm and an exposure tolerance of about ±10 %, but no resist constants ([secondary sources](secondary-sources.md#bouwhuis-et-al-principles-of-optical-disc-systems-1985)) |
+| S9.copy, S9.depth_transfer, S9.wall_angle, S9.pit_width | Mechanisms sourced (Isailović 1985 §2.3, §6.2: edge blur by metallization, bump shape); Bouwhuis et al. (1985) gives production pits about 0.6 µm wide (pp. 189–190), video-disc widths usually 0.5–0.7 µm (p. 51), master resist about 0.12 µm and wall slopes of 20–60° set by the exposure (Fig. 3.17), all for masters; values for pressed discs need Legierse & Pasman (1989) or measurement of a pressed disc. The linear readout cannot meet Figure 18 below about 0.69 µm width; the phase-pit readout can |
 | S10.time_base_error (spectrum) | Magnitudes at harmonics of the rotation rate; a source for servo residuals |
 | S9.noise_cnr, S9.noise_model | The level comes from one source with an inferred bandwidth, and the shape from the readout model; a measured noise density against frequency and radius (Heemskerk 1978, or captures in plan Task 10.2) |
 | S11.adjacent_tracks | Measured LaserVision crosstalk against pitch and tracking offset (Velzel 1978, or captures) |
-| S11.phase_pit_walls, S11.model (noise) | The walls' even part and the corners need a non-separable pit model; the surface noise is read through the linear transfer. Hopkins (JOSA 1979) or Bouwhuis et al. (1985), "Read-out of optical discs", would also confirm the bilinear form directly |
+| S11.phase_pit_walls, S11.model (noise) | The walls' even part and the corners need a non-separable pit model; the surface noise is read through the linear transfer. Bouwhuis et al. (1985) eqs. 2.41–2.42 confirm the detector-field form; its frequency-response figures are not reproduced, and its vector results for wide pits (Fig. 3.28) depart from the scalar model (S11 note, "Calibration against measured data"). Hopkins (JOSA 1979) would still check the bilinear form directly |
 | S12.vlp830_fit | Fig. 8 gives the magnitude only; a measured phase, or the LD-V4300D pickup's response |
 | S13 quantiser transition points | The ADS825 datasheet (TI SBAS069B) gives no per-code transitions, only DNL and INL bounds, so the declared `Q` stands; a measured ADC (code histogram) would resolve it |
 | S13.filter_fit (one board) | Fitted to one board's measurement; the physical cause of the nominal model's 0.5–2.9 dB gap is unknown. A network-analyser measurement of a second board would show whether the fit is typical |

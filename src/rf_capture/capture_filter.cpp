@@ -102,21 +102,20 @@ ComplexValue DddAntiAliasResponse(double frequency_hz,
   return v_c;
 }
 
-DddFilterComponents DddFittedFilterComponents() {
-  // Register S13.filter_fit: least squares over sheet 1 (to 17.8 MHz, 0.1 dB
-  // weight) and sheet 2 (to 15 MHz, 2° weight, with a fitted measurement
-  // delay and gain offset), scripts/fit_ddd_filter.py; 4 significant
-  // figures.
-  DddFilterComponents fitted;
-  fitted.c403_f = 268.1e-12;
-  fitted.l401_h = 622.7e-9;
-  fitted.c404_f = 58.48e-12;
-  fitted.c405_f = 444.0e-12;
-  fitted.l402_h = 566.4e-9;
-  fitted.c406_f = 64.30e-12;
-  fitted.c407_f = 396.7e-12;
-  return fitted;
-}
+// Register S13.filter_fit: least squares over sheet 1 (to 17.8 MHz, 0.1 dB
+// weight) and sheet 2 (to 15 MHz, 2° weight, with a fitted measurement
+// delay and gain offset), scripts/fit_ddd_filter.py; 4 significant figures.
+// R410 keeps its nominal value.
+constexpr DddFilterComponents kDddFittedComponents{.r410_ohm = kDddR410Ohm,
+                                                   .c403_f = 268.1e-12,
+                                                   .l401_h = 622.7e-9,
+                                                   .c404_f = 58.48e-12,
+                                                   .c405_f = 444.0e-12,
+                                                   .l402_h = 566.4e-9,
+                                                   .c406_f = 64.30e-12,
+                                                   .c407_f = 396.7e-12};
+
+DddFilterComponents DddFittedFilterComponents() { return kDddFittedComponents; }
 
 ComplexValue DddAmplifierBandwidthResponse(double frequency_hz) {
   const double pole_hz = kAmplifierGainBandwidthHz / kAmplifierNoiseGain;
@@ -171,9 +170,10 @@ FirFilter DesignDddAntiAliasFir(const DddFilterComponents& components) {
 }
 
 FirFilter DesignIdealAntiAliasFir() {
-  // Kaiser (1974): β = 0.1102·(A − 8.7); length from D = (A − 7.95)/14.36.
-  const double beta = 0.1102 * (kIdealDesignAttenuationDb - 8.7);
-  const double product = (kIdealDesignAttenuationDb - 7.95) / 14.36;
+  // Kaiser (1974): β and the transition-width × length product D for the
+  // attenuation; half the length is D/2 transition widths at Fr.
+  const double beta = KaiserBeta(kIdealDesignAttenuationDb);
+  const double product = KaiserTransitionProduct(kIdealDesignAttenuationDb);
   auto half = static_cast<std::int64_t>(
       std::ceil(0.5 * product * kReadoutRateHz / kIdealTransitionHz));
   const std::int64_t length = (2 * half) + 1;

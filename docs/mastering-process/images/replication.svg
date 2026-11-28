@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="720" height="300" viewBox="0 0 720 300" role="img" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
+<svg xmlns="http://www.w3.org/2000/svg" width="750" height="300" viewBox="0 0 750 300" role="img" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
 <title>Replication: from glass master to pressed disc</title>
-<rect x="0.5" y="0.5" width="719" height="299" rx="6" fill="#ffffff" stroke="#d0d7de"/>
+<rect x="0.5" y="0.5" width="749" height="299" rx="6" fill="#ffffff" stroke="#d0d7de"/>
 <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#24292f"/></marker><radialGradient id="spot"><stop offset="0" stop-color="#cf222e" stop-opacity="0.85"/><stop offset="0.45" stop-color="#cf222e" stop-opacity="0.45"/><stop offset="1" stop-color="#cf222e" stop-opacity="0"/></radialGradient></defs>
 <text x="105.0" y="36.0" text-anchor="middle" font-size="13" fill="#24292f" font-weight="bold">Glass master</text>
 <text x="105.0" y="54.0" text-anchor="middle" font-size="12" fill="#57606a" font-weight="normal">resist developed away</text>

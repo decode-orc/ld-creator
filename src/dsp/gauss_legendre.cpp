@@ -22,8 +22,12 @@ GaussLegendreRule MakeGaussLegendreRule(std::size_t order) {
   const std::size_t n = order;
   constexpr int kNewtonIterations = 100;
   constexpr double kConvergence = 1e-15;
+  // Initial guess for the i-th root (0-based), Tricomi's approximation
+  // x ≈ cos(π(i + 3/4)/(n + 1/2)) (Press et al., Numerical Recipes, 3rd ed.,
+  // §4.6, gauleg), written in turns as cos(2π(i + 3/4)/(2n + 1)).
+  constexpr double kRootGuessOffset = 0.75;
   for (std::size_t i = 0; i < n; ++i) {
-    double x = CosTurns((static_cast<double>(i) + 0.75) /
+    double x = CosTurns((static_cast<double>(i) + kRootGuessOffset) /
                         (2.0 * static_cast<double>(n) + 1.0));
     double derivative = 0.0;
     for (int iteration = 0; iteration < kNewtonIterations; ++iteration) {

@@ -427,7 +427,7 @@ def cutting_exposure() -> str:
 
 def replication() -> str:
     """S9: master → metal master → stamper → pressed disc."""
-    svg = Svg(720, 300, "Replication: from glass master to pressed disc")
+    svg = Svg(750, 300, "Replication: from glass master to pressed disc")
     steps = [
         ("Glass master", "resist developed away"),
         ("Metal master", "electroplated copy"),
@@ -781,6 +781,65 @@ def readout_spot() -> str:
     return svg.write()
 
 
+def lens_polygon(cx_a, cx_b, cy, r):
+    """The overlap of two circles of radius r centred at (cx_a, cy) and (cx_b, cy)."""
+    theta = np.linspace(0, 2 * np.pi, 361)
+    points = []
+    for c, other in ((cx_a, cx_b), (cx_b, cx_a)):
+        xs, ys = c + r * np.cos(theta), cy + r * np.sin(theta)
+        keep = (xs - other) ** 2 + (ys - cy) ** 2 <= r * r * (1 + 1e-9)
+        points += list(zip(xs[keep], ys[keep]))
+    if not points:
+        return [], []
+    mx = (cx_a + cx_b) / 2
+    points.sort(key=lambda p: math.atan2(p[1] - cy, p[0] - mx))
+    return [p[0] for p in points], [p[1] for p in points]
+
+
+def pupil_orders() -> str:
+    """S11: the zeroth and first diffracted orders in the lens's pupil.
+
+    A pattern of spatial frequency f along the track diffracts the light
+    into orders shifted by λf/NA pupil radii. Only where a first order
+    overlaps the zeroth inside the lens do the two interfere into signal, so
+    the response is (for a weak pattern) the Gaussian-weighted overlap, and
+    it vanishes at λf/NA = 2: the cut-off 2NA/λ.
+    """
+    na, wavelength = 0.40, 632.8e-9
+    cases = [(300, "300 cycles/mm"), (820, "820 cycles/mm (carrier, 55 mm)"),
+             (1200, "1200 cycles/mm")]
+    svg = Svg(780, 250, "Diffracted orders in the lens pupil")
+    r = 36.0
+    for i, (f_mm, label) in enumerate(cases):
+        shift = wavelength * f_mm * 1e3 / na
+        cx, cy = 130 + 260 * i, 80
+        d = shift * r
+        svg.add(f'<circle cx="{f1(cx)}" cy="{f1(cy)}" r="{f1(r)}" fill="{BLUE}" '
+                f'fill-opacity="0.12" stroke="none"/>')
+        for side in (-1, 1):
+            xs, ys = lens_polygon(cx, cx + side * d, cy, r)
+            if xs:
+                svg.polygon(xs, ys, fill=GREEN, opacity=0.55)
+        svg.circle(cx, cy, r, stroke=BLUE, width=2.0)
+        for side in (-1, 1):
+            svg.circle(cx + side * d, cy, r, stroke=ORANGE, width=1.8, dash="5 3")
+            svg.text(cx + side * d, cy - r - 6, "+1" if side > 0 else "−1", anchor="middle",
+                     size=11, fill=ORANGE)
+        svg.text(cx, cy + 4, "0", anchor="middle", size=12, fill=BLUE, weight="bold")
+        h = rf_analysis.readout_transfer_spatial(f_mm * 1e3)
+        svg.text(cx, cy + r + 26, label, anchor="middle", size=12)
+        svg.text(cx, cy + r + 44, f"shift λf/NA = {shift:.2f} · response H = {h:.2f}",
+                 anchor="middle", size=12, fill=MUTED)
+    legend(svg, 40, 196, [("zeroth order = the lens pupil (the light the detector collects)",
+                           BLUE, None),
+                          ("first orders, diffracted by the pits", ORANGE, "5 3")])
+    svg.rect(450, 184, 26, 12, fill=GREEN, opacity=0.55)
+    svg.text(482, 195, "overlap: the only light that carries the signal", size=12)
+    svg.text(450, 214, "At λf/NA = 2 (f = 2NA/λ = 1264 per mm) the overlap", size=12)
+    svg.text(450, 230, "vanishes: the readout's cut-off.", size=12)
+    return svg.write()
+
+
 def readout_transfer() -> str:
     """S11: H against spatial frequency, nominal and aberrated."""
     nus = np.linspace(0, 1264, 80)
@@ -934,6 +993,7 @@ FIGURES = {
     "eccentricity.svg": eccentricity,
     "focus-and-tilt.svg": focus_and_tilt,
     "readout-spot.svg": readout_spot,
+    "pupil-orders.svg": pupil_orders,
     "readout-transfer.svg": readout_transfer,
     "surface-noise.svg": surface_noise,
     "crosstalk.svg": crosstalk,

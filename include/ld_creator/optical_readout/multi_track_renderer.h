@@ -108,6 +108,8 @@ class MultiTrackRenderer {
   std::deque<Step> steps_;
   // Absolute index of steps_.front().
   std::int64_t first_step_ = 0;
+  // The pit pattern p after the latest step: its mean, ½ (d = 0), until
+  // the record starts.
   double pattern_ = 0.5;
   bool started_ = false;
   double watermark_m_ = 0.0;

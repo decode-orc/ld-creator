@@ -37,12 +37,20 @@ struct FirFilter {
 // response is smooth and the impulse response decays fast), and
 // inverse-transformed; taps are kept over the shortest span outside which
 // Σ|h| is below `truncation_fraction` of the total.
+//
+// Default realisation (registers S12.profile_realisation,
+// S13.filter_realisation, S13.filter_truncation): 2^15 response samples and
+// a truncation of 1e-9 of Σ|h|; the accuracy they achieve is in those rows
+// and the S12 and S13 notes.
+inline constexpr std::size_t kDefaultFirTransformLength = std::size_t{1} << 15U;
+inline constexpr double kDefaultFirTruncationFraction = 1e-9;
+
 struct ResponseFirDesign {
   double rate_hz = 0.0;
   double taper_start_hz = 0.0;
   double taper_end_hz = 0.0;
-  std::size_t transform_length = std::size_t{1} << 15U;
-  double truncation_fraction = 1e-9;
+  std::size_t transform_length = kDefaultFirTransformLength;
+  double truncation_fraction = kDefaultFirTruncationFraction;
 };
 
 // Designs the FIR. `response(f)` is called for f = 0 … rate/2.

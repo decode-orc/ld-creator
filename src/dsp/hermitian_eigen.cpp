@@ -22,6 +22,9 @@ namespace {
 constexpr int kMaximumSweeps = 60;
 // Convergence: off-diagonal Frobenius norm against the matrix's.
 constexpr double kOffDiagonalTolerance = 1e-15;
+// Least squared norm the tolerance is taken against, so that a zero matrix
+// stops at once: tiny, but above the smallest normal double (2.2e-308).
+constexpr double kNormFloor = 1e-300;
 
 double SquaredMagnitude(ComplexValue a) {
   return (a.re * a.re) + (a.im * a.im);
@@ -39,9 +42,11 @@ HermitianEigenSystem HermitianEigen(HermitianMatrix matrix) {
   for (const ComplexValue& value : matrix.values) {
     total += SquaredMagnitude(value);
   }
-  const double floor =
-      kOffDiagonalTolerance * kOffDiagonalTolerance * std::max(total, 1e-300);
+  const double floor = kOffDiagonalTolerance * kOffDiagonalTolerance *
+                       std::max(total, kNormFloor);
   for (int sweep = 0; sweep < kMaximumSweeps; ++sweep) {
+    // Squared off-diagonal norm: each |a_pq|² above the diagonal counts
+    // twice, once for its conjugate below.
     double off = 0.0;
     for (std::size_t p = 0; p < n; ++p) {
       for (std::size_t q = p + 1; q < n; ++q) {

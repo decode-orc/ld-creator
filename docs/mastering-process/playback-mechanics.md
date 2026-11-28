@@ -44,11 +44,114 @@ The tracking servo keeps the spot on the track, but a real player holds it sligh
 
 Pits read as stripes span every track, so the offset needs [pit geometry](replication.md#pit-geometry). IEC 60857 sets no limit on it; the range is ±0.5 µm.
 
+### The equations
+
+**Where the spot is.** At playback time \(\tau\) the spot reads the point of the track that was cut at recording time \(t'\), shifted along the track by the eccentricity. The time-base error moves \(t'\) sinusoidally:
+
+\[
+t'(\tau) = \tau + \frac{A}{2} \sin\bigl(2\pi\,(f_w \tau + \phi_w)\bigr)
+\]
+
+The spot stays at a fixed place in the player, on the track, at radius \(r\) from the track's centre. Seen from the disc, the spindle axis is a distance \(e\) from that centre, at the disc angle \(\psi\). The law of sines, in the triangle formed by the spindle axis, the track centre and the spot, gives the angle \(\gamma\) by which the point under the spot moves along the track, \(r \sin\gamma = e \sin\psi\). So the spot's arc length is
+
+\[
+x_s(\tau) = x(t') + r(t') \arcsin\!\left(\frac{e}{r(t')} \sin\psi\right), \qquad \psi = 2\pi\,\bigl(n(t') + \phi_e\bigr)
+\]
+
+At the ideal setting, \(e = 0\) and \(A = 0\), this is \(x_s(\tau) = x(\tau)\): playback time equals recording time.
+
+| Symbol | Meaning | Value | Source |
+|--------|---------|-------|--------|
+| \(x(t)\), \(r(t)\) | Arc length and radius of the cut spiral | — | [Disc cutting](disc-cutting.md#the-equations) |
+| \(n(t)\) | Revolutions since the start, \((r(t) - r_0)/p\) | — | [Disc cutting](disc-cutting.md#the-equations) |
+| \(e\) | Distance of the track's centre from the spindle axis, `eccentricity_um` | 0 | the ideal; at most 80 µm, half the IEC 60857 §4.18.1 radial deviation of 160 µm per revolution, and within §4.19.1 (below) |
+| \(\phi_e\) | Disc angle of the offset at \(t = 0\), in turns: `eccentricity_phase_deg`/360 | 0 | [register `S10.eccentricity_phase`](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/parameter-register.md){target="_blank"} |
+| \(A\) | Peak-to-peak time-base error, `time_base_error_us_pp` | 0 | the ideal; within IEC 60857 §4.19.1 with the eccentricity (below) |
+| \(f_w\) | Its frequency, `time_base_error_hz` | 30 Hz | the §4.19.1 roll-off corner |
+| \(\phi_w\) | Its phase in turns, `time_base_error_phase_deg`/360 | 0 | [register `S10.time_base_error`](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/parameter-register.md){target="_blank"} |
+
+**The track speed.** The speed at which the track passes the spot is the derivative of \(x_s\). With \(v = dx/dt\) the cut track speed, \(\dot r = dr/dt\), and \(q = (e/r)\sin\psi\):
+
+\[
+\frac{dx_s}{d\tau} = \Bigl(1 + \pi A f_w \cos\bigl(2\pi\,(f_w\tau + \phi_w)\bigr)\Bigr)
+\left(v + \dot r \arcsin q + \frac{r\,\dot q}{\sqrt{1 - q^2}}\right), \qquad
+\dot q = -\frac{e\,\dot r}{r^2}\sin\psi + \frac{e}{r}\cos\psi \cdot \frac{v}{r}
+\]
+
+all evaluated at \(t'\). The disc turns at \(v/(2\pi r)\) revolutions per second. To first order in \(e/r\) the speed is \(v\,(1 + (e/r)\cos\psi)\), so every frequency in the RF swings by \(\pm e/r\) once per revolution, and the time-base error's own rate swing is \(\pm\pi A f_w\).
+
+**The time-base error of the eccentricity.** The edge cut at \(t\) is read when \(x_s(\tau) = x(t)\), so it is read early or late by the arc offset divided by the speed. Over one revolution this swings by
+
+\[
+\text{TBE}_\text{pp} = \frac{2 r \arcsin(e/r)}{v}
+\]
+
+which in CAV, with \(v = 2\pi f_r r\), is \(\arcsin(e/r)/(\pi f_r)\): 9.65 µs for 50 µm at 55 mm.
+
+**The §4.19.1 check.** IEC 60857 §4.19.1 states the limit at 55 mm and 145 mm, with a roll-off of 12 dB per octave above a corner frequency. ld-creator weights each component by \(W\), adds the eccentricity's component, at the rotation rate \(f_\text{rot} = v/(2\pi r)\), to the sinusoid's, and checks the total at the run's first and last radius:
+
+\[
+\text{TBE}_\text{pp}\, W(f_\text{rot}) + A\, W(f_w) \le L(r), \qquad
+W(f) = \begin{cases} 1 & f \le f_\text{c}(r) \\ \bigl(f_\text{c}(r)/f\bigr)^2 & f > f_\text{c}(r) \end{cases}
+\]
+
+The limit \(L\) and the corner \(f_\text{c}\) are interpolated linearly in radius between 55 and 145 mm and held beyond them. In CAV this limit binds before §4.18.1: it allows \(e\) = 51.8 µm at 55 mm and 54.6 µm at 145 mm.
+
+| Format | \(L\) at 55 mm | \(L\) at 145 mm | \(f_\text{c}\) at 55 mm | \(f_\text{c}\) at 145 mm | Source |
+|--------|----------------|-----------------|--------------------------|---------------------------|--------|
+| CAV | 10 µs | 4 µs | 30 Hz | 30 Hz | IEC 60857 §4.19.1 |
+| CLV | 10 µs | 10 µs | 30 Hz | 10 Hz | IEC 60857 §4.19.1 |
+
+The interpolation between the two radii is a modelling choice ([register `S10.time_base_weighting`](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/parameter-register.md){target="_blank"}): the standard states the limit only at the two radii.
+
+**Focus error and tilt.** ld-creator passes these to the [optical readout](optical-readout.md) as an aberration \(W(\eta)\) of the spot's wavefront, over the pupil coordinate \(\eta\) normalised to the pupil's radius. A focus error \(\Delta z\) in the substrate, and the extra path through a substrate whose normal is tilted, give:
+
+\[
+W_\text{focus}(\eta) = \Delta z \left(\sqrt{n^2 - \text{NA}^2 \lvert\eta\rvert^2} - n\right), \qquad
+W_\text{tilt}(\eta) = d \left(\sqrt{n^2 - 1 + c_N^2} - c_N\right) - d \left(\sqrt{n^2 - 1 + c_z^2} - c_z\right)
+\]
+
+Here a ray leaves the objective in the direction \(\mathbf{s} = \bigl(\text{NA}\,\eta,\ \sqrt{1 - \text{NA}^2 \lvert\eta\rvert^2}\bigr)\), \(c_N = \mathbf{s} \cdot \mathbf{N}\) is its direction cosine with the tilted disc normal \(\mathbf{N} = (\theta_t, \theta_r, 1)/\sqrt{1 + \theta_t^2 + \theta_r^2}\), and \(c_z\) the one with the untilted normal, whose path the objective is designed for. The value and gradient of \(W\) at \(\eta = 0\) are removed: a constant is no aberration, a shift along the track is a constant delay, and one across it is taken up by the tracking servo. The limits are checked over the run's radii:
+
+\[
+\lvert\Delta z\rvert \le \text{DOF}(r), \qquad \sqrt{\theta_r^2 + \theta_t^2} \le 10\ \text{mrad}
+\]
+
+with the depth of focus DOF 1.3 µm at 55 mm rising linearly to 2.5 µm at 145 mm for CAV, and 1.3 µm for CLV.
+
+| Symbol | Meaning | Value | Source |
+|--------|---------|-------|--------|
+| \(\Delta z\) | Focus error in the substrate, `focus_error_um`; positive is the information plane behind the focus | 0 | the ideal; DOF from IEC 60857 §11.3.2 (±1.3 µm at 110 mm diameter, ±2.5 µm at 290 mm), linear in radius between |
+| \(\theta_r\), \(\theta_t\) | Radial and tangential tilt of the disc normal, `radial_tilt_mrad`, `tangential_tilt_mrad`; positive radial tilt is outward | 0, 0 | the ideal; combined at most 10 mrad, IEC 60857 §11.3.1 |
+| \(n\) | Substrate refractive index | 1.525 | IEC 60857 §5.1, Figure 1a |
+| \(d\) | Substrate (protective layer) thickness | 1.225 mm | IEC 60857 §4.1.1, Figure 1a |
+| \(\text{NA}\) | Numerical aperture, `optical_readout.numerical_aperture` | 0.40 | IEC 60857 §11.1.2 |
+
+**Tracking offset.** A static offset \(\delta\), `tracking_offset_um` (positive outward), places the centre of the pit track at \(y_0 = -\delta\) across the spot, and the neighbouring tracks at \(\mp p - \delta\). The [optical readout](optical-readout.md) then reads each track through the pit's cross-track spectrum \(Q\) ([replication](replication.md#the-equations)) shifted to \(y_0\):
+
+\[
+H(\nu; y_0) = S(\nu) \int_{-Y}^{Y} H_2(\nu, \nu_y)\, Q(\nu_y)\, e^{2\pi i \nu_y y_0}\, d\nu_y
+\]
+
+For pits read as stripes the integral is \(H_2(\nu, 0)\) and \(y_0\) has no effect, which is why the offset needs pit geometry. The default is 0, and the range ±0.5 µm keeps the spot nearer its own track than a neighbour at the smallest pitch ([register `S10.tracking_offset`](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/parameter-register.md){target="_blank"}).
+
+### Numerical settings
+
+| Setting | Value | Why |
+|---------|-------|-----|
+| Inverse \(\tau(x)\) | Newton's method on \(x_s(\tau) = x\), from the locked inverse \(\tau = t(x)\); stops at a step below \(4 \times 10^{-16}\) of \(\lvert\tau\rvert\) (or of 1 s, if larger) or after 8 steps | The speed varies by under 0.5 %, so convergence is quadratic and takes 3–4 steps; the result is within \(10^{-15}\) s, a few units in the last place |
+| Locked trajectory | Used whenever \(e = 0\) and \(A = 0\) | The ideal player's RF is exactly that of the cut spiral |
+| \(\arcsin\), \(\sin\), \(\cos\) | \(\arcsin q = \arctan\bigl(q/\sqrt{1 - q^2}\bigr)\), with portable sine, cosine and arctangent | The RF is the same on every host; the eccentric offset matches the triangle solved directly within \(10^{-12}\) m |
+| Gradient of \(W\) at \(\eta = 0\) | Central difference with a step of \(10^{-4}\) of the pupil radius | \(W\) is smooth there, so the \(O(h^2)\) error shifts the spot by far less than a nanometre |
+| Tilted normal | \(\tan\theta \approx \theta\) | The relative difference is \(3 \times 10^{-5}\) at 10 mrad, and only relabels the tilt |
+| Aberrated transfer | Quadrature over the pupil, 40 × 32 points per half lens | Set by the [optical readout](optical-readout.md); within \(2 \times 10^{-7}\) of an independent integration |
+| Key ranges | \(A \le 50\) µs, \(f_w \le 2000\) Hz, \(e \le 200\) µm | They keep \(x_s\) strictly increasing: the rate swing is at most \(\pi \cdot 2000\ \text{Hz} \cdot 50\ \mu\text{s} = 0.31\), and \(e/r\) at most 0.5 % |
+
 ## Settings
 
 | Block | Keys |
 |-------|------|
-| [`playback_mechanics`](../reference/project-file.md#playback_mechanics) | `eccentricity_um`, `eccentricity_phase_deg`, `time_base_error_us_pp`, `time_base_error_hz`, `time_base_error_phase_deg`, `focus_error_um`, `radial_tilt_mrad`, `tangential_tilt_mrad`, `tracking_offset_um`. All 0 by default |
+| [`playback_mechanics`](../reference/project-file.md#playback_mechanics) | `eccentricity_um`, `eccentricity_phase_deg`, `time_base_error_us_pp`, `time_base_error_hz`, `time_base_error_phase_deg`, `focus_error_um`, `radial_tilt_mrad`, `tangential_tilt_mrad`, `tracking_offset_um`. All 0 by default, except `time_base_error_hz` (30 Hz) |
 
 Focus error, tilt and tracking offset cannot be combined with the diagnostic `player_front_end.mtf_equaliser: inverse`, which inverts the nominal readout only.
 

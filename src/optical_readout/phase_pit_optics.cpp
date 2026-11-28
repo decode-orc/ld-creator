@@ -48,6 +48,10 @@ constexpr std::size_t kGridAcrossOrder = 24;
 constexpr std::size_t kPointsPerPass = 512;
 // Pivoted Cholesky's relative tolerance for B: far below the modes kept.
 constexpr double kCholeskyTolerance = 1e-12;
+// Panel breaks of the periodic response (in units of NA/λ) closer than
+// this are merged: such panels would only repeat a break that rounding
+// split in two.
+constexpr double kBreakMergeTolerance = 1e-12;
 
 // The Gauss–Legendre rule of each order, built once (thread-safe static
 // initialisation).
@@ -321,7 +325,9 @@ PhasePitTrainResponse PhasePitPeriodicResponse(const PhasePitPupilField& field,
   }
   std::sort(breaks.begin(), breaks.end());
   breaks.erase(std::unique(breaks.begin(), breaks.end(),
-                           [](double a, double b) { return b - a < 1e-12; }),
+                           [](double a, double b) {
+                             return b - a < kBreakMergeTolerance;
+                           }),
                breaks.end());
   const std::vector<PupilPoint> points = PupilPoints(
       breaks, RuleOf<kTrainPanelOrder>(), RuleOf<kTrainAcrossOrder>());

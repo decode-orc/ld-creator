@@ -456,6 +456,22 @@ TEST(ProjectValidatorTest, ChecksPredictedHfmiAgainstFigureEighteen) {
                        "disc_replicator.pit_width_um, which is within"));
 }
 
+// The HFMI belongs to the disc (IEC 60857 §12.3, measured on the §11
+// reference system), so a player's optics do not move it against Figure 18.
+TEST(ProjectValidatorTest, PredictedHfmiUsesTheReferenceOptics) {
+  ProjectConfig config = IdealCav();
+  config.disc_replicator.pit_width_um = 0.4;
+  config.optical_readout.numerical_aperture = 0.32;
+  config.optical_readout.rim_intensity = 0.9;
+  config.allow_out_of_tolerance = {"optical_readout.numerical_aperture",
+                                   "optical_readout.rim_intensity"};
+  const ProjectDiagnostics diagnostics = Validate(config);
+  EXPECT_FALSE(
+      Contains(diagnostics.errors, "the HFMI predicted from the pit geometry"));
+  EXPECT_FALSE(Contains(diagnostics.warnings,
+                        "the HFMI predicted from the pit geometry"));
+}
+
 TEST(ProjectValidatorTest, ReadoutModelDefaultsFromThePitGeometry) {
   ProjectDiagnostics ignored;
   ProjectConfig ideal = IdealCav();

@@ -37,6 +37,26 @@ namespace ld_creator {
 
 namespace {
 
+// The chain's stage boundaries, numbered from the source in HLD §3.1
+// pipeline order: boundary k joins stage S(k + 1) to S(k + 2), and
+// kDiscBoundaryCount follows the last, S13 → S14.
+enum DiscBoundary : std::size_t {
+  kAfterCvbsInput,
+  kAfterVideoRateConverter,
+  kAfterGroupDelayPredistorter,
+  kAfterVideoPreEmphasis,
+  kAfterFmPhaseModulator,
+  kAfterRecordingSignalCombiner,
+  kAfterRecordingLimiter,
+  kAfterDiscCutter,
+  kAfterDiscReplicator,
+  kAfterPlaybackMechanics,
+  kAfterOpticalReadout,
+  kAfterPlayerFrontEnd,
+  kAfterRfCapture,
+  kDiscBoundaryCount,
+};
+
 // Lines per S1 block, as in the carrier diagnostic. Affects memory and
 // speed only.
 constexpr std::int64_t kLinesPerBlock = 35;
@@ -138,7 +158,7 @@ ChainResult RunDiscChain(
         config.player_front_end, capture_mean, std::move(front_end));
   }
 
-  ChainBuilder chain(run, services.byte_sinks, threads, 13);
+  ChainBuilder chain(run, services.byte_sinks, threads, kDiscBoundaryCount);
   const SampleClock d1_clock{.rate_hz = ntsc::kSampleRateHz,
                              .origin_samples = ntsc::kStoredOriginSamples};
   const SampleClock fm_clock{.rate_hz = kModellingRateHz,
@@ -177,77 +197,80 @@ ChainResult RunDiscChain(
     IBlockConsumer<RfCodeBlock>* to_sink =
         chain.Handoff(static_cast<IBlockConsumer<RfCodeBlock>*>(
                           nodes.Add<RfSinkConsumer>(sink)),
-                      12);
+                      kAfterRfCapture);
     auto* s13 =
         nodes.Add<StageNode<PhotocurrentBlock, RfCodeBlock>>(&capture, to_sink);
     auto* to_s13 =
         chain.Upstream(static_cast<IBlockConsumer<PhotocurrentBlock>*>(s13),
                        {"player_front_end", "D9", "land = 1", readout_clock,
                         kReadoutSamplesPerThreeFrames, 3},
-                       11);
+                       kAfterPlayerFrontEnd);
     auto* s12 = nodes.Add<StageNode<ReadoutBlock, PhotocurrentBlock>>(
         front_end.get(), to_s13);
     auto* to_s12 =
         chain.Upstream(static_cast<IBlockConsumer<ReadoutBlock>*>(s12),
                        {"optical_readout", "D8", "land = 1", readout_clock,
                         kReadoutSamplesPerThreeFrames, 3},
-                       10);
+                       kAfterOpticalReadout);
     auto* s11 =
         nodes.Add<StageNode<ScanBlock, ReadoutBlock>>(readout.get(), to_s12);
-    auto* to_s11 = chain.UpstreamScanEdges(
-        static_cast<IBlockConsumer<ScanBlock>*>(s11), &spot, time_range, 9);
+    auto* to_s11 =
+        chain.UpstreamScanEdges(static_cast<IBlockConsumer<ScanBlock>*>(s11),
+                                &spot, time_range, kAfterPlaybackMechanics);
     auto* s10 =
         nodes.Add<StageNode<PitEdgeBlock, ScanBlock>>(&mechanics, to_s11);
-    auto* to_s10 =
-        chain.Handoff(static_cast<IBlockConsumer<PitEdgeBlock>*>(s10), 8);
+    auto* to_s10 = chain.Handoff(
+        static_cast<IBlockConsumer<PitEdgeBlock>*>(s10), kAfterDiscReplicator);
     auto* s9 =
         nodes.Add<StageNode<PitEdgeBlock, PitEdgeBlock>>(&replicator, to_s10);
     auto* to_s9 = chain.UpstreamEdges(
         static_cast<IBlockConsumer<PitEdgeBlock>*>(s9), "disc_cutter", "D5",
-        "m", EdgeRecordLayout::kPitEdge, arc_range, 7);
+        "m", EdgeRecordLayout::kPitEdge, arc_range, kAfterDiscCutter);
     auto* s8 =
         nodes.Add<StageNode<RecordedEdgeBlock, PitEdgeBlock>>(&cutter, to_s9);
-    auto* to_s8 =
-        chain.UpstreamEdges(static_cast<IBlockConsumer<RecordedEdgeBlock>*>(s8),
-                            "recording_limiter", "D4", "s",
-                            EdgeRecordLayout::kRecordedEdge, time_range, 6);
+    auto* to_s8 = chain.UpstreamEdges(
+        static_cast<IBlockConsumer<RecordedEdgeBlock>*>(s8),
+        "recording_limiter", "D4", "s", EdgeRecordLayout::kRecordedEdge,
+        time_range, kAfterRecordingLimiter);
     auto* s7 = nodes.Add<StageNode<CarrierPhaseBlock, RecordedEdgeBlock>>(
         &limiter, to_s8);
     auto* to_s7 =
-        chain.Handoff(static_cast<IBlockConsumer<CarrierPhaseBlock>*>(s7), 5);
+        chain.Handoff(static_cast<IBlockConsumer<CarrierPhaseBlock>*>(s7),
+                      kAfterRecordingSignalCombiner);
     auto* s6 = nodes.Add<StageNode<CarrierPhaseBlock, CarrierPhaseBlock>>(
         &combiner, to_s7);
     auto* to_s6 =
         chain.Upstream(static_cast<IBlockConsumer<CarrierPhaseBlock>*>(s6),
                        {"fm_phase_modulator", "D3", "rad", fm_clock,
                         kModellingSamplesPerFrame},
-                       4);
+                       kAfterFmPhaseModulator);
     auto* s5 = nodes.Add<StageNode<IreSampleBlock, CarrierPhaseBlock>>(
         &modulator, to_s6);
     auto* to_s5 =
         chain.Upstream(static_cast<IBlockConsumer<IreSampleBlock>*>(s5),
                        {"video_pre_emphasis", "D2", "IRE", fm_clock,
                         kModellingSamplesPerFrame},
-                       3);
+                       kAfterVideoPreEmphasis);
     auto* s4 = nodes.Add<StageNode<IreSampleBlock, IreSampleBlock>>(
         &pre_emphasis, to_s5);
     auto* to_s4 =
         chain.Upstream(static_cast<IBlockConsumer<IreSampleBlock>*>(s4),
                        {"group_delay_predistorter", "D2", "IRE", fm_clock,
                         kModellingSamplesPerFrame},
-                       2);
+                       kAfterGroupDelayPredistorter);
     auto* s3 = nodes.Add<StageNode<IreSampleBlock, IreSampleBlock>>(
         &predistorter, to_s4);
     auto* to_s3 =
         chain.Upstream(static_cast<IBlockConsumer<IreSampleBlock>*>(s3),
                        {"video_rate_converter", "D2", "IRE", fm_clock,
                         kModellingSamplesPerFrame},
-                       1);
+                       kAfterVideoRateConverter);
     auto* s2 = nodes.Add<StageNode<IreSampleBlock, IreSampleBlock>>(
         &rate_converter, to_s3);
     auto* to_s2 = chain.Upstream(
         static_cast<IBlockConsumer<IreSampleBlock>*>(s2),
-        {"cvbs_input", "D1", "IRE", d1_clock, ntsc::kSamplesPerFrame}, 0);
+        {"cvbs_input", "D1", "IRE", d1_clock, ntsc::kSamplesPerFrame},
+        kAfterCvbsInput);
     // Closing the chain finishes every stage and closes the RF file.
     RunVideoSource(&input, to_s2);
   }

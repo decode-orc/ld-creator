@@ -29,6 +29,7 @@ constexpr std::size_t kLineSpreadOrder = 16;
 
 ReadoutLineSpread::ReadoutLineSpread(double numerical_aperture,
                                      double rim_intensity)
+    // The incoherent cut-off 2·NA/λ.
     : cutoff_per_m_(2.0 * numerical_aperture / kReadoutWavelengthM) {
   const GaussLegendreRule rule = MakeGaussLegendreRule(kLineSpreadOrder);
   const double panel = 1.0 / static_cast<double>(kLineSpreadPanels);
