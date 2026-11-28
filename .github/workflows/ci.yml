@@ -20,16 +20,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+        with:
+          # Full history: the git+file flake fetcher needs revCount,
+          # which is unavailable on a shallow clone.
+          fetch-depth: 0
 
       - name: Install Nix
-        uses: DeterminateSystems/nix-installer-action@v19
+        uses: nixbuild/nix-quick-install-action@v36
 
-      - name: Setup Nix cache
-        uses: DeterminateSystems/magic-nix-cache-action@v7
+      - name: Cache Nix store
+        uses: nix-community/cache-nix-action@v7
         with:
-          # The GitHub Actions cache is enough here and needs no account.
-          use-flakehub: false
+          primary-key: nix-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/*.nix', 'flake.lock') }}
+          restore-prefixes-first-match: nix-${{ runner.os }}-${{ github.job }}-
+          gc-max-store-size-linux: 2G
 
       - name: Check formatting
         run: |
@@ -53,15 +58,21 @@ jobs:
     needs: clang-format
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+        with:
+          # Full history: the git+file flake fetcher needs revCount,
+          # which is unavailable on a shallow clone.
+          fetch-depth: 0
 
       - name: Install Nix
-        uses: DeterminateSystems/nix-installer-action@v19
+        uses: nixbuild/nix-quick-install-action@v36
 
-      - name: Setup Nix cache
-        uses: DeterminateSystems/magic-nix-cache-action@v7
+      - name: Cache Nix store
+        uses: nix-community/cache-nix-action@v7
         with:
-          use-flakehub: false
+          primary-key: nix-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/*.nix', 'flake.lock') }}
+          restore-prefixes-first-match: nix-${{ runner.os }}-${{ github.job }}-
+          gc-max-store-size-linux: 2G
 
       - name: Configure
         run: nix develop "git+file://$PWD" --command cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -78,17 +89,22 @@ jobs:
     needs: unit-tests
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
+          # Full history: the git+file flake fetcher needs revCount,
+          # which is unavailable on a shallow clone.
+          fetch-depth: 0
           submodules: recursive
 
       - name: Install Nix
-        uses: DeterminateSystems/nix-installer-action@v19
+        uses: nixbuild/nix-quick-install-action@v36
 
-      - name: Setup Nix cache
-        uses: DeterminateSystems/magic-nix-cache-action@v7
+      - name: Cache Nix store
+        uses: nix-community/cache-nix-action@v7
         with:
-          use-flakehub: false
+          primary-key: nix-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/*.nix', 'flake.lock') }}
+          restore-prefixes-first-match: nix-${{ runner.os }}-${{ github.job }}-
+          gc-max-store-size-linux: 2G
 
       - name: Configure
         run: nix develop "git+file://$PWD" --command cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -105,15 +121,21 @@ jobs:
     needs: unit-tests
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+        with:
+          # Full history: the git+file flake fetcher needs revCount,
+          # which is unavailable on a shallow clone.
+          fetch-depth: 0
 
       - name: Install Nix
-        uses: DeterminateSystems/nix-installer-action@v19
+        uses: nixbuild/nix-quick-install-action@v36
 
-      - name: Setup Nix cache
-        uses: DeterminateSystems/magic-nix-cache-action@v7
+      - name: Cache Nix store
+        uses: nix-community/cache-nix-action@v7
         with:
-          use-flakehub: false
+          primary-key: nix-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/*.nix', 'flake.lock') }}
+          restore-prefixes-first-match: nix-${{ runner.os }}-${{ github.job }}-
+          gc-max-store-size-linux: 2G
 
       - name: Build package and docs
         run: nix build "git+file://$PWD#ld-creator" "git+file://$PWD#docs" --print-build-logs

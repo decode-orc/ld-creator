@@ -25,24 +25,27 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+        with:
+          # Full history: the git+file flake fetcher needs revCount,
+          # which is unavailable on a shallow clone.
+          fetch-depth: 0
 
       - name: Install Nix
-        uses: DeterminateSystems/nix-installer-action@v19
+        uses: nixbuild/nix-quick-install-action@v36
 
-      - name: Setup Nix cache
-        uses: DeterminateSystems/magic-nix-cache-action@v7
+      - name: Cache Nix store
+        uses: nix-community/cache-nix-action@v7
         with:
-          # The GitHub Actions cache is enough here and needs no account.
-          # Leaving FlakeHub enabled makes every job emit an authentication
-          # error annotation before falling back to it.
-          use-flakehub: false
+          primary-key: nix-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/*.nix', 'flake.lock') }}
+          restore-prefixes-first-match: nix-${{ runner.os }}-${{ github.job }}-
+          gc-max-store-size-linux: 2G
 
       - name: Build site with Nix
         run: nix build "git+file://$PWD#docs" --print-build-logs
 
       - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: ./result
 
@@ -55,4 +58,4 @@ jobs:
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
