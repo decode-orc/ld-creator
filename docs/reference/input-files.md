@@ -6,9 +6,12 @@ ld-creator reads files laid out by the [CVBS file format specification](https://
 |------|----------|----------|--------|
 | `<base>.cvbs` | Yes | Composite video samples | Read |
 | `<base>.meta` | Yes | SQLite metadata: video standard, sample encoding, signal state, frame count | Read |
-| `<base>_audio_<pair>.wav` | No | 48 kHz / 24-bit stereo audio. Pair 1 becomes analogue channels I (left) and II (right) | Planned |
-| `<base>.efm` | No | EFM t-values (T3–T11) for the digital audio channel | Planned |
-| `<base>.efm.meta` | With `.efm` | SQLite index aligning the EFM stream to video frames | Planned |
+| `<base>_audio_<pair>.wav` | With [`input.audio_pair`](project-file.md#input) | 48 kHz / 24-bit stereo audio. The named pair becomes analogue channels I (left) and II (right) | Read and checked; not yet recorded |
+| `.efm` named by [`input.efm_path`](project-file.md#input) | With `input.efm_path` | EFM t-values (T3–T11): digital audio or data | Read and checked; not yet recorded |
+| `<efm_path>.meta` | With `.efm` | SQLite index of the EFM stream's t-values per video frame | Read and checked |
+
+!!! warning "Audio and EFM are not recorded yet"
+    `--validate` reads and checks the WAV and the EFM stream as described below. A disc run that names either one stops with an error, because the stages that put them on the disc are not implemented yet.
 
 ## Video
 
@@ -34,3 +37,39 @@ So sync tip (16) is −40 IRE, black (282) +7.5 IRE and white (800) 100 IRE. Val
 ### Timing
 
 Sample 0 of each stored line is the first sampling instant at or after that line's 0H (the CVBS specification's stored-line alignment), so 0H falls 57/90 of a sample period before it. ld-creator's time origin is 0H of frame line 1 of the first frame read.
+
+## Analogue audio
+
+The WAV must be in the CVBS specification's audio format:
+
+| Property | Accepted value |
+|----------|----------------|
+| Container | RIFF, or RF64 with its `ds64` chunk first (EBU Tech 3306). `JUNK`, `LIST` and other chunks are skipped |
+| `fmt ` chunk | 16 bytes: PCM (format tag 1), 2 channels, 48 000 Hz, 24-bit, block align 6 |
+| Sample count | Exactly offset(*N*) for the video's *N* frames: 8008 per 5 frames, as 1602, 1601, 1602, 1601, 1602 |
+
+The `.meta` must have an `audio_channel_pair` row for the pair. A WAV shorter than the run is an error naming the first short frame; one of any other length is an error giving the length the specification requires.
+
+Each 24-bit code *c* is the fraction of full scale \( x = c / 2^{23} \), so full scale is ±1.0. The first audio sample is synchronous with the first stored video sample of frame 0, so on a run from frame *F*, WAV sample *m* is at
+
+\[ t_m = \frac{57/90}{4 f_{sc}} + \frac{m - 8008F/5}{48\,000\ \text{Hz}} \]
+
+A frame starts between two audio samples unless *F* is a multiple of 5; the exact time is kept. The run's samples are those with \( 0 \le t_m < T_\text{run} \), from sample \( \lceil 8008F/5 \rceil \).
+
+## EFM
+
+The `.efm` and its `.efm.meta` follow the CVBS specification's EFM extension. Each byte holds a t-value in bits 3–0 and the producer's doubt in bits 7–4. The index must:
+
+- have `user_version` 1 or later;
+- reference the video `.meta`'s `cvbs_file_id` in every row;
+- have one row for each of the video's frames, 0 to *N* − 1, so the stream has the video's frame count;
+- have contiguous `t_value_offset`s from 0, whose counts sum to the `.efm`'s size.
+
+The stream is the encoder's output, the truth that ld-decode is measured against, so it must also:
+
+- have doubt 0 on every t-value;
+- have every t-value within T3–T11. The one exception is the run cut short before a frame with no t-values, which may be 1–11;
+- fit the channel-bit clock of IEC 60857 Amendment 2 §13.2, 4 321 800 bit/s. Video frame *k* spans the EFM frames from \( A_k = \lfloor S_k / 6 \rfloor \), where \( S_k \) is the number of 44.1 kHz samples before frame *k* (1472 or 1471 per frame, 147 147 per 100 frames). Each row's t-values must end within the last 11 channel bits of its span; before a frame with no t-values they must end exactly at the span's end. The file's last row may run past its span, since it holds the encoder's flush.
+
+Channel bit 0 is the first bit of the first frame sync, at frame 0's first stored video sample. After frames with no t-values, the stream restarts at the first EFM frame of the next frame that has them. Errors name the frame and the byte offset of the t-value.
+

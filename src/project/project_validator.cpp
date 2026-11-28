@@ -77,6 +77,15 @@ constexpr Interval kFocusErrorRangeUm{-10.0, 10.0};
 constexpr Interval kTiltRangeMrad{-50.0, 50.0};
 constexpr Interval kTrackingOffsetRangeUm{-0.5, 0.5};
 constexpr Interval kNoiseCnrRangeDb{20.0, 100.0};
+// CVBS spec, audio data: channel pairs 0–7.
+constexpr std::int64_t kMaximumAudioPair = 7;
+constexpr Interval kAudioPreEmphasisT1RangeUs{1.0, 1000.0};
+constexpr Interval kAudioDeviationRangeKhz{1.0, 150.0};
+constexpr Interval kEfmHighPassT1RangeUs{1.0, 1000.0};
+constexpr Interval kEfmPreEmphasisT2RangeUs{0.1, 100.0};
+constexpr Interval kEfmPreEmphasisT3RangeNs{10.0, 5000.0};
+constexpr Interval kSignalLevelRangeDb{-60.0, -10.0};
+constexpr double kNsPerUs = 1000.0;
 
 // IEC tolerances.
 // IEC 60857-1986 9.2.4: t1 = 320 ± 8 ns, t2 = 120 ± 2 ns.
@@ -94,6 +103,17 @@ constexpr Interval kLinearVelocityTolerance{10.1, 11.4};
 constexpr Interval kNumericalApertureTolerance{0.39, 0.41};
 // IEC 60857-1986 11.1.3: rim intensity 0.23 ± 0.01.
 constexpr Interval kRimIntensityTolerance{0.22, 0.24};
+// IEC 60856-1986 Figure 5: t1 = 75 ± 1.5 µs. The NTSC Figure 5
+// transcription has no value; the PAL figure's tolerance is declared for it
+// (register A3.t1).
+constexpr Interval kAudioPreEmphasisT1ToleranceUs{73.5, 76.5};
+// IEC 60857-1986 Amendment 2 Figure 24: t1 = 75 ± 5 µs, t2 = 5 ± 0.1 µs,
+// t3 = 318 ± 6 ns.
+constexpr Interval kEfmHighPassT1ToleranceUs{70.0, 80.0};
+constexpr Interval kEfmPreEmphasisT2ToleranceUs{4.9, 5.1};
+constexpr Interval kEfmPreEmphasisT3ToleranceNs{312.0, 324.0};
+// IEC 60857-1986 Amendment 2 13.1.5: −27 ± 1 dB.
+constexpr Interval kEfmLevelToleranceDb{-28.0, -26.0};
 // IEC 60857-1986 4.12: the programme area ends at or before 145 mm.
 constexpr double kMaximumEndRadiusMm = 145.0;
 
@@ -219,6 +239,104 @@ void ValidateInput(const InputConfig& input, Checker* checker) {
   if (input.frame_count && *input.frame_count < 1) {
     checker->Error("input.frame_count = " + std::to_string(*input.frame_count) +
                    " must be 1 or more");
+  }
+}
+
+void ValidateAudioAndEfmInputs(const InputConfig& input, Checker* checker) {
+  if (input.audio_pair &&
+      (*input.audio_pair < 0 || *input.audio_pair > kMaximumAudioPair)) {
+    checker->Error("input.audio_pair = " + std::to_string(*input.audio_pair) +
+                   " must be a channel pair 0–7");
+  }
+  if (input.efm_path && !EndsWith(*input.efm_path, ".efm")) {
+    checker->Error("input.efm_path = '" + *input.efm_path +
+                   "' must name a .efm file");
+  }
+}
+
+// A1–A4 settings. Parsing has already rejected them without
+// input.audio_pair, so the defaults are checked on a run without audio.
+void ValidateAudioSettings(const ProjectConfig& config, Checker* checker) {
+  const std::string t1 = "audio_pre_emphasis.t1_us";
+  if (checker->Range(t1, config.audio_pre_emphasis.t1_us,
+                     kAudioPreEmphasisT1RangeUs)) {
+    checker->NumericTolerance(t1, config.audio_pre_emphasis.t1_us,
+                              kAudioPreEmphasisT1ToleranceUs,
+                              "IEC 60857 §8.3 Figure 5 (IEC 60856 Figure 5)");
+  }
+  const AudioSubcarrierModulatorConfig& modulator =
+      config.audio_subcarrier_modulator;
+  // The §8.1 ±150 kHz peak depends on the programme, so it is checked on
+  // the WAV, not here (A4 note, decision 2).
+  checker->Range("audio_subcarrier_modulator.deviation_khz_at_full_scale",
+                 modulator.deviation_khz_at_full_scale,
+                 kAudioDeviationRangeKhz);
+  const std::string polarity = "audio_subcarrier_modulator.polarity";
+  checker->Tolerance(
+      polarity,
+      modulator.polarity == AudioPolarity::kPositive || !config.HasEfm(),
+      polarity + " = negative on a disc with EFM",
+      "IEC 60857 Amendment 2 §13.5 requirement that MSB = 0 of the EFM data "
+      "words corresponds with a positive deviation of the subcarriers");
+}
+
+void ValidateEfmSettings(const EfmSignalShaperConfig& config,
+                         Checker* checker) {
+  const std::string t1 = "efm_signal_shaper.high_pass_t1_us";
+  const std::string t2 = "efm_signal_shaper.pre_emphasis_t2_us";
+  const std::string t3 = "efm_signal_shaper.pre_emphasis_t3_ns";
+  const std::string clause = "IEC 60857 Amendment 2 Figure 24";
+  if (checker->Range(t1, config.high_pass_t1_us, kEfmHighPassT1RangeUs)) {
+    checker->NumericTolerance(t1, config.high_pass_t1_us,
+                              kEfmHighPassT1ToleranceUs, clause);
+  }
+  const bool t2_ok =
+      checker->Range(t2, config.pre_emphasis_t2_us, kEfmPreEmphasisT2RangeUs);
+  const bool t3_ok =
+      checker->Range(t3, config.pre_emphasis_t3_ns, kEfmPreEmphasisT3RangeNs);
+  if (t2_ok) {
+    checker->NumericTolerance(t2, config.pre_emphasis_t2_us,
+                              kEfmPreEmphasisT2ToleranceUs, clause);
+  }
+  if (t3_ok) {
+    checker->NumericTolerance(t3, config.pre_emphasis_t3_ns,
+                              kEfmPreEmphasisT3ToleranceNs, clause);
+  }
+  // Figure 24 boosts between 1/t2 and 1/t3, so the pole is the lower
+  // frequency.
+  if (t2_ok && t3_ok &&
+      config.pre_emphasis_t2_us * kNsPerUs <= config.pre_emphasis_t3_ns) {
+    checker->Error(t2 + " = " + FormatDouble(config.pre_emphasis_t2_us) +
+                   " µs must be greater than " + t3 + " = " +
+                   FormatDouble(config.pre_emphasis_t3_ns) + " ns");
+  }
+}
+
+// S6 levels. Fills the analogue level's default (decision 4).
+void ValidateCombiner(ProjectConfig* config, Checker* checker) {
+  RecordingSignalCombinerConfig& combiner = config->recording_signal_combiner;
+  if (config->HasAnalogueAudio()) {
+    const double nominal = config->HasEfm()
+                               ? iec60857::kAnalogueAudioLevelWithEfmDb
+                               : iec60857::kAnalogueAudioLevelDb;
+    if (!combiner.analogue_level_db) {
+      combiner.analogue_level_db = nominal;
+    }
+    const std::string path = "recording_signal_combiner.analogue_level_db";
+    if (checker->Range(path, *combiner.analogue_level_db,
+                       kSignalLevelRangeDb)) {
+      checker->NumericTolerance(
+          path, *combiner.analogue_level_db,
+          Interval{nominal - iec60857::kAnalogueAudioLevelToleranceDb,
+                   nominal + iec60857::kAnalogueAudioLevelToleranceDb},
+          config->HasEfm() ? "IEC 60857 Amendment 2 §13.4 (a disc with EFM)"
+                           : "IEC 60857 §7.2.2");
+    }
+  }
+  const std::string efm = "recording_signal_combiner.efm_level_db";
+  if (checker->Range(efm, combiner.efm_level_db, kSignalLevelRangeDb)) {
+    checker->NumericTolerance(efm, combiner.efm_level_db, kEfmLevelToleranceDb,
+                              "IEC 60857 Amendment 2 §13.1.5");
   }
 }
 
@@ -625,7 +743,8 @@ void ValidateAllowList(const std::vector<std::string>& allowed,
   }
 }
 
-void ValidateResolved(const ResolvedRecord& record, Checker* checker) {
+void ValidateResolved(const ProjectConfig& config, const ResolvedRecord& record,
+                      Checker* checker) {
   const std::pair<const char*, const std::string*> hashes[] = {
       {"resolved.cvbs_sha256", &record.cvbs_sha256},
       {"resolved.meta_sha256", &record.meta_sha256},
@@ -633,6 +752,30 @@ void ValidateResolved(const ResolvedRecord& record, Checker* checker) {
   for (const auto& [path, value] : hashes) {
     if (!IsSha256Hex(*value)) {
       checker->Error(std::string(path) +
+                     " must be 64 lower-case hexadecimal digits");
+    }
+  }
+  // An input hash is present exactly when the run has that input.
+  struct InputHash {
+    const char* path;
+    const std::optional<std::string>* value;
+    bool expected;
+    const char* input;
+  };
+  const InputHash input_hashes[] = {
+      {"resolved.audio_sha256", &record.audio_sha256, config.HasAnalogueAudio(),
+       "input.audio_pair"},
+      {"resolved.efm_sha256", &record.efm_sha256, config.HasEfm(),
+       "input.efm_path"},
+      {"resolved.efm_meta_sha256", &record.efm_meta_sha256, config.HasEfm(),
+       "input.efm_path"}};
+  for (const InputHash& hash : input_hashes) {
+    if (hash.value->has_value() != hash.expected) {
+      checker->Error(std::string(hash.path) +
+                     (hash.expected ? " is required when " : " needs ") +
+                     hash.input + (hash.expected ? " is set" : ""));
+    } else if (hash.expected && !IsSha256Hex(**hash.value)) {
+      checker->Error(std::string(hash.path) +
                      " must be 64 lower-case hexadecimal digits");
     }
   }
@@ -648,6 +791,13 @@ const std::vector<std::string>& ToleranceKeyPaths() {
       "video_pre_emphasis.t2_ns",
       "fm_phase_modulator.blanking_hz",
       "fm_phase_modulator.deviation_hz",
+      "audio_pre_emphasis.t1_us",
+      "audio_subcarrier_modulator.polarity",
+      "efm_signal_shaper.high_pass_t1_us",
+      "efm_signal_shaper.pre_emphasis_t2_us",
+      "efm_signal_shaper.pre_emphasis_t3_ns",
+      "recording_signal_combiner.analogue_level_db",
+      "recording_signal_combiner.efm_level_db",
       "disc_cutter.start_radius_mm",
       "disc_cutter.track_pitch_um",
       "disc_cutter.linear_velocity_m_s",
@@ -671,6 +821,10 @@ void ValidateProject(ProjectConfig* config, ProjectDiagnostics* diagnostics) {
   ValidateGroupDelay(config->group_delay_predistorter, &checker);
   ValidatePreEmphasis(config->video_pre_emphasis, &checker);
   ValidateFmModulator(config->fm_phase_modulator, &checker);
+  ValidateAudioAndEfmInputs(config->input, &checker);
+  ValidateAudioSettings(*config, &checker);
+  ValidateEfmSettings(config->efm_signal_shaper, &checker);
+  ValidateCombiner(config, &checker);
   ValidateDiscCutter(config->disc_cutter, &checker);
   const bool has_geometry = config->disc_replicator.HasGeometry();
   ValidateOpticalReadout(&config->optical_readout,
@@ -693,7 +847,7 @@ void ValidateProject(ProjectConfig* config, ProjectDiagnostics* diagnostics) {
   }
   ValidateTaps(config->taps, config->output.mode, &checker);
   if (config->resolved) {
-    ValidateResolved(*config->resolved, &checker);
+    ValidateResolved(*config, *config->resolved, &checker);
   }
 }
 

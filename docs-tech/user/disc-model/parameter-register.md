@@ -90,7 +90,7 @@ amendment to it.
 | S5.integration_rule | Phase integration over one Fm interval | (11, −93, 802, 802, −93, 11)/1440 on samples m−2 … m+3 | response error ≤ 2.2 × 10⁻⁵ to 6 MHz | — | [S5](s05-fm-phase-modulator.md) | derived | fixed |
 | S5.phase_interpolant | φ between samples | cubic Hermite on φ and 2πf | ≤ 1.1 × 10⁻⁴ rad (S2 bound) | — | [S5](s05-fm-phase-modulator.md), [S2](s02-video-rate-converter.md) | declared | fixed |
 
-## A1 — Audio input (designed)
+## A1 — Audio input (implemented as an input)
 
 | ID | Name | Value | Tolerance | Unit | Source | Status | Project key |
 |----|------|-------|-----------|------|--------|--------|-------------|
@@ -126,7 +126,7 @@ amendment to it.
 | A4.initial_phase | θ_I(0), θ_II(0) | 0 | — | rad | [A4](a04-audio-subcarrier-modulator.md) | declared | fixed |
 | A4.validator_grid | Over-deviation scan | 16 × 48 kHz; A4 rechecks every Fm sample | 0.48 % between grid points | — | [A4](a04-audio-subcarrier-modulator.md) | declared | fixed |
 
-## E1 — EFM input (designed)
+## E1 — EFM input (implemented as an input)
 
 | ID | Name | Value | Tolerance | Unit | Source | Status | Project key |
 |----|------|-------|-----------|------|--------|--------|-------------|

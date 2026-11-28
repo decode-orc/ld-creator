@@ -1,6 +1,8 @@
 # Every key in the schema, at its default where it has one.
 # The resolved project of ideal-ntsc-cav.yaml looks like this, plus a
-# resolved: block.
+# resolved: block, without the analogue audio and EFM keys (input.audio_pair,
+# input.efm_path and the blocks that need them). With them, this project
+# validates but cannot be run yet: the audio and EFM stages are designed.
 
 project:
   name: AllKeys
@@ -11,6 +13,8 @@ input:
   video_path: "{output}/ntsc_cav.cvbs"
   first_frame: 0
   frame_count: 100
+  audio_pair: 0
+  efm_path: "{output}/ntsc_cav.efm"
 
 group_delay_predistorter:
   enabled: true
@@ -24,6 +28,26 @@ fm_phase_modulator:
   blanking_hz: 8100000
   deviation_hz: 1700000
   initial_phase_rad: 0.0
+
+# Reserved for CX compression: empty until it is modelled.
+audio_compressor: {}
+
+audio_pre_emphasis:
+  t1_us: 75
+
+audio_subcarrier_modulator:
+  deviation_khz_at_full_scale: 100
+  polarity: positive
+
+efm_signal_shaper:
+  high_pass_t1_us: 75
+  pre_emphasis_t2_us: 5
+  pre_emphasis_t3_ns: 318
+
+# analogue_level_db defaults to -30 because the run has EFM (-26 without).
+recording_signal_combiner:
+  analogue_level_db: -30
+  efm_level_db: -27
 
 disc_cutter:
   format: cav

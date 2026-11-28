@@ -39,4 +39,29 @@ inline constexpr double kReadoutRimIntensity = 0.23;
 // roll-off (register S10.time_base_error).
 inline constexpr double kTimeBaseErrorCornerHz = 30.0;
 
+// IEC 60857-1986 8.3, Figure 5: audio pre-emphasis time constant t1. The
+// NTSC transcription has no value; Isailović 1.9.1 gives 75 µs (register
+// A3.t1).
+inline constexpr double kAudioPreEmphasisT1Us = 75.0;
+// IEC 60857-1986 8.1: ±100 kHz deviation at 100 % modulation, here a
+// low-frequency full-scale sample (register A4.deviation, decision 1).
+inline constexpr double kAudioDeviationAtFullScaleKhz = 100.0;
+// IEC 60857-1986 7.2.2: each audio subcarrier at −26 dB relative to the
+// main carrier (register S6.analogue_level).
+inline constexpr double kAnalogueAudioLevelDb = -26.0;
+// IEC 60857-1986 Amendment 2 13.4: −30 dB when the disc also carries EFM
+// (register S6.analogue_level, decision 4).
+inline constexpr double kAnalogueAudioLevelWithEfmDb = -30.0;
+// IEC 60857-1986 7.2.2 and Amendment 2 13.4: ±1 dB about the level.
+inline constexpr double kAnalogueAudioLevelToleranceDb = 1.0;
+// IEC 60857-1986 Amendment 2 13.1.5: EFM at −27 dB relative to the main
+// carrier (register S6.efm_level).
+inline constexpr double kEfmLevelDb = -27.0;
+// IEC 60857-1986 Amendment 2 Figure 24: high-pass t1 = 75 µs, pre-emphasis
+// pole t2 = 5 µs and zero t3 = 318 ns (register E2.hp_t1, E2.pe_t2,
+// E2.pe_t3).
+inline constexpr double kEfmHighPassT1Us = 75.0;
+inline constexpr double kEfmPreEmphasisT2Us = 5.0;
+inline constexpr double kEfmPreEmphasisT3Ns = 318.0;
+
 }  // namespace ld_creator::iec60857

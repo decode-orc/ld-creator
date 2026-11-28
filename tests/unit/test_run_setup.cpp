@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "audio_efm_fixtures.h"
 #include "ld_creator/pipeline/run_setup.h"
 #include "ld_creator/standards/ntsc_timing.h"
 #include "memory_io.h"
@@ -52,11 +53,23 @@ class FakeByteSources final : public IByteSourceFactory {
   std::unique_ptr<IByteSource> Open(const std::string& path) override {
     const auto it = files.find(path);
     if (it == files.end()) {
-      throw std::runtime_error("cannot open input video " + path);
+      throw std::runtime_error("cannot open input file " + path);
     }
     return std::make_unique<test::MemoryByteSource>(it->second);
   }
   std::map<std::string, std::vector<std::byte>> files;
+};
+
+class FakeEfmIndexReader final : public IEfmIndexReader {
+ public:
+  EfmIndexResult Read(const std::string& index_path) override {
+    if (index_path != "/m/in.efm.meta" || !index) {
+      return {.index = std::nullopt,
+              .error = "cannot open EFM frame index " + index_path};
+    }
+    return {.index = index, .error = {}};
+  }
+  std::optional<EfmIndex> index;
 };
 
 constexpr std::size_t kFrameBytes =
@@ -86,7 +99,21 @@ class RunSetupTest : public ::testing::Test {
                       {.project_dir = "/p", .output_root = "/o"}, "build1",
                       {.project_reader = &reader_,
                        .metadata_reader = &metadata_,
-                       .byte_sources = &bytes_});
+                       .byte_sources = &bytes_,
+                       .efm_index_reader = &efm_index_});
+  }
+
+  // Three frames of audio on pair 1, offset(3) = 4805 samples.
+  void AddAudio() {
+    metadata_.metadata.audio_channel_pairs = {0, 1};
+    bytes_.files["/m/in_audio_1.wav"] = test::SilentWav(4805);
+  }
+
+  // Three frames of EFM.
+  void AddEfm(const test::Stream& stream = test::MakeStream(3)) {
+    bytes_.files["/m/in.efm"] = stream.bytes;
+    bytes_.files["/m/in.efm.meta"] = std::vector<std::byte>(32);
+    efm_index_.index = stream.index;
   }
 
   static bool Contains(const std::vector<std::string>& messages,
@@ -102,6 +129,7 @@ class RunSetupTest : public ::testing::Test {
   FakeTextReader reader_;
   FakeMetadataReader metadata_;
   FakeByteSources bytes_;
+  FakeEfmIndexReader efm_index_;
 };
 
 TEST_F(RunSetupTest, PreparesAValidRunWithEncodingAndFrameCounts) {
@@ -133,7 +161,7 @@ TEST_F(RunSetupTest, ReportsMissingVideoFile) {
   bytes_.files.erase("/m/in.cvbs");
 
   EXPECT_TRUE(Contains(Prepare().diagnostics.errors,
-                       "cannot open input video /m/in.cvbs"));
+                       "cannot open input file /m/in.cvbs"));
 }
 
 TEST_F(RunSetupTest, AppliesInputDependentChecks) {
@@ -173,6 +201,153 @@ TEST_F(RunSetupTest, RejectsResolvedProjectWhoseInputChanged) {
   EXPECT_TRUE(Contains(result.diagnostics.errors,
                        "/m/in.meta does not match resolved.meta_sha256"));
   EXPECT_TRUE(result.diagnostics.warnings.empty());
+}
+
+const std::string kAudioInput =
+    "input: {video_path: /m/in.cvbs, audio_pair: 1}\n";
+const std::string kEfmInput =
+    "input: {video_path: /m/in.cvbs, efm_path: /m/in.efm}\n";
+
+// A project with `input` as its input block.
+class AudioEfmRunSetupTest : public RunSetupTest {
+ protected:
+  RunSetupResult PrepareWith(const std::string& input,
+                             const std::string& extra = "") {
+    reader_.files["/p/av.yaml"] =
+        input +
+        "disc_cutter: {format: cav, start_radius_mm: 55, track_pitch_um: "
+        "1.6667}\n"
+        "output: {rf_path: \"{output}/out.s16\"}\n" +
+        extra;
+    return PrepareRun("/p/av.yaml", {.project_dir = "/p", .output_root = "/o"},
+                      "build1",
+                      {.project_reader = &reader_,
+                       .metadata_reader = &metadata_,
+                       .byte_sources = &bytes_,
+                       .efm_index_reader = &efm_index_});
+  }
+};
+
+TEST_F(AudioEfmRunSetupTest, PreparesARunWithAnalogueAudioAndEfm) {
+  AddAudio();
+  AddEfm();
+
+  const RunSetupResult result = PrepareWith(
+      "input: {video_path: /m/in.cvbs, audio_pair: 1, efm_path: /m/in.efm}\n");
+
+  ASSERT_TRUE(result.run.has_value())
+      << (result.diagnostics.errors.empty() ? ""
+                                            : result.diagnostics.errors[0]);
+  const PreparedRun run = result.run.value_or(PreparedRun{});
+  EXPECT_EQ(run.audio_path, "/m/in_audio_1.wav");
+  EXPECT_EQ(run.audio_layout.sample_count, 4805);
+  EXPECT_EQ(run.efm_index_path, "/m/in.efm.meta");
+  EXPECT_EQ(run.efm_index.rows.size(), 3U);
+  // Decision 4: −30 dB on a run with EFM.
+  EXPECT_EQ(run.config.recording_signal_combiner.analogue_level_db, -30.0);
+}
+
+TEST_F(AudioEfmRunSetupTest, ReportsAPairWithNoMetadataRow) {
+  AddAudio();
+  metadata_.metadata.audio_channel_pairs = {0};
+
+  const RunSetupResult result = PrepareWith(kAudioInput);
+
+  EXPECT_FALSE(result.run.has_value());
+  EXPECT_TRUE(Contains(result.diagnostics.errors,
+                       "Input error: metadata /m/in.meta has no "
+                       "audio_channel_pair row for channel pair 1 "
+                       "(input.audio_pair = 1)"));
+}
+
+TEST_F(AudioEfmRunSetupTest, ReportsAMissingWav) {
+  AddAudio();
+  bytes_.files.erase("/m/in_audio_1.wav");
+
+  EXPECT_TRUE(Contains(PrepareWith(kAudioInput).diagnostics.errors,
+                       "cannot open input file /m/in_audio_1.wav "
+                       "(input.audio_pair = 1)"));
+}
+
+TEST_F(AudioEfmRunSetupTest, ReportsAWavShorterThanTheVideo) {
+  AddAudio();
+  bytes_.files["/m/in_audio_1.wav"] = test::SilentWav(4000);
+
+  EXPECT_TRUE(Contains(PrepareWith(kAudioInput).diagnostics.errors,
+                       "/m/in_audio_1.wav holds 4000 samples, so frame 2 is "
+                       "short"));
+}
+
+TEST_F(AudioEfmRunSetupTest, ReportsAWavInTheWrongFormat) {
+  AddAudio();
+  std::vector<std::byte>& wav = bytes_.files["/m/in_audio_1.wav"];
+  wav[24] = std::byte{0x44};  // 48000 → 44100 Hz (0xAC44)
+  wav[25] = std::byte{0xAC};
+
+  EXPECT_TRUE(Contains(PrepareWith(kAudioInput).diagnostics.errors,
+                       "/m/in_audio_1.wav is sampled at 44100 Hz"));
+}
+
+TEST_F(AudioEfmRunSetupTest, ReportsAMissingEfmFileOrIndex) {
+  AddEfm();
+  bytes_.files.erase("/m/in.efm");
+  EXPECT_TRUE(Contains(PrepareWith(kEfmInput).diagnostics.errors,
+                       "cannot open input file /m/in.efm (input.efm_path)"));
+
+  AddEfm();
+  efm_index_.index.reset();
+  EXPECT_TRUE(Contains(PrepareWith(kEfmInput).diagnostics.errors,
+                       "cannot open EFM frame index /m/in.efm.meta "
+                       "(input.efm_path)"));
+}
+
+TEST_F(AudioEfmRunSetupTest, ReportsAnIndexForAnotherVideo) {
+  AddEfm();
+  metadata_.metadata.cvbs_file_id = 2;
+  EXPECT_TRUE(Contains(PrepareWith(kEfmInput).diagnostics.errors,
+                       "EFM frame index /m/in.efm.meta row for frame 0 has "
+                       "cvbs_file_id 1"));
+
+  metadata_.metadata.cvbs_file_id = 1;
+  AddEfm(test::MakeStream(4));
+  EXPECT_TRUE(Contains(PrepareWith(kEfmInput).diagnostics.errors,
+                       "has rows for 4 frames; the video has 3"));
+}
+
+TEST_F(AudioEfmRunSetupTest, ReportsDoubtWithTheFrameAndKeyPath) {
+  test::Stream stream = test::MakeStream(3);
+  stream.bytes[stream.index.rows[1].t_value_offset] =
+      static_cast<std::byte>(0xF4);
+  AddEfm(stream);
+
+  EXPECT_TRUE(Contains(PrepareWith(kEfmInput).diagnostics.errors,
+                       "/m/in.efm frame 1: the t-value at byte " +
+                           std::to_string(stream.index.rows[1].t_value_offset) +
+                           " has doubt 15"));
+  EXPECT_TRUE(
+      Contains(PrepareWith(kEfmInput).diagnostics.errors, "(input.efm_path)"));
+}
+
+TEST_F(AudioEfmRunSetupTest, ChecksTheAudioAndEfmHashesOfAResolvedProject) {
+  AddAudio();
+  AddEfm();
+  const test::Stream stream = test::MakeStream(3);
+  test::MemoryByteSource efm(stream.bytes);
+  const std::string resolved =
+      "resolved:\n  ld_creator_version: \"build1\"\n  cvbs_sha256: \"" +
+      ZeroHash(3 * kFrameBytes) + "\"\n  meta_sha256: \"" + ZeroHash(16) +
+      "\"\n  audio_sha256: \"" + std::string(64, 'a') + "\"\n  efm_sha256: \"" +
+      HashByteSource(&efm) + "\"\n  efm_meta_sha256: \"" + ZeroHash(32) +
+      "\"\n  rf_sha256: \"" + std::string(64, '0') + "\"\n";
+
+  const RunSetupResult result = PrepareWith(
+      "input: {video_path: /m/in.cvbs, audio_pair: 1, efm_path: /m/in.efm}\n",
+      resolved);
+
+  EXPECT_FALSE(result.run.has_value());
+  EXPECT_TRUE(Contains(result.diagnostics.errors,
+                       "/m/in_audio_1.wav does not match "
+                       "resolved.audio_sha256"));
 }
 
 }  // namespace

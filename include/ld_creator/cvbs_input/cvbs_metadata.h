@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace ld_creator {
 
@@ -31,6 +32,11 @@ struct CvbsMetadata {
   std::string signal_state_preset;
   std::string signal_type;
   std::optional<std::int64_t> number_of_sequential_frames;
+  // The row's cvbs_file_id, which an EFM frame index must reference (EFM
+  // extension, "Association with Core Metadata").
+  std::int64_t cvbs_file_id = 1;
+  // The channel_pair of each audio_channel_pair row: the WAV files present.
+  std::vector<std::int64_t> audio_channel_pairs;
 };
 
 struct CvbsMetadataResult {

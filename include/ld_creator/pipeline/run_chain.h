@@ -321,7 +321,8 @@ class ChainBuilder {
   ChainNodes nodes_;
 };
 
-// SHA-256 of the run's .cvbs and .meta, and this build's version.
+// SHA-256 of the run's .cvbs and .meta (and of the WAV, .efm and .efm.meta
+// when the run has them), and this build's version.
 ResolvedRecord HashRunInputs(const PreparedRun& run,
                              const std::string& ld_creator_version,
                              IByteSourceFactory* sources);

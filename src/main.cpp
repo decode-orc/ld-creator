@@ -24,6 +24,7 @@
 
 #include "ld_creator/cli/command_line.h"
 #include "ld_creator/diagnostics/byte_sink.h"
+#include "ld_creator/efm_input/efm_index.h"
 #include "ld_creator/pipeline/carrier_diagnostic_run.h"
 #include "ld_creator/pipeline/disc_run.h"
 #include "ld_creator/pipeline/run_setup.h"
@@ -81,11 +82,13 @@ int RunProject(const ld_creator::CommandLineOptions& options) {
   ld_creator::FileTextReader project_reader;
   ld_creator::SqliteCvbsMetadataReader metadata_reader;
   ld_creator::FileByteSourceFactory byte_sources;
+  ld_creator::SqliteEfmIndexReader efm_index_reader;
   const ld_creator::RunSetupResult setup =
       ld_creator::PrepareRun(options.project_path, roots, LD_CREATOR_VERSION,
                              {.project_reader = &project_reader,
                               .metadata_reader = &metadata_reader,
-                              .byte_sources = &byte_sources});
+                              .byte_sources = &byte_sources,
+                              .efm_index_reader = &efm_index_reader});
   for (const std::string& warning : setup.diagnostics.warnings) {
     spdlog::warn("{}", warning);
   }
@@ -107,11 +110,31 @@ int RunProject(const ld_creator::CommandLineOptions& options) {
                cutter.track_pitch_um);
   spdlog::debug("Resolved hfmi: {}",
                 run.config.optical_readout.hfmi.value_or(0.0));
+  if (run.config.HasAnalogueAudio()) {
+    spdlog::info("Analogue audio: {} (channel pair {}, {} samples)",
+                 run.audio_path, run.config.input.audio_pair.value_or(0),
+                 run.audio_layout.sample_count);
+  }
+  if (run.config.HasEfm()) {
+    spdlog::info("EFM: {} ({} frames indexed)",
+                 run.config.input.efm_path.value_or(""),
+                 run.efm_index.rows.size());
+  }
   spdlog::info("Output: {}", run.config.output.rf_path);
 
   if (options.validate_only) {
     spdlog::info("Project is valid");
     return EXIT_SUCCESS;
+  }
+  // The audio and EFM inputs are read and checked, but the stages that
+  // record them (A3, A4, E2, S6 and the slice-level S7) are not built yet.
+  // Writing a disc without them would silently drop the programme sound.
+  if (run.config.HasAnalogueAudio() || run.config.HasEfm()) {
+    spdlog::error(
+        "input.audio_pair and input.efm_path are checked but cannot be "
+        "recorded yet: this build writes video only. Use --validate to check "
+        "the audio and EFM inputs");
+    return EXIT_FAILURE;
   }
   const bool carrier_diagnostic =
       run.config.output.mode == ld_creator::OutputMode::kCarrierDiagnostic;

@@ -77,7 +77,14 @@ range, tolerance and allow-list checks (`project_validator.cpp`), path roots
 and loading through an injected `ITextFileReader` (`project_loader.cpp`), and
 the resolved-project writer (`resolved_project.cpp`, with `sha256.cpp`).
 `src/pipeline/run_setup.cpp` checks a loaded project against its input
-media (frame ranges, the §4.12 end radius, resolved-project hashes).
+media (frame ranges, the §4.12 end radius, resolved-project hashes, and the
+audio and EFM inputs of §2.2).
+
+The audio and EFM keys (`input.audio_pair`, `input.efm_path`, and the
+`audio_pre_emphasis`, `audio_subcarrier_modulator`, `efm_signal_shaper` and
+`recording_signal_combiner` blocks) are parsed, validated and written to the
+resolved project. The stages that record them are designed (§3.3–§3.5), so
+a disc run with either input is refused; `--validate` checks them.
 
 - Each pipeline stage has its own block. An omitted block or key takes the
   stage's documented ideal value.
@@ -88,7 +95,7 @@ media (frame ranges, the §4.12 end radius, resolved-project hashes).
   outside an IEC tolerance are errors unless their key path is listed in
   `allow_out_of_tolerance`.
 
-### 2.2 Inputs — *implemented for NTSC composite video*
+### 2.2 Inputs — *implemented for NTSC composite video; audio and EFM read and checked*
 
 All inputs follow the CVBS file format specification
 (`docs-tech/cvbs-file-format-specification/docs/index.md`).
@@ -104,7 +111,13 @@ All inputs follow the CVBS file format specification
   standard implemented: `src/cvbs_input/` reads the `.meta`
   (`cvbs_metadata.cpp`) and the samples (`cvbs_video_input.cpp`, S1), and
   accepts only NTSC composite at 4fsc with a time-base-stable signal state.
-  Audio and EFM inputs are designed.
+- The audio and EFM inputs are read and checked (A1, E1), but not yet
+  recorded. `src/audio_input/` reads the WAV pair (RIFF or RF64) and checks
+  it holds offset(N) samples for the video's N frames. `src/efm_input/`
+  reads the `.efm.meta` index (`efm_index.cpp`), checks that it references
+  the video's `cvbs_file_id` and frame count, and places the stream on the
+  channel-bit clock with the E1 checks (`efm_input.cpp`). The setup reads
+  the whole stream once for those checks.
 - Video sample encodings: `CVBS_U10_4FSC`, `CVBS_U16_4FSC`, `CVBS_S16_4FSC` and
   `CVBS_TPG21_4FSC`. Values below sync tip (the LaserVision VBI burst) are
   carried through.
@@ -118,11 +131,12 @@ All inputs follow the CVBS file format specification
   its second (right) to channel II (IEC 60857 §8).
 - The `.efm` is recorded only when the project names it (`input.efm_path`).
   Without either key the RF is unchanged.
-- **Alignment with `input.first_frame`** (designed). The run's t = 0 is 0H
-  of frame F = `first_frame`.
+- **Alignment with `input.first_frame`** (implemented in A1 and E1). The
+  run's t = 0 is 0H of frame F = `first_frame`.
   - WAV sample m is at (57/90)/4fsc + (m − 8008F/5)/48 kHz. A frame starts
     between audio samples unless F is a multiple of 5, and the exact time is
-    kept ([A1](../user/disc-model/a01-audio-input.md)).
+    kept. The run's samples are [⌈8008F/5⌉, ⌈8008(F + N)/5⌉)
+    ([A1](../user/disc-model/a01-audio-input.md)).
   - EFM channel bit 0 is at frame 0's first stored sample. Bits run at
     f_bit from there, and each stretch after a gap restarts at the F1 frame
     ⌊S_k/6⌋ of the first frame k with EFM
@@ -194,11 +208,11 @@ parameter.
 | S3 | `group_delay_predistorter` | §9.1.7 group-delay pre-distortion | implemented |
 | S4 | `video_pre_emphasis` | §9.2.4 pre-emphasis | implemented |
 | S5 | `fm_phase_modulator` | §9.2 FM: carrier phase | implemented |
-| A1 | `audio_input` | Programme sound: WAV pair to channels I and II at 48 kHz | designed |
+| A1 | `audio_input` | Programme sound: WAV pair to channels I and II at 48 kHz | implemented (read and checked; not yet recorded) |
 | A2 | `audio_compressor` | §8.4 CX compression (deferred: pass-through) | designed |
 | A3 | `audio_pre_emphasis` | §8.3 pre-emphasis, 1 + jωt₁, t₁ = 75 µs | designed |
 | A4 | `audio_subcarrier_modulator` | §8 FM subcarriers at 146.25 fH and 178.75 fH | designed |
-| E1 | `efm_input` | EFM t-values to runs on the 4.3218 Mbit/s grid | designed |
+| E1 | `efm_input` | EFM t-values to runs on the 4.3218 Mbit/s grid | implemented (read and checked; not yet recorded) |
 | E2 | `efm_signal_shaper` | Amd 2 §13.1.2 low-pass and Figure 24 high-pass and pre-emphasis | designed |
 | S6 | `recording_signal_combiner` | §7.2.1 / Amd 2 §13.1.5 PWM of audio and EFM (video only: pass-through) | implemented (pass-through); audio and EFM designed |
 | S7 | `recording_limiter` | Binary cut: pit-edge times | implemented |
@@ -446,11 +460,11 @@ Implemented modules are marked ✔; the rest are planned.
 | ✔ project | `src/project/` | Project YAML loading, validation, ideal defaults, resolved-project writing |
 | ✔ standards | `include/ld_creator/standards/` | Exact NTSC timing constants (header only) |
 | ✔ cvbs_input | `src/cvbs_input/` | S1: read `.cvbs` and `.meta`, convert to IRE |
-| audio_input | `src/audio_input/` | A1: read WAV channel pairs |
+| ✔ audio_input | `src/audio_input/` | A1: WAV channel-pair layout (RIFF, RF64), sample-count check, sample times, DA1 reader |
 | audio_compressor | `src/audio_compressor/` | A2: CX (deferred: pass-through) |
 | audio_pre_emphasis | `src/audio_pre_emphasis/` | A3 |
 | audio_subcarrier_modulator | `src/audio_subcarrier_modulator/` | A4 |
-| efm_input | `src/efm_input/` | E1: read `.efm` t-values and `.efm.meta` frame index |
+| ✔ efm_input | `src/efm_input/` | E1: `.efm.meta` frame index and its rules (`efm_index`), run placement on the channel-bit clock, stream checks and DE1 reader (`efm_input`) |
 | efm_signal_shaper | `src/efm_signal_shaper/` | E2 |
 | ✔ dsp | `src/dsp/` | Host-independent transcendental functions and complex arithmetic, FFT, Gauss–Legendre rules, edge-response tables, Kaiser window, Cholesky solver, monotone cubic, FIR response, FIR design from a response and streaming FIR, Hermite phase interpolation, counter-based Gaussian noise, Hermitian eigen-decomposition and pivoted Cholesky factors, a deterministic parallel-for |
 | ✔ video_rate_converter | `src/video_rate_converter/` | S2 |

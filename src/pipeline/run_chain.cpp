@@ -25,6 +25,17 @@ ResolvedRecord HashRunInputs(const PreparedRun& run,
   const std::unique_ptr<IByteSource> video =
       sources->Open(run.config.input.video_path);
   record.cvbs_sha256 = HashByteSource(video.get());
+  const auto hash = [sources](const std::string& path) {
+    const std::unique_ptr<IByteSource> source = sources->Open(path);
+    return HashByteSource(source.get());
+  };
+  if (run.config.HasAnalogueAudio()) {
+    record.audio_sha256 = hash(run.audio_path);
+  }
+  if (run.config.HasEfm()) {
+    record.efm_sha256 = hash(run.config.input.efm_path.value_or(""));
+    record.efm_meta_sha256 = hash(run.efm_index_path);
+  }
   return record;
 }
 

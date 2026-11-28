@@ -98,6 +98,9 @@ ProjectLoadResult ProjectLoader::Load(const std::string& project_path,
     }
   };
   resolve("input.video_path", &config.input.video_path);
+  if (config.input.efm_path) {
+    resolve("input.efm_path", &*config.input.efm_path);
+  }
   resolve("output.rf_path", &config.output.rf_path);
   for (std::size_t index = 0; index < config.taps.size(); ++index) {
     resolve("diagnostics.taps[" + std::to_string(index) + "].path",

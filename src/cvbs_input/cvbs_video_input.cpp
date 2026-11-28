@@ -70,7 +70,7 @@ void DecodeSampleWords(SampleEncoding encoding,
 FileByteSource::FileByteSource(const std::string& path)
     : path_(path), stream_(path, std::ios::binary) {
   if (!stream_) {
-    throw std::runtime_error("cannot open input video " + path);
+    throw std::runtime_error("cannot open input file " + path);
   }
   stream_.seekg(0, std::ios::end);
   size_ = static_cast<std::int64_t>(stream_.tellg());
@@ -84,7 +84,7 @@ void FileByteSource::Read(std::int64_t offset, std::span<std::byte> bytes) {
   stream_.read(reinterpret_cast<char*>(bytes.data()),
                static_cast<std::streamsize>(bytes.size()));
   if (stream_.gcount() != static_cast<std::streamsize>(bytes.size())) {
-    throw std::runtime_error("short read from input video " + path_);
+    throw std::runtime_error("short read from input file " + path_);
   }
 }
 

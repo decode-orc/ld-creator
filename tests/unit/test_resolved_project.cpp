@@ -160,5 +160,70 @@ TEST(ResolvedProjectTest, NamesResolvedProjectBesideTheRf) {
   EXPECT_EQ(ResolvedProjectPath("/out/disc.s16"), "/out/disc.resolved.yaml");
 }
 
+TEST(ResolvedProjectTest, VideoOnlyProjectHasNoAudioOrEfmKeys) {
+  const std::string emitted = EmitResolvedProject(Load(kMinimal), 1, Record());
+
+  for (const char* text :
+       {"audio", "efm", "recording_signal_combiner", "analogue_level_db"}) {
+    EXPECT_EQ(emitted.find(text), std::string::npos) << text;
+  }
+}
+
+TEST(ResolvedProjectTest, WritesTheAudioAndEfmKeysWithTheEffectiveLevel) {
+  const std::string text =
+      "input: {video_path: /media/in.cvbs, audio_pair: 3, "
+      "efm_path: /media/in.efm}\n"
+      "disc_cutter: {format: cav, start_radius_mm: 55, track_pitch_um: "
+      "1.6667}\n"
+      "output: {rf_path: /media/out.s16}\n"
+      "audio_subcarrier_modulator: {deviation_khz_at_full_scale: 97.5}\n"
+      "efm_signal_shaper: {pre_emphasis_t3_ns: 320.5}\n";
+  ResolvedRecord record = Record();
+  record.audio_sha256 = std::string(64, '4');
+  record.efm_sha256 = std::string(64, '5');
+  record.efm_meta_sha256 = std::string(64, '6');
+
+  const std::string first = EmitResolvedProject(Load(text), 2, record);
+  const std::string second = EmitResolvedProject(Load(first), 2, record);
+
+  EXPECT_EQ(first, second);
+  for (const std::string& line :
+       {std::string("  audio_pair: 3\n"),
+        std::string("  efm_path: \"/media/in.efm\"\n"),
+        std::string("audio_pre_emphasis:\n  t1_us: 75\n"),
+        std::string("  deviation_khz_at_full_scale: 97.5\n  polarity: "
+                    "positive\n"),
+        std::string("  pre_emphasis_t3_ns: 320.5\n"),
+        std::string("recording_signal_combiner:\n  analogue_level_db: -30\n"
+                    "  efm_level_db: -27\n"),
+        "  audio_sha256: \"" + std::string(64, '4') + "\"\n",
+        "  efm_sha256: \"" + std::string(64, '5') + "\"\n",
+        "  efm_meta_sha256: \"" + std::string(64, '6') + "\"\n"}) {
+    EXPECT_NE(first.find(line), std::string::npos) << line;
+  }
+  EXPECT_LT(first.find("\nfm_phase_modulator:"),
+            first.find("\naudio_pre_emphasis:"));
+  EXPECT_LT(first.find("\nrecording_signal_combiner:"),
+            first.find("\ndisc_cutter:"));
+}
+
+TEST(ResolvedProjectTest, WritesOnlyTheLevelOfTheInputPresent) {
+  const std::string text =
+      "input: {video_path: /media/in.cvbs, efm_path: /media/in.efm}\n"
+      "disc_cutter: {format: cav, start_radius_mm: 55, track_pitch_um: "
+      "1.6667}\n"
+      "output: {rf_path: /media/out.s16}\n";
+  ResolvedRecord record = Record();
+  record.efm_sha256 = std::string(64, '5');
+  record.efm_meta_sha256 = std::string(64, '6');
+
+  const std::string emitted = EmitResolvedProject(Load(text), 2, record);
+
+  EXPECT_EQ(emitted.find("analogue_level_db"), std::string::npos);
+  EXPECT_EQ(emitted.find("audio_"), std::string::npos);
+  EXPECT_NE(emitted.find("  efm_level_db: -27\n"), std::string::npos);
+  EXPECT_EQ(EmitResolvedProject(Load(emitted), 2, record), emitted);
+}
+
 }  // namespace
 }  // namespace ld_creator

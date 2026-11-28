@@ -50,7 +50,7 @@ CvbsMetadataResult SqliteCvbsMetadataReader::Read(
 
   constexpr const char* kQuery =
       "SELECT preset, sample_encoding_preset, signal_state_preset, "
-      "signal_type, number_of_sequential_frames FROM cvbs_file";
+      "signal_type, number_of_sequential_frames, cvbs_file_id FROM cvbs_file";
   sqlite3_stmt* raw_statement = nullptr;
   if (sqlite3_prepare_v2(database.get(), kQuery, -1, &raw_statement, nullptr) !=
       SQLITE_OK) {
@@ -73,9 +73,28 @@ CvbsMetadataResult SqliteCvbsMetadataReader::Read(
     metadata.number_of_sequential_frames =
         sqlite3_column_int64(statement.get(), 4);
   }
+  constexpr int kCvbsFileIdColumn = 5;
+  metadata.cvbs_file_id =
+      sqlite3_column_int64(statement.get(), kCvbsFileIdColumn);
   if (sqlite3_step(statement.get()) == SQLITE_ROW) {
     return Failure("metadata " + meta_path +
                    " has more than one cvbs_file row");
+  }
+
+  // A file without audio may have no audio_channel_pair table; that reads
+  // as no channel pairs.
+  sqlite3_stmt* raw_pairs = nullptr;
+  if (sqlite3_prepare_v2(database.get(),
+                         "SELECT channel_pair FROM audio_channel_pair "
+                         "ORDER BY channel_pair",
+                         -1, &raw_pairs, nullptr) == SQLITE_OK) {
+    const std::unique_ptr<sqlite3_stmt, StatementFinalizer> pairs(raw_pairs);
+    while (sqlite3_step(pairs.get()) == SQLITE_ROW) {
+      metadata.audio_channel_pairs.push_back(
+          sqlite3_column_int64(pairs.get(), 0));
+    }
+  } else {
+    sqlite3_finalize(raw_pairs);
   }
   return CvbsMetadataResult{.metadata = metadata, .error = {}};
 }

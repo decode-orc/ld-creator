@@ -111,6 +111,7 @@ endif()
 # the same code the application runs. Add new sources here as modules land
 # (see docs-tech/design/high-level-design.md, "Module layout").
 add_library(ld_creator_core
+    src/audio_input/audio_input.cpp
     src/carrier_diagnostic/carrier_diagnostic_renderer.cpp
     src/cli/command_line.cpp
     src/cvbs_input/cvbs_metadata.cpp
@@ -131,6 +132,8 @@ add_library(ld_creator_core
     src/dsp/monotone_cubic.cpp
     src/dsp/portable_math.cpp
     src/dsp/response_fir.cpp
+    src/efm_input/efm_index.cpp
+    src/efm_input/efm_input.cpp
     src/fm_phase_modulator/fm_phase_modulator.cpp
     src/group_delay_predistorter/group_delay_predistorter.cpp
     src/optical_readout/edge_sum_renderer.cpp

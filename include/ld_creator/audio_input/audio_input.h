@@ -1,0 +1,146 @@
+/*
+ * File:        audio_input.h
+ * Module:      audio_input
+ * Purpose:     A1: reads a 48 kHz channel-pair WAV as channels I and II (DA1)
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * SPDX-FileCopyrightText: 2026 Simon Inns
+ */
+
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "ld_creator/cvbs_input/cvbs_video_input.h"
+
+namespace ld_creator {
+
+// CVBS spec, audio data: 48 000 Hz, synchronous to video (register
+// A1.sample_rate).
+inline constexpr std::int64_t kAudioSampleRateHz = 48'000;
+// CVBS spec, audio data: 2 channels of 24-bit samples, 6 bytes per sample
+// frame.
+inline constexpr std::int64_t kAudioChannels = 2;
+inline constexpr std::int64_t kAudioBitsPerSample = 24;
+inline constexpr std::int64_t kAudioBytesPerSampleFrame = 6;
+// CVBS spec, "Synchronous Audio": 8008 samples every 5 NTSC frames.
+inline constexpr std::int64_t kAudioSamplesPerSequence = 8008;
+inline constexpr std::int64_t kAudioFramesPerSequence = 5;
+// A1 note, "Normalisation": full scale ±2²³ codes = ±1.0 (register
+// A1.full_scale).
+inline constexpr double kAudioFullScaleCodes = 8'388'608.0;
+
+// The two containers the CVBS spec permits.
+enum class WavContainer { kRiff, kRf64 };
+
+// Where the samples of a channel-pair WAV lie.
+struct WavLayout {
+  WavContainer container = WavContainer::kRiff;
+  // Byte offset of the first sample in the file.
+  std::int64_t data_offset = 0;
+  // Sample frames (one sample per channel) in the data chunk.
+  std::int64_t sample_count = 0;
+};
+
+struct WavLayoutResult {
+  std::optional<WavLayout> layout;
+  std::string error;
+};
+
+// Reads the header of a channel-pair WAV (CVBS spec, "WAV File Format"):
+// RIFF or RF64 (EBU Tech 3306, with its ds64 chunk), a 16-byte PCM fmt chunk
+// with 2 channels, 48 000 Hz and 24 bits, and a data chunk that holds whole
+// sample frames within the file. Other chunks (JUNK, LIST, …) are skipped.
+// Returns an error naming the field that breaks the format.
+//
+// Thread safety: as `source`. Reads only the chunk headers.
+WavLayoutResult ReadWavLayout(IByteSource* source);
+
+// The WAV of channel pair `pair` for a .cvbs path: <base>_audio_<pair>.wav
+// (CVBS spec, "File naming").
+std::string AudioPathFor(const std::string& video_path, std::int64_t pair);
+
+// CVBS spec, "Synchronous Audio": offset(n), the samples before stored frame
+// n: 8008·⌊n/5⌋ plus 0, 1602, 3203, 4805 or 6406 for n mod 5. n ≥ 0.
+std::int64_t AudioSamplesBefore(std::int64_t frame);
+
+// Checks that a WAV of `sample_count` samples belongs to a recording of
+// `file_frame_count` frames: it must hold offset(file_frame_count) samples
+// (CVBS spec), and so every sample of the run's frames. Returns an error
+// naming the first short frame, or an empty string.
+std::string CheckAudioSampleCount(std::int64_t sample_count,
+                                  std::int64_t first_frame,
+                                  std::int64_t frame_count,
+                                  std::int64_t file_frame_count);
+
+// The first WAV sample at or after the start of stored frame n,
+// ⌈8008·n/5⌉. It is offset(n) for n mod 5 = 0, 1 and 3, and offset(n) + 1
+// for n mod 5 = 2 and 4, where offset(n) lies 0.2 or 0.4 of a sample period
+// before the frame starts (8008·n/5 − offset(n) = 0, −0.4, +0.2, −0.2,
+// +0.4 for n mod 5 = 0 … 4).
+std::int64_t AudioSampleAtFrameStart(std::int64_t frame);
+
+// A1 note, "Sample times": the time of WAV sample m on a run from frame F,
+//   t_m = (57/90)/4fsc + (m − 8008·F/5) / 48 000 Hz,
+// with t = 0 at 0H of frame line 1 of frame F. The numerator 5m − 8008F is
+// formed exactly, so the time is rounded twice: in the division and in the
+// sum.
+double AudioSampleTimeS(std::int64_t sample, std::int64_t first_frame);
+
+// Decodes interleaved little-endian 24-bit two's-complement sample frames to
+// x = code / 2²³ (A1 note, "Normalisation"); the first channel is channel I,
+// the second channel II. `bytes` holds 6·channel_i.size() bytes, and the two
+// outputs have the same size. Exact. Pure function. O(n).
+void DecodeAudioSampleFrames(std::span<const std::byte> bytes,
+                             std::span<double> channel_i,
+                             std::span<double> channel_ii);
+
+// DA1: channels I and II as fractions of full scale, at 48 kHz. Sample k of
+// the block is WAV sample first_sample + k, at AudioSampleTimeS().
+struct AudioSampleBlock {
+  std::int64_t first_sample = 0;
+  std::vector<double> channel_i;
+  std::vector<double> channel_ii;
+};
+
+// A1 audio_input. Reads the run's samples, [⌈8008F/5⌉, ⌈8008(F + N)/5⌉)
+// for a run of N frames from F, in blocks of `block_samples` (fewer at the
+// end). These are exactly the samples with 0 ≤ t_m < T_run (A1 note,
+// "Extent"): the first stored video sample lies 0.0021 of an audio sample
+// period after 0H, less than the 0.2-sample steps of 8008·F/5. A run that
+// ends at the file's last frame, with that frame count ≡ 2 or 4 mod 5, has
+// one sample more than the file holds; it is 0 (register A1.outside_run).
+//
+// Thread safety: one thread at a time. Ownership: borrows `source`.
+class AudioInput {
+ public:
+  // `layout` must come from ReadWavLayout(source), and the WAV must have
+  // passed CheckAudioSampleCount().
+  AudioInput(IByteSource* source, const WavLayout& layout,
+             std::int64_t first_frame, std::int64_t frame_count,
+             std::int64_t block_samples);
+
+  // The first and one-past-last WAV sample of the run.
+  [[nodiscard]] std::int64_t FirstSample() const { return first_sample_; }
+  [[nodiscard]] std::int64_t EndSample() const { return end_sample_; }
+
+  // Fills `block` with the next samples; returns false at the end of the
+  // run. Throws std::runtime_error on a short read.
+  bool ReadBlock(AudioSampleBlock* block);
+
+ private:
+  IByteSource* source_;
+  WavLayout layout_;
+  std::int64_t first_sample_;
+  std::int64_t end_sample_;
+  std::int64_t block_samples_;
+  std::int64_t next_sample_;
+  std::vector<std::byte> buffer_;
+};
+
+}  // namespace ld_creator

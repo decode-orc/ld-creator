@@ -1,0 +1,35 @@
+# videosynth project for the audio and EFM input functional test
+# (tests/functional/test_audio_efm_inputs.cpp): seven frames of SMPTE bars
+# with a 1 kHz tone on channel pair 0, recorded as analogue audio and as EFM
+# digital audio. Seven frames cross the 5-frame 48 kHz sequence. Generated
+# into the build tree at test time.
+
+project:
+  name: LdCreatorAudioEfmInputFixture
+  version: "1.0"
+  description: Seven frames of NTSC bars with analogue audio and EFM
+
+cvbs_presets:
+  video_standard_preset: NTSC
+  sample_encoding_preset: CVBS_U10_4FSC
+  signal_state_preset: STANDARD_STABLE_LOCKED
+
+output:
+  video_path: "{output}/ntsc_audio_efm.cvbs"
+
+laserdisc:
+  efm_audio:
+    pair: 0
+
+sections:
+  - name: BarsWithTone
+    type: progressive
+    source: "{bundled}/exr/720x486/SMPTE_BARS_001.exr"
+    duration_frames: 7
+    laserdisc:
+      area: programme_area
+    audio:
+      channel_pairs:
+        - pair: 0
+          left:  { waveform: sine, frequency: 1000.0, amplitude: 0.5 }
+          right: { waveform: sine, frequency: 1000.0, amplitude: 0.5 }

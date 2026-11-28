@@ -11,13 +11,17 @@
 #include <sqlite3.h>
 #include <sys/wait.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <vector>
 
+#include "audio_efm_fixtures.h"
 #include "fixture_paths.h"
+#include "ld_creator/audio_input/audio_input.h"
 
 namespace ld_creator {
 namespace {
@@ -51,7 +55,42 @@ void WriteMetadata(const fs::path& path, std::int64_t frames) {
       "signal_state_preset, signal_type, decoder, "
       "number_of_sequential_frames) VALUES ('NTSC', 'CVBS_S16_4FSC', "
       "'STANDARD_STABLE_LOCKED', 'composite', 'other', " +
-      std::to_string(frames) + ");";
+      std::to_string(frames) +
+      ");"
+      "CREATE TABLE audio_channel_pair (channel_pair INTEGER PRIMARY KEY, "
+      "description TEXT);"
+      "INSERT INTO audio_channel_pair (channel_pair) VALUES (0);";
+  char* error = nullptr;
+  const int result =
+      sqlite3_exec(database, sql.c_str(), nullptr, nullptr, &error);
+  const std::string message = error == nullptr ? "" : error;
+  sqlite3_free(error);
+  sqlite3_close(database);
+  ASSERT_EQ(result, SQLITE_OK) << message;
+}
+
+// Writes `bytes` to `path`.
+void WriteBytes(const fs::path& path, const std::vector<std::byte>& bytes) {
+  std::ofstream file(path, std::ios::binary | std::ios::trunc);
+  file.write(reinterpret_cast<const char*>(bytes.data()),
+             static_cast<std::streamsize>(bytes.size()));
+}
+
+// Writes the EFM frame index of `stream` (CVBS spec, EFM extension).
+void WriteEfmIndex(const fs::path& path, const test::Stream& stream) {
+  fs::remove(path);
+  sqlite3* database = nullptr;
+  ASSERT_EQ(sqlite3_open(path.string().c_str(), &database), SQLITE_OK);
+  std::string sql =
+      "PRAGMA user_version = 1;"
+      "CREATE TABLE efm_frame (cvbs_file_id INTEGER NOT NULL, frame_id "
+      "INTEGER NOT NULL, t_value_offset INTEGER NOT NULL, t_value_count "
+      "INTEGER NOT NULL, PRIMARY KEY (cvbs_file_id, frame_id));";
+  for (const EfmFrameRow& row : stream.index.rows) {
+    sql += "INSERT INTO efm_frame VALUES (1, " + std::to_string(row.frame_id) +
+           ", " + std::to_string(row.t_value_offset) + ", " +
+           std::to_string(row.t_value_count) + ");";
+  }
   char* error = nullptr;
   const int result =
       sqlite3_exec(database, sql.c_str(), nullptr, nullptr, &error);
@@ -62,7 +101,8 @@ void WriteMetadata(const fs::path& path, std::int64_t frames) {
 }
 
 // Creates <dir>/ntsc_cav.cvbs (sparse, all zero words) and its .meta, as the
-// example projects' {output}/ntsc_cav.cvbs.
+// example projects' {output}/ntsc_cav.cvbs, with a silent WAV for channel
+// pair 0 and a synthetic EFM stream, for all-keys.yaml.
 void WriteInputMedia(const fs::path& dir, std::int64_t frames) {
   fs::create_directories(dir);
   const fs::path video = dir / "ntsc_cav.cvbs";
@@ -71,6 +111,11 @@ void WriteInputMedia(const fs::path& dir, std::int64_t frames) {
   }
   fs::resize_file(video, static_cast<std::uintmax_t>(frames * kFrameBytes));
   WriteMetadata(dir / "ntsc_cav.meta", frames);
+  WriteBytes(dir / "ntsc_cav_audio_0.wav",
+             test::SilentWav(AudioSamplesBefore(frames)));
+  const test::Stream stream = test::MakeStream(frames);
+  WriteBytes(dir / "ntsc_cav.efm", stream.bytes);
+  WriteEfmIndex(dir / "ntsc_cav.efm.meta", stream);
 }
 
 int RunExecutable(const std::string& arguments) {

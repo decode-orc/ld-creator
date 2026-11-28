@@ -106,6 +106,12 @@ std::string EmitResolvedProject(const ProjectConfig& config,
   yaml.Key("video_path", Quote(config.input.video_path));
   yaml.Key("first_frame", std::to_string(config.input.first_frame));
   yaml.Key("frame_count", std::to_string(frame_count));
+  if (config.input.audio_pair) {
+    yaml.Key("audio_pair", std::to_string(*config.input.audio_pair));
+  }
+  if (config.input.efm_path) {
+    yaml.Key("efm_path", Quote(*config.input.efm_path));
+  }
   yaml.Line("");
 
   yaml.Block("group_delay_predistorter");
@@ -135,6 +141,46 @@ std::string EmitResolvedProject(const ProjectConfig& config,
   yaml.Key("initial_phase_rad",
            FormatDouble(config.fm_phase_modulator.initial_phase_rad));
   yaml.Line("");
+
+  // The audio and EFM blocks are written only with their input: without it
+  // they are errors, and the resolved project of a video-only run is
+  // unchanged.
+  if (config.HasAnalogueAudio()) {
+    yaml.Block("audio_pre_emphasis");
+    yaml.Key("t1_us", FormatDouble(config.audio_pre_emphasis.t1_us));
+    yaml.Line("");
+    yaml.Block("audio_subcarrier_modulator");
+    yaml.Key(
+        "deviation_khz_at_full_scale",
+        FormatDouble(
+            config.audio_subcarrier_modulator.deviation_khz_at_full_scale));
+    yaml.Key("polarity", ToString(config.audio_subcarrier_modulator.polarity));
+    yaml.Line("");
+  }
+  if (config.HasEfm()) {
+    yaml.Block("efm_signal_shaper");
+    yaml.Key("high_pass_t1_us",
+             FormatDouble(config.efm_signal_shaper.high_pass_t1_us));
+    yaml.Key("pre_emphasis_t2_us",
+             FormatDouble(config.efm_signal_shaper.pre_emphasis_t2_us));
+    yaml.Key("pre_emphasis_t3_ns",
+             FormatDouble(config.efm_signal_shaper.pre_emphasis_t3_ns));
+    yaml.Line("");
+  }
+  if (config.HasAnalogueAudio() || config.HasEfm()) {
+    yaml.Block("recording_signal_combiner");
+    if (config.HasAnalogueAudio()) {
+      yaml.Key("analogue_level_db",
+               FormatDouble(
+                   config.recording_signal_combiner.analogue_level_db.value_or(
+                       0.0)));
+    }
+    if (config.HasEfm()) {
+      yaml.Key("efm_level_db",
+               FormatDouble(config.recording_signal_combiner.efm_level_db));
+    }
+    yaml.Line("");
+  }
 
   yaml.Block("disc_cutter");
   yaml.Key("format", ToString(config.disc_cutter.format));
@@ -263,6 +309,15 @@ std::string EmitResolvedProject(const ProjectConfig& config,
   yaml.Key("ld_creator_version", Quote(record.ld_creator_version));
   yaml.Key("cvbs_sha256", Quote(record.cvbs_sha256));
   yaml.Key("meta_sha256", Quote(record.meta_sha256));
+  if (record.audio_sha256) {
+    yaml.Key("audio_sha256", Quote(*record.audio_sha256));
+  }
+  if (record.efm_sha256) {
+    yaml.Key("efm_sha256", Quote(*record.efm_sha256));
+  }
+  if (record.efm_meta_sha256) {
+    yaml.Key("efm_meta_sha256", Quote(*record.efm_meta_sha256));
+  }
   yaml.Key("rf_sha256", Quote(record.rf_sha256));
   if (record.capture_scale > 0.0) {
     yaml.Key("capture_peak_to_peak", FormatDouble(record.capture_peak_to_peak));

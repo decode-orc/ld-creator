@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "ld_creator/efm_input/efm_input.h"
 #include "ld_creator/project/project_validator.h"
 #include "ld_creator/project/sha256.h"
 
@@ -27,6 +28,79 @@ namespace {
 constexpr std::int64_t kHashChunkBytes = 1 << 20;
 
 constexpr const char* kInputErrorPrefix = "Input error: ";
+
+// A1 checks (A1 note, "Checks"). Returns an error, or an empty string.
+std::string PrepareAudio(const CvbsMetadata& metadata,
+                         IByteSourceFactory* sources, PreparedRun* run) {
+  const std::int64_t pair = run->config.input.audio_pair.value_or(0);
+  const std::string key = " (input.audio_pair = " + std::to_string(pair) + ")";
+  const std::vector<std::int64_t>& pairs = metadata.audio_channel_pairs;
+  if (std::find(pairs.begin(), pairs.end(), pair) == pairs.end()) {
+    return "metadata " + run->meta_path +
+           " has no audio_channel_pair row for channel pair " +
+           std::to_string(pair) + key;
+  }
+  run->audio_path = AudioPathFor(run->config.input.video_path, pair);
+  try {
+    const std::unique_ptr<IByteSource> wav = sources->Open(run->audio_path);
+    const WavLayoutResult layout = ReadWavLayout(wav.get());
+    if (!layout.layout) {
+      return run->audio_path + " " + layout.error + key;
+    }
+    run->audio_layout = *layout.layout;
+  } catch (const std::exception& error) {
+    return error.what() + key;
+  }
+  const std::string count = CheckAudioSampleCount(
+      run->audio_layout.sample_count, run->config.input.first_frame,
+      run->frame_count, run->file_frame_count);
+  if (!count.empty()) {
+    return run->audio_path + " " + count + key;
+  }
+  return {};
+}
+
+// E1 checks (E1 note, "Checks"). Returns an error, or an empty string.
+std::string PrepareEfm(const CvbsMetadata& metadata,
+                       const RunSetupServices& services, PreparedRun* run) {
+  assert(services.efm_index_reader != nullptr);
+  const std::string efm_path = run->config.input.efm_path.value_or("");
+  const std::string key = " (input.efm_path)";
+  run->efm_index_path = EfmIndexPathFor(efm_path);
+  try {
+    const std::unique_ptr<IByteSource> efm =
+        services.byte_sources->Open(efm_path);
+    EfmIndexResult index = services.efm_index_reader->Read(run->efm_index_path);
+    if (!index.index) {
+      return index.error + key;
+    }
+    run->efm_index = std::move(*index.index);
+    const std::string rows =
+        CheckEfmIndex(run->efm_index, metadata.cvbs_file_id,
+                      run->file_frame_count, efm->Size());
+    if (!rows.empty()) {
+      return "EFM frame index " + run->efm_index_path + " " + rows + key;
+    }
+    const std::string stream = CheckEfmStream(efm.get(), run->efm_index);
+    if (!stream.empty()) {
+      return efm_path + " " + stream + key;
+    }
+  } catch (const std::exception& error) {
+    return error.what() + key;
+  }
+  return {};
+}
+
+// For a resolved project: an input that no longer matches its hash.
+std::string CheckInputHash(IByteSourceFactory* sources, const std::string& path,
+                           const std::string& expected, const char* key) {
+  const std::unique_ptr<IByteSource> source = sources->Open(path);
+  if (HashByteSource(source.get()) != expected) {
+    return path + " does not match " + key +
+           "; the input has changed since the project was resolved";
+  }
+  return {};
+}
 
 }  // namespace
 
@@ -103,6 +177,20 @@ RunSetupResult PrepareRun(const std::string& project_path,
     return result;
   }
   run.frame_count = EffectiveFrameCount(run.config.input, run.file_frame_count);
+  if (run.config.HasAnalogueAudio()) {
+    if (const std::string error =
+            PrepareAudio(*metadata.metadata, services.byte_sources, &run);
+        !error.empty()) {
+      return fail(error);
+    }
+  }
+  if (run.config.HasEfm()) {
+    if (const std::string error =
+            PrepareEfm(*metadata.metadata, services, &run);
+        !error.empty()) {
+      return fail(error);
+    }
+  }
 
   if (run.config.resolved) {
     const ResolvedRecord& record = *run.config.resolved;
@@ -118,12 +206,28 @@ RunSetupResult PrepareRun(const std::string& project_path,
                     " does not match resolved.cvbs_sha256; the input has "
                     "changed since the project was resolved");
       }
-      const std::unique_ptr<IByteSource> meta =
-          services.byte_sources->Open(run.meta_path);
-      if (HashByteSource(meta.get()) != record.meta_sha256) {
-        return fail(run.meta_path +
-                    " does not match resolved.meta_sha256; the input has "
-                    "changed since the project was resolved");
+      std::vector<std::pair<std::string, std::string>> inputs = {
+          {run.meta_path, record.meta_sha256}};
+      std::vector<const char*> keys = {"resolved.meta_sha256"};
+      if (run.config.HasAnalogueAudio()) {
+        inputs.emplace_back(run.audio_path, record.audio_sha256.value_or(""));
+        keys.push_back("resolved.audio_sha256");
+      }
+      if (run.config.HasEfm()) {
+        inputs.emplace_back(run.config.input.efm_path.value_or(""),
+                            record.efm_sha256.value_or(""));
+        keys.push_back("resolved.efm_sha256");
+        inputs.emplace_back(run.efm_index_path,
+                            record.efm_meta_sha256.value_or(""));
+        keys.push_back("resolved.efm_meta_sha256");
+      }
+      for (std::size_t index = 0; index < inputs.size(); ++index) {
+        const std::string error =
+            CheckInputHash(services.byte_sources, inputs[index].first,
+                           inputs[index].second, keys[index]);
+        if (!error.empty()) {
+          return fail(error);
+        }
       }
     } catch (const std::exception& error) {
       return fail(error.what());

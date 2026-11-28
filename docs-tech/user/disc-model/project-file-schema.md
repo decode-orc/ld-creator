@@ -63,11 +63,14 @@ relates to the model, and the keys reserved for later phases.
   rate `Fm`, are fixed in the code, listed as `fixed` in the register, and
   covered by `resolved.ld_creator_version`.
 
-## Audio and EFM keys (designed)
+## Audio and EFM keys
 
 The audio and EFM plan ([ntsc-audio-and-efm-plan.md](../ntsc-audio-and-efm-plan.md),
-Task 1.6) adds these keys. They are designed, not implemented: until plan
-Phase 2 the parser rejects them. Each has a register row.
+Task 1.6) adds these keys. They are parsed, validated and written to the
+resolved project, and `run_setup` checks the inputs they name (A1, E1). The
+stages that record audio and EFM are not built yet, so a disc run with
+either input is refused; `--validate` accepts it. Each key has a register
+row.
 
 | Key | Type | Default | Range | IEC tolerance | Note |
 |-----|------|---------|-------|---------------|------|
@@ -86,10 +89,11 @@ How they relate to the model:
 
 - **Absent inputs change nothing.** With neither `input.audio_pair` nor
   `input.efm_path`, the A and E stages do not run, S6 is the pass-through,
-  and the RF is byte-identical to a project without these keys. The
-  `audio_*` blocks need `input.audio_pair`, and the `efm_*` block and
-  `efm_level_db` need `input.efm_path`; a block without its input is an
-  error.
+  and the RF and the resolved project are byte-identical to a project
+  without these keys. The `audio_*` blocks and `analogue_level_db` need
+  `input.audio_pair`, and the `efm_*` block and `efm_level_db` need
+  `input.efm_path`; one without its input is a parse error, since it could
+  have no effect. The resolved project writes them only with their input.
 - **Explicit inputs.** The `.efm` is used only when named. Nothing is
   picked up because it sits beside the `.cvbs`, since the project is the
   complete description of the run. The WAV is
@@ -99,13 +103,16 @@ How they relate to the model:
   otherwise, and its ±1 dB tolerance is about that default. The resolved
   project writes the value in use.
 - **Tolerances checked on the input.** The §8.1 peak deviation depends on
-  the programme, so `--validate` scans the WAV pair and reports the peak
-  and the first frame beyond ±150 kHz. It is reported under
+  the programme, so `--validate` will scan the WAV pair and report the peak
+  and the first frame beyond ±150 kHz (designed, plan Task 3.2: it needs
+  A3). It will be reported under
   `audio_subcarrier_modulator.deviation_khz_at_full_scale`, which
-  `allow_out_of_tolerance` can list. The E1 run-length and frame-budget
-  checks are input errors, never out-of-tolerance settings.
-- **Resolved project.** It adds the SHA-256 of the WAV and of the `.efm`
-  and `.efm.meta` to the input hashes.
+  `allow_out_of_tolerance` can then list. The A1 sample-count and E1
+  run-length and frame-budget checks are input errors, never
+  out-of-tolerance settings.
+- **Resolved project.** It adds `resolved.audio_sha256`,
+  `resolved.efm_sha256` and `resolved.efm_meta_sha256`, present exactly
+  when the run has the input, and checked like the video's hashes.
 
 ## Decisions in the resolved project
 
@@ -134,14 +141,12 @@ How they relate to the model:
 
 | Block or key | Phase | Purpose |
 |--------------|-------|---------|
-| `recording_signal_combiner.*`, `input.audio_pair`, `input.efm_path`, `audio_pre_emphasis.*`, `audio_subcarrier_modulator.*`, `efm_signal_shaper.*` | audio and EFM plan, Phases 2–4 | Designed above; rejected until implemented |
 | `audio_compressor.*` | audio and EFM plan, Phase 7 | CX compression (decision 7) |
 | `disc_replicator` defect keys | later | dropouts (S9 note, open items) |
 | `optical_readout.model` | 10 | `linear` or `phase_pit` |
 
-The reserved `recording_signal_combiner` block is accepted when empty; any
-key in it is an error until the phase that adds it. From plan Phase 2,
-`audio_compressor` is reserved the same way until Phase 7 (decision 7). The impairment
+The reserved `audio_compressor` block is accepted when empty; any key in
+it is an error until plan Phase 7 adds CX (decision 7). The impairment
 keys of `disc_cutter`, `disc_replicator`, `playback_mechanics`,
 `optical_readout` and `player_front_end` are implemented and defined in
 the published reference.

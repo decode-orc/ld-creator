@@ -25,6 +25,10 @@
 
 namespace ld_creator {
 
+const char* ToString(AudioPolarity value) {
+  return value == AudioPolarity::kPositive ? "positive" : "negative";
+}
+
 const char* ToString(DiscFormat value) {
   return value == DiscFormat::kCav ? "cav" : "clv";
 }
@@ -257,7 +261,8 @@ void ParseProjectBlock(const YAML::Node& node, NodeReader* reader,
 void ParseInput(const YAML::Node& node, NodeReader* reader,
                 InputConfig* input) {
   if (!reader->CheckMap(node, "input",
-                        {"video_path", "first_frame", "frame_count"})) {
+                        {"video_path", "first_frame", "frame_count",
+                         "audio_pair", "efm_path"})) {
     return;
   }
   reader->Require(node, "input", "video_path");
@@ -270,6 +275,16 @@ void ParseInput(const YAML::Node& node, NodeReader* reader,
     std::int64_t count = 0;
     reader->ReadInteger(node, "input", "frame_count", &count);
     input->frame_count = count;
+  }
+  if (node["audio_pair"]) {
+    std::int64_t pair = 0;
+    reader->ReadInteger(node, "input", "audio_pair", &pair);
+    input->audio_pair = pair;
+  }
+  if (node["efm_path"]) {
+    std::string path;
+    reader->ReadString(node, "input", "efm_path", &path);
+    input->efm_path = path;
   }
 }
 
@@ -334,6 +349,101 @@ void ParseFmModulator(const YAML::Node& node, NodeReader* reader,
   reader->ReadDouble(node, path, "deviation_hz", &config->deviation_hz);
   reader->ReadDouble(node, path, "initial_phase_rad",
                      &config->initial_phase_rad);
+}
+
+void ParseAudioPreEmphasis(const YAML::Node& node, NodeReader* reader,
+                           AudioPreEmphasisConfig* config) {
+  const std::string path = "audio_pre_emphasis";
+  if (!reader->CheckMap(node, path, {"t1_us"}) || node.IsNull()) {
+    return;
+  }
+  reader->ReadDouble(node, path, "t1_us", &config->t1_us);
+}
+
+void ParseAudioSubcarrierModulator(const YAML::Node& node, NodeReader* reader,
+                                   AudioSubcarrierModulatorConfig* config) {
+  const std::string path = "audio_subcarrier_modulator";
+  if (!reader->CheckMap(node, path,
+                        {"deviation_khz_at_full_scale", "polarity"}) ||
+      node.IsNull()) {
+    return;
+  }
+  reader->ReadDouble(node, path, "deviation_khz_at_full_scale",
+                     &config->deviation_khz_at_full_scale);
+  reader->ReadChoice<AudioPolarity>(node, path, "polarity",
+                                    {{"positive", AudioPolarity::kPositive},
+                                     {"negative", AudioPolarity::kNegative}},
+                                    &config->polarity);
+}
+
+void ParseEfmSignalShaper(const YAML::Node& node, NodeReader* reader,
+                          EfmSignalShaperConfig* config) {
+  const std::string path = "efm_signal_shaper";
+  if (!reader->CheckMap(
+          node, path,
+          {"high_pass_t1_us", "pre_emphasis_t2_us", "pre_emphasis_t3_ns"}) ||
+      node.IsNull()) {
+    return;
+  }
+  reader->ReadDouble(node, path, "high_pass_t1_us", &config->high_pass_t1_us);
+  reader->ReadDouble(node, path, "pre_emphasis_t2_us",
+                     &config->pre_emphasis_t2_us);
+  reader->ReadDouble(node, path, "pre_emphasis_t3_ns",
+                     &config->pre_emphasis_t3_ns);
+}
+
+void ParseRecordingSignalCombiner(const YAML::Node& node, NodeReader* reader,
+                                  RecordingSignalCombinerConfig* config) {
+  const std::string path = "recording_signal_combiner";
+  if (!reader->CheckMap(node, path, {"analogue_level_db", "efm_level_db"}) ||
+      node.IsNull()) {
+    return;
+  }
+  if (node["analogue_level_db"]) {
+    double level = 0.0;
+    reader->ReadDouble(node, path, "analogue_level_db", &level);
+    config->analogue_level_db = level;
+  }
+  reader->ReadDouble(node, path, "efm_level_db", &config->efm_level_db);
+}
+
+// The audio and EFM settings take effect only with their input, so setting
+// them without it is an error rather than a silent no-op (project file
+// schema, "Absent inputs change nothing").
+void CheckSettingsHaveTheirInput(const YAML::Node& root,
+                                 const ProjectConfig& config,
+                                 NodeReader* reader) {
+  const auto has_key = [&root](const char* block, const char* key) {
+    const YAML::Node node = root[block];
+    return node && node.IsMap() && node[key];
+  };
+  if (!config.HasAnalogueAudio()) {
+    for (const char* block :
+         {"audio_pre_emphasis", "audio_subcarrier_modulator"}) {
+      if (root[block]) {
+        reader->Error(std::string(block) +
+                      " needs input.audio_pair: without analogue audio it "
+                      "has no effect");
+      }
+    }
+    if (has_key("recording_signal_combiner", "analogue_level_db")) {
+      reader->Error(
+          "recording_signal_combiner.analogue_level_db needs "
+          "input.audio_pair: without analogue audio it has no effect");
+    }
+  }
+  if (!config.HasEfm()) {
+    if (root["efm_signal_shaper"]) {
+      reader->Error(
+          "efm_signal_shaper needs input.efm_path: without EFM it has no "
+          "effect");
+    }
+    if (has_key("recording_signal_combiner", "efm_level_db")) {
+      reader->Error(
+          "recording_signal_combiner.efm_level_db needs input.efm_path: "
+          "without EFM it has no effect");
+    }
+  }
 }
 
 void ParseDiscCutter(const YAML::Node& node, NodeReader* reader,
@@ -580,8 +690,9 @@ void ParseResolved(const YAML::Node& node, NodeReader* reader,
   const std::string path = "resolved";
   if (!reader->CheckMap(
           node, path,
-          {"ld_creator_version", "cvbs_sha256", "meta_sha256", "rf_sha256",
-           "capture_peak_to_peak", "capture_scale"})) {
+          {"ld_creator_version", "cvbs_sha256", "meta_sha256", "audio_sha256",
+           "efm_sha256", "efm_meta_sha256", "rf_sha256", "capture_peak_to_peak",
+           "capture_scale"})) {
     return;
   }
   for (const char* key :
@@ -596,6 +707,19 @@ void ParseResolved(const YAML::Node& node, NodeReader* reader,
                      &record.ld_creator_version);
   reader->ReadString(node, path, "cvbs_sha256", &record.cvbs_sha256);
   reader->ReadString(node, path, "meta_sha256", &record.meta_sha256);
+  for (const auto& [key, target] :
+       {std::pair<const char*, std::optional<std::string>*>{
+            "audio_sha256", &record.audio_sha256},
+        std::pair<const char*, std::optional<std::string>*>{"efm_sha256",
+                                                            &record.efm_sha256},
+        std::pair<const char*, std::optional<std::string>*>{
+            "efm_meta_sha256", &record.efm_meta_sha256}}) {
+    if (node[key]) {
+      std::string hash;
+      reader->ReadString(node, path, key, &hash);
+      *target = hash;
+    }
+  }
   reader->ReadString(node, path, "rf_sha256", &record.rf_sha256);
   reader->ReadDouble(node, path, "capture_peak_to_peak",
                      &record.capture_peak_to_peak);
@@ -640,6 +764,10 @@ ProjectParseResult ParseProjectText(std::string_view text) {
                                         "group_delay_predistorter",
                                         "video_pre_emphasis",
                                         "fm_phase_modulator",
+                                        "audio_compressor",
+                                        "audio_pre_emphasis",
+                                        "audio_subcarrier_modulator",
+                                        "efm_signal_shaper",
                                         "recording_signal_combiner",
                                         "disc_cutter",
                                         "disc_replicator",
@@ -676,8 +804,22 @@ ProjectParseResult ParseProjectText(std::string_view text) {
     if (const YAML::Node node = root["fm_phase_modulator"]) {
       ParseFmModulator(node, &reader, &config.fm_phase_modulator);
     }
+    if (const YAML::Node node = root["audio_compressor"]) {
+      ParseReservedBlock(node, "audio_compressor", &reader);
+    }
+    if (const YAML::Node node = root["audio_pre_emphasis"]) {
+      ParseAudioPreEmphasis(node, &reader, &config.audio_pre_emphasis);
+    }
+    if (const YAML::Node node = root["audio_subcarrier_modulator"]) {
+      ParseAudioSubcarrierModulator(node, &reader,
+                                    &config.audio_subcarrier_modulator);
+    }
+    if (const YAML::Node node = root["efm_signal_shaper"]) {
+      ParseEfmSignalShaper(node, &reader, &config.efm_signal_shaper);
+    }
     if (const YAML::Node node = root["recording_signal_combiner"]) {
-      ParseReservedBlock(node, "recording_signal_combiner", &reader);
+      ParseRecordingSignalCombiner(node, &reader,
+                                   &config.recording_signal_combiner);
     }
     if (const YAML::Node node = root["disc_cutter"]) {
       ParseDiscCutter(node, &reader, &config.disc_cutter);
@@ -709,6 +851,7 @@ ProjectParseResult ParseProjectText(std::string_view text) {
     if (const YAML::Node node = root["resolved"]) {
       ParseResolved(node, &reader, &config.resolved);
     }
+    CheckSettingsHaveTheirInput(root, config, &reader);
   } catch (const YAML::Exception& error) {
     result.diagnostics.errors.push_back(std::string("Project parse error: ") +
                                         error.what());

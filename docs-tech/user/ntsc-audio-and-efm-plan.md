@@ -401,6 +401,10 @@ decisions list.
 ### Task 3.2 — Subcarrier modulator (A4)
 - Compute θ_I and θ_II at Fm on the S5 clock: whole cycles plus a fraction,
   with the derivative carried for Hermite interpolation.
+- Add the §8.1 over-deviation scan to `--validate` (decision 2): the peak
+  of the pre-emphasised programme, reported under
+  `audio_subcarrier_modulator.deviation_khz_at_full_scale` with the first
+  frame beyond ±150 kHz. It needs A3, so it is not part of Task 2.1.
 - **Acceptance:**
   - with silence, the frequencies are 146.25 fH and 178.75 fH to < 0.01 Hz;
   - a 1 kHz tone at the reference level gives ±100 kHz deviation, to the
@@ -428,7 +432,8 @@ decisions list.
 ### Task 3.5 — Carrier diagnostic and taps
 - `carrier_diagnostic` renders cos φ − s, the pre-limiter sum of Figure 22,
   so that audio can be bisected before S7.
-- Add an S6 tap for *s*(t) and an A4 tap for θ.
+- Add an S6 tap for *s*(t), an A4 tap for θ, and the A1 and E1 taps
+  (DA1 and DE1, as their notes define them).
 - **Acceptance:**
   - functional tests produce the expected length;
   - the tap formats are documented in `docs/reference/diagnostic-taps.md`.

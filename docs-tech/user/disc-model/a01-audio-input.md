@@ -51,23 +51,50 @@ t_m = (57/90)/4fsc + (m − 8008·F/5) / 48 000 Hz
 The frame period 1001/30 000 s times 48 000 Hz is 8008/5 samples, so
 8008·F/5 is the position of frame F's first video sample on the audio
 grid. It is a whole number of samples only when F is a multiple of 5.
-Otherwise frame F starts between two audio samples, ⅕, ⅖, ⅗ or ⅘ of a
-sample period after the stored `offset(F)`. Equivalently,
-`8008·F/5 = offset(F) − r(F)`, where offset(F) is the CVBS spec's per-frame
-offset and r(F) ∈ {0, 0.4, 0.8, 0.2, 0.6} for F mod 5 = 0 … 4. A1 keeps the
-exact time and does not round to the stored offset.
+Otherwise frame F starts between two audio samples. Against the CVBS
+spec's per-frame offset(F) (0, 1602, 3203, 4805, 6406 within each 8008),
 
-**Extent.** The run needs every sample whose interpolation kernel (A3)
-reaches into [0, T_run). Samples before the start of the file or past its
-end, and samples outside the run, are taken as 0, the rest value. Video does
-the same (S2: 0 IRE outside the run).
+```
+8008·F/5 − offset(F) = 0, −0.4, +0.2, −0.2, +0.4 samples   for F mod 5 = 0 … 4
+```
+
+so frame F starts 0.4 or 0.2 of a sample period *before* the stored
+offset(F) for F mod 5 = 1 and 3, and 0.2 or 0.4 *after* it for F mod 5 = 2
+and 4: the 1602/1601 pattern puts offset(F) on the nearer sample, on either
+side. A1 keeps the exact time and does not round to the stored offset.
+
+**Extent.** The run's samples are those with 0 ≤ t_m < T_run:
+
+```
+m ∈ [⌈8008·F/5⌉, ⌈8008·(F + N)/5⌉)
+```
+
+The first stored video sample lies (57/90)/4fsc after 0H, which is 0.0021
+of an audio sample period, less than the 0.2-sample steps of 8008·F/5, so
+this is exact. The first sample is offset(F) for F mod 5 = 0, 1 and 3, and
+offset(F) + 1 for F mod 5 = 2 and 4. A run that ends at the file's last
+frame N_file, with N_file mod 5 = 2 or 4, needs one sample past the
+file's offset(N_file); like every sample outside the run or the file, it is
+0, the rest value. Video does the same (S2: 0 IRE outside the run). The A3
+interpolation kernel reaches 20 samples beyond these, and takes those as 0.
 
 **Checks.** Each is an error, reported with the file and the frame:
 
 - the WAV is missing, or its format is not the CVBS spec's;
 - the `.meta` has no `audio_channel_pair` row for the pair;
 - the file holds fewer than offset(F + N) samples for a run of N frames
-  from F, so that the run's last frame is short.
+  from F, so that a frame of the run is short. The error names the first
+  short frame;
+- the file does not hold exactly offset(N_file) samples for the video's
+  N_file frames, as the CVBS spec requires ("Synchronous Audio").
+
+**Implementation.** `src/audio_input/audio_input.cpp`: `ReadWavLayout`
+(RIFF and RF64 headers; JUNK and other chunks skipped), `AudioSamplesBefore`
+(offset(n)), `AudioSampleAtFrameStart` (⌈8008n/5⌉),
+`CheckAudioSampleCount`, `AudioSampleTimeS` (t_m, with 5m − 8008F formed
+exactly) and `AudioInput`, which streams DA1 in blocks. `run_setup.cpp`
+applies the checks. A1 is implemented as an input only: until A3, A4 and
+the slice-level S7 exist, a disc run with `input.audio_pair` is refused.
 
 ## Parameters
 
@@ -118,13 +145,19 @@ Unit tests, using an in-memory byte source:
 - RIFF and RF64 headers, the JUNK chunk, and the rejection of other
   formats;
 - the code-to-x mapping at −2²³, 0 and 2²³ − 1;
-- t_m for F = 0 … 9, against 8008·F/5 written out by hand;
-- the short-file error names the first short frame.
+- t_m for F = 0 … 9, against 8008·F/5 written out by hand, and the run's
+  first sample is the first with t_m ≥ 0;
+- the short-file error names the first short frame;
+- the sample past the end of a file of offset(N) samples reads as 0.
+
+These are `tests/unit/test_audio_input.cpp`. The functional test
+`tests/functional/test_audio_efm_inputs.cpp` checks the pinned videosynth's
+WAV against its video.
 
 ## Diagnostic tap
 
-`audio_input`: DA1 as binary records (`float64` time, `float64` I,
-`float64` II) with a descriptor.
+`audio_input` (designed, plan Task 3.5): DA1 as binary records
+(`float64` time, `float64` I, `float64` II) with a descriptor.
 
 ## Open items
 

@@ -52,7 +52,19 @@ The key is not part of the [project file](../reference/project-file.md) at that 
 
 ### `… accepts no keys in this version (reserved for a later phase)`
 
-`recording_signal_combiner` is reserved. Leave it out, or leave it empty.
+`audio_compressor` is reserved for CX compression, which is not modelled yet. Leave it out, or leave it empty.
+
+### `… needs input.audio_pair: without analogue audio it has no effect` / `… needs input.efm_path: without EFM it has no effect`
+
+`audio_pre_emphasis`, `audio_subcarrier_modulator` and `recording_signal_combiner.analogue_level_db` apply only to a run with analogue audio, and `efm_signal_shaper` and `recording_signal_combiner.efm_level_db` only to a run with EFM. Name the input in the `input` block, or remove the setting.
+
+### `audio_subcarrier_modulator.polarity = negative on a disc with EFM is outside …`
+
+IEC 60857 Amendment 2 §13.5 fixes the polarity of the analogue subcarriers on a disc that also carries EFM. Use `positive`, or list the key in `allow_out_of_tolerance`.
+
+### `"input.audio_pair and input.efm_path are checked but cannot be recorded yet"`
+
+The project names analogue audio or EFM. This version reads and checks them, but cannot put them on the disc yet. Run with `--validate` to check them; remove the keys to write a video-only disc.
 
 ### `… is required` / `… block is required`
 
@@ -180,7 +192,35 @@ The `.cvbs` ends partway through a frame, or holds fewer frames than its metadat
 
 The requested frames are not all in the file, or a tap's frames are not all in the run.
 
-### `Input error: … does not match resolved.cvbs_sha256` (or `meta_sha256`)
+### `Input error: metadata … has no audio_channel_pair row for channel pair …`
+
+The `.meta` lists the channel pairs that have a WAV, and `input.audio_pair` names one it does not list. Choose a pair the recording has, or regenerate it with audio on that pair.
+
+### `Input error: …_audio_N.wav is sampled at …` / `has … channels` / `…-bit samples` / `is not PCM` / `is not a RIFF or RF64 file`
+
+The WAV is not in the CVBS specification's format: PCM, 2 channels, 48 000 Hz, 24-bit, in RIFF or RF64. See [Input files](../reference/input-files.md#analogue-audio).
+
+### `Input error: …_audio_N.wav holds … samples, so frame … is short` / `the CVBS spec requires offset(N) = …`
+
+The WAV does not cover the run, or its length does not match the video's frame count (8008 samples per 5 frames). It belongs to a different or truncated recording; regenerate it with the video.
+
+### `Input error: cannot open input file ….efm (input.efm_path)` / `cannot open EFM frame index ….efm.meta`
+
+`input.efm_path` names a `.efm` that is missing, or whose `.efm.meta` (the same path with `.meta` added) is missing or is not an SQLite database with an `efm_frame` table.
+
+### `Input error: EFM frame index … has cvbs_file_id …` / `has rows for … frames; the video has …` / `has t_value_offset …` / `counts … t-values, but the .efm holds … bytes`
+
+The EFM stream does not belong to this video, or its index and data disagree. Use the `.efm` written with the `.cvbs`, and keep each `.efm` with its own `.efm.meta`.
+
+### `Input error: ….efm frame …: the t-value at byte … has doubt …` / `is …, outside T3–T11`
+
+The stream is not a clean encoder output. ld-creator records the t-values as the truth that a decoder is measured against, so every t-value must be trusted (doubt 0) and a legal run length.
+
+### `Input error: ….efm frame …: its t-values end at channel bit …` / `the stream ends at channel bit …`
+
+A frame's t-values do not fit its share of the 4 321 800 bit/s channel clock: they end more than 11 bits before its span ends, run past it, or, before a frame with no t-values, do not end exactly at it. The stream was not written on the line-locked clock of IEC 60857 Amendment 2 §13.2; see [Input files](../reference/input-files.md#efm).
+
+### `Input error: … does not match resolved.cvbs_sha256` (or `meta_sha256`, `audio_sha256`, `efm_sha256`, `efm_meta_sha256`)
 
 A resolved project names input that has changed since it was written, so it would not reproduce its RF. Regenerate the input with the same videosynth project, or run the original project instead.
 

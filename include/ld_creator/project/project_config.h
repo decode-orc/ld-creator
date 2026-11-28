@@ -38,6 +38,53 @@ struct InputConfig {
   std::int64_t first_frame = 0;
   // Register S1.frame_count: unset means every frame from first_frame.
   std::optional<std::int64_t> frame_count;
+  // Register A1.audio_pair: the channel pair recorded on the analogue
+  // subcarriers. Unset means no analogue audio.
+  std::optional<std::int64_t> audio_pair;
+  // Register E1.efm_path: the .efm t-value file. Unset means no EFM.
+  // Resolved to an absolute path by the loader.
+  std::optional<std::string> efm_path;
+};
+
+// `audio_pre_emphasis` block (A3).
+struct AudioPreEmphasisConfig {
+  // Register A3.t1.
+  double t1_us = iec60857::kAudioPreEmphasisT1Us;
+};
+
+// Which way a sample moves the subcarrier frequency (register A4.polarity).
+enum class AudioPolarity {
+  // IEC 60857-1986 8.2: a higher sample gives a higher frequency.
+  kPositive,
+  kNegative,
+};
+
+// `audio_subcarrier_modulator` block (A4).
+struct AudioSubcarrierModulatorConfig {
+  // Register A4.deviation.
+  double deviation_khz_at_full_scale = iec60857::kAudioDeviationAtFullScaleKhz;
+  // Register A4.polarity.
+  AudioPolarity polarity = AudioPolarity::kPositive;
+};
+
+// `efm_signal_shaper` block (E2).
+struct EfmSignalShaperConfig {
+  // Register E2.hp_t1.
+  double high_pass_t1_us = iec60857::kEfmHighPassT1Us;
+  // Register E2.pe_t2.
+  double pre_emphasis_t2_us = iec60857::kEfmPreEmphasisT2Us;
+  // Register E2.pe_t3.
+  double pre_emphasis_t3_ns = iec60857::kEfmPreEmphasisT3Ns;
+};
+
+// `recording_signal_combiner` block (S6).
+struct RecordingSignalCombinerConfig {
+  // Register S6.analogue_level. Unset in a parsed project means the
+  // default, which validation fills in when the run has analogue audio:
+  // −30 dB with EFM, −26 dB without (decision 4).
+  std::optional<double> analogue_level_db;
+  // Register S6.efm_level.
+  double efm_level_db = iec60857::kEfmLevelDb;
 };
 
 // One point of the §9.1.7 delay table: frequency in MHz, delay in ns
@@ -291,6 +338,11 @@ struct ResolvedRecord {
   std::string ld_creator_version;
   std::string cvbs_sha256;
   std::string meta_sha256;
+  // Set exactly when the run has the input: the WAV pair, the .efm and the
+  // .efm.meta.
+  std::optional<std::string> audio_sha256;
+  std::optional<std::string> efm_sha256;
+  std::optional<std::string> efm_meta_sha256;
   std::string rf_sha256;
   // The capture level a disc run measured and applied (S13 note, "Level"):
   // the filtered RF's peak-to-peak in D9 units and the resulting scale.
@@ -307,6 +359,10 @@ struct ProjectConfig {
   GroupDelayPredistorterConfig group_delay_predistorter;
   VideoPreEmphasisConfig video_pre_emphasis;
   FmPhaseModulatorConfig fm_phase_modulator;
+  AudioPreEmphasisConfig audio_pre_emphasis;
+  AudioSubcarrierModulatorConfig audio_subcarrier_modulator;
+  EfmSignalShaperConfig efm_signal_shaper;
+  RecordingSignalCombinerConfig recording_signal_combiner;
   DiscCutterConfig disc_cutter;
   DiscReplicatorConfig disc_replicator;
   PlaybackMechanicsConfig playback_mechanics;
@@ -318,6 +374,13 @@ struct ProjectConfig {
   // Key paths allowed outside their IEC tolerance.
   std::vector<std::string> allow_out_of_tolerance;
   std::optional<ResolvedRecord> resolved;
+
+  // True when the run records analogue audio (input.audio_pair) or EFM
+  // (input.efm_path).
+  [[nodiscard]] bool HasAnalogueAudio() const {
+    return input.audio_pair.has_value();
+  }
+  [[nodiscard]] bool HasEfm() const { return input.efm_path.has_value(); }
 };
 
 // The readout model a project uses: the configured one, or the default,
@@ -330,6 +393,7 @@ inline ReadoutModel EffectiveReadoutModel(const ProjectConfig& config) {
 }
 
 // Text forms used in the project file.
+const char* ToString(AudioPolarity value);
 const char* ToString(DiscFormat value);
 const char* ToString(ExposureModel value);
 const char* ToString(AdjacentTracks value);

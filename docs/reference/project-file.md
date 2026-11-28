@@ -3,7 +3,7 @@
 An ld-creator run is described by a YAML **project file**: the input, every stage parameter and the output. Nothing that affects the RF comes from the command line or the environment, so the project file and the media it names determine the RF.
 
 !!! warning "Partly implemented"
-    ld-creator reads and checks project files, checks them against their input (`--validate`), and runs them. A disc run (`output.mode: disc`, the default) models the ideal NTSC video disc; audio and EFM are not implemented yet.
+    ld-creator reads and checks project files, checks them against their input (`--validate`), and runs them. A disc run (`output.mode: disc`, the default) models the ideal NTSC video disc. The analogue audio and EFM keys are read and checked, and so are the inputs they name, but they cannot be recorded yet: a run with `input.audio_pair` or `input.efm_path` stops with an error, and only `--validate` accepts one.
 
 ```yaml
 project:
@@ -31,7 +31,7 @@ These follow videosynth's project file.
 - **Ideal defaults.** An omitted block or key takes the default in its table: the stage's ideal setting.
 - **Required blocks.** `input`, `disc_cutter` and `output`. IEC 60857 gives ranges, not nominal values, for the disc's format, radius and track pitch, so these have no default.
 - **Types.** Numbers are plain YAML numbers: a quoted `"320"` is a string and is rejected. Booleans are `true` or `false`. Integers have no fractional part.
-- **Units in key names.** `_hz`, `_ns`, `_mm`, `_um`, `_m_s`, `_rad`. Frequencies are in Hz.
+- **Units in key names.** `_hz`, `_khz`, `_ns`, `_us`, `_mm`, `_um`, `_m_s`, `_rad`, `_db`. Frequencies are in Hz unless the key says kHz.
 - **Quoted versions.** Quote `project.version`, so that `1.10` is not read as a number.
 - **Range and tolerance.** Each numeric key has a **range**, the values the model can compute; outside it is always an error. Where the standard sets one, it also has an **IEC tolerance**; outside it is an error unless the key path is listed in [`allow_out_of_tolerance`](#allow_out_of_tolerance).
 
@@ -55,6 +55,11 @@ A path without a root is relative to the project file's directory; an absolute p
 | [`group_delay_predistorter`](#group_delay_predistorter) | No | S3 | IEC 60857 §9.1.7 group-delay pre-distortion |
 | [`video_pre_emphasis`](#video_pre_emphasis) | No | S4 | IEC 60857 §9.2.4 pre-emphasis |
 | [`fm_phase_modulator`](#fm_phase_modulator) | No | S5 | IEC 60857 §9.2 video carrier |
+| `audio_compressor` | No | A2 | Reserved: CX compression (IEC 60857 §8.4) |
+| [`audio_pre_emphasis`](#audio_pre_emphasis) | No; only with `input.audio_pair` | A3 | IEC 60857 §8.3 audio pre-emphasis |
+| [`audio_subcarrier_modulator`](#audio_subcarrier_modulator) | No; only with `input.audio_pair` | A4 | IEC 60857 §8 audio subcarriers |
+| [`efm_signal_shaper`](#efm_signal_shaper) | No; only with `input.efm_path` | E2 | IEC 60857 Amendment 2 §13.1 EFM filters |
+| [`recording_signal_combiner`](#recording_signal_combiner) | No | S6 | Audio and EFM levels |
 | [`disc_cutter`](#disc_cutter) | Yes | S8 | Disc format and geometry; cutting exposure |
 | [`disc_replicator`](#disc_replicator) | No | S9 | Pressed pit geometry; the disc's surface noise |
 | [`playback_mechanics`](#playback_mechanics) | No | S10 | Eccentricity, time-base error, focus, tilt and tracking offset |
@@ -66,7 +71,7 @@ A path without a root is relative to the project file's directory; an absolute p
 | [`allow_out_of_tolerance`](#allow_out_of_tolerance) | No | — | Key paths allowed outside their IEC tolerance |
 | [`resolved`](#the-resolved-project) | No | — | Written by ld-creator into a resolved project |
 
-The video rate converter (S2) and recording limiter (S7) have no settings and no block. `recording_signal_combiner` (S6) is reserved: it may be present but empty, and any key in it is an error until the stage gains settings.
+The video rate converter (S2) and recording limiter (S7) have no settings and no block. `audio_compressor` (A2) is reserved: it may be present but empty, and any key in it is an error until CX compression is modelled. The audio input (A1) and EFM input (E1) are set in `input`.
 
 Leaving out `disc_replicator` and `playback_mechanics`, the `disc_cutter` exposure keys and the `optical_readout` and `player_front_end` impairment keys gives the ideal disc: perfect pit edges, pits read as stripes across the track, no noise and no crosstalk, read by a noiseless IEC reference player locked to the disc that tracks and focuses perfectly. Each impairment is off until its keys are set.
 
@@ -87,8 +92,12 @@ None of these affects the output.
 | `video_path` | string | Yes | — | A `.cvbs` file. Its `.meta` is the same path with `.cvbs` replaced by `.meta` |
 | `first_frame` | integer | No | 0 | ≥ 0, and less than the file's frame count |
 | `frame_count` | integer | No | every frame from `first_frame` | ≥ 1, and within the file |
+| `audio_pair` | integer | No | absent: no analogue audio | 0–7, a channel pair with a `.meta` row and a WAV |
+| `efm_path` | string | No | absent: no EFM | A `.efm` file, with its `.efm.meta` beside it |
 
 The recording must be NTSC composite video at 4fsc; see [Input files](input-files.md).
+
+`audio_pair` names the channel pair recorded on the two analogue subcarriers: the WAV `<base>_audio_<audio_pair>.wav` beside the `.cvbs`, whose first channel (left) is channel I and second (right) channel II (IEC 60857 §7.1). `efm_path` names the EFM t-value stream, digital audio or data. Nothing is recorded because it happens to be beside the `.cvbs`: without these keys the run is video only, and its RF and resolved project are the same as before they existed.
 
 ## `group_delay_predistorter`
 
@@ -115,6 +124,49 @@ Delays are relative to 0.5 MHz. Between the table points the delay follows a smo
 | `initial_phase_rad` | float | 0.0 | −π to π | — |
 
 `deviation_hz` is the carrier's swing from sync tip (−40 IRE) to white (+100 IRE).
+
+## `audio_pre_emphasis`
+
+Only with `input.audio_pair`; without it, the block is an error.
+
+| Key | Type | Default | Range | IEC tolerance |
+|-----|------|---------|-------|---------------|
+| `t1_us` | float | 75 | 1–1000 | 73.5–76.5 (IEC 60857 §8.3 Figure 5) |
+
+The NTSC Figure 5 gives the 1 + jωt₁ curve without the value of t₁; 75 µs is from the literature, and the tolerance is the PAL figure's (IEC 60856 Figure 5).
+
+## `audio_subcarrier_modulator`
+
+Only with `input.audio_pair`; without it, the block is an error.
+
+| Key | Type | Default | Range | IEC tolerance |
+|-----|------|---------|-------|---------------|
+| `deviation_khz_at_full_scale` | float | 100 | 1–150 | — |
+| `polarity` | string | `positive` | `positive`, `negative` | `negative` is outside IEC 60857 Amendment 2 §13.5 on a disc with EFM |
+
+`deviation_khz_at_full_scale` is the deviation of a low-frequency full-scale sample: IEC 60857 §8.1's 100 % modulation, ±100 kHz. `positive` means a higher sample gives a higher subcarrier frequency (IEC 60857 §8.2).
+
+!!! note
+    IEC 60857 §8.1 also requires every peak to stay below ±150 kHz. That depends on the programme, so it will be checked on the WAV when the audio stages are implemented; it is not checked yet.
+
+## `efm_signal_shaper`
+
+Only with `input.efm_path`; without it, the block is an error.
+
+| Key | Type | Default | Range | IEC tolerance |
+|-----|------|---------|-------|---------------|
+| `high_pass_t1_us` | float | 75 | 1–1000 | 70–80 (IEC 60857 Amendment 2 Figure 24) |
+| `pre_emphasis_t2_us` | float | 5 | 0.1–100, and `pre_emphasis_t2_us` × 1000 greater than `pre_emphasis_t3_ns` | 4.9–5.1 (Figure 24) |
+| `pre_emphasis_t3_ns` | float | 318 | 10–5000 | 312–324 (Figure 24) |
+
+## `recording_signal_combiner`
+
+| Key | Type | Default | Range | IEC tolerance |
+|-----|------|---------|-------|---------------|
+| `analogue_level_db` | float | −30 with `input.efm_path`, −26 without | −60 to −10 | ±1 dB about the default (IEC 60857 Amendment 2 §13.4 with EFM, §7.2.2 without) |
+| `efm_level_db` | float | −27 | −60 to −10 | −28 to −26 (IEC 60857 Amendment 2 §13.1.5) |
+
+The levels are each subcarrier's and the EFM signal's level against the main carrier in the recorded spectrum. `analogue_level_db` needs `input.audio_pair`, and `efm_level_db` needs `input.efm_path`. A disc with EFM records the analogue subcarriers at −30 dB for the whole run, including frames without EFM.
 
 ## `disc_cutter`
 
@@ -279,7 +331,7 @@ allow_out_of_tolerance:
 
 Key paths whose values may lie outside their IEC tolerance, but still inside their range. Each must be one of the keys with a tolerance above:
 
-`group_delay_predistorter.enabled`, `group_delay_predistorter.delay_ns`, `video_pre_emphasis.t1_ns`, `video_pre_emphasis.t2_ns`, `fm_phase_modulator.blanking_hz`, `fm_phase_modulator.deviation_hz`, `disc_cutter.start_radius_mm`, `disc_cutter.track_pitch_um`, `disc_cutter.linear_velocity_m_s`, `disc_replicator.pit_width_um`, `playback_mechanics.eccentricity_um`, `playback_mechanics.time_base_error_us_pp`, `playback_mechanics.focus_error_um`, `playback_mechanics.radial_tilt_mrad`, `playback_mechanics.tangential_tilt_mrad`, `disc_replicator.noise_cnr_db`, `optical_readout.numerical_aperture`, `optical_readout.rim_intensity`, `optical_readout.hfmi`.
+`group_delay_predistorter.enabled`, `group_delay_predistorter.delay_ns`, `video_pre_emphasis.t1_ns`, `video_pre_emphasis.t2_ns`, `fm_phase_modulator.blanking_hz`, `fm_phase_modulator.deviation_hz`, `audio_pre_emphasis.t1_us`, `audio_subcarrier_modulator.polarity`, `efm_signal_shaper.high_pass_t1_us`, `efm_signal_shaper.pre_emphasis_t2_us`, `efm_signal_shaper.pre_emphasis_t3_ns`, `recording_signal_combiner.analogue_level_db`, `recording_signal_combiner.efm_level_db`, `disc_cutter.start_radius_mm`, `disc_cutter.track_pitch_um`, `disc_cutter.linear_velocity_m_s`, `disc_replicator.pit_width_um`, `playback_mechanics.eccentricity_um`, `playback_mechanics.time_base_error_us_pp`, `playback_mechanics.focus_error_um`, `playback_mechanics.radial_tilt_mrad`, `playback_mechanics.tangential_tilt_mrad`, `disc_replicator.noise_cnr_db`, `optical_readout.numerical_aperture`, `optical_readout.rim_intensity`, `optical_readout.hfmi`.
 
 Listing any other path, or a path twice, is an error. Listing a key whose value is within tolerance is a warning, so a stale entry is noticed.
 
@@ -289,6 +341,7 @@ Each run writes `<rf_path>` with `.s16` replaced by `.resolved.yaml`. It is a va
 
 - contains every block and key, with its effective value, in the order of this page;
 - gives every path as an absolute path, `input.frame_count` as the number of frames read, and `optical_readout.hfmi` as its computed value (as a comment, when `disc_replicator` sets pit geometry);
+- writes the audio and EFM blocks, with `analogue_level_db` as its effective value, only when the run has their input;
 - leaves out the keys that have no default and are unset (`disc_replicator.pit_width_um`, the `noise_cnr_db` keys), with a comment, writes `disc_replicator.pit_depth_nm` as its effective value when there is pit geometry, and always writes the seeds;
 - writes numbers in their shortest exact form, so every value reads back bit for bit;
 - ends with a `resolved:` block.
@@ -298,11 +351,14 @@ Each run writes `<rf_path>` with `.s16` replaced by `.resolved.yaml`. It is a va
 | `resolved.ld_creator_version` | The ld-creator build that wrote it |
 | `resolved.cvbs_sha256` | SHA-256 of the `.cvbs` |
 | `resolved.meta_sha256` | SHA-256 of the `.meta` |
+| `resolved.audio_sha256` | With `input.audio_pair` only: SHA-256 of the WAV |
+| `resolved.efm_sha256` | With `input.efm_path` only: SHA-256 of the `.efm` |
+| `resolved.efm_meta_sha256` | With `input.efm_path` only: SHA-256 of the `.efm.meta` |
 | `resolved.rf_sha256` | SHA-256 of the RF file |
 | `resolved.capture_peak_to_peak` | Disc runs: the captured RF's peak-to-peak that the first pass measured, before scaling (see `rf_capture.level_fraction`) |
 | `resolved.capture_scale` | Disc runs: the scale applied, so that the peak-to-peak fills `level_fraction` of the converter's range |
 
-Loading a project with a `resolved:` block checks it: if the `.cvbs` or `.meta` no longer matches its hash, that is an error naming the file; a different `ld_creator_version` is a warning, because the RF may differ. Running a resolved project writes the same RF, and the same resolved project, byte for byte. The capture level is measured again on each run; the recorded values are for information.
+Loading a project with a `resolved:` block checks it: if the `.cvbs`, the `.meta`, or the WAV, `.efm` or `.efm.meta` the run names no longer matches its hash, that is an error naming the file; a different `ld_creator_version` is a warning, because the RF may differ. Running a resolved project writes the same RF, and the same resolved project, byte for byte. The capture level is measured again on each run; the recorded values are for information.
 
 ## What is not in the project
 

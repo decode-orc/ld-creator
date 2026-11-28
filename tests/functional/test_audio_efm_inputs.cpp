@@ -1,0 +1,175 @@
+/*
+ * File:        test_audio_efm_inputs.cpp
+ * Module:      tests
+ * Purpose:     Functional tests of the audio and EFM input checks on videosynth
+ * output
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * SPDX-FileCopyrightText: 2026 Simon Inns
+ */
+
+#include <gtest/gtest.h>
+#include <sys/wait.h>
+
+#include <array>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <memory>
+#include <string>
+
+#include "fixture_paths.h"
+
+namespace ld_creator {
+namespace {
+
+namespace fs = std::filesystem;
+
+fs::path ProjectsDir() {
+  return fs::path(test::kSourceDir) / "tests" / "functional" / "projects";
+}
+
+struct CommandResult {
+  int exit_code = -1;
+  std::string output;
+};
+
+// Runs `command`, capturing stdout and stderr.
+CommandResult RunCaptured(const std::string& command) {
+  CommandResult result;
+  struct PipeCloser {
+    void operator()(FILE* pipe) const { pclose(pipe); }
+  };
+  FILE* raw = popen((command + " 2>&1").c_str(), "r");
+  if (raw == nullptr) {
+    return result;
+  }
+  std::array<char, 4096> buffer{};
+  std::unique_ptr<FILE, PipeCloser> pipe(raw);
+  while (fgets(buffer.data(), static_cast<int>(buffer.size()), raw) !=
+         nullptr) {
+    result.output += buffer.data();
+  }
+  const int status = pclose(pipe.release());
+  result.exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+  return result;
+}
+
+bool OnPath(const std::string& tool) {
+  return RunCaptured("command -v " + tool).exit_code == 0;
+}
+
+// Seven frames of bars with analogue audio and EFM from the pinned
+// videosynth, generated into the build tree (plan Task 2.4).
+class AudioEfmInputsTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    if (!OnPath("videosynth")) {
+      GTEST_SKIP() << "videosynth is not on PATH (use the dev shell)";
+    }
+    dir_ = fs::path(test::kBinaryDir) / "functional" / "audio_efm_inputs" /
+           ::testing::UnitTest::GetInstance()->current_test_info()->name();
+    fs::remove_all(dir_);
+    fs::create_directories(dir_);
+    const CommandResult generated = RunCaptured(
+        "videosynth --project \"" +
+        (ProjectsDir() / "ntsc_audio_efm_videosynth.yaml").string() +
+        "\" --output-root \"" + dir_.string() + "\"");
+    ASSERT_EQ(generated.exit_code, EXIT_SUCCESS) << generated.output;
+  }
+
+  CommandResult RunLdCreator(const fs::path& project,
+                             const std::string& options) {
+    return RunCaptured(std::string("\"") + test::kExecutablePath +
+                       "\" --project \"" + project.string() +
+                       "\" --output-root \"" + dir_.string() + "\" " + options);
+  }
+
+  // The committed project with `extra` lines added to its input block.
+  fs::path ProjectWithInput(const std::string& extra) {
+    std::ifstream in(ProjectsDir() / "ntsc_audio_efm_inputs.yaml");
+    std::string text((std::istreambuf_iterator<char>(in)),
+                     std::istreambuf_iterator<char>());
+    const std::string anchor = "  efm_path: \"{output}/ntsc_audio_efm.efm\"\n";
+    text.replace(text.find(anchor), anchor.size(), anchor + extra);
+    const fs::path path = dir_ / "project.yaml";
+    std::ofstream(path) << text;
+    return path;
+  }
+
+  fs::path dir_;
+};
+
+TEST_F(AudioEfmInputsTest, ValidatesTheCommittedProjectAgainstVideosynth) {
+  const CommandResult result =
+      RunLdCreator(ProjectsDir() / "ntsc_audio_efm_inputs.yaml", "--validate");
+
+  EXPECT_EQ(result.exit_code, EXIT_SUCCESS) << result.output;
+  // offset(7) = 11 211 samples: the WAV matches the video's frame count.
+  EXPECT_NE(result.output.find("channel pair 0, 11211 samples"),
+            std::string::npos)
+      << result.output;
+  EXPECT_NE(result.output.find("(7 frames indexed)"), std::string::npos);
+  EXPECT_NE(result.output.find("Project is valid"), std::string::npos);
+}
+
+TEST_F(AudioEfmInputsTest, ValidatesARunThatStartsPartWayThroughTheFile) {
+  const CommandResult result = RunLdCreator(
+      ProjectWithInput("  first_frame: 2\n  frame_count: 4\n"), "--validate");
+
+  EXPECT_EQ(result.exit_code, EXIT_SUCCESS) << result.output;
+}
+
+TEST_F(AudioEfmInputsTest, ReportsAWavThatDoesNotMatchTheVideo) {
+  // Drop the last sample frame, keeping the header consistent with the file.
+  const fs::path wav = dir_ / "ntsc_audio_efm_audio_0.wav";
+  fs::resize_file(wav, fs::file_size(wav) - 6);
+  {
+    std::fstream file(wav, std::ios::in | std::ios::out | std::ios::binary);
+    const auto put32 = [&file](std::streamoff at, std::uintmax_t value) {
+      file.seekp(at);
+      for (int index = 0; index < 4; ++index) {
+        file.put(static_cast<char>((value >> (8 * index)) & 0xFF));
+      }
+    };
+    put32(4, fs::file_size(wav) - 8);
+    put32(40, fs::file_size(wav) - 44);
+  }
+
+  const CommandResult result =
+      RunLdCreator(ProjectsDir() / "ntsc_audio_efm_inputs.yaml", "--validate");
+
+  EXPECT_NE(result.exit_code, EXIT_SUCCESS);
+  EXPECT_NE(result.output.find("holds 11210 samples, so frame 6 is short"),
+            std::string::npos)
+      << result.output;
+  EXPECT_NE(result.output.find("(input.audio_pair = 0)"), std::string::npos);
+}
+
+TEST_F(AudioEfmInputsTest, ReportsAMissingEfmFile) {
+  fs::remove(dir_ / "ntsc_audio_efm.efm");
+
+  const CommandResult result =
+      RunLdCreator(ProjectsDir() / "ntsc_audio_efm_inputs.yaml", "--validate");
+
+  EXPECT_NE(result.exit_code, EXIT_SUCCESS);
+  EXPECT_NE(result.output.find("ntsc_audio_efm.efm (input.efm_path)"),
+            std::string::npos)
+      << result.output;
+}
+
+TEST_F(AudioEfmInputsTest, RefusesToWriteADiscItCannotRecordTheAudioOn) {
+  const CommandResult result =
+      RunLdCreator(ProjectsDir() / "ntsc_audio_efm_inputs.yaml", "");
+
+  EXPECT_NE(result.exit_code, EXIT_SUCCESS);
+  EXPECT_NE(result.output.find("cannot be recorded yet"), std::string::npos)
+      << result.output;
+  EXPECT_FALSE(fs::exists(dir_ / "ntsc_audio_efm.s16"));
+}
+
+}  // namespace
+}  // namespace ld_creator

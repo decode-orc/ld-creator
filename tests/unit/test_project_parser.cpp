@@ -198,8 +198,112 @@ TEST(ProjectParserTest, RejectsSettingsBlocksOfStagesWithNoSettings) {
 
 TEST(ProjectParserTest, RejectsContentInReservedBlocks) {
   const ProjectParseResult result =
-      ParseProjectText(kRequired + "recording_signal_combiner:\n  seed: 1\n");
-  EXPECT_TRUE(HasError(result, "recording_signal_combiner accepts no keys"));
+      ParseProjectText(kRequired + "audio_compressor:\n  enabled: true\n");
+  EXPECT_TRUE(HasError(result, "audio_compressor accepts no keys"));
+  EXPECT_TRUE(ParseProjectText(kRequired + "audio_compressor: {}\n").config);
+}
+
+// kRequired with analogue audio and EFM named.
+const std::string kWithAudioAndEfm =
+    "input:\n"
+    "  video_path: \"{output}/in.cvbs\"\n"
+    "  audio_pair: 2\n"
+    "  efm_path: \"{output}/in.efm\"\n"
+    "disc_cutter:\n"
+    "  format: cav\n"
+    "  start_radius_mm: 55.0\n"
+    "  track_pitch_um: 1.6667\n"
+    "output:\n"
+    "  rf_path: \"{output}/out.s16\"\n";
+
+TEST(ProjectParserTest, ReadsTheAudioAndEfmKeys) {
+  const ProjectConfig config = ParseValid(kWithAudioAndEfm +
+                                          "audio_pre_emphasis: {t1_us: 74.5}\n"
+                                          "audio_subcarrier_modulator:\n"
+                                          "  deviation_khz_at_full_scale: 90\n"
+                                          "  polarity: negative\n"
+                                          "efm_signal_shaper:\n"
+                                          "  high_pass_t1_us: 72\n"
+                                          "  pre_emphasis_t2_us: 5.05\n"
+                                          "  pre_emphasis_t3_ns: 320\n"
+                                          "recording_signal_combiner:\n"
+                                          "  analogue_level_db: -29.5\n"
+                                          "  efm_level_db: -27.25\n");
+
+  EXPECT_EQ(config.input.audio_pair, 2);
+  EXPECT_EQ(config.input.efm_path, "{output}/in.efm");
+  EXPECT_EQ(config.audio_pre_emphasis.t1_us, 74.5);
+  EXPECT_EQ(config.audio_subcarrier_modulator.deviation_khz_at_full_scale,
+            90.0);
+  EXPECT_EQ(config.audio_subcarrier_modulator.polarity,
+            AudioPolarity::kNegative);
+  EXPECT_EQ(config.efm_signal_shaper.high_pass_t1_us, 72.0);
+  EXPECT_EQ(config.efm_signal_shaper.pre_emphasis_t2_us, 5.05);
+  EXPECT_EQ(config.efm_signal_shaper.pre_emphasis_t3_ns, 320.0);
+  EXPECT_EQ(config.recording_signal_combiner.analogue_level_db, -29.5);
+  EXPECT_EQ(config.recording_signal_combiner.efm_level_db, -27.25);
+}
+
+TEST(ProjectParserTest, AudioAndEfmKeysDefaultToTheStandard) {
+  const ProjectConfig config = ParseValid(kWithAudioAndEfm);
+
+  EXPECT_EQ(config.audio_pre_emphasis.t1_us, 75.0);
+  EXPECT_EQ(config.audio_subcarrier_modulator.deviation_khz_at_full_scale,
+            100.0);
+  EXPECT_EQ(config.audio_subcarrier_modulator.polarity,
+            AudioPolarity::kPositive);
+  EXPECT_EQ(config.efm_signal_shaper.high_pass_t1_us, 75.0);
+  EXPECT_EQ(config.efm_signal_shaper.pre_emphasis_t2_us, 5.0);
+  EXPECT_EQ(config.efm_signal_shaper.pre_emphasis_t3_ns, 318.0);
+  // Filled by validation, from whether the run has EFM.
+  EXPECT_FALSE(config.recording_signal_combiner.analogue_level_db);
+  EXPECT_EQ(config.recording_signal_combiner.efm_level_db, -27.0);
+}
+
+TEST(ProjectParserTest, LeavesAudioAndEfmOffWhenTheirInputsAreAbsent) {
+  const ProjectConfig config = ParseValid(kRequired);
+
+  EXPECT_FALSE(config.HasAnalogueAudio());
+  EXPECT_FALSE(config.HasEfm());
+}
+
+TEST(ProjectParserTest, RejectsAudioAndEfmSettingsWithoutTheirInput) {
+  const ProjectParseResult result =
+      ParseProjectText(kRequired +
+                       "audio_pre_emphasis: {t1_us: 75}\n"
+                       "audio_subcarrier_modulator: {}\n"
+                       "efm_signal_shaper: {high_pass_t1_us: 75}\n"
+                       "recording_signal_combiner: {analogue_level_db: -26, "
+                       "efm_level_db: -27}\n");
+
+  EXPECT_FALSE(result.config);
+  EXPECT_TRUE(HasError(result, "audio_pre_emphasis needs input.audio_pair"));
+  EXPECT_TRUE(
+      HasError(result, "audio_subcarrier_modulator needs input.audio_pair"));
+  EXPECT_TRUE(HasError(result, "efm_signal_shaper needs input.efm_path"));
+  EXPECT_TRUE(HasError(result,
+                       "recording_signal_combiner.analogue_level_db needs "
+                       "input.audio_pair"));
+  EXPECT_TRUE(HasError(
+      result, "recording_signal_combiner.efm_level_db needs input.efm_path"));
+}
+
+TEST(ProjectParserTest, RejectsBadAudioAndEfmValues) {
+  const ProjectParseResult result = ParseProjectText(
+      "input: {video_path: in.cvbs, audio_pair: one, efm_path: [a]}\n"
+      "disc_cutter: {format: cav, start_radius_mm: 55, track_pitch_um: 1.6}\n"
+      "output: {rf_path: out.s16}\n"
+      "audio_subcarrier_modulator: {polarity: up}\n"
+      "recording_signal_combiner: {gain_db: 1}\n");
+
+  EXPECT_TRUE(HasError(result, "input.audio_pair must be an integer"));
+  EXPECT_TRUE(HasError(result, "input.efm_path must be a string"));
+  EXPECT_TRUE(HasError(result,
+                       "audio_subcarrier_modulator.polarity = 'up' is not one "
+                       "of: positive, negative"));
+  EXPECT_TRUE(HasError(result,
+                       "recording_signal_combiner contains "
+                       "unsupported key 'gain_db'"));
 }
 
 TEST(ProjectParserTest, ParsesTheImpairmentBlocks) {

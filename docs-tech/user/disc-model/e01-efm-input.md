@@ -122,6 +122,14 @@ lies on a grid of 1/(3773·Fm) = 3.08 ps. E2 uses this.
 - E1 reads the rows from the start of the stretch that contains t = 0,
   so that each run's position and level are known. It records every run
   that overlaps [0, T_run).
+  - The first runs that can reach t = 0 are those that complete in frame
+    F − 1's row: frame F − 2's row ends at least 588·A_{F−1} − 11 bits in,
+    about 144 000 bits before t = 0. E1 therefore starts at the first row
+    of the stretch that holds row F − 1. When F = 0, or row F − 1 has no
+    t-values, it starts at row F.
+  - It stops at the first run that starts at or after T_run. A run that
+    starts before T_run may complete in row F + N, which is read when the
+    file has it.
 - Outside the recorded runs, and in gaps, the NRZ level is 0 (no EFM),
   as video is 0 IRE outside the run.
 - **Polarity (declared).** The first run of every stretch is at +1, and
@@ -142,6 +150,30 @@ Each is an error naming the frame:
   1–11 (rule 4);
 - doubt ≠ 0. The input is the truth, and a doubted t-value is not a truth;
 - the frame budget (rule 3) failing in any row except the file's last.
+
+**Implementation.** `src/efm_input/efm_index.cpp` reads the `.efm.meta`
+(`SqliteEfmIndexReader`, which ignores unknown columns) and checks the
+index (`CheckEfmIndex`):
+
+- user_version 1 or later;
+- every row has the video `.meta`'s `cvbs_file_id`;
+- the rows are frames 0 … N − 1 of the video, each once, so the stream has
+  the video's frame count (plan Task 2.4);
+- the offsets are contiguous from 0;
+- the counts sum to the `.efm`'s size.
+
+`src/efm_input/efm_input.cpp` gives the clocks (`EfmSamplesBefore`,
+`EfmFramesBefore`, `EfmBitTimeS`, which forms 50·bit − 7 210 203·F exactly
+over the denominator 50 · 4 321 800). `EfmRunPlacer` places the runs and
+applies rules 3–5. A row's bounds depend on whether the next row has
+t-values, so its check completes when the next row is added.
+`CheckEfmStream` applies the placer to every row of the file at setup, and
+`EfmInput` streams DE1 for the run. E1 is implemented as an input only:
+until E2 and the slice-level S7 exist, a disc run with `input.efm_path` is
+refused.
+
+On the pinned videosynth's 60-frame NTSC digital-silence stream, every row
+passes, frames 0–58 under rule 3 and frame 59 under rule 5.
 
 ## Parameters
 
@@ -167,8 +199,10 @@ Each is an error naming the frame:
 
 - **In:** `.efm` and `.efm.meta`, with the `.meta` for the frame count.
 - **Out:** **DE1**: the ordered runs that overlap the run window, each
-  with its exact start (integer bit index and its stretch's A_seg), its
-  length in bits and its level (±1). Gaps are explicit.
+  with its exact start (the integer channel bit 588·A_seg + P, counted
+  from the datum), its length in bits and its level. A t-value is a run at
+  ±1. A gap between two stretches is a run at level 0, from 588·A_g to
+  588·A_r. Before the first run and after the last, the level is 0.
 
 ## Project YAML block
 
@@ -188,21 +222,30 @@ No EFM.
 
 ## Verification
 
-- Unit tests with in-memory files:
+- Unit tests with in-memory files (`tests/unit/test_efm_input.cpp`):
   - the byte split;
   - the row rules;
   - A_k for k = 0 … 200 against the n(j) table;
-  - the budget bound on a synthetic stream;
-  - a gap: the short run before it, and the restart at 588·A_r;
+  - the budget bound on a synthetic stream: 200 frames end at
+    28 840 812 bits;
+  - a row that overruns its span, and one that falls more than 11 bits
+    short;
+  - a gap: the short run before it, the level-0 run, and the restart at
+    588·A_r;
   - the doubt and range errors;
-  - polarity alternation across a stretch.
-- Functional test (Phase 2): the pinned videosynth's NTSC EFM audio
-  project and an `efm_data` project with gaps. Every row meets rules 3–5.
+  - polarity alternation across a stretch;
+  - the runs `EfmInput` gives from first frames 0, 1, 3, 6 (a gap frame), 7
+    (after a gap) and 9 are those of the whole stream that overlap the run.
+- Functional test (`tests/functional/test_audio_efm_inputs.cpp`): the
+  pinned videosynth's NTSC EFM audio project is validated, from frame 0 and
+  from frame 2. An `efm_data` project with gaps is plan Task 5.1.
 
 ## Diagnostic tap
 
-`efm_input`: DE1 as binary records (`float64` run start time, `uint8`
-length, `int8` level) with a descriptor.
+`efm_input` (designed, plan Task 3.5): DE1 as binary records (`int64`
+start bit, `int64` length in bits, `int8` level) with a descriptor that
+gives the run's first frame, so the times follow from `EfmBitTimeS`. A gap
+run can be longer than 255 bits.
 
 ## Open items
 

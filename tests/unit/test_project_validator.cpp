@@ -644,5 +644,163 @@ TEST(ProjectValidatorTest, ChecksSurfaceNoiseAgainstSection1222) {
   EXPECT_TRUE(ValidateRun(config, 100).errors.empty());
 }
 
+// IdealCav with analogue audio from pair 0 and, optionally, EFM.
+ProjectConfig WithAudio(bool efm) {
+  ProjectConfig config = IdealCav();
+  config.input.audio_pair = 0;
+  if (efm) {
+    config.input.efm_path = "/media/in.efm";
+  }
+  return config;
+}
+
+TEST(ProjectValidatorTest, AcceptsAudioAndEfmAtTheirDefaults) {
+  const ProjectDiagnostics diagnostics = Validate(WithAudio(true));
+
+  EXPECT_TRUE(diagnostics.errors.empty()) << diagnostics.errors[0];
+  EXPECT_TRUE(diagnostics.warnings.empty());
+}
+
+TEST(ProjectValidatorTest, ChecksTheAudioPairAndTheEfmPath) {
+  ProjectConfig config = WithAudio(true);
+  config.input.audio_pair = 8;
+  config.input.efm_path = "/media/in.efm.meta";
+
+  const ProjectDiagnostics diagnostics = Validate(config);
+
+  EXPECT_TRUE(Contains(diagnostics.errors,
+                       "input.audio_pair = 8 must be a channel pair 0–7"));
+  EXPECT_TRUE(Contains(diagnostics.errors,
+                       "input.efm_path = '/media/in.efm.meta' must name a "
+                       ".efm file"));
+}
+
+TEST(ProjectValidatorTest, AnalogueLevelDefaultsByWhetherTheRunHasEfm) {
+  // Decision 4: IEC 60857 §7.2.2 without EFM, Amendment 2 §13.4 with it.
+  for (const bool efm : {false, true}) {
+    ProjectConfig config = WithAudio(efm);
+    ProjectDiagnostics diagnostics;
+    ValidateProject(&config, &diagnostics);
+    EXPECT_EQ(config.recording_signal_combiner.analogue_level_db,
+              efm ? -30.0 : -26.0);
+  }
+  // Without analogue audio there is no level to fill.
+  ProjectConfig video = IdealCav();
+  ProjectDiagnostics diagnostics;
+  ValidateProject(&video, &diagnostics);
+  EXPECT_FALSE(video.recording_signal_combiner.analogue_level_db);
+}
+
+TEST(ProjectValidatorTest, ChecksTheAnalogueLevelAgainstTheApplicableDefault) {
+  ProjectConfig with_efm = WithAudio(true);
+  with_efm.recording_signal_combiner.analogue_level_db = -26.0;
+  EXPECT_TRUE(Contains(Validate(with_efm).errors,
+                       "recording_signal_combiner.analogue_level_db = -26 is "
+                       "outside the IEC 60857 Amendment 2 §13.4 (a disc with "
+                       "EFM) tolerance -31–-29"));
+
+  ProjectConfig without = WithAudio(false);
+  without.recording_signal_combiner.analogue_level_db = -25.0;
+  EXPECT_TRUE(Validate(without).errors.empty());
+  without.recording_signal_combiner.analogue_level_db = -24.5;
+  EXPECT_TRUE(
+      Contains(Validate(without).errors, "IEC 60857 §7.2.2 tolerance -27–-25"));
+  without.allow_out_of_tolerance = {
+      "recording_signal_combiner.analogue_level_db"};
+  EXPECT_TRUE(Validate(without).errors.empty());
+
+  without.recording_signal_combiner.analogue_level_db = -5.0;
+  EXPECT_TRUE(Contains(Validate(without).errors,
+                       "analogue_level_db = -5 is outside the range -60–-10"));
+}
+
+TEST(ProjectValidatorTest, ChecksTheEfmLevelAndFigure24TimeConstants) {
+  ProjectConfig config = WithAudio(true);
+  config.recording_signal_combiner.efm_level_db = -25.0;
+  config.efm_signal_shaper.high_pass_t1_us = 81.0;
+  config.efm_signal_shaper.pre_emphasis_t2_us = 5.2;
+  config.efm_signal_shaper.pre_emphasis_t3_ns = 300.0;
+
+  const ProjectDiagnostics diagnostics = Validate(config);
+
+  EXPECT_TRUE(Contains(diagnostics.errors,
+                       "efm_level_db = -25 is outside the IEC 60857 "
+                       "Amendment 2 §13.1.5 tolerance -28–-26"));
+  EXPECT_TRUE(Contains(diagnostics.errors,
+                       "high_pass_t1_us = 81 is outside the IEC 60857 "
+                       "Amendment 2 Figure 24 tolerance 70–80"));
+  EXPECT_TRUE(Contains(diagnostics.errors, "pre_emphasis_t2_us = 5.2"));
+  EXPECT_TRUE(Contains(diagnostics.errors, "pre_emphasis_t3_ns = 300"));
+}
+
+TEST(ProjectValidatorTest, RequiresTheFigure24PoleBelowItsZero) {
+  ProjectConfig config = WithAudio(true);
+  config.efm_signal_shaper.pre_emphasis_t2_us = 0.2;
+  config.efm_signal_shaper.pre_emphasis_t3_ns = 318.0;
+
+  EXPECT_TRUE(Contains(Validate(config).errors,
+                       "efm_signal_shaper.pre_emphasis_t2_us = 0.2 µs must be "
+                       "greater than efm_signal_shaper.pre_emphasis_t3_ns = "
+                       "318 ns"));
+}
+
+TEST(ProjectValidatorTest, ChecksTheAudioPreEmphasisAndDeviation) {
+  ProjectConfig config = WithAudio(false);
+  config.audio_pre_emphasis.t1_us = 77.0;
+  config.audio_subcarrier_modulator.deviation_khz_at_full_scale = 151.0;
+
+  const ProjectDiagnostics diagnostics = Validate(config);
+
+  EXPECT_TRUE(Contains(diagnostics.errors,
+                       "audio_pre_emphasis.t1_us = 77 is outside the IEC "
+                       "60857 §8.3 Figure 5 (IEC 60856 Figure 5) tolerance "
+                       "73.5–76.5"));
+  EXPECT_TRUE(Contains(diagnostics.errors,
+                       "deviation_khz_at_full_scale = 151 is outside the "
+                       "range 1–150"));
+}
+
+TEST(ProjectValidatorTest, NegativePolarityIsOutOfToleranceOnlyWithEfm) {
+  ProjectConfig audio_only = WithAudio(false);
+  audio_only.audio_subcarrier_modulator.polarity = AudioPolarity::kNegative;
+  EXPECT_TRUE(Validate(audio_only).errors.empty());
+
+  ProjectConfig with_efm = WithAudio(true);
+  with_efm.audio_subcarrier_modulator.polarity = AudioPolarity::kNegative;
+  EXPECT_TRUE(Contains(Validate(with_efm).errors,
+                       "audio_subcarrier_modulator.polarity = negative on a "
+                       "disc with EFM is outside the IEC 60857 Amendment 2 "
+                       "§13.5"));
+  with_efm.allow_out_of_tolerance = {"audio_subcarrier_modulator.polarity"};
+  EXPECT_TRUE(Validate(with_efm).errors.empty());
+}
+
+TEST(ProjectValidatorTest, RequiresAnInputHashExactlyWhenTheRunHasTheInput) {
+  const std::string hash(64, 'a');
+  ProjectConfig config = WithAudio(true);
+  config.resolved = ResolvedRecord{.ld_creator_version = "x",
+                                   .cvbs_sha256 = hash,
+                                   .meta_sha256 = hash,
+                                   .rf_sha256 = hash};
+
+  const ProjectDiagnostics missing = Validate(config);
+  EXPECT_TRUE(Contains(missing.errors,
+                       "resolved.audio_sha256 is required when "
+                       "input.audio_pair is set"));
+  EXPECT_TRUE(Contains(missing.errors, "resolved.efm_sha256 is required"));
+  EXPECT_TRUE(Contains(missing.errors, "resolved.efm_meta_sha256 is required"));
+
+  config.resolved->audio_sha256 = hash;
+  config.resolved->efm_sha256 = "short";
+  config.resolved->efm_meta_sha256 = hash;
+  EXPECT_TRUE(Contains(Validate(config).errors,
+                       "resolved.efm_sha256 must be 64 lower-case"));
+
+  ProjectConfig video = IdealCav();
+  video.resolved = config.resolved;
+  EXPECT_TRUE(Contains(Validate(video).errors,
+                       "resolved.audio_sha256 needs input.audio_pair"));
+}
+
 }  // namespace
 }  // namespace ld_creator

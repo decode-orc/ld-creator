@@ -14,8 +14,10 @@
 #include <optional>
 #include <string>
 
+#include "ld_creator/audio_input/audio_input.h"
 #include "ld_creator/cvbs_input/cvbs_metadata.h"
 #include "ld_creator/cvbs_input/cvbs_video_input.h"
+#include "ld_creator/efm_input/efm_index.h"
 #include "ld_creator/project/project_config.h"
 #include "ld_creator/project/project_loader.h"
 #include "ld_creator/project/project_parser.h"
@@ -46,6 +48,13 @@ struct PreparedRun {
   std::int64_t file_frame_count = 0;
   // Frames the run reads (EffectiveFrameCount).
   std::int64_t frame_count = 0;
+  // Analogue audio (A1), with input.audio_pair: the channel pair's WAV and
+  // where its samples lie.
+  std::string audio_path;
+  WavLayout audio_layout;
+  // EFM (E1), with input.efm_path: the frame index and its rows.
+  std::string efm_index_path;
+  EfmIndex efm_index;
 };
 
 struct RunSetupResult {
@@ -58,12 +67,21 @@ struct RunSetupServices {
   ITextFileReader* project_reader = nullptr;
   ICvbsMetadataReader* metadata_reader = nullptr;
   IByteSourceFactory* byte_sources = nullptr;
+  // Needed only for a project with input.efm_path.
+  IEfmIndexReader* efm_index_reader = nullptr;
 };
 
 // Loads and validates the project, reads and checks the input's metadata,
 // counts its frames, applies the media-dependent checks and, for a resolved
 // project, checks the input hashes (a mismatch is an error naming the file)
 // and the version (a mismatch is a warning).
+//
+// With input.audio_pair it checks the channel pair's WAV against the video
+// (A1 note, "Checks"): a .meta row for the pair, the CVBS spec's format, and
+// offset(N) samples for the video's N frames. With input.efm_path it checks
+// the frame index (CheckEfmIndex: the video's cvbs_file_id and frame count)
+// and reads the whole stream once (CheckEfmStream). The run's end radius
+// does not depend on either.
 RunSetupResult PrepareRun(const std::string& project_path,
                           const PathRoots& roots,
                           const std::string& ld_creator_version,
