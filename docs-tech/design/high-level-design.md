@@ -83,8 +83,10 @@ audio and EFM inputs of §2.2).
 The audio and EFM keys (`input.audio_pair`, `input.efm_path`, and the
 `audio_pre_emphasis`, `audio_subcarrier_modulator`, `efm_signal_shaper` and
 `recording_signal_combiner` blocks) are parsed, validated and written to the
-resolved project. The stages that record them are designed (§3.3–§3.5), so
-a disc run with either input is refused; `--validate` checks them.
+resolved project. The analogue audio stages are implemented (§3.3, §3.5),
+so a run with `input.audio_pair` records it; `run_setup` also scans its
+programme against the §8.1 limit. The EFM stage E2 is designed (§3.4), so
+a run with `input.efm_path` is refused; `--validate` checks it.
 
 - Each pipeline stage has its own block. An omitted block or key takes the
   stage's documented ideal value.
@@ -157,8 +159,9 @@ text (`src/project/resolved_project.cpp`) and the tap formats
 (`src/diagnostics/tap_writer.cpp`, documented in
 `docs/reference/diagnostic-taps.md`) are implemented. A run with
 `output.mode: carrier_diagnostic` writes all three
-(`src/pipeline/carrier_diagnostic_run.cpp`): S1–S5, then `cos φ` rendered at
-40 MHz through the S13 quantiser and S14 (plan Task 3.5). Its resolved project
+(`src/pipeline/carrier_diagnostic_run.cpp`): S1–S6 (with A1–A4 when the
+run has analogue audio), then the pre-limiter sum `cos φ − s` rendered at
+40 MHz through the S13 quantiser and S14. Its resolved project
 is marked as not a disc. A disc run (`output.mode: disc`,
 `src/pipeline/disc_run.cpp`) runs S1–S14 and can write every tap. Both runs
 share the chain plumbing in `include/ld_creator/pipeline/run_chain.h` and
@@ -208,14 +211,14 @@ parameter.
 | S3 | `group_delay_predistorter` | §9.1.7 group-delay pre-distortion | implemented |
 | S4 | `video_pre_emphasis` | §9.2.4 pre-emphasis | implemented |
 | S5 | `fm_phase_modulator` | §9.2 FM: carrier phase | implemented |
-| A1 | `audio_input` | Programme sound: WAV pair to channels I and II at 48 kHz | implemented (read and checked; not yet recorded) |
+| A1 | `audio_input` | Programme sound: WAV pair to channels I and II at 48 kHz | implemented |
 | A2 | `audio_compressor` | §8.4 CX compression (deferred: pass-through) | designed |
-| A3 | `audio_pre_emphasis` | §8.3 pre-emphasis, 1 + jωt₁, t₁ = 75 µs | designed |
-| A4 | `audio_subcarrier_modulator` | §8 FM subcarriers at 146.25 fH and 178.75 fH | designed |
+| A3 | `audio_pre_emphasis` | §8.3 pre-emphasis, 1 + jωt₁, t₁ = 75 µs | implemented |
+| A4 | `audio_subcarrier_modulator` | §8 FM subcarriers at 146.25 fH and 178.75 fH | implemented |
 | E1 | `efm_input` | EFM t-values to runs on the 4.3218 Mbit/s grid | implemented (read and checked; not yet recorded) |
 | E2 | `efm_signal_shaper` | Amd 2 §13.1.2 low-pass and Figure 24 high-pass and pre-emphasis | designed |
-| S6 | `recording_signal_combiner` | §7.2.1 / Amd 2 §13.1.5 PWM of audio and EFM (video only: pass-through) | implemented (pass-through); audio and EFM designed |
-| S7 | `recording_limiter` | Binary cut: pit-edge times | implemented |
+| S6 | `recording_signal_combiner` | §7.2.1 / Amd 2 §13.1.5 PWM of audio and EFM (video only: pass-through) | implemented (pass-through, analogue audio); EFM designed |
+| S7 | `recording_limiter` | Binary cut: pit-edge times at cos φ = s | implemented (EFM transition split designed) |
 | S8 | `disc_cutter` | Laser beam recorder: time → track position (§4.7, §4.15); cutting exposure | implemented (perfect step; Gaussian-spot exposure) |
 | S9 | `disc_replicator` | Master → stamper → pressed disc | implemented (exact copy; optional pit cross-section) |
 | S10 | `playback_mechanics` | Spindle and tracking: playback time → track position; focus and tilt | implemented (locked; eccentricity, time-base error, static focus error and tilt) |
@@ -312,7 +315,7 @@ The carrier diagnostic (`src/carrier_diagnostic/`) renders `cos φ` at the
 capture rate from that interpolant, quantised by S13's rule. It is not a
 disc, and exists to place a fault before or after S7.
 
-### 3.3 Analogue audio path — *designed*
+### 3.3 Analogue audio path
 
 ```
 WAV (48 kHz) → A1 → A2 [CX, deferred] → A3 pre-emphasis (§8.3) → A4 FM subcarriers at Fm → PWM in S6
@@ -324,7 +327,11 @@ A3 needs no discrete filter. The phase is the integral of the deviation,
 ∝ X + t₁·x, where X is the integral of the WAV's band-limited interpolant,
 taken as an exact integer prefix sum plus a windowed-sinc kernel's
 integral. A4 forms the carrier term in integer arithmetic, since
-f_I/Fm = 3/112 and f_II/Fm = 11/336 exactly.
+f_I/Fm = 3/112 and f_II/Fm = 11/336 exactly. The chain is implemented
+(`src/audio_input/`, `src/audio_pre_emphasis/`,
+`src/audio_subcarrier_modulator/`, assembled by
+`src/pipeline/audio_chain.cpp`). It runs inside S6, which pulls the
+subcarrier phases for each D3 block. A2 is deferred (plan Phase 7).
 
 | Parameter | PAL (IEC 60856 §8) | NTSC (IEC 60857 §8) |
 |-----------|--------------------|---------------------|
@@ -383,7 +390,7 @@ the RF. S6 forms a slice level *s*(t) from them, and S7 places pit edges where
 `cos φ(t) = s(t)`. With video only, *s* ≡ 0.
 
 The recorder sums the signals before its limiter (Amendment 2 Figure 22), so
-the slice level is the negated sum of the other signals (designed):
+the slice level is the negated sum of the other signals:
 
 ```
 s(t) = −[ a_A·(cos θ_I(t) + cos θ_II(t)) + a_E·e(t) ]
@@ -399,16 +406,25 @@ b = −(2/π)·arcsin s + Σ (4/(nπ))·sin(n·arccos s)·cos nφ
   silence.
 
 The levels are measured on the cut pit pattern (D4). With an audio or EFM
-source, S7 solves φ = 2πk ± arccos s on each branch.
+source, S7 solves φ = 2πk ± arccos s on each branch. The analogue terms are
+implemented; the EFM term (a_E·e) is designed (audio and EFM plan,
+Phase 4).
 
 Their realisations, from the S6–S8 notes:
 
-- S6: a pass-through. Audio and EFM sources will implement the same
-  interface by setting *s* and *s′* (designed).
+- S6: the pass-through for video only; with analogue audio,
+  `AudioSignalCombiner` pulls A4's subcarrier phases for each D3 block and
+  sets *s* and *s′*, with a_A solved exactly for `analogue_level_db`. A1
+  (with 21 samples of the file's context on each side of the run), A3 (the
+  1 + jωt₁ pre-emphasis by a tabulated windowed-sinc kernel, with the phase
+  integral in closed form) and A4 (exact line-locked carrier terms) run on
+  S6's thread, in step with the video (`src/pipeline/audio_chain.cpp`).
 - S7: each crossing φ = (k + ½)π is solved on the S5 Hermite interpolant by
   Newton's method inside the interval's bracket, with a bisection fallback.
-  The stage checks that the interpolant is monotone in every interval, and
-  rejects a non-zero *s* until audio or EFM exists.
+  Where *s* or *s′* is non-zero, edge k is φ = kπ + arccos(±s), solved on
+  the Hermite interpolants of φ and *s* in the same way. The stage checks
+  that the interpolant is monotone in every interval, and, with a slice
+  level, that |s′|/√(1 − s²) stays below φ′ on it.
 - S8: closed-form CAV and CLV spirals (`CuttingTrajectory`), which the
   project validator also uses for the §4.12 end-radius check. With
   `exposure_model: gaussian_spot`, each pit edge is the crossing of a
@@ -462,8 +478,8 @@ Implemented modules are marked ✔; the rest are planned.
 | ✔ cvbs_input | `src/cvbs_input/` | S1: read `.cvbs` and `.meta`, convert to IRE |
 | ✔ audio_input | `src/audio_input/` | A1: WAV channel-pair layout (RIFF, RF64), sample-count check, sample times, DA1 reader |
 | audio_compressor | `src/audio_compressor/` | A2: CX (deferred: pass-through) |
-| audio_pre_emphasis | `src/audio_pre_emphasis/` | A3 |
-| audio_subcarrier_modulator | `src/audio_subcarrier_modulator/` | A4 |
+| ✔ audio_pre_emphasis | `src/audio_pre_emphasis/` | A3: the tabulated interpolation kernel, the exact Fm-to-audio position, and the pre-emphasised pair (X + t₁x, y) |
+| ✔ audio_subcarrier_modulator | `src/audio_subcarrier_modulator/` | A4: subcarrier phases and frequencies, the run-time §8.1 check, and the validator's §8.1 scan |
 | ✔ efm_input | `src/efm_input/` | E1: `.efm.meta` frame index and its rules (`efm_index`), run placement on the channel-bit clock, stream checks and DE1 reader (`efm_input`) |
 | efm_signal_shaper | `src/efm_signal_shaper/` | E2 |
 | ✔ dsp | `src/dsp/` | Host-independent transcendental functions and complex arithmetic, FFT, Gauss–Legendre rules, edge-response tables, Kaiser window, Cholesky solver, monotone cubic, FIR response, FIR design from a response and streaming FIR, Hermite phase interpolation, counter-based Gaussian noise, Hermitian eigen-decomposition and pivoted Cholesky factors, a deterministic parallel-for |
@@ -471,9 +487,9 @@ Implemented modules are marked ✔; the rest are planned.
 | ✔ group_delay_predistorter | `src/group_delay_predistorter/` | S3 |
 | ✔ video_pre_emphasis | `src/video_pre_emphasis/` | S4 |
 | ✔ fm_phase_modulator | `src/fm_phase_modulator/` | S5 |
-| ✔ carrier_diagnostic | `src/carrier_diagnostic/` | `output.mode: carrier_diagnostic`: `cos φ` at 40 MHz |
-| ✔ recording_signal_combiner | `src/recording_signal_combiner/` | S6: video-only pass-through (audio and EFM sources later) |
-| ✔ recording_limiter | `src/recording_limiter/` | S7 |
+| ✔ carrier_diagnostic | `src/carrier_diagnostic/` | `output.mode: carrier_diagnostic`: `cos φ − s` at 40 MHz |
+| ✔ recording_signal_combiner | `src/recording_signal_combiner/` | S6: video-only pass-through, the analogue audio slice level, and the exact a_A solve (EFM later) |
+| ✔ recording_limiter | `src/recording_limiter/` | S7, with the slice level |
 | ✔ disc_cutter | `src/disc_cutter/` | S8: cutting trajectory and cutter, Gaussian-spot exposure |
 | ✔ disc_replicator | `src/disc_replicator/` | S9: exact copy |
 | ✔ playback_mechanics | `src/playback_mechanics/` | S10: spot trajectories (locked; eccentricity and time-base error) |
@@ -481,8 +497,8 @@ Implemented modules are marked ✔; the rest are planned.
 | ✔ player_front_end | `src/player_front_end/` | S12: reference front end, inverse MTF equaliser, profiled front end (detector noise, `bbc_vlp830`) |
 | ✔ rf_capture | `src/rf_capture/` | S13: capture filters, level, decimation, quantisers |
 | ✔ rf_sample_writer | `src/rf_sample_writer/` | S14 |
-| ✔ diagnostics | `src/diagnostics/` | Byte sinks and diagnostic tap writers |
-| ✔ pipeline | `src/pipeline/`, `include/ld_creator/pipeline/` | D1–D10 types, stage interfaces, block chain and threading (✔); run setup against the input (✔); the carrier-diagnostic and disc runs with taps and resolved project (✔) |
+| ✔ diagnostics | `src/diagnostics/` | Byte sinks and diagnostic tap writers (single- and multi-channel sampled taps, edge taps) |
+| ✔ pipeline | `src/pipeline/`, `include/ld_creator/pipeline/` | D1–D10 types, stage interfaces, block chain and threading (✔); run setup against the input (✔); the carrier-diagnostic and disc runs with taps and resolved project (✔); the analogue audio chain behind S6 (✔) |
 
 All modules are built into the `ld_creator_core` library; `src/main.cpp` is
 the only source outside it. Modules depend on interfaces (`I`-prefixed) and

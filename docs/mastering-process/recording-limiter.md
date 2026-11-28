@@ -8,11 +8,11 @@ A LaserDisc's pits are either there or not: the cut has two levels only. So the 
 
 ## What ld-creator does
 
-Each laser switching time is where the carrier crosses the [slice level](signal-combination.md), zero for video alone. The laser is on, cutting a pit, while the carrier is above it:
+Each laser switching time is where the carrier crosses the [slice level](signal-combination.md): zero for video alone, and the sum of the audio subcarriers on a disc with sound. The laser is on, cutting a pit, while the carrier is above it:
 
 ![The carrier, the laser switching at each zero crossing, and the pits cut](images/recording-limiter.svg)
 
-With video only, the crossings are where the carrier phase \(\varphi = (k + \tfrac{1}{2})\pi\). ld-creator solves each one from the [FM modulator's](fm-modulation.md) phase, to well within the 4 ps budget that keeps the decoded video's error negligible.
+With video only, the crossings are where the carrier phase \(\varphi = (k + \tfrac{1}{2})\pi\). With audio, they move by the slice level, which lengthens or shortens each pit symmetrically about its centre. ld-creator solves each crossing from the [FM modulator's](fm-modulation.md) phase and the slice level, to well within the 4 ps budget that keeps the decoded video's error negligible.
 
 From here until the [optical readout](optical-readout.md), the disc is carried as a list of these edges, not as samples. Nothing is lost to sampling on the way.
 
@@ -34,10 +34,18 @@ With \(s = 0\) the edges are where the phase reaches an odd multiple of \(\pi/2\
 
 At even \(k\) the carrier falls through zero and a pit ends; at odd \(k\) it rises through zero and a pit starts. The first edge is the smallest \(k\) with \((k + \tfrac{1}{2})\pi > \varphi_0\), so from \(\varphi_0 = 0\) the first edge, at \(\pi/2\), ends a pit.
 
+With a slice level, edge \(k\) is where
+
+\[
+\varphi(t_k) = k\pi + \alpha_k\bigl(s(t_k)\bigr), \qquad \alpha_k(s) = \begin{cases} \arccos s & k \text{ even (a pit ends)} \\ \arccos(-s) & k \text{ odd (a pit starts)} \end{cases}
+\]
+
+which is \((k + \tfrac{1}{2})\pi\) again at \(s = 0\). Each edge is crossed exactly once while the slice level changes more slowly than the carrier phase, \(\lvert s'\rvert / \sqrt{1 - s^2} < \varphi'\). With the audio subcarriers the left side is about \(2 \times 10^6\ \text{s}^{-1}\), against \(\varphi' \ge 4.8 \times 10^7\ \text{s}^{-1}\) at the sync tip.
+
 | Symbol | Meaning | Value | Source |
 |--------|---------|-------|--------|
 | \(\varphi(t)\) | Carrier phase, between samples the cubic Hermite curve through \(\varphi_m\) and \(2\pi f_m\) | — | [FM modulation](fm-modulation.md) |
-| \(s\) | Slice level | 0 | [Signal combination](signal-combination.md) |
+| \(s(t)\) | Slice level, between samples the cubic Hermite curve through \(s_m\) and \(s'_m\) | 0 for video only | [Signal combination](signal-combination.md) |
 | \(\varphi_0\) | Phase at the first sample | 0 rad by default | [FM modulation](fm-modulation.md) |
 | \(t_k\) | Time of edge \(k\), in seconds from the start of the run | — | — |
 
@@ -100,7 +108,9 @@ So the edge-time budget for rate conversion, FM modulation and this step togethe
 | Stopping rule | A step below \(2\varepsilon = 4.4 \times 10^{-16}\) in \(u\), or 64 iterations | \(2\varepsilon\) is the resolution of a double near 1: \(5 \times 10^{-24}\) s of edge time. 64 iterations only bounds the bisection fallback, which halves the bracket each step |
 | Monotone slope ratio | 3 | The largest end slope, relative to the average, for which a cubic Hermite segment is monotone (Fritsch and Carlson 1980) |
 | Target phase | \((k + \tfrac{1}{2})\pi\), computed the same way in every interval | A crossing that falls exactly on a sample is assigned to exactly one interval, so no edge is lost or doubled |
-| Slice level | 0 only | A non-zero slice level is rejected, as is a phase that does not increase |
+| Slice level | An interval where \(s\) and \(s'\) are 0 at both ends is solved exactly as for video alone | A video-only disc's edges are bit for bit those of the video-only solver |
+| Slope check | On every interval with a slice level, the least \(\varphi'\) and the largest \(\lvert s'\rvert / \sqrt{1 - s^2}\) are bounded from the two Hermite curves; the run stops if the second is not below the first | Guarantees one crossing per edge, so no edge is lost or doubled |
+| Phase | A phase that does not increase across an interval stops the run | The monotone check above |
 
 Over a run of up to one hour, at the 12.15 MHz worst-case carrier, the edge-time error is bounded by:
 
@@ -111,6 +121,8 @@ Over a run of up to one hour, at the 12.15 MHz worst-case carrier, the edge-time
 | Rounding of the edge time, half the spacing of doubles near 3600 s | 0.23 ps |
 | Solver | below \(10^{-23}\) s |
 | **Total** | **2.1 ps**, inside the 4 ps budget |
+
+The slice level adds the error of its own interpolation, at most 0.03 ps for the subcarriers. On an 8.1 MHz carrier with both subcarriers at the −26 dB amplitude, the worst edge differs from the exact root of \(\cos\varphi = s\) by 0.013 ps.
 
 ## Settings
 

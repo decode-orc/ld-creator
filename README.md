@@ -24,11 +24,12 @@ difference between what went in and what came out is a measured error in the
 decode chain.
 
 > **Status:** in development. ld-creator writes the RF of a modelled NTSC
-> video disc (stages S1–S14), as a DomesdayDuplicator capture would record
-> it, and runs the NTSC video round trip through ld-decode. The disc is ideal
-> by default; cutting, pit geometry (read as phase pits), playback
-> mechanics, noise and crosstalk can be impaired. Audio, EFM, PAL and
-> dropouts are not yet implemented.
+> disc (stages S1–S14) with video and, optionally, the two analogue audio
+> channels (A1–A4), as a DomesdayDuplicator capture would record it, and
+> runs the NTSC video round trip through ld-decode. The disc is ideal by
+> default; cutting, pit geometry (read as phase pits), playback mechanics,
+> noise and crosstalk can be impaired. EFM, CX noise reduction, PAL,
+> dropouts and the audio round trip are not yet implemented.
 
 ---
 

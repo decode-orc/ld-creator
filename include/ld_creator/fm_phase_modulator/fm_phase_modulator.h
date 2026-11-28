@@ -36,8 +36,9 @@ inline constexpr double kIntegrationDivisor = 1440.0;
 //   φ(t_m) = φ₀ + 2π ∫₀^{t_m} f
 // The phase is accumulated in turns as a whole number of cycles plus a
 // fraction in [0, 1), so its rounding error does not grow with run length.
-// D3 sample m carries φ(t_m), f(t_m) and s = 0. The input is 0 IRE outside
-// the run, and the output has one sample more than the input (D3 contract).
+// D3 sample m carries φ(t_m), f(t_m), s = 0 and s′ = 0. The input is 0 IRE
+// outside the run, and the output has one sample more than the input (D3
+// contract).
 //
 // O(6) per sample. Block-size independent. Thread safety: one thread at a
 // time.

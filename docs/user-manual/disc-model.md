@@ -3,7 +3,7 @@
 A disc run (`output.mode: disc`, the default) turns the video recording into the RF a capture device would record from a LaserDisc mastered with it. Each physical step between the two is a stage of its own, with its settings in a block of the [project file](../reference/project-file.md).
 
 !!! warning "Partly implemented"
-    The disc carries video only. By default every stage runs at its ideal setting. The impairments below can be turned on: cutting exposure, pit geometry, surface noise, eccentricity, time-base error, focus error, tilt, tracking offset, crosstalk from the neighbouring tracks, a measured player's response and detector noise. There are no dropouts yet. Audio, EFM and PAL are planned.
+    The disc carries video and, with `input.audio_pair`, the two analogue audio channels. By default every stage runs at its ideal setting. The impairments below can be turned on: cutting exposure, pit geometry, surface noise, eccentricity, time-base error, focus error, tilt, tracking offset, crosstalk from the neighbouring tracks, a measured player's response and detector noise. There are no dropouts yet. EFM and PAL are planned.
 
 ## What a disc run does
 
@@ -12,6 +12,25 @@ A disc run passes the recording through every process of the [mastering flow](..
 The [RF output](../reference/rf-output.md) has the same length as a carrier-diagnostic run of the same input: every 40 MHz sample before the end of the last frame.
 
 The RF keeps the readout loss of a real player's RF test point: at the inner CAV radius, the high parts of the FM spectrum come out weaker, and ld-decode compensates that itself (see [Optical readout](../mastering-process/optical-readout.md#the-readout-loss)).
+
+## Analogue audio
+
+Set `input.audio_pair` to record a channel pair of the recording on the disc's two analogue subcarriers: its first (left) channel on channel I at 2.30 MHz, its second (right) on channel II at 2.81 MHz (IEC 60857 §7.1, §8). The WAV is `<base>_audio_<pair>.wav` beside the `.cvbs`, as videosynth writes it.
+
+```yaml
+input:
+  video_path: "{output}/programme.cvbs"
+  audio_pair: 0
+```
+
+Each channel is pre-emphasised (75 µs, §8.3), frequency-modulates its subcarrier at ±100 kHz for full scale (§8.1), and the two subcarriers move the pit edges by pulse-width modulation at −26 dB below the carrier (§7.2). See [Signal combination](../mastering-process/signal-combination.md) for the model and its settings.
+
+- **Checks.** `--validate` checks the WAV against the video, scans the run's pre-emphasised programme and reports its peak deviation. A programme that reaches the §8.1 limit of ±150 kHz is an error naming its first frame, unless it is allowed in `allow_out_of_tolerance`. Nothing is ever clipped.
+- **Runs within the programme.** A run that starts or ends inside the programme reads the WAV a little beyond the run's ends, so it records the programme as it continues, with no click.
+- **Without audio.** A project without `input.audio_pair` records video only, and its RF is the same, byte for byte, as before the audio stages existed.
+- **Taps.** The `audio_input`, `audio_subcarrier_modulator` and `recording_signal_combiner` [diagnostic taps](../reference/diagnostic-taps.md) write the audio as read, each subcarrier's deviation, and the slice level.
+
+The audio is not yet round-tripped through ld-decode, and CX noise reduction (§8.4) and EFM are planned.
 
 ## Disc impairments
 
@@ -49,7 +68,7 @@ The `inverse` equaliser is a diagnostic. It removes the readout's loss up to 84 
 
 ## Run time
 
-The readout and the capture filter dominate. A run takes about a second per frame with eight threads, and the RF is byte-identical for any `--threads`. The cutting exposure and the impaired trajectory add about 10–30 %. Pit geometry together with focus error or tilt adds a few seconds at the start of each pass, to compute the readout's response. Surface noise about doubles a run's time, and crosstalk makes it about 2.6 times as long; detector noise and the player profile add little. Pit geometry read as phase pits takes a few seconds at the start of each pass and shares its rendering over the threads, so on many cores it runs about as fast as the ideal disc; with crosstalk about three times as long.
+The readout and the capture filter dominate. A run takes about a second per frame with eight threads, and the RF is byte-identical for any `--threads`. The cutting exposure and the impaired trajectory add about 10–30 %. Pit geometry together with focus error or tilt adds a few seconds at the start of each pass, to compute the readout's response. Surface noise about doubles a run's time, and crosstalk makes it about 2.6 times as long; detector noise and the player profile add little. Analogue audio adds about 5 % with eight threads (about a third on one thread). Pit geometry read as phase pits takes a few seconds at the start of each pass and shares its rendering over the threads, so on many cores it runs about as fast as the ideal disc; with crosstalk about three times as long.
 
 ## Diagnostic taps
 

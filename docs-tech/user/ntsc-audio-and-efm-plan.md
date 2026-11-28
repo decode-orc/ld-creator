@@ -424,7 +424,8 @@ decisions list.
 - Solve φ(t) = 2πk ± arccos s(t) on the Hermite interpolants of φ and s,
   with the monotonicity check of Task 1.2.
 - **Acceptance:**
-  - for constant s, the duty cycle is arccos(−s)/π to 10⁻¹²;
+  - for constant s, the land fraction is arccos(−s)/π (the pit fraction
+    arccos(s)/π) to 10⁻¹²;
   - for a sinusoidal s, the edges match an analytic root to the note's
     budget;
   - with s ≡ 0, the edges are bit-identical to today's.
@@ -432,8 +433,9 @@ decisions list.
 ### Task 3.5 — Carrier diagnostic and taps
 - `carrier_diagnostic` renders cos φ − s, the pre-limiter sum of Figure 22,
   so that audio can be bisected before S7.
-- Add an S6 tap for *s*(t), an A4 tap for θ, and the A1 and E1 taps
-  (DA1 and DE1, as their notes define them).
+- Add an S6 tap for *s*(t), an A4 tap for the deviation θ′/2π − f_c (θ
+  follows from it), and the A1 tap (DA1). The E1 tap (DE1) comes with E1's
+  wiring into the run (Task 4.4): until then no run reads DE1.
 - **Acceptance:**
   - functional tests produce the expected length;
   - the tap formats are documented in `docs/reference/diagnostic-taps.md`.
@@ -476,7 +478,7 @@ decisions list.
 - Add a_E·e(t) to *s*.
 - Switch the analogue level to the §13.4 value when the run has EFM
   (Task 1.5, decision 4).
-- Wire E1–E2 into both runs, and add a DE2 tap.
+- Wire E1–E2 into both runs, and add the E1 (DE1) and DE2 taps.
 - **Acceptance:**
   - the D4 spectrum of a digital-silence stream shows −27 dB, measured as
     Figure 25 measures it, to ±0.1 dB;

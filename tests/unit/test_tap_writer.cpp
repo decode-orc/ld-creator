@@ -64,6 +64,30 @@ TEST(TapWriterTest, WritesOnlyTheSampleRangeWhateverTheBlockSplit) {
             std::string::npos);
   EXPECT_NE(descriptor.find("sample_count: 4\n"), std::string::npos);
   EXPECT_NE(descriptor.find("first_frame: 2\n"), std::string::npos);
+  EXPECT_EQ(descriptor.find("channels:"), std::string::npos);
+}
+
+TEST(TapWriterTest, InterleavesTheChannelsOfAMultiChannelTap) {
+  test::MemorySinkFactory factory;
+  SampledTapWriter writer(&factory, "/t/da1", kIdentity,
+                          {.rate_hz = 48000.0, .origin_samples = 0.0}, 2, 4,
+                          {"I", "II"});
+  // Samples 0 … 4 as (I, II) = (n, −n).
+  const std::vector<double> samples = {0, 0, 1, -1, 2, -2, 3, -3, 4, -4};
+  writer.Write(0, std::span(samples).subspan(0, 6));
+  writer.Write(3, std::span(samples).subspan(6, 4));
+  writer.Finish();
+
+  const std::vector<std::byte>& data = factory.files.at("/t/da1.f64");
+  ASSERT_EQ(data.size(), 4U * 8U);
+  EXPECT_EQ(ReadFloat64(data, 0), 2.0);
+  EXPECT_EQ(ReadFloat64(data, 8), -2.0);
+  EXPECT_EQ(ReadFloat64(data, 16), 3.0);
+  EXPECT_EQ(ReadFloat64(data, 24), -3.0);
+  const std::string descriptor = factory.Text("/t/da1.tap.yaml");
+  EXPECT_NE(descriptor.find("channels: 2\n"), std::string::npos);
+  EXPECT_NE(descriptor.find("channel_names: [I, II]\n"), std::string::npos);
+  EXPECT_NE(descriptor.find("sample_count: 2\n"), std::string::npos);
 }
 
 TEST(TapWriterTest, WritesRecordedEdgesAsNineByteRecordsInRange) {

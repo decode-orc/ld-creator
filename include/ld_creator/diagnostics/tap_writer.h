@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -39,7 +40,9 @@ std::string TapDescriptorPath(const std::string& base_path);
 // Writes the stream samples with index in [begin_sample, end_sample) as
 // little-endian IEEE 754 float64 to "<base>.f64", and on Finish() a YAML
 // descriptor to "<base>.tap.yaml". Blocks may be passed in any split; samples
-// outside the range are ignored.
+// outside the range are ignored. A tap of more than one channel interleaves
+// them, one value per channel for each sample, and names them in its
+// descriptor.
 //
 // Thread safety: one thread at a time. Ownership: borrows `factory` during
 // construction and Finish().
@@ -47,10 +50,11 @@ class SampledTapWriter {
  public:
   SampledTapWriter(IByteSinkFactory* factory, std::string base_path,
                    TapIdentity identity, SampleClock clock,
-                   std::int64_t begin_sample, std::int64_t end_sample);
+                   std::int64_t begin_sample, std::int64_t end_sample,
+                   std::vector<std::string> channel_names = {});
 
-  // Writes the in-range part of `samples`, whose first element is stream
-  // sample `first_sample`.
+  // Writes the in-range part of `samples`, whose first element (or first
+  // group of one value per channel) is stream sample `first_sample`.
   void Write(std::int64_t first_sample, std::span<const double> samples);
 
   void Finish();
@@ -62,6 +66,8 @@ class SampledTapWriter {
   SampleClock clock_;
   std::int64_t begin_sample_;
   std::int64_t end_sample_;
+  std::vector<std::string> channel_names_;
+  std::size_t channels_;
   std::int64_t written_ = 0;
   std::unique_ptr<IByteSink> data_;
 };

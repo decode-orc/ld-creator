@@ -10,6 +10,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -45,5 +46,15 @@ double EndRadiusMm(const DiscCutterConfig& cutter, std::int64_t frame_count);
 void ValidateAgainstInput(const ProjectConfig& config,
                           std::int64_t file_frame_count,
                           ProjectDiagnostics* diagnostics);
+
+// The §8.1 tolerance on the run's programme (A4 note, decision 2): an error
+// under audio_subcarrier_modulator.deviation_khz_at_full_scale, unless it is
+// allowed, when the scan found a point at or beyond ±150 kHz. `peak_hz` and
+// `peak_channel` ("I" or "II") describe the scan's largest deviation, and
+// `first_frame_beyond` the first frame that reaches the limit.
+void ValidateAudioDeviation(const ProjectConfig& config, double peak_hz,
+                            const std::string& peak_channel,
+                            std::optional<std::int64_t> first_frame_beyond,
+                            ProjectDiagnostics* diagnostics);
 
 }  // namespace ld_creator

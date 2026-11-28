@@ -72,11 +72,22 @@ m ∈ [⌈8008·F/5⌉, ⌈8008·(F + N)/5⌉)
 The first stored video sample lies (57/90)/4fsc after 0H, which is 0.0021
 of an audio sample period, less than the 0.2-sample steps of 8008·F/5, so
 this is exact. The first sample is offset(F) for F mod 5 = 0, 1 and 3, and
-offset(F) + 1 for F mod 5 = 2 and 4. A run that ends at the file's last
-frame N_file, with N_file mod 5 = 2 or 4, needs one sample past the
-file's offset(N_file); like every sample outside the run or the file, it is
-0, the rest value. Video does the same (S2: 0 IRE outside the run). The A3
-interpolation kernel reaches 20 samples beyond these, and takes those as 0.
+offset(F) + 1 for F mod 5 = 2 and 4.
+
+**Context beyond the run (register A1.outside_run, declared).** The A3
+interpolation kernel reaches 20 samples beyond each end of the run. A1
+reads 21 samples more on each side (`kAudioContextSamples`: the
+half-width, plus one for the 0.0021-sample offset above), taken from the
+file wherever it has them, and never before sample 0. Only samples beyond
+the end of the file are 0, the rest value. So a run that starts or ends
+inside the programme records the programme as it continues. Taking the
+samples outside the run as 0 instead would put a step at each end, which
+the pre-emphasis turns into a deviation spike: a 0.5 full-scale tone cut
+at its peak reaches about 180 kHz, beyond the §8.1 limit. The video's
+0 IRE outside the run (S2) has no such effect, because a run starts and
+ends in the vertical interval. A run that ends at the file's last frame
+N_file, with N_file mod 5 = 2 or 4, needs one sample past the file's
+offset(N_file); it is 0, like the context beyond the file.
 
 **Checks.** Each is an error, reported with the file and the frame:
 
@@ -92,9 +103,10 @@ interpolation kernel reaches 20 samples beyond these, and takes those as 0.
 (RIFF and RF64 headers; JUNK and other chunks skipped), `AudioSamplesBefore`
 (offset(n)), `AudioSampleAtFrameStart` (⌈8008n/5⌉),
 `CheckAudioSampleCount`, `AudioSampleTimeS` (t_m, with 5m − 8008F formed
-exactly) and `AudioInput`, which streams DA1 in blocks. `run_setup.cpp`
-applies the checks. A1 is implemented as an input only: until A3, A4 and
-the slice-level S7 exist, a disc run with `input.audio_pair` is refused.
+exactly) and `AudioInput`, which streams DA1 in blocks of 4096 samples
+with the context on each side. `run_setup.cpp` applies the checks.
+`src/pipeline/audio_chain.cpp` builds A1–A4 behind S6 for a run; A3 pulls
+the blocks as the video advances, so A1 streams in step with S1.
 
 ## Parameters
 
@@ -148,7 +160,9 @@ Unit tests, using an in-memory byte source:
 - t_m for F = 0 … 9, against 8008·F/5 written out by hand, and the run's
   first sample is the first with t_m ≥ 0;
 - the short-file error names the first short frame;
-- the sample past the end of a file of offset(N) samples reads as 0.
+- the sample past the end of a file of offset(N) samples reads as 0;
+- the context: the file's samples on both sides of a run, none before
+  sample 0, and 0 past the end of the file.
 
 These are `tests/unit/test_audio_input.cpp`. The functional test
 `tests/functional/test_audio_efm_inputs.cpp` checks the pinned videosynth's
@@ -156,8 +170,13 @@ WAV against its video.
 
 ## Diagnostic tap
 
-`audio_input` (designed, plan Task 3.5): DA1 as binary records
-(`float64` time, `float64` I, `float64` II) with a descriptor.
+`audio_input`: DA1 as a two-channel sampled tap (`float64` I and II
+interleaved, `channels: 2`, `channel_names: [I, II]`) at 48 kHz, with the
+WAV sample index as the stream index. Its clock origin is
+−N(0)/590 625 samples (A3's position of t = 0), so the descriptor's
+`time_of_first_sample_s` is t_m. The tap covers the samples of its frames,
+[⌈8008(F + f)/5⌉, ⌈8008(F + f + n)/5⌉), not the context. A time per record
+is not written: it follows from the index, exactly.
 
 ## Open items
 

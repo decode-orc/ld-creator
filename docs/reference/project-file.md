@@ -3,7 +3,7 @@
 An ld-creator run is described by a YAML **project file**: the input, every stage parameter and the output. Nothing that affects the RF comes from the command line or the environment, so the project file and the media it names determine the RF.
 
 !!! warning "Partly implemented"
-    ld-creator reads and checks project files, checks them against their input (`--validate`), and runs them. A disc run (`output.mode: disc`, the default) models the ideal NTSC video disc. The analogue audio and EFM keys are read and checked, and so are the inputs they name, but they cannot be recorded yet: a run with `input.audio_pair` or `input.efm_path` stops with an error, and only `--validate` accepts one.
+    ld-creator reads and checks project files, checks them against their input (`--validate`), and runs them. A disc run (`output.mode: disc`, the default) models the ideal NTSC disc, with the two analogue audio channels when `input.audio_pair` is set. The EFM keys are read and checked, and so is the stream they name, but EFM cannot be recorded yet: a run with `input.efm_path` stops with an error, and only `--validate` accepts one.
 
 ```yaml
 project:
@@ -141,13 +141,12 @@ Only with `input.audio_pair`; without it, the block is an error.
 
 | Key | Type | Default | Range | IEC tolerance |
 |-----|------|---------|-------|---------------|
-| `deviation_khz_at_full_scale` | float | 100 | 1–150 | — |
+| `deviation_khz_at_full_scale` | float | 100 | 1–150 | The pre-emphasised programme must peak below ±150 kHz (IEC 60857 §8.1), checked on the WAV |
 | `polarity` | string | `positive` | `positive`, `negative` | `negative` is outside IEC 60857 Amendment 2 §13.5 on a disc with EFM |
 
 `deviation_khz_at_full_scale` is the deviation of a low-frequency full-scale sample: IEC 60857 §8.1's 100 % modulation, ±100 kHz. `positive` means a higher sample gives a higher subcarrier frequency (IEC 60857 §8.2).
 
-!!! note
-    IEC 60857 §8.1 also requires every peak to stay below ±150 kHz. That depends on the programme, so it will be checked on the WAV when the audio stages are implemented; it is not checked yet.
+IEC 60857 §8.1 also requires every instantaneous peak to stay below ±150 kHz. That depends on the programme, so `--validate` and every run scan the run's pre-emphasised WAV on a grid of 16 points per sample and report its peak. A programme that reaches ±150 kHz is an error naming the channel and the first frame that reaches it, unless `audio_subcarrier_modulator.deviation_khz_at_full_scale` is in `allow_out_of_tolerance`; the audio is then recorded as given. The run also checks every modelling-rate sample, and stops if one reaches the limit that the scan's grid missed. Nothing is clipped.
 
 ## `efm_signal_shaper`
 
@@ -166,7 +165,9 @@ Only with `input.efm_path`; without it, the block is an error.
 | `analogue_level_db` | float | −30 with `input.efm_path`, −26 without | −60 to −10 | ±1 dB about the default (IEC 60857 Amendment 2 §13.4 with EFM, §7.2.2 without) |
 | `efm_level_db` | float | −27 | −60 to −10 | −28 to −26 (IEC 60857 Amendment 2 §13.1.5) |
 
-The levels are each subcarrier's and the EFM signal's level against the main carrier in the recorded spectrum. `analogue_level_db` needs `input.audio_pair`, and `efm_level_db` needs `input.efm_path`. A disc with EFM records the analogue subcarriers at −30 dB for the whole run, including frames without EFM.
+The levels are each subcarrier's and the EFM signal's level against the main carrier in the recorded spectrum: the spectrum of the cut pit pattern, with the subcarrier line read with silent audio. `analogue_level_db` needs `input.audio_pair`, and `efm_level_db` needs `input.efm_path`. A disc with EFM records the analogue subcarriers at −30 dB for the whole run, including frames without EFM.
+
+The subcarrier amplitude that gives `analogue_level_db` is solved exactly (see [Signal combination](../mastering-process/signal-combination.md#the-slice-level)). The highest level the combiner can record is −10.14 dB: above it the slice level would pass its limit of 0.95, and the project is refused. During a run, a slice level that reaches 0.95 stops the run.
 
 ## `disc_cutter`
 
@@ -294,7 +295,7 @@ IEC 60857 sets no tolerance for the player. `mtf_equaliser: inverse` cannot be c
 | `rf_path` | string | Yes | — | A path ending in `.s16` |
 | `mode` | string | No | `disc` | `disc`, `carrier_diagnostic` |
 
-`carrier_diagnostic` writes the FM carrier directly, with no disc stages: the stages up to `fm_phase_modulator` run, and the carrier `cos φ` is sampled at 40 MHz and quantised by the `rf_capture` profile at `level_fraction` of full scale. It is **not a disc**; the resolved project records the mode and says so in its header, so the file cannot be mistaken for one. See [Carrier diagnostic](../user-manual/carrier-diagnostic.md).
+`carrier_diagnostic` writes the FM carrier directly, with no disc stages: the stages up to `recording_signal_combiner` run (with the audio stages when `input.audio_pair` is set), and the sum before the limiter, `cos φ − s`, is sampled at 40 MHz and quantised by the `rf_capture` profile, its peak-to-peak at most `level_fraction` of full scale. It is **not a disc**; the resolved project records the mode and says so in its header, so the file cannot be mistaken for one. See [Carrier diagnostic](../user-manual/carrier-diagnostic.md).
 
 `disc` runs every stage, from the input through the modelled disc, player and capture device; see [Disc model](../user-manual/disc-model.md).
 
@@ -312,14 +313,14 @@ diagnostics:
 | Key | Type | Required | Default | Description |
 |-----|------|----------|---------|-------------|
 | `taps` | list | Yes | — | One entry per tap |
-| `taps[].stage` | string | Yes | — | `cvbs_input`, `video_rate_converter`, `group_delay_predistorter`, `video_pre_emphasis`, `fm_phase_modulator`, `recording_limiter`, `disc_cutter`, `optical_readout`, `player_front_end` or `rf_capture` |
+| `taps[].stage` | string | Yes | — | `cvbs_input`, `video_rate_converter`, `group_delay_predistorter`, `video_pre_emphasis`, `fm_phase_modulator`, `audio_input`, `audio_subcarrier_modulator`, `recording_signal_combiner`, `recording_limiter`, `disc_cutter`, `playback_mechanics`, `optical_readout`, `player_front_end` or `rf_capture`. `audio_input` and `audio_subcarrier_modulator` need `input.audio_pair` |
 | `taps[].path` | string | Yes | — | Base path; each tap needs its own |
 | `taps[].first_frame` | integer | No | 0 | First frame to write, counted from `input.first_frame` |
 | `taps[].frame_count` | integer | No | 1 | Frames to write; the range must lie within the run |
 
 Taps never change the RF. Their file formats are in [Diagnostic taps](diagnostic-taps.md).
 
-With `output.mode: carrier_diagnostic`, only the stages that run can be tapped: `cvbs_input`, `video_rate_converter`, `group_delay_predistorter`, `video_pre_emphasis` and `fm_phase_modulator`. A tap on a later stage is an error.
+With `output.mode: carrier_diagnostic`, only the stages that run can be tapped: `cvbs_input`, `video_rate_converter`, `group_delay_predistorter`, `video_pre_emphasis`, `fm_phase_modulator`, `audio_input`, `audio_subcarrier_modulator` and `recording_signal_combiner`. A tap on a later stage is an error.
 
 ## `allow_out_of_tolerance`
 
@@ -331,7 +332,7 @@ allow_out_of_tolerance:
 
 Key paths whose values may lie outside their IEC tolerance, but still inside their range. Each must be one of the keys with a tolerance above:
 
-`group_delay_predistorter.enabled`, `group_delay_predistorter.delay_ns`, `video_pre_emphasis.t1_ns`, `video_pre_emphasis.t2_ns`, `fm_phase_modulator.blanking_hz`, `fm_phase_modulator.deviation_hz`, `audio_pre_emphasis.t1_us`, `audio_subcarrier_modulator.polarity`, `efm_signal_shaper.high_pass_t1_us`, `efm_signal_shaper.pre_emphasis_t2_us`, `efm_signal_shaper.pre_emphasis_t3_ns`, `recording_signal_combiner.analogue_level_db`, `recording_signal_combiner.efm_level_db`, `disc_cutter.start_radius_mm`, `disc_cutter.track_pitch_um`, `disc_cutter.linear_velocity_m_s`, `disc_replicator.pit_width_um`, `playback_mechanics.eccentricity_um`, `playback_mechanics.time_base_error_us_pp`, `playback_mechanics.focus_error_um`, `playback_mechanics.radial_tilt_mrad`, `playback_mechanics.tangential_tilt_mrad`, `disc_replicator.noise_cnr_db`, `optical_readout.numerical_aperture`, `optical_readout.rim_intensity`, `optical_readout.hfmi`.
+`group_delay_predistorter.enabled`, `group_delay_predistorter.delay_ns`, `video_pre_emphasis.t1_ns`, `video_pre_emphasis.t2_ns`, `fm_phase_modulator.blanking_hz`, `fm_phase_modulator.deviation_hz`, `audio_pre_emphasis.t1_us`, `audio_subcarrier_modulator.deviation_khz_at_full_scale`, `audio_subcarrier_modulator.polarity`, `efm_signal_shaper.high_pass_t1_us`, `efm_signal_shaper.pre_emphasis_t2_us`, `efm_signal_shaper.pre_emphasis_t3_ns`, `recording_signal_combiner.analogue_level_db`, `recording_signal_combiner.efm_level_db`, `disc_cutter.start_radius_mm`, `disc_cutter.track_pitch_um`, `disc_cutter.linear_velocity_m_s`, `disc_replicator.pit_width_um`, `playback_mechanics.eccentricity_um`, `playback_mechanics.time_base_error_us_pp`, `playback_mechanics.focus_error_um`, `playback_mechanics.radial_tilt_mrad`, `playback_mechanics.tangential_tilt_mrad`, `disc_replicator.noise_cnr_db`, `optical_readout.numerical_aperture`, `optical_readout.rim_intensity`, `optical_readout.hfmi`.
 
 Listing any other path, or a path twice, is an error. Listing a key whose value is within tolerance is a warning, so a stale entry is noticed.
 

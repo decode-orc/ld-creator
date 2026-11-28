@@ -100,11 +100,11 @@ worst edge differs from the analytic root by 4 × 10⁻¹⁹ s. On a 9 MHz carri
 with ±2 MHz sinusoidal FM at 1 MHz, the worst is 2.7 fs. The 1.45 ps S2 bound
 is a worst case over the whole video band, which these signals do not reach.
 
-**Slice level.** Only *s* ≡ 0 is implemented. The stage rejects a non-zero
-*s*, so that audio or EFM cannot reach it before the `cos φ = s` solver
-exists.
+**Slice level.** An interval where s and s′ are 0 at both ends is solved
+exactly as above, so a video-only disc's edges are bit for bit those of the
+video-only solver. Any other interval takes the slice-level solver below.
 
-### With a slice level (designed: audio and EFM plan, Task 3.4)
+### With a slice level
 
 **Edges.** With |s| < 1 (S6 guarantees |s| < 0.95), the solutions of
 cos φ = s on carrier cycle k are
@@ -125,9 +125,19 @@ in its bracket, while
 |s′(t)| / √(1 − s(t)²)  <  φ′(t) = 2π f(t)
 ```
 
-The stage checks this at every Fm sample. Between samples, it checks it
-with a margin that covers the interpolants' variation over one interval.
-If the check fails, it stops with an error naming the time. With digital
+The stage checks a sufficient form of it on every interval with a slice
+level, from the two Hermite interpolants: φ′(u) and s′(u) are quadratics
+in u, so their least and largest values on [0, 1] are found exactly (the
+ends and the vertex), and |s(u)| is bounded by
+max(|s₀|, |s₁|) + (4/27)·h·(|s′₀| + |s′₁|), since the end-value weights
+of a Hermite cubic lie in [0, 1] and the slope weights within ±4/27. The
+interval is accepted when
+
+```
+max |s′(u)| / √(1 − max s(u)²)  <  min φ′(u)
+```
+
+If it is not, the stage stops with an error naming the D3 sample. With digital
 silence at |s| ≤ 0.83 (S6), |s′| is about 10⁷ s⁻¹, so the left side is
 about 1.8 × 10⁷ s⁻¹ against φ′ ≥ 4.8 × 10⁷ s⁻¹ at the 7.6 MHz sync tip.
 
@@ -155,9 +165,22 @@ s, and Newton's method on g± with bisection fallback.
 | s interpolation, EFM (split at transitions) | 1.5 × 10⁻⁶ | 0.10 ps |
 | arccos rounding (`portable_math`, a few ulp) | 10⁻¹⁵ | negligible |
 
-This keeps the total within the 4 ps budget, which Task 3.4 re-measures
-with the slice level present. The subcarrier and EFM timing they cause
-is the recorded signal itself, as S6 defines it.
+This keeps the total within the 4 ps budget. Measured on an 8.1 MHz
+carrier with s = −0.1·(sin ω_I t + sin ω_II t) (both subcarriers at about
+the −26 dB amplitude, switched on mid-run so that video-only and sliced
+intervals meet), the worst edge differs from the root of cos φ = s found by
+Newton's method in `long double` on the exact functions by 0.013 ps. For
+constant s the pit lasts arccos(s)/π of a carrier period and the land
+arccos(−s)/π, both to 10⁻¹². The subcarrier and EFM timing they cause is
+the recorded signal itself, as S6 defines it.
+
+**Implementation.** `src/recording_limiter/recording_limiter.cpp`:
+`TargetPhaseAt` (kπ + α_k(s), which is exactly (k + ½)π at s = 0, so a
+sample with s = 0 brackets edges as the video-only rule does),
+`SolveSlicedCrossing` (Newton on G = Δφ(u) − (kπ − φ₀) − α_k(s(u)) in the
+bracket, bisection fallback) and `CheckSliceSlope`. The Hermite interpolant
+of s is `HermiteValue` in `dsp/hermite_phase.h`, shared with the carrier
+diagnostic. The split at EFM transitions is designed (plan Task 4.4).
 
 ## Parameters
 
@@ -200,7 +223,12 @@ Unit tests (`tests/unit/test_recording_limiter.cpp`, plan Task 4.2):
 - On a linear sweep, every edge is within the budget of the analytic root.
 - From φ = 0 the first edge is a pit end, at φ = π/2.
 - The output is identical for block sizes 1, 2, 7, 4096 and the whole run.
-- A non-zero slice level and a phase that does not increase are rejected.
+- A phase that does not increase is rejected.
+- With a slice level: for constant s, the pit and land fractions are
+  arccos(s)/π and arccos(−s)/π to 10⁻¹²; for the two subcarriers, every
+  edge is within 0.1 ps of the analytic root (0.013 ps measured); edges are
+  identical for blocks of 1, 7, 4096 and the whole run; a slice level that
+  changes faster than the carrier is rejected.
 
 **Independent check.** `scripts/verify_stages.py` (plan Task 6.2) checks the taps of real runs with tools written independently of the implementation ([scripts/README.md](../../../scripts/README.md)). The reference edges are the roots of
 φ(t) = (k + ½)π found from the D3 tap alone, on the degree-5 Lagrange
@@ -227,4 +255,4 @@ with a descriptor.
 
 ## Open items
 
-- The slice-level solver is designed, not implemented (plan Task 3.4).
+- The split of an interval at an EFM transition (plan Task 4.4).

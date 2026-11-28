@@ -84,13 +84,16 @@ std::string TapDescriptorPath(const std::string& base_path) {
 SampledTapWriter::SampledTapWriter(IByteSinkFactory* factory,
                                    std::string base_path, TapIdentity identity,
                                    SampleClock clock, std::int64_t begin_sample,
-                                   std::int64_t end_sample)
+                                   std::int64_t end_sample,
+                                   std::vector<std::string> channel_names)
     : factory_(factory),
       base_path_(std::move(base_path)),
       identity_(std::move(identity)),
       clock_(clock),
       begin_sample_(begin_sample),
-      end_sample_(end_sample) {
+      end_sample_(end_sample),
+      channel_names_(std::move(channel_names)),
+      channels_(std::max<std::size_t>(1, channel_names_.size())) {
   assert(factory_ != nullptr);
   assert(end_sample_ >= begin_sample_);
   data_ = factory_->Create(TapSampleDataPath(base_path_));
@@ -98,18 +101,20 @@ SampledTapWriter::SampledTapWriter(IByteSinkFactory* factory,
 
 void SampledTapWriter::Write(std::int64_t first_sample,
                              std::span<const double> samples) {
+  assert(samples.size() % channels_ == 0);
   const std::int64_t block_end =
-      first_sample + static_cast<std::int64_t>(samples.size());
+      first_sample + static_cast<std::int64_t>(samples.size() / channels_);
   const std::int64_t from = std::max(first_sample, begin_sample_);
   const std::int64_t to = std::min(block_end, end_sample_);
   if (from >= to) {
     return;
   }
+  const auto first = static_cast<std::size_t>(from - first_sample) * channels_;
+  const auto count = static_cast<std::size_t>(to - from) * channels_;
   std::vector<std::byte> bytes;
-  bytes.reserve(static_cast<std::size_t>(to - from) * kFloat64Bytes);
-  for (std::int64_t index = from; index < to; ++index) {
-    AppendFloat64(samples[static_cast<std::size_t>(index - first_sample)],
-                  &bytes);
+  bytes.reserve(count * kFloat64Bytes);
+  for (const double value : samples.subspan(first, count)) {
+    AppendFloat64(value, &bytes);
   }
   data_->Write(bytes);
   written_ += to - from;
@@ -120,6 +125,14 @@ void SampledTapWriter::Finish() {
   std::string text =
       DescriptorHeader(identity_, "sampled", TapSampleDataPath(base_path_));
   text += "sample_type: float64_le\n";
+  if (channels_ > 1) {
+    text += "channels: " + std::to_string(channels_) + "\n";
+    text += "channel_names: [";
+    for (std::size_t index = 0; index < channel_names_.size(); ++index) {
+      text += (index > 0 ? ", " : "") + channel_names_[index];
+    }
+    text += "]\n";
+  }
   text += "rate_hz: " + FormatDouble(clock_.rate_hz) + "\n";
   text += "first_sample: " + std::to_string(begin_sample_) + "\n";
   text +=

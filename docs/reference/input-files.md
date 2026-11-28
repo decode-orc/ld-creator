@@ -6,12 +6,12 @@ ld-creator reads files laid out by the [CVBS file format specification](https://
 |------|----------|----------|--------|
 | `<base>.cvbs` | Yes | Composite video samples | Read |
 | `<base>.meta` | Yes | SQLite metadata: video standard, sample encoding, signal state, frame count | Read |
-| `<base>_audio_<pair>.wav` | With [`input.audio_pair`](project-file.md#input) | 48 kHz / 24-bit stereo audio. The named pair becomes analogue channels I (left) and II (right) | Read and checked; not yet recorded |
+| `<base>_audio_<pair>.wav` | With [`input.audio_pair`](project-file.md#input) | 48 kHz / 24-bit stereo audio. The named pair becomes analogue channels I (left) and II (right) | Read, checked and recorded |
 | `.efm` named by [`input.efm_path`](project-file.md#input) | With `input.efm_path` | EFM t-values (T3–T11): digital audio or data | Read and checked; not yet recorded |
 | `<efm_path>.meta` | With `.efm` | SQLite index of the EFM stream's t-values per video frame | Read and checked |
 
-!!! warning "Audio and EFM are not recorded yet"
-    `--validate` reads and checks the WAV and the EFM stream as described below. A disc run that names either one stops with an error, because the stages that put them on the disc are not implemented yet.
+!!! warning "EFM is not recorded yet"
+    `--validate` reads and checks the EFM stream as described below. A run that names one stops with an error, because the stage that puts it on the disc is not implemented yet. The analogue audio is recorded.
 
 ## Video
 
@@ -54,7 +54,9 @@ Each 24-bit code *c* is the fraction of full scale \( x = c / 2^{23} \), so full
 
 \[ t_m = \frac{57/90}{4 f_{sc}} + \frac{m - 8008F/5}{48\,000\ \text{Hz}} \]
 
-A frame starts between two audio samples unless *F* is a multiple of 5; the exact time is kept. The run's samples are those with \( 0 \le t_m < T_\text{run} \), from sample \( \lceil 8008F/5 \rceil \).
+A frame starts between two audio samples unless *F* is a multiple of 5; the exact time is kept. The run's samples are those with \( 0 \le t_m < T_\text{run} \), from sample \( \lceil 8008F/5 \rceil \). The run also reads 21 samples on each side of them, from the file where it has them, because the band-limited interpolation of the [audio pre-emphasis](../mastering-process/signal-combination.md#audio-pre-emphasis) reaches 20 samples either way. A run that starts or ends mid-programme therefore sees the programme continue, not a step to silence. Only samples beyond the end of the file are taken as 0.
+
+The programme is recorded as given: nothing is filtered, limited or resampled. `--validate` scans the run's pre-emphasised programme against the IEC 60857 §8.1 limit of ±150 kHz deviation, and a programme beyond it is an error naming the first frame that reaches it, unless it is allowed (see [`audio_subcarrier_modulator`](project-file.md#audio_subcarrier_modulator)). At the default ±100 kHz for full scale, a full-scale tone reaches the limit at 2.37 kHz.
 
 ## EFM
 

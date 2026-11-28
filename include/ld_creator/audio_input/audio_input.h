@@ -108,36 +108,56 @@ struct AudioSampleBlock {
   std::vector<double> channel_ii;
 };
 
-// A1 audio_input. Reads the run's samples, [⌈8008F/5⌉, ⌈8008(F + N)/5⌉)
-// for a run of N frames from F, in blocks of `block_samples` (fewer at the
-// end). These are exactly the samples with 0 ≤ t_m < T_run (A1 note,
-// "Extent"): the first stored video sample lies 0.0021 of an audio sample
-// period after 0H, less than the 0.2-sample steps of 8008·F/5. A run that
-// ends at the file's last frame, with that frame count ≡ 2 or 4 mod 5, has
-// one sample more than the file holds; it is 0 (register A1.outside_run).
+// A stream of DA1 blocks, consecutive and in order. Implemented by A1 and by
+// the audio_input tap; injected into A3 for unit tests.
+class IAudioSampleSource {
+ public:
+  virtual ~IAudioSampleSource() = default;
+  // Fills `block` with the next samples; returns false at the end.
+  virtual bool ReadBlock(AudioSampleBlock* block) = 0;
+};
+
+// Samples A1 reads beyond each end of the run, so that the A3 interpolation
+// kernel (half-width 20 samples) sees the programme on both sides of the
+// run rather than a step to 0 (register A1.outside_run). One more than the
+// half-width covers the 0.0021-sample offset of the first video sample.
+inline constexpr std::int64_t kAudioContextSamples = 21;
+
+// A1 audio_input. The run's samples are [⌈8008F/5⌉, ⌈8008(F + N)/5⌉) for a
+// run of N frames from F: exactly the samples with 0 ≤ t_m < T_run (A1
+// note, "Extent"), since the first stored video sample lies 0.0021 of an
+// audio sample period after 0H, less than the 0.2-sample steps of 8008·F/5.
+// It reads `context_samples` more on each side, taken from the file where
+// it has them (never before sample 0); samples past the end of the file are
+// 0 (register A1.outside_run). Blocks hold `block_samples` (fewer at the
+// end).
 //
 // Thread safety: one thread at a time. Ownership: borrows `source`.
-class AudioInput {
+class AudioInput final : public IAudioSampleSource {
  public:
   // `layout` must come from ReadWavLayout(source), and the WAV must have
   // passed CheckAudioSampleCount().
   AudioInput(IByteSource* source, const WavLayout& layout,
              std::int64_t first_frame, std::int64_t frame_count,
-             std::int64_t block_samples);
+             std::int64_t block_samples, std::int64_t context_samples);
 
   // The first and one-past-last WAV sample of the run.
   [[nodiscard]] std::int64_t FirstSample() const { return first_sample_; }
   [[nodiscard]] std::int64_t EndSample() const { return end_sample_; }
+  // The first and one-past-last WAV sample read, with the context.
+  [[nodiscard]] std::int64_t ReadBegin() const { return read_begin_; }
+  [[nodiscard]] std::int64_t ReadEnd() const { return read_end_; }
 
-  // Fills `block` with the next samples; returns false at the end of the
-  // run. Throws std::runtime_error on a short read.
-  bool ReadBlock(AudioSampleBlock* block);
+  // Throws std::runtime_error on a short read.
+  bool ReadBlock(AudioSampleBlock* block) override;
 
  private:
   IByteSource* source_;
   WavLayout layout_;
   std::int64_t first_sample_;
   std::int64_t end_sample_;
+  std::int64_t read_begin_;
+  std::int64_t read_end_;
   std::int64_t block_samples_;
   std::int64_t next_sample_;
   std::vector<std::byte> buffer_;

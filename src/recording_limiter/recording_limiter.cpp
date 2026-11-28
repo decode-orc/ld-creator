@@ -9,6 +9,7 @@
 
 #include "ld_creator/recording_limiter/recording_limiter.h"
 
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstddef>
@@ -40,6 +41,63 @@ double TimeAt(std::int64_t index, double u) {
 // way, so a crossing that falls exactly on a sample belongs to one interval.
 double TargetPhase(std::int64_t k) {
   return (static_cast<double>(k) + 0.5) * std::numbers::pi;
+}
+
+// The angle of edge k past kπ at slice level s (S7 note, "With a slice
+// level"): arccos s for a pit end (even k), π − arccos s = arccos(−s) for a
+// pit start (odd k).
+double EdgeAngle(std::int64_t k, double slice) {
+  return PortableAcos(k % 2 == 0 ? slice : -slice);
+}
+
+// The phase of edge k at slice level s. At s = 0 it is TargetPhase(k)
+// exactly, so a sample with s = 0 brackets edges as the video-only rule
+// does.
+double TargetPhaseAt(std::int64_t k, double slice) {
+  if (slice == 0.0) {
+    return TargetPhase(k);
+  }
+  return (static_cast<double>(k) * std::numbers::pi) + EdgeAngle(k, slice);
+}
+
+// The slice level's cubic Hermite interpolant on one interval, and its
+// derivative in u.
+struct SliceInterpolant {
+  double s0 = 0.0;
+  double s1 = 0.0;
+  // Interval × end slopes: the slopes in u.
+  double slope0 = 0.0;
+  double slope1 = 0.0;
+
+  [[nodiscard]] double At(double u) const {
+    return HermiteValue(s0, s1, slope0, slope1, u);
+  }
+  [[nodiscard]] double SlopeAt(double u) const {
+    return HermiteValueSlope(s0, s1, slope0, slope1, u);
+  }
+};
+
+// The extreme values of a quadratic q(u) = a·u² + b·u + c on [0, 1], given
+// q(0), q(1) and q at the vertex if it lies inside.
+struct QuadraticRange {
+  double lowest = 0.0;
+  double highest = 0.0;
+};
+
+QuadraticRange RangeOnUnitInterval(double a, double b, double c) {
+  const double at0 = c;
+  const double at1 = a + b + c;
+  QuadraticRange range{.lowest = std::min(at0, at1),
+                       .highest = std::max(at0, at1)};
+  if (a != 0.0) {
+    const double vertex = -b / (2.0 * a);
+    if (vertex > 0.0 && vertex < 1.0) {
+      const double at_vertex = (((a * vertex) + b) * vertex) + c;
+      range.lowest = std::min(range.lowest, at_vertex);
+      range.highest = std::max(range.highest, at_vertex);
+    }
+  }
+  return range;
 }
 
 // d/du of HermitePhaseIncrement (hermite_phase.h).
@@ -92,39 +150,127 @@ double SolveCrossing(double phase_step_rad, double frequency0_hz,
   return u;
 }
 
+// The fraction u ∈ [0, 1] of the interval at which edge k lies, the root of
+//   G(u) = Δφ(u) − (kπ − φ₀) − α_k(s(u)),
+// which is increasing on the interval (checked by the caller). Newton's
+// method inside the bracket, with bisection when a step leaves it, as
+// SolveCrossing.
+double SolveSlicedCrossing(double phase_step_rad, double frequency0_hz,
+                           double frequency1_hz, double base_rad,
+                           std::int64_t k, const SliceInterpolant& slice) {
+  const double direction = (k % 2 == 0) ? 1.0 : -1.0;
+  const auto residual_at = [&](double u) {
+    return HermitePhaseIncrement(phase_step_rad, frequency0_hz, frequency1_hz,
+                                 kIntervalS, u) -
+           base_rad - EdgeAngle(k, slice.At(u));
+  };
+  double low = 0.0;
+  double high = 1.0;
+  const double start = residual_at(0.0);
+  const double end = residual_at(1.0);
+  double u = (start < 0.0 && end > 0.0) ? -start / (end - start) : 0.5;
+  for (int iteration = 0; iteration < kMaximumEdgeIterations; ++iteration) {
+    const double residual = residual_at(u);
+    if (residual == 0.0) {
+      return u;
+    }
+    if (residual < 0.0) {
+      low = u;
+    } else {
+      high = u;
+    }
+    // dα/ds = ∓1/√(1 − s²) for α = arccos(±s).
+    const double s = slice.At(u);
+    const double angle_slope =
+        -direction * slice.SlopeAt(u) / std::sqrt(1.0 - (s * s));
+    const double slope =
+        HermitePhaseSlope(phase_step_rad, frequency0_hz, frequency1_hz, u) -
+        angle_slope;
+    double next = slope > 0.0 ? u - (residual / slope) : 0.5 * (low + high);
+    if (!(next > low && next < high)) {
+      next = 0.5 * (low + high);
+    }
+    if (std::abs(next - u) <= kConvergedStep) {
+      return next;
+    }
+    u = next;
+  }
+  return u;
+}
+
+// Throws unless edge crossings are unique on the interval after D3 sample
+// `index`.
+void CheckSliceSlope(double phase_step_rad, double frequency0_hz,
+                     double frequency1_hz, const SliceInterpolant& slice,
+                     std::int64_t index) {
+  // G_k(u) = Δφ(u) − kπ − α_k(s(u)) is increasing on the interval, so each
+  // edge is crossed once, if
+  //   min φ′(u) > max |s′(u)| / √(1 − max s(u)²)    (S7 note).
+  // φ′ and s′ are quadratics in u, bounded exactly on [0, 1]. |s(u)| is
+  // bounded by max(|s₀|, |s₁|) + (4/27)·(|h·s′₀| + |h·s′₁|), since the
+  // Hermite weights of the end values lie in [0, 1] and those of the
+  // slopes within ±4/27.
+  constexpr double kSlopeWeightBound = 4.0 / 27.0;
+  // φ′(u) in u is the slope of the Hermite interpolant of φ on its ends.
+  const QuadraticCoefficients phase_slope_terms = HermiteValueSlopeCoefficients(
+      0.0, phase_step_rad, kIntervalS * kTwoPi * frequency0_hz,
+      kIntervalS * kTwoPi * frequency1_hz);
+  const QuadraticRange phase_slope = RangeOnUnitInterval(
+      phase_slope_terms.a, phase_slope_terms.b, phase_slope_terms.c);
+  const QuadraticCoefficients slice_slope_terms = HermiteValueSlopeCoefficients(
+      slice.s0, slice.s1, slice.slope0, slice.slope1);
+  const QuadraticRange slice_slope = RangeOnUnitInterval(
+      slice_slope_terms.a, slice_slope_terms.b, slice_slope_terms.c);
+  const double largest_slice =
+      std::max(std::abs(slice.s0), std::abs(slice.s1)) +
+      (kSlopeWeightBound * (std::abs(slice.slope0) + std::abs(slice.slope1)));
+  const double largest_slice_slope =
+      std::max(std::abs(slice_slope.lowest), std::abs(slice_slope.highest));
+  if (!(largest_slice < 1.0) ||
+      !(largest_slice_slope <
+        phase_slope.lowest *
+            std::sqrt(1.0 - (largest_slice * largest_slice)))) {
+    throw std::runtime_error(
+        "recording_limiter: the slice level changes too fast for the "
+        "carrier after D3 sample " +
+        std::to_string(index) +
+        " (|s′|/√(1 − s²) must stay below φ′; S7 note)");
+  }
+}
+
 }  // namespace
 
 void RecordingLimiter::Process(const CarrierPhaseBlock& input,
                                RecordedEdgeBlock* output) {
   assert(input.frequency_hz.size() == input.phase_rad.size());
   assert(input.slice_level.size() == input.phase_rad.size());
+  assert(input.slice_slope_per_s.size() == input.phase_rad.size());
   output->edges.clear();
   for (std::size_t i = 0; i < input.phase_rad.size(); ++i) {
-    if (input.slice_level[i] != 0.0) {
-      throw std::invalid_argument(
-          "recording_limiter: a non-zero slice level (audio or EFM) is not "
-          "implemented");
-    }
     const std::int64_t index =
         input.first_sample + static_cast<std::int64_t>(i);
+    const double phase = input.phase_rad[i];
+    const double slice = input.slice_level[i];
     if (!started_) {
-      // The first crossing is the first (k + ½)π above φ at sample 0.
-      const double phase = input.phase_rad[i];
+      // The first edge is the first whose phase at sample 0 lies above φ.
       next_k_ = static_cast<std::int64_t>(std::floor(phase / std::numbers::pi));
-      while (TargetPhase(next_k_) <= phase) {
+      while (TargetPhaseAt(next_k_, slice) <= phase) {
         ++next_k_;
       }
-      while (TargetPhase(next_k_ - 1) > phase) {
+      while (TargetPhaseAt(next_k_ - 1, slice) > phase) {
         --next_k_;
       }
       started_ = true;
     } else {
       assert(index == previous_index_ + 1);
-      CutInterval(input.phase_rad[i], input.frequency_hz[i], output);
+      CutInterval(phase, input.frequency_hz[i], slice,
+                  input.slice_slope_per_s[i], output);
     }
     previous_index_ = index;
-    previous_phase_rad_ = input.phase_rad[i];
+    previous_phase_rad_ = phase;
     previous_frequency_hz_ = input.frequency_hz[i];
+    previous_slice_ = slice;
+    previous_slice_slope_per_s_ = input.slice_slope_per_s[i];
   }
   output->complete_until_s = started_ ? TimeAt(previous_index_, 0.0) : 0.0;
 }
@@ -135,6 +281,7 @@ void RecordingLimiter::Finish(RecordedEdgeBlock* output) {
 }
 
 void RecordingLimiter::CutInterval(double phase1_rad, double frequency1_hz,
+                                   double slice1, double slice_slope1_per_s,
                                    RecordedEdgeBlock* output) {
   const double phase0 = previous_phase_rad_;
   const double frequency0 = previous_frequency_hz_;
@@ -148,10 +295,36 @@ void RecordingLimiter::CutInterval(double phase1_rad, double frequency1_hz,
         "recording_limiter: carrier phase is not monotonic after D3 sample " +
         std::to_string(previous_index_));
   }
-  while (TargetPhase(next_k_) <= phase1_rad) {
-    const double u = SolveCrossing(step, frequency0, frequency1_hz,
-                                   TargetPhase(next_k_) - phase0);
-    // cos φ falls through zero at even k, ending the pit (cos φ > 0).
+  const bool sliced = previous_slice_ != 0.0 || slice1 != 0.0 ||
+                      previous_slice_slope_per_s_ != 0.0 ||
+                      slice_slope1_per_s != 0.0;
+  if (!sliced) {
+    // s ≡ 0 on the interval: the video-only crossings φ = (k + ½)π.
+    while (TargetPhase(next_k_) <= phase1_rad) {
+      const double u = SolveCrossing(step, frequency0, frequency1_hz,
+                                     TargetPhase(next_k_) - phase0);
+      // cos φ falls through zero at even k, ending the pit (cos φ > 0).
+      const EdgePolarity polarity =
+          (next_k_ % 2 == 0) ? EdgePolarity::kPitEnd : EdgePolarity::kPitStart;
+      output->edges.push_back(RecordedEdge{.time_s = TimeAt(previous_index_, u),
+                                           .polarity = polarity});
+      ++next_k_;
+    }
+    return;
+  }
+
+  const SliceInterpolant slice{
+      .s0 = previous_slice_,
+      .s1 = slice1,
+      .slope0 = previous_slice_slope_per_s_ * kIntervalS,
+      .slope1 = slice_slope1_per_s * kIntervalS};
+  CheckSliceSlope(step, frequency0, frequency1_hz, slice, previous_index_);
+  while (TargetPhaseAt(next_k_, slice1) <= phase1_rad) {
+    const double base =
+        (static_cast<double>(next_k_) * std::numbers::pi) - phase0;
+    const double u = SolveSlicedCrossing(step, frequency0, frequency1_hz, base,
+                                         next_k_, slice);
+    // cos φ falls through s at φ = 2πj + arccos s (even k), ending the pit.
     const EdgePolarity polarity =
         (next_k_ % 2 == 0) ? EdgePolarity::kPitEnd : EdgePolarity::kPitStart;
     output->edges.push_back(RecordedEdge{.time_s = TimeAt(previous_index_, u),

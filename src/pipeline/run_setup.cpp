@@ -16,7 +16,9 @@
 #include <utility>
 #include <vector>
 
+#include "ld_creator/audio_subcarrier_modulator/audio_subcarrier_modulator.h"
 #include "ld_creator/efm_input/efm_input.h"
+#include "ld_creator/pipeline/audio_chain.h"
 #include "ld_creator/project/project_validator.h"
 #include "ld_creator/project/sha256.h"
 
@@ -58,6 +60,21 @@ std::string PrepareAudio(const CvbsMetadata& metadata,
     return run->audio_path + " " + count + key;
   }
   return {};
+}
+
+// The §8.1 scan of the run's programme (A4 note, decision 2).
+AudioDeviationPeak ScanRunAudio(IByteSourceFactory* sources,
+                                const PreparedRun& run) {
+  constexpr double kMicrosecondsPerSecond = 1e6;
+  constexpr double kHzPerKhz = 1000.0;
+  const std::unique_ptr<IByteSource> wav = sources->Open(run.audio_path);
+  AudioInput input(wav.get(), run.audio_layout, run.config.input.first_frame,
+                   run.frame_count, kAudioBlockSamples, kAudioContextSamples);
+  return ScanAudioDeviation(
+      &input, run.config.audio_pre_emphasis.t1_us / kMicrosecondsPerSecond,
+      run.config.audio_subcarrier_modulator.deviation_khz_at_full_scale *
+          kHzPerKhz,
+      run.config.input.first_frame, run.frame_count);
 }
 
 // E1 checks (E1 note, "Checks"). Returns an error, or an empty string.
@@ -182,6 +199,18 @@ RunSetupResult PrepareRun(const std::string& project_path,
             PrepareAudio(*metadata.metadata, services.byte_sources, &run);
         !error.empty()) {
       return fail(error);
+    }
+    try {
+      const AudioDeviationPeak peak = ScanRunAudio(services.byte_sources, run);
+      run.audio_peak_deviation_hz = peak.peak_hz;
+      ValidateAudioDeviation(
+          run.config, peak.peak_hz, peak.peak_channel == 1 ? "I" : "II",
+          peak.first_frame_beyond_limit, &result.diagnostics);
+    } catch (const std::exception& error) {
+      return fail(error.what() + std::string(" (input.audio_pair)"));
+    }
+    if (result.diagnostics.HasErrors()) {
+      return result;
     }
   }
   if (run.config.HasEfm()) {

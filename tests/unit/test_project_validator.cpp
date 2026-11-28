@@ -714,6 +714,60 @@ TEST(ProjectValidatorTest, ChecksTheAnalogueLevelAgainstTheApplicableDefault) {
                        "analogue_level_db = -5 is outside the range -60–-10"));
 }
 
+TEST(ProjectValidatorTest, RefusesAnAnalogueLevelBeyondTheSliceLimit) {
+  ProjectConfig config = WithAudio(false);
+  config.recording_signal_combiner.analogue_level_db = -10.05;
+  config.allow_out_of_tolerance = {
+      "recording_signal_combiner.analogue_level_db"};
+  EXPECT_TRUE(
+      Contains(Validate(config).errors,
+               "analogue_level_db = -10.05 dB needs a slice level beyond "
+               "the S6 limit of 0.95"));
+  config.recording_signal_combiner.analogue_level_db = -20.0;
+  EXPECT_TRUE(Validate(config).errors.empty());
+}
+
+TEST(ProjectValidatorTest, AudioTapsNeedAnalogueAudio) {
+  ProjectConfig config = IdealCav();
+  config.taps = {{.stage = "audio_input", .path = "/t/a"},
+                 {.stage = "audio_subcarrier_modulator", .path = "/t/b"},
+                 {.stage = "recording_signal_combiner", .path = "/t/c"}};
+  const ProjectDiagnostics without = Validate(config);
+  EXPECT_TRUE(Contains(without.errors,
+                       "diagnostics.taps[0].stage = 'audio_input' needs "
+                       "input.audio_pair"));
+  EXPECT_TRUE(Contains(without.errors,
+                       "diagnostics.taps[1].stage = "
+                       "'audio_subcarrier_modulator' needs"));
+  EXPECT_FALSE(Contains(without.errors, "diagnostics.taps[2]"));
+
+  config.input.audio_pair = 0;
+  config.output.mode = OutputMode::kCarrierDiagnostic;
+  EXPECT_TRUE(Validate(config).errors.empty());
+}
+
+TEST(ProjectValidatorTest, ReportsAProgrammeBeyondTheSection81Limit) {
+  ProjectConfig config = WithAudio(false);
+  ProjectDiagnostics within;
+  ValidateAudioDeviation(config, 140e3, "I", std::nullopt, &within);
+  EXPECT_TRUE(within.errors.empty());
+
+  ProjectDiagnostics beyond;
+  ValidateAudioDeviation(config, 172.5e3, "II", 12, &beyond);
+  EXPECT_TRUE(Contains(beyond.errors,
+                       "audio_subcarrier_modulator.deviation_khz_at_full_scale "
+                       "= 100: the pre-emphasised programme peaks at ±172.5 "
+                       "kHz on channel II, and first reaches ±150 kHz at "
+                       "frame 12"));
+  EXPECT_TRUE(Contains(beyond.errors, "IEC 60857 §8.1 limit of ±150 kHz"));
+
+  config.allow_out_of_tolerance = {
+      "audio_subcarrier_modulator.deviation_khz_at_full_scale"};
+  ProjectDiagnostics allowed;
+  ValidateAudioDeviation(config, 172.5e3, "II", 12, &allowed);
+  EXPECT_TRUE(allowed.errors.empty());
+}
+
 TEST(ProjectValidatorTest, ChecksTheEfmLevelAndFigure24TimeConstants) {
   ProjectConfig config = WithAudio(true);
   config.recording_signal_combiner.efm_level_db = -25.0;

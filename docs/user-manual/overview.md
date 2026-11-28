@@ -5,7 +5,7 @@ ld-creator turns a CVBS recording into LaserDisc RF in three parallel paths that
 | Path | Input | What happens | Status |
 |------|-------|--------------|--------|
 | Video | `.cvbs` + `.meta` | Group-delay pre-distorted, pre-emphasised and frequency-modulated onto the main carrier (IEC 60857 §9.1.7, §9.2) | NTSC implemented ([mastering flow](../mastering-process/mastering-flow.md)) |
-| Analogue audio | `_audio_<pair>.wav` | Two FM subcarriers, pulse-width modulated onto the main carrier (§7.2, §8) | Input read and checked with `--validate` ([`input.audio_pair`](../reference/project-file.md#input)); recording planned |
+| Analogue audio | `_audio_<pair>.wav` | Two FM subcarriers, pulse-width modulated onto the main carrier (§7.2, §8) | NTSC implemented ([`input.audio_pair`](../reference/project-file.md#input), [signal combination](../mastering-process/signal-combination.md)); CX noise reduction planned |
 | EFM digital audio or data | `.efm` + `.efm.meta` | Filtered EFM signal, pulse-width modulated onto the main carrier (Amendment 2 §13) | Input read and checked with `--validate` ([`input.efm_path`](../reference/project-file.md#input)); recording planned |
 
 The result is written as an RF sample file that ld-decode can read directly. See [RF output](../reference/rf-output.md).

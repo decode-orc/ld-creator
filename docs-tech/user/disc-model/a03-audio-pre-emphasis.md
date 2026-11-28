@@ -67,16 +67,73 @@ is formed on the integer codes in 64 bits, which is exact for any run length
 so that Σ_m κ(v − m) = 1 for every v. A constant input therefore gives
 y = x exactly. The design target:
 
-- passband ripple ≤ 10⁻⁵ (−100 dB) to 20 kHz;
+- passband within 10⁻⁵ of flat (−100 dB) to 20 kHz;
 - images ≤ −100 dB from 28 kHz.
 
 By Kaiser's formulas, a transition of 8 kHz at 48 kHz (Δω = 1/6 of the
 rate) and 100 dB give β = 0.1102·(100 − 8.7) = 10.06 and
-N = (100 − 8)/(2.285·2π/6) ≈ 39 taps, so W = 20 samples (417 µs). The
-response is checked by a unit test, and the kernel is tabulated (S2's
-method) with the error bound shown there. K and κ′ come from the same
-table: K by Gauss–Legendre integration of each table interval, and κ′ in
-closed form.
+N = (100 − 8)/(2.285·2π/6) ≈ 39 taps, so W = 20 samples (417 µs).
+Measured on the normalised kernel (its continuous Fourier transform), that
+β leaves the response 1.23 × 10⁻⁵ from flat at 20 kHz, just outside the
+target; the normalisation and the equal-ripple trade of the window put
+the band edge there. A scan of β at W = 20 gives:
+
+| β | Worst deviation to 20 kHz | Worst image from 28 kHz |
+|---|---------------------------|-------------------------|
+| 10.06 | 1.23 × 10⁻⁵ | −100.1 dB |
+| 10.25 | 1.01 × 10⁻⁵ | −101.6 dB |
+| **10.4** | **7.8 × 10⁻⁶** | **−102.8 dB** |
+| 10.5 | 7.5 × 10⁻⁶ | −101.0 dB |
+| 10.6 | 1.50 × 10⁻⁵ | −95.7 dB |
+
+β = 10.4 meets both targets with margin on each side (declared, from this
+scan). Above 10.5 the wider transition reaches 28 kHz.
+
+**Realisation of the kernel.** κ is held as one polynomial of degree 13
+per unit interval of its argument, in z = 2f − 1 for v = i − W + f. Each
+interpolates the normalised kernel at the interval's 14 Chebyshev nodes
+(z_j = cos(π(j + ½)/14)), through its Chebyshev coefficients converted to
+powers of z. The kernel is normalised at each node, so the 40 polynomials
+sum to a polynomial equal to 1 at 14 points, which is 1 identically (to
+rounding, 10⁻¹⁴). They are within 7 × 10⁻¹⁵ of the normalised kernel
+(degree 11 would give 6 × 10⁻¹²). K and κ′ are the polynomials' exact
+integral and derivative:
+
+```
+K(i − W + f) = Σ_{i′<i} ∫₀¹ κ_{i′} + ½·Σ_d value_d·(z^{d+1} − (−1)^{d+1})/(d + 1)
+dκ/df = 2·dκ/dz
+```
+
+so K is continuous and reaches 1 at v = W.
+
+**Evaluation.** On one 48 kHz interval [m, m + 1) of u, each output is a
+polynomial in z whose coefficients are the 40 samples around it weighted
+by the kernel's polynomials:
+
+```
+P(t) = X + t₁·x = S(m − W)/48 000 Hz + Σ_i x_{m+W−i}·[K_i(z)/48 000 Hz + t₁·κ_i(z)]
+y(t) = x + t₁·x′ = Σ_i x_{m+W−i}·[κ_i(z) + t₁·48 000 Hz·dκ_i/df]
+```
+
+where S(m − W) is the prefix sum. The two polynomials (degrees 14 and 13)
+are formed once per interval, O(2W·D), and each Fm instant costs one
+Horner evaluation of each: about 1790 Fm samples share an interval.
+
+**Position.** u_n is exact: with 48 000 Hz/4fsc = 48 000·286/(910·4.5 MHz)
+and Fm = 6·4fsc,
+
+```
+u_n = (22·(15n − 57) + 8008·F·118 125) / 590 625
+```
+
+an integer over 590 625, split exactly into the interval m and its
+fraction; z is rounded once.
+
+**Images in y.** The kernel's images (≤ 10⁻⁵ from 28 kHz) are raised in y
+by the pre-emphasis, |1 + jωt₁| (22 at the 47 kHz image of a 1 kHz tone).
+The worst over all image frequencies is −80.4 dB of full scale, at 28 kHz.
+They lie above the audio band, and the player's de-emphasis returns them
+to −103 dB before its low-pass; in band the response is as above.
 
 **The band the WAV can carry.** The WAV is band-limited to 24 kHz. The boost
 |1 + jωt₁| there is finite:
@@ -104,7 +161,7 @@ f_p ≥ 240 kHz, which is the bound stated for this approximation.
 | Register row | Value |
 |--------------|-------|
 | `A3.t1` | 75 µs ± 1.5 µs |
-| `A3.kernel` | Kaiser-windowed sinc, β = 10.06, W = 20 samples, flat ≤ 10⁻⁵ to 20 kHz |
+| `A3.kernel` | Kaiser-windowed sinc, β = 10.4, W = 20 samples, normalised; degree-13 polynomial per interval; within 7.8 × 10⁻⁶ of flat to 20 kHz, images ≤ −102.8 dB from 28 kHz |
 | `A3.integral` | X by exact integer prefix sum plus 2W kernel-integral terms |
 
 ## Assumptions and approximations
@@ -112,8 +169,9 @@ f_p ≥ 240 kHz, which is the bound stated for this approximation.
 | Approximation | Bound |
 |---------------|-------|
 | No pole in Figure 5 | ≤ 0.043 dB at 24 kHz for any real pole ≥ 240 kHz |
-| Kernel passband ripple | ≤ 10⁻⁵ to 20 kHz (−100 dB) |
-| Kernel images | ≤ −100 dB from 28 kHz, outside any decoder's audio band |
+| Kernel passband ripple | ≤ 7.8 × 10⁻⁶ to 20 kHz (−102 dB) |
+| Kernel images | ≤ −102.8 dB from 28 kHz in x; in y raised by the pre-emphasis to −80.4 dB, outside any decoder's audio band and back to −103 dB after its de-emphasis |
+| Kernel polynomials | within 7 × 10⁻¹⁵ of the normalised kernel |
 
 ## Input/output contract
 
@@ -134,11 +192,33 @@ f_p ≥ 240 kHz, which is the bound stated for this approximation.
 
 t₁ = 75 µs. There is no bypass: §8.3 says "shall".
 
+## Implementation
+
+`src/audio_pre_emphasis/audio_pre_emphasis.cpp`: `AudioInterpolationKernel`
+(the 40 polynomials, built once), `AudioPositionNumerator` and
+`AudioPositionOf` (u_n exactly), and `AudioPreEmphasis`, which pulls DA1
+blocks from A1 as the instants advance, keeps the 2W samples it needs and
+the 64-bit prefix sums of the codes before them, and returns (P, y) per
+channel (`At`) or y alone for the §8.1 scan (`DeviationAt`). P is X from
+the first sample A1 delivers; A4 subtracts its value at t = 0.
+
 ## Verification
 
-- Unit tests: y and the phase pair for a constant, a ramp and a sine at
-  1 kHz and 15 kHz, against the closed forms; the kernel's passband and
-  stopband against the design targets.
+Unit tests (`tests/unit/test_audio_pre_emphasis.cpp`):
+
+- the kernel's polynomials against the normalised windowed sinc
+  (< 10⁻¹³), their sum (1 to 10⁻¹⁴) and K's continuity and end values;
+- its passband (≤ 10⁻⁵ to 20 kHz) and images (≤ 10⁻⁵ from 28 kHz up to
+  4 × 48 kHz), from its Fourier transform by Gauss–Legendre quadrature;
+- u_n against 48 000 Hz·(n/Fm − t₀) + 8008F/5;
+- a constant (y = x, P a straight line) and sines at 1 kHz and 15 kHz
+  against the closed forms (y within 3 × 10⁻⁴ of A·|H| pointwise, which
+  includes the images above);
+- identical output for source blocks of 1, 7, 4096 and the whole input.
+
+The plan's Task 3.1 acceptance, |1 + jωt₁| and its phase to 0.01 dB and
+0.1° from 20 Hz to 20 kHz measured from θ′, is the A4 test
+`DeviationFollowsThePreEmphasisResponse`.
 - Independent check (plan Task 5.2): the A4 deviation of a tone sweep,
   measured from the RF, against 100 kHz · |1 + jωt₁|.
 

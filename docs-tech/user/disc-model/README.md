@@ -32,13 +32,13 @@ implemented.
 | S3 | [s03-group-delay-predistorter.md](s03-group-delay-predistorter.md) | `group_delay_predistorter` | D2 → D2 |
 | S4 | [s04-video-pre-emphasis.md](s04-video-pre-emphasis.md) | `video_pre_emphasis` | D2 → D2 |
 | S5 | [s05-fm-phase-modulator.md](s05-fm-phase-modulator.md) | `fm_phase_modulator` | D2 → D3 |
-| A1 | [a01-audio-input.md](a01-audio-input.md) | `audio_input` | `_audio_<pair>.wav` → DA1 (implemented as an input; not yet recorded) |
+| A1 | [a01-audio-input.md](a01-audio-input.md) | `audio_input` | `_audio_<pair>.wav` → DA1 |
 | A2 | [a02-audio-compressor.md](a02-audio-compressor.md) | `audio_compressor` | DA1 → DA1 (designed; pass-through) |
-| A3 | [a03-audio-pre-emphasis.md](a03-audio-pre-emphasis.md) | `audio_pre_emphasis` | DA1 → DA1′ (designed) |
-| A4 | [a04-audio-subcarrier-modulator.md](a04-audio-subcarrier-modulator.md) | `audio_subcarrier_modulator` | DA1′ → DA2 (designed) |
+| A3 | [a03-audio-pre-emphasis.md](a03-audio-pre-emphasis.md) | `audio_pre_emphasis` | DA1 → DA1′ |
+| A4 | [a04-audio-subcarrier-modulator.md](a04-audio-subcarrier-modulator.md) | `audio_subcarrier_modulator` | DA1′ → DA2 |
 | E1 | [e01-efm-input.md](e01-efm-input.md) | `efm_input` | `.efm` + `.efm.meta` → DE1 (implemented as an input; not yet recorded) |
 | E2 | [e02-efm-signal-shaper.md](e02-efm-signal-shaper.md) | `efm_signal_shaper` | DE1 → DE2 (designed) |
-| S6 | [s06-recording-signal-combiner.md](s06-recording-signal-combiner.md) | `recording_signal_combiner` | D3 (+ DA2, DE2) → D3 |
+| S6 | [s06-recording-signal-combiner.md](s06-recording-signal-combiner.md) | `recording_signal_combiner` | D3 (+ DA2; DE2 designed) → D3 |
 | S7 | [s07-recording-limiter.md](s07-recording-limiter.md) | `recording_limiter` | D3 → D4 |
 | S8 | [s08-disc-cutter.md](s08-disc-cutter.md) | `disc_cutter` | D4 → D5 |
 | S9 | [s09-disc-replicator.md](s09-disc-replicator.md) | `disc_replicator` | D5 → D6 |
@@ -64,9 +64,9 @@ Two time axes run through the model:
 |---|-------------|----------|-------|----------------|
 | D1 | S1 | Composite video | IRE | `double` samples at 4fsc. Sample *n* is at `t = (n + 57/90) / 4fsc` (S1) |
 | D2 | S2–S4 | Composite video | IRE | `double` samples at the modelling rate `Fm`, same time origin |
-| D3 | S5–S6 | Carrier phase φ, its frequency f = φ′/2π, and slice level *s* | rad; Hz; dimensionless | Three `double` sequences at `Fm`, one sample more than D2 (the end of the run). *s* ≡ 0 for video only (S6). With audio or EFM (designed), also s′ and the EFM transition events |
-| DA1 | A1–A3 | Audio channels I and II | full scale = ±1 | `double` sample pairs at 48 kHz with their times (A1); A3's DA1′ adds the pre-emphasised pair (X + t₁x, y) at any t |
-| DA2 | A4 | Subcarrier phases θ_I, θ_II and their slopes | rad; rad/s | `double` at `Fm`, on the D3 grid |
+| D3 | S5–S6 | Carrier phase φ, its frequency f = φ′/2π, slice level *s* and its slope s′ | rad; Hz; dimensionless; s⁻¹ | Four `double` sequences at `Fm`, one sample more than D2 (the end of the run). *s* ≡ s′ ≡ 0 for video only (S6). With EFM (designed), also the EFM transition events |
+| DA1 | A1–A3 | Audio channels I and II | full scale = ±1 | `double` sample pairs at 48 kHz, indexed by WAV sample, at the times t_m (A1); A3's DA1′ is the pre-emphasised pair (X + t₁x, y) at any t |
+| DA2 | A4 | Subcarrier phases θ_I, θ_II and their slopes | turns in [0, 1); Hz (θ′/2π) | `double` at `Fm`, on the D3 grid, pulled by S6 for each D3 block |
 | DE1 | E1 | EFM runs | bits; ±1 | Ordered runs: exact start (integer bit index on the f_bit grid), length, NRZ level ±1; a gap between stretches is a level-0 run |
 | DE2 | E2 | Filtered EFM e and e′, and each transition with its value and one-sided slopes | dimensionless | `double` at `Fm`, plus an event list |
 | D4 | S7 | Recorded transitions | s | Ordered list of (`t_k`, polarity), `double`. Polarity alternates pit-start/pit-end |

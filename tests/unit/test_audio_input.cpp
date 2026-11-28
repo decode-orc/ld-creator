@@ -307,7 +307,7 @@ TEST(AudioInputTest, ReadsTheRunsSamplesInBlocks) {
   ASSERT_TRUE(read.layout.has_value());
   const WavLayout layout = read.layout.value_or(WavLayout{});
 
-  AudioInput input(&source, layout, 2, 2, 1000);
+  AudioInput input(&source, layout, 2, 2, 1000, 0);
   EXPECT_EQ(input.FirstSample(), 3204);
   EXPECT_EQ(input.EndSample(), 6407);
   AudioSampleBlock block;
@@ -338,7 +338,7 @@ TEST(AudioInputTest, ReadsZeroPastTheEndOfTheFile) {
   const WavLayout layout = read.layout.value_or(WavLayout{});
   ASSERT_EQ(CheckAudioSampleCount(layout.sample_count, 0, 2, 2), "");
 
-  AudioInput input(&source, layout, 0, 2, 4096);
+  AudioInput input(&source, layout, 0, 2, 4096, 0);
   AudioSampleBlock block;
   ASSERT_TRUE(input.ReadBlock(&block));
   ASSERT_EQ(block.channel_i.size(), 3204U);
@@ -346,6 +346,51 @@ TEST(AudioInputTest, ReadsZeroPastTheEndOfTheFile) {
   EXPECT_EQ(block.channel_i[3203], 0.0);
   EXPECT_EQ(block.channel_ii[3203], 0.0);
   EXPECT_FALSE(input.ReadBlock(&block));
+}
+
+TEST(AudioInputTest, ReadsTheFilesSamplesOnEitherSideOfTheRun) {
+  // Five frames of codes 0, 1, 2, …; a run of frames 2–3 with 21 samples of
+  // context reads the file's samples 3183 … 6427.
+  std::vector<std::int32_t> codes;
+  for (std::int32_t sample = 0; sample < 8008; ++sample) {
+    codes.push_back(sample);
+    codes.push_back(-sample);
+  }
+  const std::vector<std::byte> wav = Wav(codes);
+  test::MemoryByteSource source(wav);
+  const WavLayoutResult read = ReadWavLayout(&source);
+  ASSERT_TRUE(read.layout.has_value());
+
+  AudioInput input(&source, read.layout.value_or(WavLayout{}), 2, 2, 4096,
+                   kAudioContextSamples);
+  EXPECT_EQ(input.ReadBegin(), 3204 - 21);
+  EXPECT_EQ(input.ReadEnd(), 6407 + 21);
+  AudioSampleBlock block;
+  ASSERT_TRUE(input.ReadBlock(&block));
+  EXPECT_EQ(block.first_sample, 3183);
+  ASSERT_EQ(block.channel_i.size(), 6428U - 3183U);
+  EXPECT_EQ(block.channel_i.front(), 3183.0 / 8388608.0);
+  EXPECT_EQ(block.channel_i.back(), 6427.0 / 8388608.0);
+  EXPECT_FALSE(input.ReadBlock(&block));
+}
+
+TEST(AudioInputTest, ReadsNoContextBeforeTheFirstSample) {
+  std::vector<std::int32_t> codes(std::size_t{2} * 3203, 7);
+  const std::vector<std::byte> wav = Wav(codes);
+  test::MemoryByteSource source(wav);
+  const WavLayoutResult read = ReadWavLayout(&source);
+  ASSERT_TRUE(read.layout.has_value());
+
+  AudioInput input(&source, read.layout.value_or(WavLayout{}), 0, 2, 4096,
+                   kAudioContextSamples);
+  EXPECT_EQ(input.ReadBegin(), 0);
+  AudioSampleBlock block;
+  ASSERT_TRUE(input.ReadBlock(&block));
+  // 3203 stored samples, then 0 to sample 3204 + 21.
+  ASSERT_EQ(block.channel_i.size(), 3225U);
+  EXPECT_EQ(block.channel_i[3202], 7.0 / 8388608.0);
+  EXPECT_EQ(block.channel_i[3203], 0.0);
+  EXPECT_EQ(block.channel_i[3224], 0.0);
 }
 
 TEST(AudioInputTest, NamesTheWavBesideTheVideo) {

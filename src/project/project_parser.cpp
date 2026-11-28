@@ -69,6 +69,9 @@ const std::vector<std::string>& TapStageNames() {
                                                  "group_delay_predistorter",
                                                  "video_pre_emphasis",
                                                  "fm_phase_modulator",
+                                                 "audio_input",
+                                                 "audio_subcarrier_modulator",
+                                                 "recording_signal_combiner",
                                                  "recording_limiter",
                                                  "disc_cutter",
                                                  "playback_mechanics",
@@ -78,9 +81,14 @@ const std::vector<std::string>& TapStageNames() {
   return names;
 }
 
+bool IsAudioTapStage(const std::string& stage) {
+  return stage == "audio_input" || stage == "audio_subcarrier_modulator";
+}
+
 bool IsCarrierDiagnosticTapStage(const std::string& stage) {
-  // The first five tap stages, S1–S5, in TapStageNames() order.
-  constexpr std::size_t kCarrierDiagnosticStages = 5;
+  // The first eight tap stages, S1–S5, A1, A4 and S6, in TapStageNames()
+  // order.
+  constexpr std::size_t kCarrierDiagnosticStages = 8;
   const std::vector<std::string>& names = TapStageNames();
   return std::find(names.begin(), names.begin() + kCarrierDiagnosticStages,
                    stage) != names.begin() + kCarrierDiagnosticStages;

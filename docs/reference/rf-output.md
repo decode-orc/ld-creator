@@ -1,7 +1,7 @@
 # RF Output
 
 !!! warning "Partly implemented"
-    The RF carries the NTSC video signal only. Audio, EFM and PAL are planned.
+    The RF carries the NTSC video signal and, with `input.audio_pair`, the two analogue audio channels. EFM and PAL are planned.
 
 ## File formats
 
@@ -45,7 +45,7 @@ The RF follows the LaserVision standards:
 | Video carrier at blanking | 7.1 MHz (§9.2.2) | 8.1 MHz (§9.2.2) |
 | Video deviation | 800 kHz, blanking to white (§9.2.3) | 1.7 MHz, sync tip to white (§9.2.3) |
 | Audio channel I | 683.59375 kHz (§8) | 2.301136 MHz (§8) |
-| Audio channel II | 1.06640625 MHz (§8) | 2.812499 MHz (§8) |
+| Audio channel II | 1.06640625 MHz (§8) | 2.8125 MHz: 178.75 fH, which §8 gives as 2 812 499 Hz nominal (§8) |
 | Audio deviation | ±100 kHz at 100 % (§8.1) | ±100 kHz at 100 % (§8.1) |
 | Audio subcarrier level | −26 dB re main carrier (§7.2.2) | −26 dB re main carrier (§7.2.2) |
 | EFM low-pass | −3 dB at 1.75 MHz (Amendment 2 §13.1.2) | −3 dB at 1.75 MHz (Amendment 2 §13.1.2) |

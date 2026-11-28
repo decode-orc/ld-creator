@@ -1,8 +1,8 @@
 # Carrier Diagnostic
 
-A **carrier diagnostic** writes the frequency-modulated video carrier directly as RF, without any of the stages that model a disc. It is a fault-finding tool, **not a disc**: the RF has no readout loss, no capture filter and no pits.
+A **carrier diagnostic** writes the frequency-modulated video carrier directly as RF, with the analogue audio subcarriers added when the project has them, without any of the stages that model a disc. It is a fault-finding tool, **not a disc**: the RF has no readout loss, no capture filter and no pits.
 
-Use it to split a problem in two. If ld-decode recovers the video from the carrier diagnostic but not from a modelled disc, the fault lies in the disc stages (the cut, the readout or the capture). If it fails on the carrier too, the fault lies in the video signal processing or in the decoder.
+Use it to split a problem in two. If ld-decode recovers the video (or the audio) from the carrier diagnostic but not from a modelled disc, the fault lies in the disc stages (the cut, the readout or the capture). If it fails on the carrier too, the fault lies in the signal processing or in the decoder.
 
 ## Running one
 
@@ -36,13 +36,14 @@ The video goes through the signal-processing stages of IEC 60857 §9, with the s
 2. **Group-delay pre-distortion** (`group_delay_predistorter`, §9.1.7).
 3. **Pre-emphasis** (`video_pre_emphasis`, §9.2.4).
 4. **Frequency modulation** (`fm_phase_modulator`, §9.2.1–9.2.3): 8.1 MHz at blanking, 1.7 MHz deviation from sync tip to white.
+5. **Signal combination** (`recording_signal_combiner`): with `input.audio_pair`, the two pre-emphasised, frequency-modulated audio subcarriers set the slice level *s* (§7.2, §8; see [Signal combination](../mastering-process/signal-combination.md)). Without it, *s* = 0.
 
-The carrier, cos φ, is then sampled at 40 MHz and quantised with the [`rf_capture`](../reference/project-file.md#rf_capture) profile, so that its peak-to-peak amplitude is `level_fraction` of the converter's full scale. The file format is in [RF output](../reference/rf-output.md).
+The sum before the recorder's limiter (Amendment 2 Figure 22), cos φ − s, is then sampled at 40 MHz and quantised with the [`rf_capture`](../reference/project-file.md#rf_capture) profile. It is scaled by `level_fraction` / (1 + 2a), where a is the subcarrier amplitude (0 without audio), so that its peak-to-peak amplitude is at most `level_fraction` of the converter's full scale. Without audio this is the bare carrier, cos φ, at `level_fraction`. The file format is in [RF output](../reference/rf-output.md).
 
 ## What it records
 
 - The RF file named by `output.rf_path`.
 - The [resolved project](../reference/project-file.md#the-resolved-project) beside it. Its header says that the file is not a disc, and its `output.mode` is `carrier_diagnostic`. Running the resolved project gives the same RF, byte for byte.
-- Any [diagnostic taps](../reference/diagnostic-taps.md) on the stages above, and on `cvbs_input`. Taps on later stages are an error in this mode.
+- Any [diagnostic taps](../reference/diagnostic-taps.md) on the stages above, and on `cvbs_input`, `audio_input` and `audio_subcarrier_modulator`. Taps on later stages are an error in this mode.
 
 The output does not depend on `--threads`.

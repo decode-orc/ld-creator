@@ -22,6 +22,8 @@ The full list, with defaults and accepted values, is in [Command-line options](.
 - the input recording: NTSC, composite, 4fsc, whole frames;
 - the frame ranges of the input and of each diagnostic tap;
 - the radius at the end of the run against IEC 60857 §4.12 (145 mm);
+- with `input.audio_pair`, the channel pair's WAV against the video, and the run's pre-emphasised programme against the IEC 60857 §8.1 limit of ±150 kHz deviation;
+- with `input.efm_path`, the EFM stream and its frame index;
 - for a resolved project, the input files' hashes.
 
 Every problem is reported, each naming its key path, for example:
@@ -30,7 +32,7 @@ Every problem is reported, each naming its key path, for example:
 Project validation error: video_pre_emphasis.t1_ns = 340 is outside the IEC 60857 §9.2.4 tolerance 312–328 (list video_pre_emphasis.t1_ns in allow_out_of_tolerance to allow it)
 ```
 
-On success ld-creator logs the input, the disc's radius range and the output path, and exits with status 0.
+On success ld-creator logs the input, the disc's radius range and the output path, and exits with status 0. With analogue audio it also logs the WAV and the programme's peak deviation.
 
 ## Running a project
 

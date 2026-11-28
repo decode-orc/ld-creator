@@ -67,10 +67,11 @@ relates to the model, and the keys reserved for later phases.
 
 The audio and EFM plan ([ntsc-audio-and-efm-plan.md](../ntsc-audio-and-efm-plan.md),
 Task 1.6) adds these keys. They are parsed, validated and written to the
-resolved project, and `run_setup` checks the inputs they name (A1, E1). The
-stages that record audio and EFM are not built yet, so a disc run with
-either input is refused; `--validate` accepts it. Each key has a register
-row.
+resolved project, and `run_setup` checks the inputs they name (A1, E1).
+The analogue audio stages (A1, A3, A4, S6 and the slice-level S7) are
+built, so a run with `input.audio_pair` records it. E2 is not built yet, so
+a run with `input.efm_path` is refused; `--validate` accepts it. Each key
+has a register row.
 
 | Key | Type | Default | Range | IEC tolerance | Note |
 |-----|------|---------|-------|---------------|------|
@@ -90,7 +91,8 @@ How they relate to the model:
 - **Absent inputs change nothing.** With neither `input.audio_pair` nor
   `input.efm_path`, the A and E stages do not run, S6 is the pass-through,
   and the RF and the resolved project are byte-identical to a project
-  without these keys. The `audio_*` blocks and `analogue_level_db` need
+  without these keys (checked against the build before the audio stages,
+  for a disc and a carrier-diagnostic run). The `audio_*` blocks and `analogue_level_db` need
   `input.audio_pair`, and the `efm_*` block and `efm_level_db` need
   `input.efm_path`; one without its input is a parse error, since it could
   have no effect. The resolved project writes them only with their input.
@@ -103,13 +105,17 @@ How they relate to the model:
   otherwise, and its ±1 dB tolerance is about that default. The resolved
   project writes the value in use.
 - **Tolerances checked on the input.** The §8.1 peak deviation depends on
-  the programme, so `--validate` will scan the WAV pair and report the peak
-  and the first frame beyond ±150 kHz (designed, plan Task 3.2: it needs
-  A3). It will be reported under
+  the programme, so `run_setup` (for `--validate` and every run) scans the
+  run's pre-emphasised WAV pair and reports the peak and the first frame
+  that reaches ±150 kHz (A4 note, decision 2). It is reported under
   `audio_subcarrier_modulator.deviation_khz_at_full_scale`, which
-  `allow_out_of_tolerance` can then list. The A1 sample-count and E1
-  run-length and frame-budget checks are input errors, never
-  out-of-tolerance settings.
+  `allow_out_of_tolerance` can list; that key is therefore in the
+  tolerance list. The A1 sample-count and E1 run-length and frame-budget
+  checks are input errors, never out-of-tolerance settings.
+- **A level the combiner cannot reach.** `analogue_level_db` above
+  −10.14 dB would need |s| beyond S6's 0.95 limit; it is a validation error,
+  whatever `allow_out_of_tolerance` lists (S6 note, "Solving a_A for a
+  level").
 - **Resolved project.** It adds `resolved.audio_sha256`,
   `resolved.efm_sha256` and `resolved.efm_meta_sha256`, present exactly
   when the run has the input, and checked like the video's hashes.

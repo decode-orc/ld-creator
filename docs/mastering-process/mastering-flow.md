@@ -58,8 +58,8 @@ flowchart TB
 | 3 | [Group-delay pre-distortion](group-delay-predistortion.md) | Advances the high video frequencies (IEC 60857 §9.1.7) | The mastering equaliser that pre-compensates a player's video low-pass filter | `group_delay_predistorter` |
 | 4 | [Pre-emphasis](pre-emphasis.md) | Boosts the high video frequencies (§9.2.4) | The pre-emphasis network before the FM modulator | `video_pre_emphasis` |
 | 5 | [FM modulation](fm-modulation.md) | Frequency-modulates the main carrier: 8.1 MHz at blanking, 1.7 MHz deviation (§9.2) | The video FM modulator | `fm_phase_modulator` |
-| 6 | [Signal combination](signal-combination.md) | Will add the audio and EFM signals by pulse-width modulation; passes the video through unchanged for now | The combiner that mixes sound into the carrier | — |
-| 7 | [Recording limiter](recording-limiter.md) | Turns the carrier into on/off laser switching times, one at each zero crossing | The limiter that drives the recorder's laser modulator | — |
+| 6 | [Signal combination](signal-combination.md) | Adds the two analogue audio subcarriers by pulse-width modulation, after their pre-emphasis and FM (§7.2, §8); passes video alone through unchanged. EFM is planned | The audio FM oscillators and the combiner that mixes sound into the carrier | `audio_pre_emphasis`, `audio_subcarrier_modulator`, `recording_signal_combiner` |
+| 7 | [Recording limiter](recording-limiter.md) | Turns the carrier into on/off laser switching times, one where it crosses the slice level | The limiter that drives the recorder's laser modulator | — |
 | 8 | [Disc cutting](disc-cutting.md) | Places each edge on the spiral track at the CAV or CLV speed; can model the cutting spot's exposure | The laser beam recorder exposing photoresist on a rotating glass master | `disc_cutter` |
 | 9 | [Replication](replication.md) | Copies the master's pit map to the pressed disc; can give the pits a width, depth and wall slope, and the disc surface noise | Electroforming the stampers and pressing the discs | `disc_replicator` |
 | 10 | [Playback mechanics](playback-mechanics.md) | Moves the reading spot along the track; can add eccentricity, time-base error, focus error, tilt and a tracking offset | The player's spindle, tracking and focus servos, and the disc's mechanical faults | `playback_mechanics` |
@@ -89,10 +89,10 @@ By default every process runs at its **ideal setting**: a disc nominal in every 
 Every value is checked against its IEC 60857 tolerance where the standard sets one. The noise is random but reproducible: each process with noise has a `seed` key, so the same project always gives the same RF. A summary of the effects and how to use them is in [Disc model](../user-manual/disc-model.md#disc-impairments).
 
 !!! note "Not yet modelled"
-    Analogue audio, EFM digital audio and PAL are planned. So are dropouts from disc defects, and timing errors from the player's servos beyond a single sinusoid. To test a decoder against dropouts today, add them in videosynth, so that the reference you compare against already contains them.
+    EFM digital audio and data, CX noise reduction of the analogue audio, and PAL are planned. So are dropouts from disc defects, and timing errors from the player's servos beyond a single sinusoid. To test a decoder against dropouts today, add them in videosynth, so that the reference you compare against already contains them.
 
 ## Looking inside the flow
 
-- A [carrier diagnostic](../user-manual/carrier-diagnostic.md) run stops after FM modulation and writes the bare carrier, to tell a fault in the video processing from one in the disc processes.
+- A [carrier diagnostic](../user-manual/carrier-diagnostic.md) run stops after signal combination and writes the sum before the limiter, to tell a fault in the video and audio processing from one in the disc processes.
 - [Diagnostic taps](../reference/diagnostic-taps.md) write the output of any process to a file.
 - Each process page links to its developer note on GitHub, which derives every equation and cites the source of every value.

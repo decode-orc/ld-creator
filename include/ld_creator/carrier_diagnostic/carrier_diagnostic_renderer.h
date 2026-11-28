@@ -26,15 +26,18 @@ struct CaptureToModellingRatio {
 CaptureToModellingRatio CaptureToModellingRate();
 
 // The carrier diagnostic (output.mode carrier_diagnostic). NOT A DISC: it
-// skips S6–S12 and renders the modulated carrier directly, so that a fault
-// can be placed before or after the recording limiter (plan, "Carrier
-// diagnostic").
+// skips S7–S12 and renders the sum before the recording limiter directly
+// (Amendment 2 Figure 22), so that a fault can be placed before or after
+// the limiter (plan, "Carrier diagnostic").
 //
-// Capture sample n is at τ_n = n / 40 MHz. φ(τ_n) is the cubic Hermite
-// interpolant of the D3 samples on either side (S5 note), and the ADC input
-// is u = level_fraction · cos φ(τ_n): the carrier's peak-to-peak amplitude
-// is level_fraction of full scale, the S13 level rule applied to a carrier
-// of constant amplitude. u is quantised by the S13 profile's Q. Samples are
+// Capture sample n is at τ_n = n / 40 MHz. φ(τ_n) and s(τ_n) are the cubic
+// Hermite interpolants of the D3 samples on either side (S5 and S7 notes),
+// and the ADC input is
+//   u = level_fraction · (cos φ(τ_n) − s(τ_n)) / (1 + slice_peak),
+// where slice_peak bounds |s| (0 for video only, 2a_A with analogue audio),
+// so the peak-to-peak amplitude is at most level_fraction of full scale:
+// the S13 level rule applied to the pre-limiter sum. With s ≡ 0 this is
+// level_fraction · cos φ. u is quantised by the S13 profile's Q. Samples are
 // produced for every τ_n before the end of the run (the last D3 sample).
 //
 // O(1) per output sample. Block-size independent. Thread safety: one thread
@@ -42,7 +45,7 @@ CaptureToModellingRatio CaptureToModellingRate();
 class CarrierDiagnosticRenderer final
     : public IBlockStage<CarrierPhaseBlock, RfCodeBlock> {
  public:
-  explicit CarrierDiagnosticRenderer(const RfCaptureConfig& capture);
+  CarrierDiagnosticRenderer(const RfCaptureConfig& capture, double slice_peak);
 
   void Process(const CarrierPhaseBlock& input, RfCodeBlock* output) override;
   void Finish(RfCodeBlock* output) override;
@@ -54,10 +57,12 @@ class CarrierDiagnosticRenderer final
   void Emit(RfCodeBlock* output);
 
   CaptureProfile profile_;
-  double level_;
+  double scale_;
   CaptureToModellingRatio ratio_;
   std::vector<double> phase_;
   std::vector<double> frequency_;
+  std::vector<double> slice_;
+  std::vector<double> slice_slope_;
   std::int64_t history_first_ = 0;
   std::int64_t received_ = 0;
   std::int64_t next_output_ = 0;

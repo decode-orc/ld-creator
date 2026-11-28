@@ -40,17 +40,19 @@ struct IreSampleBlock {
 };
 
 // D3 (S5–S6): carrier phase φ in radians, its instantaneous frequency
-// f = φ'/2π in Hz, and the slice level s (dimensionless, s ≡ 0 for video
-// only), all at the modelling rate Fm with origin 0. The three vectors
-// always have the same length. φ and f at each sample define the cubic
-// Hermite interpolant of φ between samples (S5 note). A run of M D2 samples
-// gives M + 1 D3 samples: the last is at the end of the run, so the
-// interpolant covers the whole run.
+// f = φ'/2π in Hz, the slice level s (dimensionless, s ≡ 0 for video only)
+// and its slope s′ in s⁻¹, all at the modelling rate Fm with origin 0. The
+// four vectors always have the same length. φ and f at each sample define
+// the cubic Hermite interpolant of φ between samples (S5 note), and s and
+// s′ that of s (S7 note, "s between samples"). A run of M D2 samples gives
+// M + 1 D3 samples: the last is at the end of the run, so the interpolant
+// covers the whole run.
 struct CarrierPhaseBlock {
   std::int64_t first_sample = 0;
   std::vector<double> phase_rad;
   std::vector<double> frequency_hz;
   std::vector<double> slice_level;
+  std::vector<double> slice_slope_per_s;
 };
 
 // D8 (S11 output) and D9 (S12 output): detector photocurrent and player RF,

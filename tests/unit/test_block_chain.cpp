@@ -79,6 +79,7 @@ class PairAverageStage final
     output->first_sample = next_output_;
     output->phase_rad.clear();
     output->slice_level.clear();
+    output->slice_slope_per_s.clear();
     for (const double value : input.ire) {
       if (held_) {
         Emit((*held_ + value) / 2.0, output);
@@ -92,6 +93,7 @@ class PairAverageStage final
     output->first_sample = next_output_;
     output->phase_rad.clear();
     output->slice_level.clear();
+    output->slice_slope_per_s.clear();
     if (held_) {
       Emit(*held_, output);
       held_.reset();
@@ -102,6 +104,7 @@ class PairAverageStage final
   void Emit(double value, CarrierPhaseBlock* output) {
     output->phase_rad.push_back(value);
     output->slice_level.push_back(0.0);
+    output->slice_slope_per_s.push_back(0.0);
     ++next_output_;
   }
   std::optional<double> held_;

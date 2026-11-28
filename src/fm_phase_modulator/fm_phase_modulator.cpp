@@ -57,6 +57,7 @@ void FmPhaseModulator::Emit(bool at_end, CarrierPhaseBlock* output) {
   output->phase_rad.clear();
   output->frequency_hz.clear();
   output->slice_level.clear();
+  output->slice_slope_per_s.clear();
   // Samples 0 … M, M = input samples, the last only once the input has ended.
   const std::int64_t last_output = at_end ? input_count_ : input_count_ - 1;
   while (next_output_ <= last_output) {
@@ -89,6 +90,7 @@ void FmPhaseModulator::Emit(bool at_end, CarrierPhaseBlock* output) {
     output->frequency_hz.push_back(blanking_hz_ +
                                    (hz_per_ire_ * InputAt(next_output_)));
     output->slice_level.push_back(0.0);
+    output->slice_slope_per_s.push_back(0.0);
     ++next_output_;
   }
   // The next increment starts at accumulated_index_ and reaches 2 back.

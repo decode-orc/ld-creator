@@ -34,9 +34,9 @@ CaptureToModellingRatio CaptureToModellingRate() {
 }
 
 CarrierDiagnosticRenderer::CarrierDiagnosticRenderer(
-    const RfCaptureConfig& capture)
+    const RfCaptureConfig& capture, double slice_peak)
     : profile_(capture.profile),
-      level_(capture.level_fraction),
+      scale_(capture.level_fraction / (1.0 + slice_peak)),
       ratio_(CaptureToModellingRate()) {}
 
 void CarrierDiagnosticRenderer::Process(const CarrierPhaseBlock& input,
@@ -44,6 +44,10 @@ void CarrierDiagnosticRenderer::Process(const CarrierPhaseBlock& input,
   phase_.insert(phase_.end(), input.phase_rad.begin(), input.phase_rad.end());
   frequency_.insert(frequency_.end(), input.frequency_hz.begin(),
                     input.frequency_hz.end());
+  slice_.insert(slice_.end(), input.slice_level.begin(),
+                input.slice_level.end());
+  slice_slope_.insert(slice_slope_.end(), input.slice_slope_per_s.begin(),
+                      input.slice_slope_per_s.end());
   received_ += static_cast<std::int64_t>(input.phase_rad.size());
   Emit(output);
 }
@@ -70,8 +74,17 @@ void CarrierDiagnosticRenderer::Emit(RfCodeBlock* output) {
                                               frequency_[local],
                                               frequency_[local + 1],
                                               kModellingIntervalS, u);
-    const QuantisedCode code =
-        QuantiseCaptureInput(profile_, level_ * CosTurns(phase / kTwoPi));
+    // s between samples: the cubic Hermite interpolant on s and s′.
+    const double s0 = slice_[local];
+    const double s1 = slice_[local + 1];
+    double slice = 0.0;
+    if (s0 != 0.0 || s1 != 0.0 || slice_slope_[local] != 0.0 ||
+        slice_slope_[local + 1] != 0.0) {
+      slice = HermiteValue(s0, s1, kModellingIntervalS * slice_slope_[local],
+                           kModellingIntervalS * slice_slope_[local + 1], u);
+    }
+    const QuantisedCode code = QuantiseCaptureInput(
+        profile_, scale_ * (CosTurns(phase / kTwoPi) - slice));
     output->codes.push_back(code.code);
     if (code.clipped) {
       ++clipped_;
@@ -84,6 +97,8 @@ void CarrierDiagnosticRenderer::Emit(RfCodeBlock* output) {
     const auto drop = static_cast<std::ptrdiff_t>(keep_from - history_first_);
     phase_.erase(phase_.begin(), phase_.begin() + drop);
     frequency_.erase(frequency_.begin(), frequency_.begin() + drop);
+    slice_.erase(slice_.begin(), slice_.begin() + drop);
+    slice_slope_.erase(slice_slope_.begin(), slice_slope_.begin() + drop);
     history_first_ = keep_from;
   }
 }

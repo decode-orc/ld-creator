@@ -15,7 +15,7 @@ videosynth ──CVBS──► ld-creator ──RF──► ld-decode ──CVBS
 
 The same RF is also decoded by a reference demodulator written from the LaserVision standard alone. If it recovers the original, the RF itself is right by the standard.
 
-The round trip covers NTSC video. Audio and EFM are planned.
+The round trip covers NTSC video. A disc run can record analogue audio, but its round trip through ld-decode is planned, as are EFM and its round trip.
 
 ## Running it
 

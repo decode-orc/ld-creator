@@ -161,8 +161,8 @@ minimum instantaneous frequency of each test pattern are in
 ## Diagnostic tap
 
 `fm_phase_modulator`: φ as `float64` with a descriptor. The carrier
-diagnostic mode (`output.mode: carrier_diagnostic`) renders `cos φ` from this
-representation directly (plan Task 3.5).
+diagnostic mode (`output.mode: carrier_diagnostic`) renders `cos φ − s` from
+this representation after S6 (plan Task 3.5; audio and EFM plan Task 3.5).
 
 ## Open items
 

@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <cstdint>
+
 namespace ld_creator::iec60857 {
 
 // Nominal values only; their tolerances are checked by the project
@@ -46,6 +48,14 @@ inline constexpr double kAudioPreEmphasisT1Us = 75.0;
 // IEC 60857-1986 8.1: ±100 kHz deviation at 100 % modulation, here a
 // low-frequency full-scale sample (register A4.deviation, decision 1).
 inline constexpr double kAudioDeviationAtFullScaleKhz = 100.0;
+// IEC 60857-1986 8.1: "The instantaneous peak deviation at all times shall
+// be less than ±150 kHz" (register A4.peak_limit).
+inline constexpr double kAudioPeakDeviationLimitHz = 150e3;
+// IEC 60857-1986 8: channel I at 146.25 fH and channel II at 178.75 fH,
+// as quarters of fH (registers A4.f1, A4.f2).
+inline constexpr std::int64_t kAudioChannelIQuarterLines = 585;
+inline constexpr std::int64_t kAudioChannelIIQuarterLines = 715;
+inline constexpr std::int64_t kQuartersPerLine = 4;
 // IEC 60857-1986 7.2.2: each audio subcarrier at −26 dB relative to the
 // main carrier (register S6.analogue_level).
 inline constexpr double kAnalogueAudioLevelDb = -26.0;

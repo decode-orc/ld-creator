@@ -52,6 +52,8 @@ struct PreparedRun {
   // where its samples lie.
   std::string audio_path;
   WavLayout audio_layout;
+  // The largest |k_d·y| of the run's programme on the §8.1 scan grid, Hz.
+  double audio_peak_deviation_hz = 0.0;
   // EFM (E1), with input.efm_path: the frame index and its rows.
   std::string efm_index_path;
   EfmIndex efm_index;
@@ -78,7 +80,9 @@ struct RunSetupServices {
 //
 // With input.audio_pair it checks the channel pair's WAV against the video
 // (A1 note, "Checks"): a .meta row for the pair, the CVBS spec's format, and
-// offset(N) samples for the video's N frames. With input.efm_path it checks
+// offset(N) samples for the video's N frames. It then scans the run's
+// pre-emphasised programme for the IEC 60857 §8.1 ±150 kHz limit
+// (ScanAudioDeviation; A4 note, decision 2). With input.efm_path it checks
 // the frame index (CheckEfmIndex: the video's cvbs_file_id and frame count)
 // and reads the whole stream once (CheckEfmStream). The run's end radius
 // does not depend on either.

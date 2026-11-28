@@ -33,6 +33,8 @@
 
 namespace {
 
+constexpr double kHzPerKhz = 1000.0;
+
 spdlog::level::level_enum ToSpdlogLevel(ld_creator::LogLevel level) {
   switch (level) {
     case ld_creator::LogLevel::kDebug:
@@ -114,6 +116,8 @@ int RunProject(const ld_creator::CommandLineOptions& options) {
     spdlog::info("Analogue audio: {} (channel pair {}, {} samples)",
                  run.audio_path, run.config.input.audio_pair.value_or(0),
                  run.audio_layout.sample_count);
+    spdlog::info("Peak deviation of the pre-emphasised programme: {:.3f} kHz",
+                 run.audio_peak_deviation_hz / kHzPerKhz);
   }
   if (run.config.HasEfm()) {
     spdlog::info("EFM: {} ({} frames indexed)",
@@ -126,14 +130,14 @@ int RunProject(const ld_creator::CommandLineOptions& options) {
     spdlog::info("Project is valid");
     return EXIT_SUCCESS;
   }
-  // The audio and EFM inputs are read and checked, but the stages that
-  // record them (A3, A4, E2, S6 and the slice-level S7) are not built yet.
-  // Writing a disc without them would silently drop the programme sound.
-  if (run.config.HasAnalogueAudio() || run.config.HasEfm()) {
+  // The EFM input is read and checked, but the stage that records it (E2)
+  // is not built yet. Writing a disc without it would silently drop the
+  // digital channel.
+  if (run.config.HasEfm()) {
     spdlog::error(
-        "input.audio_pair and input.efm_path are checked but cannot be "
-        "recorded yet: this build writes video only. Use --validate to check "
-        "the audio and EFM inputs");
+        "input.efm_path is checked but cannot be recorded yet: this build "
+        "records video and analogue audio. Use --validate to check the EFM "
+        "input");
     return EXIT_FAILURE;
   }
   const bool carrier_diagnostic =

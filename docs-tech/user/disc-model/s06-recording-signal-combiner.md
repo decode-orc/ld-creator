@@ -204,11 +204,37 @@ gain.
   vanish (over-modulation). Below 0.95, 1/√(1 − s²) ≤ 3.2 bounds how much
   an error in s moves an edge (S7).
 
+### Solving a_A for a level
+
+The level the key asks for is solved exactly for a_A, not taken to first
+order: L(a) above is increasing in a, so a is found by false position with
+the Illinois modification on (0, a_max], to a bracket of 10⁻¹⁴·a.
+a_max = 0.475 is the largest amplitude for which 2a stays below the
+|s| < 0.95 limit; L(a_max) = −10.14 dB is therefore the highest level S6
+can record, and a higher `analogue_level_db` (the key's range reaches
+−10 dB) is a validation error. By symmetry, cos θ_j = cos θ_{512−j}, so the
+512 × 512 rule needs only 257 × 257 points, weighted 1 at j = 0 and 256 and
+2 between. arcsin is formed as arctan(x/√(1 − x²)) with the portable
+arctangent, so the solve is the same on every host.
+
 ### Levels for the run (decision 4)
 
 If the run has any EFM input, audio or data, the analogue default is
 −30 dB (§13.4) for the whole run, gaps included. Otherwise it is −26 dB
 (§7.2.2). The ±1 dB tolerance is checked against whichever default applies.
+
+### Implementation
+
+`src/recording_signal_combiner/recording_signal_combiner.cpp`:
+`AnalogueSubcarrierLevelDb`, `AnalogueSubcarrierAmplitude` and
+`MaximumAnalogueSubcarrierLevelDb` (the level and its solve), the
+video-only `PassThroughSignalCombiner`, and `AudioSignalCombiner`, which
+pulls DA2 from A4 for each D3 block and forms s and s′ with the portable
+sine and cosine. `src/pipeline/audio_chain.cpp` chooses between them: the
+pass-through without `input.audio_pair`, so a video-only RF is
+byte-identical to the RF before the audio stages existed (checked against
+the previous build's disc and carrier-diagnostic RF). The EFM terms are
+designed (plan Phase 4).
 
 ## Parameters
 
@@ -217,7 +243,7 @@ If the run has any EFM input, audio or data, the analogue default is
 | `S6.slice_level` | s as above; 0 with neither input |
 | `S6.analogue_level` | −26 dB, or −30 dB with EFM; ±1 dB |
 | `S6.efm_level` | −27 dB ± 1 dB |
-| `S6.a_A` | 0.099367 (−26 dB) or 0.063025 (−30 dB, without EFM's correction), derived |
+| `S6.a_A` | solved for the level: 0.099367 (−26 dB) or 0.063025 (−30 dB, without EFM's correction); at most 0.475 (−10.14 dB), derived |
 | `S6.a_E` | 1.947 first-order |
 | `S6.level_reference` | line ratio on D4, carrier in the same spectrum (declared, decision 5) |
 | `S6.efm_detector` | 30 kHz Gaussian RBW, rms power, peak over 400–500 kHz (declared) |
@@ -259,18 +285,26 @@ their IEC nominal values.
 
 ## Verification
 
-- Unit tests:
-  - s and s′ for given θ and e against the formulas;
+- Unit tests (`tests/unit/test_recording_signal_combiner.cpp`):
+  - s and s′ for given θ against the formulas (e: Task 4.4);
   - s ≡ 0 with neither input (identity on D3);
   - the |s| limit error;
-  - the a_A solve against the table above.
+  - the a_A solve against the table above (to 5 × 10⁻⁷), the level it
+    gives back (to 10⁻⁹ dB), the first-order −25.923 dB, and the refusal
+    above −10.14 dB.
+- Functional (`tests/functional/test_audio_disc_output.cpp`): on a 1 kHz
+  tone, the tap's |s| peaks between 0.19 and 2a_A; a disc run with audio
+  differs from the same run without it, and is byte-identical across
+  thread counts and from its resolved project.
 - Independent check (plan Task 5.2 and 5.4): the line and band levels
   measured from the S7 edge tap, by the same method as the numerical
   check, against −26/−30 and −27 dB.
 
 ## Diagnostic tap
 
-`recording_signal_combiner`: s at Fm (`float64`).
+`recording_signal_combiner`: s at Fm (`float64`, unit `carrier amplitude =
+1`), from the D3 stream after S6. It can be written without audio (s = 0),
+and in a carrier-diagnostic run.
 
 ## Open items
 

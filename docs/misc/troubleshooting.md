@@ -62,9 +62,35 @@ The key is not part of the [project file](../reference/project-file.md) at that 
 
 IEC 60857 Amendment 2 §13.5 fixes the polarity of the analogue subcarriers on a disc that also carries EFM. Use `positive`, or list the key in `allow_out_of_tolerance`.
 
-### `"input.audio_pair and input.efm_path are checked but cannot be recorded yet"`
+### `"input.efm_path is checked but cannot be recorded yet"`
 
-The project names analogue audio or EFM. This version reads and checks them, but cannot put them on the disc yet. Run with `--validate` to check them; remove the keys to write a video-only disc.
+The project names an EFM stream. This version reads and checks it, but cannot put it on the disc yet. Run with `--validate` to check it; remove `input.efm_path` to write the disc with video and analogue audio only.
+
+### `audio_subcarrier_modulator.deviation_khz_at_full_scale = …: the pre-emphasised programme peaks at ±… kHz on channel …, and first reaches ±150 kHz at frame …`
+
+IEC 60857 §8.1 requires every instantaneous deviation to stay below ±150 kHz. The audio pre-emphasis raises high frequencies, so at the default ±100 kHz for full scale a full-scale tone above 2.37 kHz goes beyond the limit, and so can loud programme with strong treble. The message names the first frame that reaches the limit.
+
+- Lower the programme's level in videosynth.
+- Lower `audio_subcarrier_modulator.deviation_khz_at_full_scale`, which also lowers the 100 % modulation level.
+- Or record it as given: list `audio_subcarrier_modulator.deviation_khz_at_full_scale` in `allow_out_of_tolerance`. Nothing is clipped either way.
+
+A run that starts mid-programme sees the WAV continue on both sides of it, so its first and last frames carry no edge click.
+
+### `"audio_subcarrier_modulator: channel … deviates by … kHz at t = … s (frame …), beyond the IEC 60857 §8.1 limit"`
+
+The run checks the deviation at every modelling-rate sample, more finely than the `--validate` scan. A peak that falls between the scan's points can stop the run here. The remedies are the same as for the scan's error above.
+
+### `recording_signal_combiner.analogue_level_db = … dB needs a slice level beyond the S6 limit of 0.95`
+
+The two subcarriers add to the slice level that sets each pit's length. Above −10.14 dB they would take it past 0.95, where a pit or land would nearly vanish. Use a lower level.
+
+### `"recording_signal_combiner: the slice level reaches …"` / `"recording_limiter: the slice level changes too fast for the carrier …"`
+
+The slice level has left the range in which every pit edge is cut once. With the analogue subcarriers within their range neither should occur; report it with the project (see [Issue reporting](issue-reporting.md)).
+
+### `diagnostics.taps[…].stage = 'audio_input' needs input.audio_pair` (or `'audio_subcarrier_modulator'`)
+
+The audio taps write the analogue audio stages, which run only with `input.audio_pair`. Name the channel pair, or remove the tap. The `recording_signal_combiner` tap works without audio: it writes the slice level, 0.
 
 ### `… is required` / `… block is required`
 
@@ -164,7 +190,7 @@ Seeds are non-negative integers.
 
 ### `diagnostics.taps[…].stage = '…' does not run with output.mode = carrier_diagnostic`
 
-A carrier-diagnostic run stops after `fm_phase_modulator`, so later stages produce nothing to tap. Tap `cvbs_input`, `video_rate_converter`, `group_delay_predistorter`, `video_pre_emphasis` or `fm_phase_modulator`, or remove the tap.
+A carrier-diagnostic run stops after `recording_signal_combiner`, so later stages produce nothing to tap. Tap `cvbs_input`, `video_rate_converter`, `group_delay_predistorter`, `video_pre_emphasis`, `fm_phase_modulator`, `audio_input`, `audio_subcarrier_modulator` or `recording_signal_combiner`, or remove the tap.
 
 ### `… uses an unknown path root`
 

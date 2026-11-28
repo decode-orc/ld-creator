@@ -2,7 +2,7 @@
 
 A **tap** writes the signal between two stages to a file, so each stage can be inspected on its own. Taps are declared in the project's [`diagnostics`](project-file.md#diagnostics) block and never change the RF.
 
-A disc run can write every tap below. A [carrier-diagnostic](../user-manual/carrier-diagnostic.md) run stops after `fm_phase_modulator`, so only the first five can be tapped there.
+A disc run can write every tap below. A [carrier-diagnostic](../user-manual/carrier-diagnostic.md) run stops after `recording_signal_combiner`, so only the first eight can be tapped there. The `audio_input` and `audio_subcarrier_modulator` taps need analogue audio (`input.audio_pair`).
 
 Each tap writes two files next to its base `path`: a data file and a YAML descriptor, `<path>.tap.yaml`. All binary data is little-endian.
 
@@ -15,6 +15,9 @@ Each tap writes two files next to its base `path`: a data file and a YAML descri
 | `group_delay_predistorter` | D2 | sampled | Video after group-delay pre-distortion |
 | `video_pre_emphasis` | D2 | sampled | Video after pre-emphasis |
 | `fm_phase_modulator` | D3 | sampled | Carrier phase φ in radians (one sample per modelling-rate period) |
+| `audio_input` | DA1 | sampled, 2 channels | The WAV samples the run reads, channels I and II as fractions of full scale (unit `full scale = 1`), at 48 kHz. Sample *n* is WAV sample *n* of the file |
+| `audio_subcarrier_modulator` | DA2 | sampled, 2 channels | The frequency deviation of each subcarrier from its centre frequency, σ·k_d·y, in Hz, at the modelling rate |
+| `recording_signal_combiner` | D3 | sampled | The slice level *s* the limiter cuts at, relative to the carrier's amplitude (unit `carrier amplitude = 1`); 0 for video only |
 | `recording_limiter` | D4 | edges | Recorded transition times |
 | `disc_cutter` | D5 | edges | Pit edges on the disc |
 | `playback_mechanics` | D7 | edges | The pit edges the spot reads, with the playback time at which it reaches each one |
@@ -24,27 +27,28 @@ Each tap writes two files next to its base `path`: a data file and a YAML descri
 
 ## Time origin
 
-Time 0 is 0H (the half-amplitude point of the leading sync edge) of frame line 1 of the first input frame. Sample *n* of a sampled stream is at (*n* + origin) / rate, where the origin is 57/90 of a sample for D1 (the CVBS stored-line alignment of NTSC) and 0 for every other stream.
+Time 0 is 0H (the half-amplitude point of the leading sync edge) of frame line 1 of the first input frame. Sample *n* of a sampled stream is at (*n* + origin) / rate, where the origin is 57/90 of a sample for D1 (the CVBS stored-line alignment of NTSC), and 0 for every other stream except DA1. DA1 counts WAV samples from the start of the file, and its origin is −8008·F/5 + 48 000·(57/90)/4fsc samples for a run from frame F: the first audio sample is synchronous with the first stored video sample (CVBS spec, "Audio–Video Synchronisation").
 
 ## Sampled taps
 
-Data file `<path>.f64`: one IEEE 754 binary64 (`float64`) per sample, no header.
+Data file `<path>.f64`: one IEEE 754 binary64 (`float64`) per sample, no header. A tap of more than one channel writes one value per channel for each sample, interleaved in the order of `channel_names`.
 
 | Descriptor key | Meaning |
 |----------------|---------|
 | `format` | `ld-creator-tap` |
 | `format_version` | `1` |
 | `stage` | The stage module name |
-| `representation` | `D1` … `D9`, or `D9 filtered` for `rf_capture` |
+| `representation` | `D1` … `D9`, `D9 filtered` for `rf_capture`, `DA1` for `audio_input` and `DA2` for `audio_subcarrier_modulator` |
 | `kind` | `sampled` |
 | `data_file` | The data file's name |
 | `unit` | Unit of the samples |
 | `first_frame`, `frame_count` | The frames the tap covers, as declared |
 | `sample_type` | `float64_le` |
+| `channels`, `channel_names` | Only for a tap of more than one channel: their number and names, e.g. `2` and `[I, II]` |
 | `rate_hz` | Sample rate |
 | `first_sample` | Stream index of the first sample in the file |
 | `time_of_first_sample_s` | Time of that sample, in seconds |
-| `sample_count` | Number of samples in the file |
+| `sample_count` | Number of samples in the file (of each channel) |
 
 ## Edge taps
 

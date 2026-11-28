@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <numbers>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "ld_creator/fm_phase_modulator/fm_phase_modulator.h"
@@ -39,6 +40,7 @@ CarrierPhaseBlock SampleCarrier(std::int64_t samples, Phase phase,
     block.phase_rad.push_back(phase(t));
     block.frequency_hz.push_back(frequency(t));
     block.slice_level.push_back(0.0);
+    block.slice_slope_per_s.push_back(0.0);
   }
   return block;
 }
@@ -62,6 +64,8 @@ std::vector<RecordedEdge> RunLimiter(const CarrierPhaseBlock& input,
                              input.frequency_hz.begin() + to);
     part.slice_level.assign(input.slice_level.begin() + from,
                             input.slice_level.begin() + to);
+    part.slice_slope_per_s.assign(input.slice_slope_per_s.begin() + from,
+                                  input.slice_slope_per_s.begin() + to);
     limiter.Process(part, &out);
     for (const RecordedEdge& edge : out.edges) {
       EXPECT_LE(edge.time_s, out.complete_until_s);
@@ -199,14 +203,139 @@ TEST(RecordingLimiterTest, OutputDoesNotDependOnBlockSize) {
   }
 }
 
-TEST(RecordingLimiterTest, RejectsANonZeroSliceLevel) {
+// D3 for a phase law φ(t), frequency f(t) and slice level s(t) with slope
+// s′(t), sampled at Fm.
+template <typename Phase, typename Frequency, typename Slice, typename Slope>
+CarrierPhaseBlock SampleSlicedCarrier(std::int64_t samples, Phase phase,
+                                      Frequency frequency, Slice slice,
+                                      Slope slope) {
+  CarrierPhaseBlock block = SampleCarrier(samples, phase, frequency);
+  for (std::int64_t m = 0; m < samples; ++m) {
+    const double t = static_cast<double>(m) / kModellingRateHz;
+    block.slice_level[static_cast<std::size_t>(m)] = slice(t);
+    block.slice_slope_per_s[static_cast<std::size_t>(m)] = slope(t);
+  }
+  return block;
+}
+
+// Plan Task 3.4: for constant s, a pit (cos φ > s) lasts arccos(s)/π of a
+// carrier period and a land arccos(−s)/π.
+TEST(RecordingLimiterTest, ConstantSliceLevelSetsThePitFraction) {
+  constexpr double kFrequency = 8.1e6;
+  for (const double s : {-0.8, -0.3, 0.2, 0.7}) {
+    const CarrierPhaseBlock carrier = SampleSlicedCarrier(
+        20000, [](double t) { return 0.3 + (kTwoPiValue * kFrequency * t); },
+        [](double /*t*/) { return kFrequency; },
+        [s](double /*t*/) { return s; }, [](double /*t*/) { return 0.0; });
+    const std::vector<RecordedEdge> edges = RunLimiter(carrier, 4096);
+    ASSERT_GT(edges.size(), 100U);
+    ExpectAlternatingPolarity(edges);
+    double worst_pit = 0.0;
+    double worst_land = 0.0;
+    for (std::size_t i = 1; i < edges.size(); ++i) {
+      const double fraction =
+          (edges[i].time_s - edges[i - 1].time_s) * kFrequency;
+      if (edges[i - 1].polarity == EdgePolarity::kPitStart) {
+        worst_pit = std::max(
+            worst_pit, std::abs(fraction - (std::acos(s) / std::numbers::pi)));
+      } else {
+        worst_land =
+            std::max(worst_land,
+                     std::abs(fraction - (std::acos(-s) / std::numbers::pi)));
+      }
+    }
+    EXPECT_LT(worst_pit, 1e-12) << s;
+    EXPECT_LT(worst_land, 1e-12) << s;
+  }
+}
+
+// Plan Task 3.4: for a sinusoidal s, each edge is the analytic root of
+// cos φ = s to well within the S7 budget. s is 0 for the first half and
+// then the two subcarriers, so the video-only and sliced intervals meet.
+TEST(RecordingLimiterTest, SinusoidalSliceLevelEdgesAreTheAnalyticRoots) {
+  constexpr double kCarrier = 8.1e6;
+  constexpr double kFirst = 2301136.0;
+  constexpr double kSecond = 2812500.0;
+  constexpr double kAmplitude = 0.1;
+  constexpr std::int64_t kSamples = 60000;
+  const double onset = 30000.0 / kModellingRateHz;
+  const auto slice = [onset](long double t) {
+    if (t < onset) {
+      return 0.0L;
+    }
+    const long double u = t - onset;
+    return -kAmplitude *
+           (std::sin(2.0L * std::numbers::pi_v<long double> * kFirst * u) +
+            std::sin(2.0L * std::numbers::pi_v<long double> * kSecond * u));
+  };
+  const auto slope = [onset](long double t) {
+    if (t < onset) {
+      return 0.0L;
+    }
+    const long double u = t - onset;
+    const long double w1 = 2.0L * std::numbers::pi_v<long double> * kFirst;
+    const long double w2 = 2.0L * std::numbers::pi_v<long double> * kSecond;
+    return -kAmplitude * ((w1 * std::cos(w1 * u)) + (w2 * std::cos(w2 * u)));
+  };
+  const auto phase = [](long double t) {
+    return 2.0L * std::numbers::pi_v<long double> * kCarrier * t;
+  };
+  const CarrierPhaseBlock carrier = SampleSlicedCarrier(
+      kSamples, [&](double t) { return static_cast<double>(phase(t)); },
+      [](double /*t*/) { return kCarrier; },
+      [&](double t) { return static_cast<double>(slice(t)); },
+      [&](double t) { return static_cast<double>(slope(t)); });
+  const std::vector<RecordedEdge> edges = RunLimiter(carrier, 4096);
+  ExpectAlternatingPolarity(edges);
+  // Every root of g = cos φ − s, by Newton from each edge in long double.
+  double worst = 0.0;
+  for (const RecordedEdge& edge : edges) {
+    long double t = edge.time_s;
+    for (int iteration = 0; iteration < 20; ++iteration) {
+      const long double g = std::cos(phase(t)) - slice(t);
+      const long double derivative = (-2.0L * std::numbers::pi_v<long double> *
+                                      kCarrier * std::sin(phase(t))) -
+                                     slope(t);
+      t -= g / derivative;
+    }
+    worst = std::max(worst, static_cast<double>(std::abs(t - edge.time_s)));
+  }
+  RecordProperty("worst_edge_error_ps", std::to_string(worst * 1e12));
+  EXPECT_LT(worst, 0.1e-12);
+  // One edge per half-cycle: as many as the video-only count.
+  const double duration = static_cast<double>(kSamples - 1) / kModellingRateHz;
+  EXPECT_NEAR(static_cast<double>(edges.size()), 2.0 * kCarrier * duration,
+              2.0);
+}
+
+TEST(RecordingLimiterTest, SlicedEdgesDoNotDependOnTheBlockSplit) {
+  const CarrierPhaseBlock carrier = SampleSlicedCarrier(
+      20000, [](double t) { return kTwoPiValue * 8.5e6 * t; },
+      [](double /*t*/) { return 8.5e6; },
+      [](double t) { return 0.15 * std::sin(kTwoPiValue * 2.8125e6 * t); },
+      [](double t) {
+        return 0.15 * kTwoPiValue * 2.8125e6 *
+               std::cos(kTwoPiValue * 2.8125e6 * t);
+      });
+  const std::vector<RecordedEdge> whole = RunLimiter(carrier, 20000);
+  for (const std::size_t block : {1U, 7U, 4096U}) {
+    const std::vector<RecordedEdge> split = RunLimiter(carrier, block);
+    ASSERT_EQ(split.size(), whole.size()) << block;
+    for (std::size_t i = 0; i < whole.size(); ++i) {
+      ASSERT_EQ(split[i].time_s, whole[i].time_s) << block << ", " << i;
+    }
+  }
+}
+
+TEST(RecordingLimiterTest, RejectsASliceLevelThatChangesFasterThanTheCarrier) {
   CarrierPhaseBlock carrier = SampleCarrier(
       10, [](double t) { return kTwoPiValue * 8.1e6 * t; },
       [](double /*t*/) { return 8.1e6; });
-  carrier.slice_level[5] = 0.01;
+  carrier.slice_level[5] = 0.5;
+  carrier.slice_slope_per_s[5] = 1e9;
   RecordingLimiter limiter;
   RecordedEdgeBlock out;
-  EXPECT_THROW(limiter.Process(carrier, &out), std::invalid_argument);
+  EXPECT_THROW(limiter.Process(carrier, &out), std::runtime_error);
 }
 
 TEST(RecordingLimiterTest, RejectsAPhaseThatDoesNotIncrease) {
@@ -214,6 +343,7 @@ TEST(RecordingLimiterTest, RejectsAPhaseThatDoesNotIncrease) {
   carrier.phase_rad = {0.0, 0.5, 0.4};
   carrier.frequency_hz = {8.1e6, 8.1e6, 8.1e6};
   carrier.slice_level = {0.0, 0.0, 0.0};
+  carrier.slice_slope_per_s = {0.0, 0.0, 0.0};
   RecordingLimiter limiter;
   RecordedEdgeBlock out;
   EXPECT_THROW(limiter.Process(carrier, &out), std::runtime_error);

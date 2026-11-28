@@ -104,6 +104,7 @@ RecordedEdgeBlock RecordConstantCarrier(double frequency,
     carrier.phase_rad.push_back(2.0 * std::numbers::pi * frequency * t);
     carrier.frequency_hz.push_back(frequency);
     carrier.slice_level.push_back(0.0);
+    carrier.slice_slope_per_s.push_back(0.0);
   }
   RecordingLimiter limiter;
   RecordedEdgeBlock recorded;
@@ -367,6 +368,7 @@ TEST(DiscCutterTest, ExposureIsBlockSizeIndependent) {
     carrier.phase_rad.push_back(phase);
     carrier.frequency_hz.push_back(f);
     carrier.slice_level.push_back(0.0);
+    carrier.slice_slope_per_s.push_back(0.0);
     phase += 2.0 * std::numbers::pi * f / kModellingRateHz;
   }
   RecordingLimiter limiter;

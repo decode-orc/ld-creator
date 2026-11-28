@@ -245,12 +245,14 @@ with its level reference (`rf_capture.cpp`).
 
 ### Carrier diagnostic
 
-`output.mode: carrier_diagnostic` (plan Task 3.5) bypasses S6–S12 and this
-stage's filter, but uses its sampling grid and quantiser. Capture sample n,
-at τ = n / 40 MHz, falls at n·189/88 Fm samples, and u = level_fraction ·
-cos φ(τ). The carrier has a constant amplitude, so its peak-to-peak is
-exactly level_fraction of full scale, which is the level rule above applied
-to it, with no measuring pass. It is not a disc.
+`output.mode: carrier_diagnostic` (video plan Task 3.5) bypasses S7–S12
+and this stage's filter, but uses its sampling grid and quantiser. Capture
+sample n, at τ = n / 40 MHz, falls at n·189/88 Fm samples, and
+u = level_fraction · (cos φ(τ) − s(τ)) / (1 + 2a_A), the sum before the
+limiter (Amendment 2 Figure 22), with a_A = 0 without analogue audio. |s| ≤ 2a_A,
+so its peak-to-peak is at most level_fraction of full scale, and exactly
+level_fraction for the bare carrier: the level rule above applied to it,
+with no measuring pass. It is not a disc.
 
 ## Parameters
 

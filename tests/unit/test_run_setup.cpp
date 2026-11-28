@@ -9,8 +9,12 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <map>
 #include <memory>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -276,6 +280,48 @@ TEST_F(AudioEfmRunSetupTest, ReportsAWavShorterThanTheVideo) {
   EXPECT_TRUE(Contains(PrepareWith(kAudioInput).diagnostics.errors,
                        "/m/in_audio_1.wav holds 4000 samples, so frame 2 is "
                        "short"));
+}
+
+TEST_F(AudioEfmRunSetupTest, ReportsAProgrammeBeyondTheSection81Limit) {
+  AddAudio();
+  // A full-scale 4 kHz tone on channel II from sample 2000, in frame 1
+  // (samples 1602–3202): |1 + jωt₁| = 2.1, so about ±210 kHz.
+  std::vector<std::byte>& wav = bytes_.files["/m/in_audio_1.wav"];
+  constexpr std::size_t kDataOffset = 44;
+  for (std::size_t m = 2000; m < 4805; ++m) {
+    const double angle = 2.0 * std::numbers::pi * 4000.0 *
+                         static_cast<double>(m - 2000) / 48000.0;
+    const auto code =
+        static_cast<std::int32_t>(std::lround(8388000.0 * std::sin(angle)));
+    const std::size_t at = kDataOffset + (6 * m) + 3;
+    for (std::size_t byte = 0; byte < 3; ++byte) {
+      wav[at + byte] = static_cast<std::byte>((code >> (8 * byte)) & 0xFF);
+    }
+  }
+
+  const RunSetupResult refused = PrepareWith(kAudioInput);
+  EXPECT_FALSE(refused.run.has_value());
+  EXPECT_TRUE(Contains(refused.diagnostics.errors,
+                       "the pre-emphasised programme peaks at ±"));
+  EXPECT_TRUE(Contains(refused.diagnostics.errors,
+                       "kHz on channel II, and first reaches ±150 kHz at "
+                       "frame 1 (/m/in.cvbs)"));
+
+  const RunSetupResult allowed =
+      PrepareWith(kAudioInput,
+                  "allow_out_of_tolerance: "
+                  "[audio_subcarrier_modulator.deviation_khz_at_full_scale]\n");
+  ASSERT_TRUE(allowed.run.has_value())
+      << (allowed.diagnostics.errors.empty() ? ""
+                                             : allowed.diagnostics.errors[0]);
+  EXPECT_GT(allowed.run.value_or(PreparedRun{}).audio_peak_deviation_hz, 200e3);
+}
+
+TEST_F(AudioEfmRunSetupTest, ReportsThePeakOfAProgrammeWithinTheLimit) {
+  AddAudio();
+  const RunSetupResult result = PrepareWith(kAudioInput);
+  ASSERT_TRUE(result.run.has_value());
+  EXPECT_EQ(result.run.value_or(PreparedRun{}).audio_peak_deviation_hz, 0.0);
 }
 
 TEST_F(AudioEfmRunSetupTest, ReportsAWavInTheWrongFormat) {

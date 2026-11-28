@@ -22,6 +22,7 @@
 #include "ld_creator/group_delay_predistorter/group_delay_predistorter.h"
 #include "ld_creator/optical_readout/optical_readout.h"
 #include "ld_creator/optical_readout/readout_kernel.h"
+#include "ld_creator/pipeline/audio_chain.h"
 #include "ld_creator/playback_mechanics/playback_mechanics.h"
 #include "ld_creator/player_front_end/player_front_end.h"
 #include "ld_creator/recording_limiter/recording_limiter.h"
@@ -113,7 +114,9 @@ ChainResult RunDiscChain(
   GroupDelayPredistorter predistorter(config.group_delay_predistorter);
   VideoPreEmphasis pre_emphasis(config.video_pre_emphasis);
   FmPhaseModulator modulator(config.fm_phase_modulator);
-  PassThroughSignalCombiner combiner;
+  // S6, with A1–A4 behind it when the run has analogue audio.
+  RecordingSignalStages signal_stages(run, services.byte_sources,
+                                      services.byte_sinks);
   // S7–S10.
   RecordingLimiter limiter;
   DiscCutter cutter(config.disc_cutter);
@@ -234,11 +237,14 @@ ChainResult RunDiscChain(
         time_range, kAfterRecordingLimiter);
     auto* s7 = nodes.Add<StageNode<CarrierPhaseBlock, RecordedEdgeBlock>>(
         &limiter, to_s8);
-    auto* to_s7 =
-        chain.Handoff(static_cast<IBlockConsumer<CarrierPhaseBlock>*>(s7),
-                      kAfterRecordingSignalCombiner);
+    auto* to_s7 = chain.Upstream(
+        static_cast<IBlockConsumer<CarrierPhaseBlock>*>(s7),
+        {"recording_signal_combiner", "D3", "carrier amplitude = 1", fm_clock,
+         kModellingSamplesPerFrame},
+        kAfterRecordingSignalCombiner,
+        TapSampleSelector<CarrierPhaseBlock>{&SliceLevelSamples});
     auto* s6 = nodes.Add<StageNode<CarrierPhaseBlock, CarrierPhaseBlock>>(
-        &combiner, to_s7);
+        signal_stages.Combiner(), to_s7);
     auto* to_s6 =
         chain.Upstream(static_cast<IBlockConsumer<CarrierPhaseBlock>*>(s6),
                        {"fm_phase_modulator", "D3", "rad", fm_clock,
@@ -274,6 +280,7 @@ ChainResult RunDiscChain(
     // Closing the chain finishes every stage and closes the RF file.
     RunVideoSource(&input, to_s2);
   }
+  signal_stages.Finish();
   return {.clipped = capture.ClippedSamples(),
           .lowest = capture.LowestSampled(),
           .highest = capture.HighestSampled()};

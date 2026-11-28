@@ -26,6 +26,7 @@
 #include "ld_creator/optical_readout/readout_optics.h"
 #include "ld_creator/optical_readout/readout_transfer.h"
 #include "ld_creator/project/number_format.h"
+#include "ld_creator/recording_signal_combiner/recording_signal_combiner.h"
 #include "ld_creator/standards/iec_60857.h"
 #include "ld_creator/standards/ntsc_timing.h"
 
@@ -325,6 +326,15 @@ void ValidateCombiner(ProjectConfig* config, Checker* checker) {
     const std::string path = "recording_signal_combiner.analogue_level_db";
     if (checker->Range(path, *combiner.analogue_level_db,
                        kSignalLevelRangeDb)) {
+      // Above this the subcarriers would need |s| beyond the S6 limit.
+      const double highest = MaximumAnalogueSubcarrierLevelDb();
+      if (*combiner.analogue_level_db > highest) {
+        checker->Error(path + " = " +
+                       FormatDouble(*combiner.analogue_level_db) +
+                       " dB needs a slice level beyond the S6 limit of 0.95; "
+                       "the highest level the combiner can record is " +
+                       FormatDouble(highest) + " dB");
+      }
       checker->NumericTolerance(
           path, *combiner.analogue_level_db,
           Interval{nominal - iec60857::kAnalogueAudioLevelToleranceDb,
@@ -692,7 +702,7 @@ void ValidateAdjacentTracks(const ProjectConfig& config, Checker* checker) {
 }
 
 void ValidateTaps(const std::vector<TapConfig>& taps, OutputMode mode,
-                  Checker* checker) {
+                  bool has_analogue_audio, Checker* checker) {
   const std::vector<std::string>& names = TapStageNames();
   std::set<std::string> paths;
   for (std::size_t index = 0; index < taps.size(); ++index) {
@@ -709,7 +719,11 @@ void ValidateTaps(const std::vector<TapConfig>& taps, OutputMode mode,
                !IsCarrierDiagnosticTapStage(tap.stage)) {
       checker->Error(path + ".stage = '" + tap.stage +
                      "' does not run with output.mode = carrier_diagnostic, "
-                     "which stops after fm_phase_modulator");
+                     "which stops after recording_signal_combiner");
+    } else if (IsAudioTapStage(tap.stage) && !has_analogue_audio) {
+      checker->Error(path + ".stage = '" + tap.stage +
+                     "' needs input.audio_pair: the run has no analogue "
+                     "audio");
     }
     if (tap.path.empty()) {
       checker->Error(path + ".path must not be empty");
@@ -792,6 +806,7 @@ const std::vector<std::string>& ToleranceKeyPaths() {
       "fm_phase_modulator.blanking_hz",
       "fm_phase_modulator.deviation_hz",
       "audio_pre_emphasis.t1_us",
+      "audio_subcarrier_modulator.deviation_khz_at_full_scale",
       "audio_subcarrier_modulator.polarity",
       "efm_signal_shaper.high_pass_t1_us",
       "efm_signal_shaper.pre_emphasis_t2_us",
@@ -845,7 +860,8 @@ void ValidateProject(ProjectConfig* config, ProjectDiagnostics* diagnostics) {
     checker.Error("output.rf_path = '" + config->output.rf_path +
                   "' must name a .s16 file");
   }
-  ValidateTaps(config->taps, config->output.mode, &checker);
+  ValidateTaps(config->taps, config->output.mode, config->HasAnalogueAudio(),
+               &checker);
   if (config->resolved) {
     ValidateResolved(*config, *config->resolved, &checker);
   }
@@ -1027,6 +1043,28 @@ double EndRadiusMm(const DiscCutterConfig& cutter, std::int64_t frame_count) {
   const double duration_s =
       static_cast<double>(frame_count) / ntsc::kFrameRateHz;
   return CuttingTrajectory(cutter).RadiusAt(duration_s) * kMmPerMetre;
+}
+
+constexpr double kHzPerKhz = 1000.0;
+
+void ValidateAudioDeviation(const ProjectConfig& config, double peak_hz,
+                            const std::string& peak_channel,
+                            std::optional<std::int64_t> first_frame_beyond,
+                            ProjectDiagnostics* diagnostics) {
+  Checker checker(config.allow_out_of_tolerance, diagnostics);
+  const std::string path =
+      "audio_subcarrier_modulator.deviation_khz_at_full_scale";
+  checker.Tolerance(
+      path, !first_frame_beyond.has_value(),
+      path + " = " +
+          FormatDouble(
+              config.audio_subcarrier_modulator.deviation_khz_at_full_scale) +
+          ": the pre-emphasised programme peaks at ±" +
+          FormatDouble(peak_hz / kHzPerKhz) + " kHz on channel " +
+          peak_channel + ", and first reaches ±150 kHz at frame " +
+          std::to_string(first_frame_beyond.value_or(0)) + " (" +
+          config.input.video_path + ")",
+      "IEC 60857 §8.1 limit of ±150 kHz");
 }
 
 void ValidateAgainstInput(const ProjectConfig& config,

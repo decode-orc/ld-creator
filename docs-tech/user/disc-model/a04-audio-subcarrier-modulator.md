@@ -62,9 +62,12 @@ validation error unless `audio_subcarrier_modulator.deviation_khz_at_full_scale`
 is listed in `allow_out_of_tolerance`. In that case the audio is recorded
 as given. Nothing is clipped, ever.
 
-- `--validate` scans the WAV pair: y on a grid at 16 × 48 kHz, reporting
-  the peak and the first offending frame. On that grid, a single tone's
-  peak can fall at most 1 − cos(π·24/768) = 0.48 % between grid points.
+- `--validate` (and every run, which applies the same checks) scans the
+  WAV pair: y on a grid at 16 × 48 kHz over the run's times 0 ≤ t < T_run,
+  reporting the peak and the first offending frame. On that grid, a single
+  tone's peak can fall at most 1 − cos(π·24/768) = 0.48 % between grid
+  points. The grid point g/16 is in file frame
+  ⌊(590 625·g + 16·22·57)/(16·8008·118 125)⌋, from A3's exact position.
 - A4 also checks |k_d·y| < 150 kHz at every Fm sample during the run, so a
   marginal case the validator's grid misses still stops the run with the
   same error. Between Fm samples the bound is 1 − cos(π·24 kHz/Fm) =
@@ -86,6 +89,14 @@ as 60 dB, so the budget is ≤ −100 dB relative to 100 % modulation:
 | Phase rounding: θ in `double`, \|θ\| ≤ 2π·k_d·3600 s for a DC input over a full side, so ½ ulp ≤ 2.5 × 10⁻⁷ rad. As white phase noise at Fm, that is ≤ 6 × 10⁻⁵ Hz rms of deviation in 20 kHz | −184 dB |
 | Carrier term | exact |
 | S7 edge-time error δt. An edge error is a slice-level error δs = 2πf·√(1 − s²)·δt, and so a subcarrier phase error δs/a_A. At the measured rms of 0.006 ps (S7), this is 4.8 × 10⁻⁶ rad per edge, white at 2f ≈ 16 MHz: 2.8 × 10⁻³ Hz rms in 20 kHz | −151 dB |
+
+**Implementation.** `src/audio_subcarrier_modulator/audio_subcarrier_modulator.cpp`:
+`SubcarrierCyclesPerModellingSample` (f_c/Fm in lowest terms from the
+quarter-line multiples 585 and 715), `AudioSubcarrierModulator`, which S6
+pulls for each D3 block's samples, and `ScanAudioDeviation`, the
+validator's scan (run from `run_setup.cpp`; the result is reported by
+`ValidateAudioDeviation` in the project validator). θ is returned in turns,
+reduced to [0, 1); θ′/2π in Hz.
 
 ## Parameters
 
@@ -129,20 +140,36 @@ The block is valid only with `input.audio_pair`.
 
 ## Verification
 
-- Unit tests:
-  - the carrier term at n = 0 … 1000 against 3n/112 and 11n/336;
-  - the deviation of a constant input;
-  - polarity;
+- Unit tests (`tests/unit/test_audio_subcarrier_modulator.cpp`):
+  - f_I/Fm = 3/112, f_II/Fm = 11/336, f_II = 2 812 500 Hz exactly;
+  - with silence, the carrier term at n = 0 … 1000 equals 3n/112 and
+    11n/336 exactly, and the frequencies are f_c to < 0.01 Hz;
+  - the deviation of a constant input, for both polarities;
+  - the deviation measured from θ′ by a sinusoid fit follows
+    |1 + jωt₁| and its phase to 0.01 dB and 0.1° at 20 Hz, 100 Hz, 1, 2.122,
+    5, 10, 15 and 20 kHz (plan Task 3.1);
+  - a full-scale 1 kHz tone peaks at 100 kHz·|1 + jωt₁| = 110.5 kHz to
+    2 × 10⁻⁵;
   - the over-deviation error, at a full-scale 2.0 kHz tone (accepted) and
-    a 2.6 kHz tone (rejected);
-  - identical output for block sizes 1, 7, 4096 and the whole run.
+    a 2.6 kHz tone (rejected, and accepted when allowed);
+  - identical output for blocks of 1, 7, 4096 and the whole run;
+  - the scan's peak, channel and first frame, and that it covers only the
+    run's times.
+- `tests/unit/test_run_setup.cpp`: a full-scale 4 kHz tone is refused with
+  its first frame, and accepted when allowed.
+- Functional (`tests/functional/test_audio_disc_output.cpp`): on the
+  pinned videosynth's 0.5 full-scale 1 kHz tone, `--validate` reports a
+  peak of 55.27 kHz (50 kHz·|1 + jωt₁|), and the tap's peak deviation
+  matches it.
 - Independent check (plan Task 5.2): the subcarrier frequency and deviation
   measured from the S7 edge tap and from the RF.
 
 ## Diagnostic tap
 
-`audio_subcarrier_modulator`: per Fm sample, the deviation k_d·y in Hz for
-each channel (`float64`). The phases follow from it and are not written.
+`audio_subcarrier_modulator`: per Fm sample, the deviation σ·k_d·y in Hz
+for each channel, as a two-channel sampled tap (`float64` I and II
+interleaved, representation DA2). The phases follow from it and are not
+written.
 
 ## Open items
 

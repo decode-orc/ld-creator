@@ -112,6 +112,8 @@ endif()
 # (see docs-tech/design/high-level-design.md, "Module layout").
 add_library(ld_creator_core
     src/audio_input/audio_input.cpp
+    src/audio_pre_emphasis/audio_pre_emphasis.cpp
+    src/audio_subcarrier_modulator/audio_subcarrier_modulator.cpp
     src/carrier_diagnostic/carrier_diagnostic_renderer.cpp
     src/cli/command_line.cpp
     src/cvbs_input/cvbs_metadata.cpp
@@ -145,6 +147,7 @@ add_library(ld_creator_core
     src/optical_readout/readout_noise.cpp
     src/optical_readout/readout_optics.cpp
     src/optical_readout/readout_transfer.cpp
+    src/pipeline/audio_chain.cpp
     src/pipeline/carrier_diagnostic_run.cpp
     src/pipeline/disc_run.cpp
     src/pipeline/run_chain.cpp

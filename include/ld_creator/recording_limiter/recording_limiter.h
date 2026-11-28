@@ -27,17 +27,21 @@ inline constexpr double kMonotoneSlopeRatio = 3.0;
 inline constexpr int kMaximumEdgeIterations = 64;
 
 // S7 recording_limiter: D3 → D4. An ideal limiter cuts a pit while
-// cos φ(t) > s(t) (register S7.pit_polarity). With s ≡ 0 the edges are the
-// solutions of φ(t_k) = (k + ½)π: even k ends a pit, odd k starts one.
+// cos φ(t) > s(t) (register S7.pit_polarity). The edges are the solutions
+// of φ(t) = kπ + α_k(s(t)), α_k = arccos s for even k (a pit end) and
+// arccos(−s) for odd k (a pit start). With s ≡ 0 they are φ(t_k) =
+// (k + ½)π.
 //
-// Each crossing is solved on the cubic Hermite interpolant of φ between D3
-// samples (S5 note) by Newton's method inside the bracket [0, 1] of the
-// interval, falling back to bisection when a Newton step leaves the bracket.
-// The edge-time error bound is in the S7 note.
+// Each edge is solved on the cubic Hermite interpolants of φ (S5 note) and
+// of s (from s and s′) between D3 samples, by Newton's method inside the
+// bracket [0, 1] of the interval, falling back to bisection when a Newton
+// step leaves it. An interval where s and s′ are 0 at both ends is solved
+// exactly as the video-only cut. The edge-time error bound is in the S7
+// note.
 //
-// Throws std::invalid_argument on a non-zero slice level (audio and EFM are
-// not implemented), and std::runtime_error if φ does not increase
-// monotonically across an interval.
+// Throws std::runtime_error if φ does not increase monotonically across an
+// interval, or if s changes so fast that an edge might be crossed twice
+// (|s′|/√(1 − s²) not below φ′ on the interval).
 //
 // O(1) per sample plus O(1) per edge. Block-size independent. Thread safety:
 // one thread at a time.
@@ -48,15 +52,17 @@ class RecordingLimiter final : public IRecordingLimiter {
   void Finish(RecordedEdgeBlock* output) override;
 
  private:
-  void CutInterval(double phase1_rad, double frequency1_hz,
-                   RecordedEdgeBlock* output);
+  void CutInterval(double phase1_rad, double frequency1_hz, double slice1,
+                   double slice_slope1_per_s, RecordedEdgeBlock* output);
 
   bool started_ = false;
   // The previous D3 sample: the start of the next interval.
   std::int64_t previous_index_ = 0;
   double previous_phase_rad_ = 0.0;
   double previous_frequency_hz_ = 0.0;
-  // The next crossing is at φ = (next_k_ + ½)π.
+  double previous_slice_ = 0.0;
+  double previous_slice_slope_per_s_ = 0.0;
+  // The next edge is edge next_k_.
   std::int64_t next_k_ = 0;
 };
 

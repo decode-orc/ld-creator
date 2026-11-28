@@ -263,7 +263,7 @@ No EFM.
 
 ## Diagnostic tap
 
-`efm_input` (designed, plan Task 3.5): DE1 as binary records (`int64`
+`efm_input` (designed, plan Task 4.4, when E1 joins the run): DE1 as binary records (`int64`
 start bit, `int64` length in bits, `int8` level) with a descriptor that
 gives the run's first frame, so the times follow from `EfmBitTimeS`. A gap
 run can be longer than 255 bits.

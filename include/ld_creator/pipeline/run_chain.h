@@ -97,15 +97,27 @@ inline std::int64_t TapFirstSample(const ReadoutBlock& block) {
   return block.photocurrent.first_sample;
 }
 
+// The S6 tap's samples: the slice level s rather than the phase.
+inline std::span<const double> SliceLevelSamples(
+    const CarrierPhaseBlock& block) {
+  return block.slice_level;
+}
+
+// Picks the samples a tap records from a block; null means TapSamples().
+template <typename Block>
+using TapSampleSelector = std::span<const double> (*)(const Block&);
+
 // Writes the passing stream to a sampled tap, then forwards it unchanged.
 template <typename Block>
 class SampledTapNode final : public IBlockConsumer<Block> {
  public:
   SampledTapNode(std::unique_ptr<SampledTapWriter> writer,
-                 IBlockConsumer<Block>* downstream)
-      : writer_(std::move(writer)), downstream_(downstream) {}
+                 IBlockConsumer<Block>* downstream,
+                 TapSampleSelector<Block> select)
+      : writer_(std::move(writer)), downstream_(downstream), select_(select) {}
   void Consume(Block&& block) override {
-    writer_->Write(TapFirstSample(block), TapSamples(block));
+    writer_->Write(TapFirstSample(block),
+                   select_ != nullptr ? select_(block) : TapSamples(block));
     downstream_->Consume(std::move(block));
   }
   void Close() override {
@@ -116,6 +128,7 @@ class SampledTapNode final : public IBlockConsumer<Block> {
  private:
   std::unique_ptr<SampledTapWriter> writer_;
   IBlockConsumer<Block>* downstream_;
+  TapSampleSelector<Block> select_;
 };
 
 // Writes the passing edges to an edge tap, then forwards them unchanged.
@@ -232,15 +245,17 @@ class ChainBuilder {
   }
 
   // Puts the declared taps of `tap`'s stream in front of `downstream`, then
-  // a thread handoff if boundary `boundary` has one.
+  // a thread handoff if boundary `boundary` has one. `select` picks the
+  // samples a tap records (null: TapSamples()).
   template <typename Block>
   IBlockConsumer<Block>* Upstream(IBlockConsumer<Block>* downstream,
-                                  const StreamTap& tap, std::size_t boundary) {
+                                  const StreamTap& tap, std::size_t boundary,
+                                  TapSampleSelector<Block> select = nullptr) {
     IBlockConsumer<Block>* consumer = downstream;
     for (const TapConfig& config : run_.config.taps) {
       if (config.stage == tap.stage) {
         consumer = nodes_.Add<SampledTapNode<Block>>(
-            MakeSampledWriter(config, tap), consumer);
+            MakeSampledWriter(config, tap), consumer, select);
       }
     }
     return Handoff(consumer, boundary);
