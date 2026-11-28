@@ -33,6 +33,13 @@ the laser is on, the exposed resist is later developed away and leaves a pit.
   biasing servo that holds the duty cycle at 50/50. This supports zero
   length bias as the ideal setting: production recorders were servoed to
   remove it.
+- Legierse & Pasman (1989) ([secondary sources](secondary-sources.md#legierse-and-pasman-materials-for-mastering-and-replication-processes-1989)):
+  an Airy recording spot at 457.9 nm with NA 0.6 in the LaserVision
+  exposure calculation (pp. 165, 170); a development rate "a quadratic
+  function of the exposure" (p. 169); depth limited by the resist
+  thickness, about 0.1–0.12 µm, after which development widens the pit
+  laterally (pp. 169–170); development stopped at a set first-order
+  diffraction intensity (p. 166).
 
 ## Model and equations
 
@@ -313,5 +320,21 @@ long pit, less for the shorter FM pits at sync).
   [source acquisition](source-acquisition.md)). Approximate values
   ([approximate figures](secondary-sources.md#approximate-figures-from-the-final-search)): AZ 1350J Dill constants at 436 nm (Kim 1984) and 404.7 nm
   (Dill & Shaw 1977); development nonlinearity γ = 2–2.5 (RCA 1978).
+  Legierse & Pasman (1989) give a development rate ∝ exposure², which is an
+  exponent of the rate, not a contrast γ; no constants.
+- Legierse & Pasman's NA 0.6 Airy spot is narrower than the default. Its
+  line spread has a FWHM of 0.382 µm (computed: 0.50 λ/NA), so a ½
+  threshold cuts 0.38 µm. The 0.53 µm top width measured on their
+  LaserVision replica (S9) needs the line spread's 0.25 contour, which
+  matches their account of over-development widening the pit at the glass.
+  BBC's 0.6 µm "effective" spot at ½ gives 0.60 µm. The spot, the threshold
+  and the recording NA are therefore not separately sourced; only the
+  resulting width is (S9). Dil & Wesdorp (1979) may give the production
+  setting.
 - The second development threshold (wall slope from the cut) is not
-  modelled. The pressed pit's wall slope is an S9 key instead.
+  modelled. The pressed pit's wall slope is an S9 key instead. Legierse &
+  Pasman give its mechanism: with a rate ∝ E² and a fixed development time,
+  depth follows E² until it reaches the resist thickness, so the
+  full-depth region is a threshold contour of `E` (this stage's θ) and the
+  walls are the E² profile between that contour and the surface. No angle
+  is given.

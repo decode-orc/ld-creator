@@ -34,6 +34,12 @@ the reflective layer.
   will be an exact reproduction" of the master; §2.3.1.3, optimum pit depth
   `λ/(4n)`; §6.2, departures (edge blur by metallization, bump shape) and
   dropout statistics.
+- Legierse & Pasman (1989) ([secondary sources](secondary-sources.md#legierse-and-pasman-materials-for-mastering-and-replication-processes-1989)):
+  master pit depth "some 0.12 µm, as determined by the resist layer
+  thickness" (p. 161); LaserVision discs injection-moulded in PMMA or made
+  by 2p on PMMA, with an Al reflector (p. 156); an SEM of a LaserVision
+  replica (Fig. 3), from which an apparent top width of 0.53 ± 0.05 µm was
+  measured.
 
 ## Model and equations
 
@@ -435,7 +441,35 @@ None: D6 equals D5. The geometry's and the noise's effects are in the
   30–65°), and width decreasing with radius (example 800 nm inner, 500 nm
   outer). With 45° walls the land-plane and half-depth widths differ by
   0.12 µm, which may explain the conflict ([approximate figures](secondary-sources.md#approximate-figures-from-the-final-search)).
-  No measurement of a LaserVision pit wall has been found.
+  Legierse & Pasman's SEM of a LaserVision replica (Fig. 3) gives an
+  apparent top width of 0.53 ± 0.05 µm, measured from edge contrast in a
+  tilted view, so an opening width at the land. With 45° walls and
+  0.12 µm depth that is 0.41 µm at half depth, close to PTR 40's 0.4 µm;
+  with vertical walls it stays 0.53 µm. The disc's radius and moulding
+  method are not stated and the wall angle is unknown, so it is not
+  adopted as a default either. Their account of development (S8) implies
+  steep walls for pits developed to the glass, as LaserVision pits are,
+  without giving an angle. No measurement of a LaserVision pit wall has
+  been found.
+  How much these unknowns matter (`scripts/pit_sensitivity.py`; phase-pit
+  readout, §11 reference optics, one track; nominal 0.53 µm top width,
+  45° walls, 120 nm deep):
+  - Wall angle matters most. From vertical to 65° it moves the carrier by
+    +0.2 to −2.0 dB at 55 mm (−1.6 dB at 145 mm) and the HFMI from 0.278 to
+    0.215. Within Philips's 45–50° design range the change is under 0.2 dB.
+  - Top width over 0.48–0.58 µm moves the carrier by −0.5 to +0.3 dB at
+    55 mm and the HFMI over 0.257–0.282.
+  - Depth from λ/(4n) to 0.12 µm moves the carrier by under 0.1 dB.
+  - Every combination keeps the HFMI (0.187–0.298) inside Figure 18, so
+    the HFMI cannot narrow the geometry. The nominal pit gives 0.271,
+    beside the ideal disc's 0.27142.
+  - The phase-pit readout puts a second harmonic of −14 to −22 dB on a
+    50 %-duty carrier at 145 mm, and less at 45 % duty: the pit is read
+    asymmetrically, so the duty cycle that cancels the second harmonic is
+    below 50 % (Bouwhuis et al. pp. 55–58 relate asymmetry to the recording
+    level). At 55 mm twice the carrier is above the cut-off `2NA/λ` and is
+    not read. A capture's 16.2 MHz line at the outer radius would test this
+    ([validation plan](../real-disc-validation-plan.md) Task 3.5).
 - Replication process. Philips's European discs were made by the 2p
   photopolymerisation process (PTR 40, 1982); DiscoVision's by moulding
   from nickel stampers (US 4,500,392). The model does not yet distinguish

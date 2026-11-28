@@ -112,6 +112,32 @@ equations and with the model. Page numbers are the book's.
 | S6–S8 | pp. 55–58, eqs. 2.62–2.70; Figs. 2.37, 5.2 | Asymmetry and intermodulation of duty-cycle-modulated pits against recording level; exposure tolerance about ±10 % |
 | S9, S11 | pp. 65–70, eqs. 2.73–2.89 | Shot noise (CNR = m²i/(4Be)) and substrate roughness noise: roughness scatters coherently with the pits as an additive background; 3 nm rms roughness measured as 64 dB CNR in 30 kHz at 10 m/s |
 
+### Legierse and Pasman, "Materials for mastering and replication processes" (1989)
+
+P.E.J. Legierse & J.H.T. Pasman, "Materials for mastering and replication
+processes in optical video, audio and data disc production", in K.L. Mittal
+(ed.), *Polymers in Information Storage Technology*, Plenum, 1989,
+pp. 155–172, doi:10.1007/978-1-4613-0843-0_11; read through archive.org
+controlled lending. As with Bouwhuis et al., the extract and its digitised
+figures are kept outside the repository. Page numbers are the chapter's.
+"SEM" values were measured from the chapter's micrographs, not stated in it.
+
+The chapter is about **mastering**. It gives no pressed-disc depth, wall
+angle, replication transfer, 2p shrinkage, metal thickness, substrate optics
+or dropout figures, and no resist constants.
+
+| Stage | Location | What it establishes |
+|-------|----------|---------------------|
+| S8, S9 | p. 161; p. 155; Fig. 1, p. 156 | Master pit depth "some 0.12 µm, as determined by the resist layer thickness"; resist "about 0.1 µm"; pit lengths 0.5–3.5 µm; track pitch "of the order of 1.6 µm"; master pit width "~0.5 µm" (schematic). **Confirms** S9's production depth |
+| S9 | Fig. 3, p. 158 (SEM) | LaserVision **replica** surface at 10,000×, tilted. Apparent top width 0.53 ± 0.05 µm (interquartile 0.49–0.57); track pitch 1.59 ± 0.08 µm, which checks the scale. Edge contrast only: an opening width at the land, not the half-depth width S9 uses. Moulding method and radius not stated |
+| S8 | pp. 164, 169–171; Fig. 19B | The development rate is "a quadratic function of the exposure": depth ∝ intensity² below the glass (log–log slope 1.92 read from Fig. 19B); development time ∝ I^−1.7 to I^−2.4 (Fig. 21) |
+| S8 | pp. 167–170; Fig. 19B | Undeveloped-through grooves are roughly Gaussian; once the glass is reached "development can only take place in the lateral direction, thus causing wider grooves" (Wr 358 → 475 nm at constant depth as intensity goes 119 → 187 %), and the walls steepen towards a trapezoid or rectangle. LaserVision pits reach the glass (depth = resist thickness), so their walls are steep: inferred, not stated, and no angle is given |
+| S8 | p. 170, eqs. 3, 4; Fig. 19C | Airy recording spot; expected groove FWHM = 0.36 λ/NA (275 nm at 457.9 nm, NA 0.6; 251 ± 6 nm measured). **Checked:** 0.356 λ/NA is the FWHM of the squared line spread of an Airy spot, so eq. 4 is the quadratic law applied to the spot |
+| S8 | pp. 163, 165, 155, 162 | Ar⁺ 458 nm (or He-Cd 442 nm) exposure of a positive novolak/diazoquinone resist; NA 0.6 in the LaserVision exposure calculation (Fig. 15: 550 nm pits, 1100 nm period, 50 % duty cycle); "some 70 ns per pit"; LaserVision recording at 8–27 m/s |
+| S8 | pp. 165–166, 171 | Development is stopped when the first diffraction order reaches a set level, which "automatically" compensates small process drifts; +10 % developer concentration shortens it by 40–50 % |
+| S8 | Fig. 13, p. 164 | Resist absorbance at 458 nm about 12–15 % of the 400 nm band, arbitrary units only: **no** Dill constants |
+| S9 | p. 156 | LaserVision discs: PMMA, 1.25 mm, 300 mm, by injection moulding or by 2p on PMMA; Al reflector (an example); two halves glued |
+
 ### Isailović, *Videodisc and Optical Memory Systems* (1985)
 
 J. Isailović, *Videodisc and Optical Memory Systems*, Prentice-Hall, 1985,
@@ -234,6 +260,9 @@ The order in which to acquire these, with links, is in
 | C.H.F. Velzel, "Laser beam reading of video records", Applied Optics 17(13), 2029–2036 (1978), doi:10.1364/AO.17.002029 | Paywalled | Partially coherent imaging of a thin phase object; signal amplitudes, intermodulation, crosstalk | S11; Phase 9 crosstalk; Task 10.1 |
 | A. Korpel, "Simplified diffraction theory of the video disk", Applied Optics 17(13), 2037–2042 (1978), doi:10.1364/AO.17.002037 | Paywalled | Semi-quantitative readout model | S11 cross-check |
 | J.H.T. Pasman, J.F. Olijhoek, W. Verkaik, "Developments in optical disk mastering", Proc. SPIE 529, p. 62 (1985), doi:10.1117/12.946433 | Paywalled | Mastering | S8, S9 |
+| J.G. Dil & C.A. Wesdorp, "Control of pit geometry on video disks", Applied Optics 18(18), 3198 (1979), doi:10.1364/AO.18.003198 | Paywalled | Pit geometry set by diffraction-order development control (cited by Legierse & Pasman p. 165) | S8 threshold; S9 pit width and wall slope |
+| P.E.J. Legierse, "Mastering technology and electroforming for optical disc systems", Trans. Inst. Metal Finishing 65, 13 (1987) | Paywalled | Mastering and electroforming (cited by Legierse & Pasman) | S9 replication fidelity |
+| F.H. Dill, W.P. Hornberger, P.S. Hauge, J.M. Shaw, "Characterization of positive photoresist", IEEE Trans. Electron Devices 22(7), 445 (1975) | Paywalled | The A, B, C exposure model | S8 resist constants (method only; the constants depend on the resist and wavelength) |
 | J.F. Olijhoek, T.H. Peek, C.A. Wesdorp, "Mastering technology for the Philips optical disc systems", Electro '81 | Citation only | Mastering | S8, S9 |
 | P.F. Panter, *Modulation, Noise, and Spectral Analysis*, McGraw-Hill, 1965, p. 542 | Loan only | Symmetrical double-edge PWM, cited by IEC 60857 §7.2.1 | S6 (audio, EFM) |
 | Player service manuals | Varies | RF test-point response, player RF low-pass filter | S12 player profiles |

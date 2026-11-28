@@ -61,7 +61,10 @@ change the model.
   LHH0400). AZ 1350J Dill constants at 436 nm (Kim 1984: A = 0.55 µm⁻¹,
   B = 0.045 µm⁻¹, C = 0.013 cm²/mJ, with a development-rate fit) and at
   404.7 nm (Dill & Shaw 1977). Development nonlinearity γ = 2–2.5 for
-  AZ1350B at 442 nm (RCA 1978).
+  AZ1350B at 442 nm (RCA 1978). Legierse & Pasman (1989, read): a
+  development rate ∝ exposure², an NA 0.6 Airy spot, and development
+  stopped at a set first-order intensity; absorbance at 458 nm in
+  arbitrary units only.
 - **Missing:** constants at 457.9 nm.
 - **Get:** Jacobs, *Appl. Opt.* 17(13) 2001 (1978),
   [doi:10.1364/AO.17.002001](https://doi.org/10.1364/AO.17.002001)
@@ -74,9 +77,15 @@ change the model.
   decreasing with radius (the patent's example: 800 nm inner, 500 nm
   outer). With 45° walls, the land-plane and half-depth widths differ by
   0.12 µm, which may account for the 0.4 vs 0.6 µm disagreement.
-- **Missing:** a measurement of a pressed LaserVision disc.
-- **Get:** AFM or SEM of a disc. Otherwise Legierse & Pasman (1989,
-  [Springer](https://rd.springer.com/chapter/10.1007/978-1-4613-0843-0_11)).
+  Legierse & Pasman (1989, read) give an SEM of a LaserVision replica:
+  apparent top width 0.53 ± 0.05 µm measured from it (0.41 µm at half
+  depth with 45° walls), and steep walls for pits developed to the glass,
+  with no angle.
+- **Missing:** a measurement of a pressed LaserVision disc's profile
+  (depth, wall angle, half-depth width).
+- **Get:** AFM of a disc. Otherwise Dil & Wesdorp, *Appl. Opt.* 18(18) 3198
+  (1979), [doi:10.1364/AO.18.003198](https://doi.org/10.1364/AO.18.003198)
+  (paywalled).
 
 ### 6. Replication fidelity (S9)
 
@@ -85,7 +94,9 @@ change the model.
   at most about 15 % by volume (PTR 1982), so at most about 6–18 nm of a
   0.12 µm pit.
 - **Missing:** LaserVision measurements; any figure for electroforming.
-- **Get:** as item 5.
+  Legierse & Pasman (1989, read) have none.
+- **Get:** AFM of a disc, as item 5. Otherwise Legierse, *Trans. Inst.
+  Metal Finishing* 65, 13 (1987) (paywalled).
 
 ## Phase 9 (noise, crosstalk, timing)
 
