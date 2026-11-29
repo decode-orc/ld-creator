@@ -107,6 +107,59 @@ line is (4/π)·E[√(1 − s²)], slightly below 4/π. Measuring against 4/π
 instead (s = 0) would change the analogue level by 0.043 dB at −26 dB and
 0.017 dB at −30 dB.
 
+**The recorders' own reference (outliers plan Task 3.1).** Two sources say
+where the recorders set the level, and both agree with this reading
+([secondary sources](secondary-sources.md)). Philips Technical Review 33
+(1973) p. 182: brightness, colour and sound "are combined in an amplitude
+ratio of 10 : 2 : 1", and "the amplitude ratio therefore becomes 20 : 2 : 1
+after limiting". US 4,683,502 (Pioneer): the subcarriers are "set at
+around one tenth the video carrier level, and may be further lowered by
+6 dB by passage through the limiter", and the EFM is added "to about one
+tenth the level of the video main carrier" before the limiter.
+Bouwhuis et al. (1985), in Braat's and Immink's chapters, agree: a
+"typical value of the factor ε, the relative strength of the sub-carrier,
+is 0.10 (−20dB level)" in the drive (p. 55); the subcarriers are "linearly
+added to the output of the video fm modulator and then applied to a
+limiter", and their level "is −26 dB below the unmodulated video carrier"
+(p. 233, beside the spectra of Figs. 7.2 and 7.8); and the EFM, "low-pass
+filtered … pre-emphasis … added", goes to the same pulse-width input
+(pp. 234–235, Fig. 7.7). The book does not itself state the 6 dB step. Its
+duty-cycle swing of the pits, "between 45% and 55%" (p. 199), lies between
+the D4 reading (both subcarriers at −26 dB: ±6.4 % at peak) and the sum's
+(±3.2 %), nearer the former; that is too loose to count. Isailović,
+*Videodisc Systems* (1987), states the step: the carriers are "chosen about
+26 dB below that of the unmodulated main carrier. Because of the effects
+of the limiter on the spectrum… these amplitudes should be 6 dB higher
+before limiting: 20 dB below the unmodulated carrier" (p. 236), and
+"Components that are on only one side of the video or audio carriers are
+reduced 6 dB in the limiting process" (p. 255). Pioneer's service magazine
+agrees (*Tuning Fork* No. 6, p. 50: "The adding rate of video carrier and
+sound carriers has been set at 10:1"; Fig. 5 dimensions them 26 dB below).
+
+**The EFM's level in the source paper.** Immink, Hoogendijk & Kahlman
+(1983) p. 547: "The level of the digital audio signal with respect to the
+main carrier is approximately -22 dB", with no detector or bandwidth; the
+same paper sets the sound carriers at −26 dB "relative to the main
+carrier" (p. 544), and its Fig. 9a draws the EFM flat to 1.75 MHz about
+5 dB above them. Read as a level before the limiter, −22 dB is −28 dB on
+D4 by the 6 dB step. The model's own drive, at −27 dB on D4 by Figure 25
+read in rms power, is −21.5 dB re the carrier in 30 kHz at 446 kHz
+(a_E² · P_RBW · 2, from the register's a_E and P_RBW); a peak or
+quasi-peak reading would put it at −23.7 to −24.0 dB. The paper's
+"approximately" does not separate these, though rms is the nearer. Pioneer
+(*Tuning Fork* No. 8, p. 23): the EFM is "a little higher than the analog
+sound carriers", as the standard's −27 and −30 dB have it. Isailović 1987
+p. 384 gives −26 dB, citing Immink, probably the sound carriers' figure. A line set
+at −20 dB in the Figure 22 sum is the −26 dB line of the pit pattern: the
+closed form below gives −6.00 dB for that step (−6.01 dB at −30 dB, and
+−6.02 dB for the EFM, whose carrier line is 4/π and EFM part 2/π of the
+sum's 1 and 1). Reading §7.2.2's −26 dB as the sum's level would therefore
+record every line 6 dB below the standard's figure, which the sources
+exclude. Reading it on the read signal would make the recorded level
+depend on the radius or speed it was set at, by −1.9 dB (CAV 145 mm) to
+−11.9 dB (CLV 10.1 m/s) through the IEC reference readout
+(`scripts/audio_efm_derivations.py level-readings`).
+
 ### Analogue level: closed form
 
 With silent audio, θ_I and θ_II advance at incommensurate rates, so the
@@ -163,11 +216,25 @@ P_RBW = max over f₀ ∈ [400, 500] kHz of ∫ G_e(f)·|R(f − f₀)|² df
 
 - G_e is the one-sided power spectral density of e.
 - R is a Gaussian filter with a −3 dB width of 30 kHz.
-- The detector is **rms power** (declared). A log-averaged analyser
-  display reads a noise-like spectrum 2.5 dB low, which would mean a_E
-  1.33 times larger. On digital silence that drives |s| past 1
-  (1.33 × 0.70 + 0.13 > 1), which is over-modulation. So that reading is
-  rejected.
+- The detector is **rms power** (declared). The Figure 25 detector is not
+  stated. Computed on the reference digital silence through a Gaussian
+  30 kHz RBW and a 30 kHz VBW, at the band's maximum
+  (`scripts/audio_efm_derivations.py level-readings`; outliers plan
+  Task 3.1), against rms:
+
+  | Detector | Digital silence | Programme |
+  |----------|-----------------|-----------|
+  | Sample, log-averaged | −1.48 dB | −1.92 dB |
+  | Sample, median | +0.05 dB | −1.41 dB |
+  | Positive peak, max hold 10 / 100 sweeps | +2.36 / +2.48 dB | +4.57 / +6.48 dB |
+  | Quasi-peak (CISPR band B time constants) | +2.16 dB | +4.15 dB |
+
+  Digital silence repeats frame for frame, so in 30 kHz it is a few lines
+  7350 Hz apart, not noise: a log-averaged display reads it 1.5 dB low
+  (not the 2.5 dB of Gaussian noise), and a peak 2.4–2.5 dB high. A
+  detector that reads low would put more EFM on the disc (a_E up to 1.19
+  times larger, |s| on silence up to 0.96), one that reads high less, by as
+  much.
 
 For the pinned videosynth's NTSC digital silence (60 frames;
 `scripts/audio_efm_derivations.py efm-level` on the reference of "Levels
@@ -504,9 +571,12 @@ and in a carrier-diagnostic run.
 
 ## Open items
 
-- Panter p. 542 has not been read (loan-only copy). The derivation above
-  makes it unnecessary for the spectrum, but it may say which carrier
-  waveform the recorders used.
+- Panter pp. 542–543 (read on loan) gives the spectrum of double-edge PWM
+  of a pulse train, eq. 17-113: the k-th harmonic's first-order sidebands
+  carry cos(kω_rτ/2) and its second-order ones sin(kω_rτ/2). At a 50 % duty
+  cycle the fundamental therefore has no f_c ± f_a lines and the second
+  harmonic has them, as the derivation above and Bouwhuis et al. p. 54 have
+  it. It names no carrier waveform used by the recorders.
 - **The pit pattern's effect on the video (Phase 6, AV1 refuted on disc
   RF).** The level derivation treats the subcarriers and EFM as moving the
   carrier's edges symmetrically, which an FM demodulator ignores. That holds
@@ -519,7 +589,38 @@ and in a carrier-diagnostic run.
   together, |s| reaches 0.988, where the carrier line falls by up to 16 dB:
   single frames then change by up to ±2 IRE in level and 25 ns in chroma
   timing on every disc. Both follow from the spectrum above at the
-  standard's levels; whether real discs show them is for the real-disc
-  plan's Task 3.5 and the audio and EFM plan's Task 8.3.
+  standard's levels. On real discs (outliers plan Task 3.4,
+  [metrics](../ntsc-round-trip-metrics.md#levels-bler-and-products-on-real-discs-outliers-plan-phase-3))
+  the second-harmonic products are seen, 2–11 dB below the model beyond
+  65 mm, but their effect is not: the captures' blank lines are cleaner
+  than the model's ideal disc with EFM, and the carrier falls only
+  0.0–0.4 dB on EFM peaks, against 2.7 dB. Either real discs' slice levels
+  are shallower (their EFM reads 1.7–4.2 dB low against their
+  subcarriers), or their readout of the duty cycle is unlike the linear
+  model's.
 - The analyser detector behind Figure 25 is not stated. rms power is
-  declared, for the reason above.
+  declared (decision 6), and the user kept it after the sources below were
+  read: the source paper's "approximately -22 dB" lies nearer the rms
+  reading. A peak or quasi-peak detector would record the EFM 2.2–2.5 dB
+  lower ("EFM level"), part of the 1.7–4.2 dB by which real discs' EFM
+  reads low against their subcarriers (outliers plan R2). Bouwhuis et al.
+  (1985), Immink, Hoogendijk & Kahlman (1983, all three versions), the
+  Philips and Pioneer patents and Pioneer's *Tuning Fork* state no
+  detector, bandwidth or "digital silence" ("The EFM's level in the source
+  paper" above). Vaanholt (1982) mentions a spectrum analyser on p. 356
+  (seen only as a search hit); a statement there would reopen decision 6.
+- The recorder's J2 compensation cancels the video FM's second-order
+  sideband in the EFM band on NTSC discs with EFM. Immink, Hoogendijk &
+  Kahlman (1983) p. 545: "By means of a squarer circuit and bandpass
+  filtering the second harmonic is generated. This frequency-doubled chroma
+  signal is now added with the correct phase and amplitude to the original
+  composite video signal", citing C.H. Coleman, US 4,052,740 (Ampex, 1977,
+  "virtually zero"). Philips' own form adds the first-order lower sideband
+  before the symmetrical limiter (E. de Boer, US 4,223,282). No depth in dB
+  is stated. IEC 60857 does not mention it, and the model leaves it out by the user's
+  decision (outliers plan, accepted deviations; P2): what it would remove
+  on the ideal disc is below every capture's error rate.
+- Real discs' recorded subcarrier level, read from the carrier's AM
+  (outliers plan Task 3.1): within 0.1–1.1 dB of −30 dB on Bambi,
+  Cinderella, The Great Pyramid and Dolby; about −28 to −29 dB on GGV1069
+  (−26 dB specified), on all five captures.

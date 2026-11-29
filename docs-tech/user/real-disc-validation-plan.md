@@ -395,7 +395,8 @@ and reports agreement, or a finding.
   ([metrics](ntsc-round-trip-metrics.md#audio-and-efm-levels-on-real-captures-audio-and-efm-plan-task-83)).
   Two differences from the model are left unexplained for this task: the
   subcarriers read 2.4–4.3 dB below the model near 55 mm and 1.2–2.0 dB
-  below further out, and the EFM a further 1.9–3.6 dB low.
+  below further out, and the EFM a further 1.9–3.6 dB low. The outliers
+  plan's Phase 3 measures them further (its R1 and R2).
 
 ### Task 3.6 — Timebase (S10)
 

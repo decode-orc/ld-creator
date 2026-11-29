@@ -159,3 +159,22 @@ Phase 8.
   exactly 50 MHz × 8/5 ÷ 2, so the error passes straight to the sample rate.
 - **Missing:** the part.
 - **Get:** read the marking on a board, or measure CLOCK_50.
+
+### 12. EFM level reading (S6)
+
+- **Now:** the EFM is read in rms power (decision 6); a peak or quasi-peak
+  reading would record it 2.2–2.5 dB lower (outliers plan R2). Immink,
+  Hoogendijk & Kahlman (1983, read) give "approximately -22 dB" with no
+  detector; Bouwhuis et al. (1985), the Philips and Pioneer patents and
+  Pioneer's *Tuning Fork* give none either. The J2 compensation's method is
+  sourced; its depth is not stated anywhere found, and the model leaves it
+  out (outliers plan, accepted deviations). rms is kept by the user's
+  decision; this item would only reopen it.
+- **Missing:** the Figure 25 detector.
+- **Get:** Vaanholt (1982) p. 356, which mentions a spectrum analyser:
+  interlibrary loan of IERE *Selected Papers from the First–Fourth
+  International Conferences on Video and Data Recording* (1984,
+  ISBN 0903748541). Then the IEC drafts behind Amendment 2, from a
+  standards library, and Bögels 1976
+  ([doi:10.1109/TCE.1976.266828](https://doi.org/10.1109/TCE.1976.266828),
+  paywalled).

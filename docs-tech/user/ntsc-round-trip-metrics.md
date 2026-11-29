@@ -1814,14 +1814,18 @@ captures"), written before the captures were measured.
   within 0.3 dB (plan Task 10.1). No single readout in the model matches
   both, so no `calibrated` row is added. The difference is **unexplained**.
   It is held for the real-disc plan's Task 3.5, which measures the audio
-  levels on more discs. It does not touch ld-decode, which demodulates the
+  levels on more discs (outliers plan Phase 3, "Levels, BLER and products
+  on real discs" below: the readout on the discs with EFM, and a recorded
+  level about 2.2 dB low on GGV1069). It does not touch ld-decode, which demodulates the
   subcarriers' frequency, not their level.
 - **The EFM reads 4.3–6.7 dB low** on the three discs with EFM, 1.9–3.6 dB
   more than their subcarriers. Its 400–500 kHz band is read with almost no
   loss (H at 0.045 cycles/µm), so the readout cannot explain the extra.
   Either these discs record EFM below the −27 ± 1 dB of §13.1.5, or the
   player's RF output falls by 2–4 dB from 2.3 MHz down to 0.45 MHz. The
-  captures cannot tell which. **Unexplained**, recorded as data.
+  captures cannot tell which. **Unexplained**, recorded as data (outliers
+  plan Phase 3 below: a peak or quasi-peak Figure 25 detector accounts for
+  2.2–2.5 dB of it).
 - **The products are not seen.** No 2f_I − f_II or 2f_II − f_I line rises
   3 dB above its background on any excerpt. The model's lines (−70.7 to
   −78.4 dB without EFM) lie below the captures' backgrounds, so the
@@ -1841,6 +1845,378 @@ captures"), written before the captures were measured.
   correlated with the video, as the replica is, and the rest is the disc's
   noise. The levels are consistent with the phase-pit replica, but they do
   not prove it.
+
+### Levels, BLER and products on real discs (outliers plan Phase 3)
+
+Outliers plan Tasks 3.1–3.4, for outliers R1, R2, P1, P2 and P3, under the
+real-disc plan's rule that the prediction comes first. Everything below
+this heading's "Prediction" was written before any new excerpt was
+measured.
+
+**What is measured.** `scripts/audio_efm_levels.py` as in Task 8.3, with
+four more quantities, each checked on model RF first:
+
+- the **sync tip → blanking** envelope ratio (7.6 → 8.1 MHz): the readout's
+  and the player's transfer across the carrier's band, from the capture
+  itself;
+- the **recorded subcarrier level from the carrier's AM**. On D4 the
+  carrier's amplitude is (4/π)·√(1 − s²) (S6 note), so the read envelope
+  carries −a_A²·cos(θ_I − θ_II) at f_II − f_I = 511 kHz, where the
+  readout's transfer is the carrier's own. Detected coherently against the
+  subcarriers' phase difference, this gives a_A, and the D4 level, without
+  the readout's transfer at 2.3–2.8 MHz. Checks: the ideal disc at 55 mm
+  reads a_A 0.0996, −25.98 dB, against the 0.0994 and −26.00 dB it records.
+  A synthetic pit train with EFM (a_A 0.05926, a_E 1.837, no readout)
+  reads 0.0625, +0.47 dB, so on discs with EFM the capture is set against
+  the model measured the same way. The phase-pit readout's carrier does not
+  follow √(1 − s²) exactly: 0.5 µm phase pits read 0.7–1.3 dB lower
+  without EFM, 4.9 dB lower with it;
+- the **second-harmonic products** 2f_c − f_I and 2f_c − f_II, detected
+  coherently over 12–18.5 MHz against 2φ_c − θ_a (φ_c the carrier band's
+  phase), so the video's FM does not spread them, relative to the mean
+  carrier envelope; the floor is the same detection against 2φ_c + θ_a,
+  40–90 dB below the model's lines;
+- the **carrier on EFM peaks**: the mean envelope² where the read EFM
+  baseband is in its top 0.1 %, relative to its mean;
+- the **video SNR**: 100 IRE over the rms noise of lines 11–15 of each field
+  (blank on a LaserVision disc), 12–60 µs, unweighted in 4.2 MHz, as S9
+  defines it.
+
+BLER is `scripts/efm_compare.py --bler` on ld-decode's `.efm` of each
+excerpt (40 frames, about 9 000 blocks).
+
+**Captures** (catalogue labels; 40 frames each, cut with `ld-cut`, paths in
+the untracked `build/captures/manifest.yaml`, SHA-256 in
+`build/captures/phase3/sha256.txt` and `build/captures/phase3_efm/sha256.txt`):
+
+- GGV1069 side 1 on five captures: LD-V4300D unit 1 (2019, 2020, 2025),
+  LD-V4400 and CLD-V2800, each at pictures 300, 3000, 6000, 9000, 12000,
+  15000, 18000, 21000 and 24700 (`ld-cut -S`, by picture number), that is
+  55.5 to 96.2 mm with picture 1 at 55 mm and a 1.6667 µm pitch. The disc's
+  pictures run from 4 to 25 200;
+- Bambi and Cinderella side 1 (CLV, LD-V4300D unit 1) at file frames 1000,
+  20000, 40000, 60000 and 66000 (Bambi) or 70000 (Cinderella), playing
+  times 0:22 to 38:46;
+- for BLER, every catalogued NTSC disc with EFM: Checking Dolby Surround
+  (CAV, pictures 546, 14546, 29546 and 44546), Computer Graphics Special
+  side 1 (CAV, NTSC-J, unit 1, pictures 1569, 23584 and 41866), and on the
+  LD-V4300D "Banana1" The Great Pyramid (CLV, 0:22), Terminator 2 side 2
+  (CLV, 0:23 and 2:03), the Highlander THX opening (CLV, 0:17), Airbus
+  (CAV, picture 497) and cat-a-log (CAV, picture 660), with Bambi and
+  Cinderella above. Whether each carries EFM is read from its spectrum
+  first.
+
+**Task 3.1, the readings of the level** (`scripts/audio_efm_derivations.py
+level-readings`; the D4 level, and so every capture against the model,
+under each reading, against decision 5):
+
+| Reading of "in the recorded frequency spectrum" | Subcarriers | EFM |
+|---|---|---|
+| D4, the limited pit pattern (decision 5, the model) | 0 | 0 |
+| The Figure 22 sum before the limiter | −6.00 dB (−26 dB), −6.01 dB (−30 dB) | −6.02 dB |
+| The read signal, IEC reference readout, set at CAV 55 / 74.6 / 96.3 / 145 mm | −11.21 / −6.04 / −3.78 / −1.89 dB | as the subcarriers, less H(0.45 MHz)/H(2.3 MHz) |
+| The read signal, set on CLV 10.1 / 11.4 m/s | −11.88 / −9.17 dB | as above |
+
+The subcarrier lines are sinusoids, which every detector reads alike. The
+EFM is not, and the Figure 25 detector is not stated. Through a
+Gaussian 30 kHz RBW and a 30 kHz VBW, at the band's maximum in 400–500 kHz,
+against the rms (power) detector that decision 6 declares:
+
+| Detector | Digital silence (the §13.1.5 condition) | Programme |
+|---|---|---|
+| rms (power average) | 0 | 0 |
+| Sample, log-averaged | −1.48 dB | −1.92 dB |
+| Sample, median | +0.05 dB | −1.41 dB |
+| Positive peak, max hold 10 / 100 sweeps | +2.36 / +2.48 dB | +4.57 / +6.48 dB |
+| Quasi-peak (CISPR band B time constants) | +2.16 dB | +4.15 dB |
+
+A detector that reads high puts less EFM on the disc by as much. Digital
+silence repeats frame for frame, so its spectrum is lines 7350 Hz apart and
+a peak reading is bounded (+2.5 dB). The **mean** density over 400–500 kHz
+that Task 8.3 measures is the same on programme as on digital silence
+(−0.04 dB), so the programme content of the captures does not bias the
+comparison.
+
+Sources ([secondary sources](disc-model/secondary-sources.md)):
+Philips Technical Review 33 (1973) p. 182 states that brightness, colour
+and sound "are combined in an amplitude ratio of 10 : 2 : 1" and that "the
+amplitude ratio therefore becomes 20 : 2 : 1 after limiting"; US 4,683,502
+sets the subcarriers "at around one tenth the video carrier level", "further
+lowered by 6 dB by passage through the limiter", and the EFM "to about one
+tenth the level of the video main carrier" before the adder. Both put the
+recorders' setting before the limiter at −20 dB, and the recorded line at
+−26 dB: the IEC figure is the limited spectrum, decision 5. No source names
+the Figure 25 detector.
+
+**Prediction.** ld-creator's RF at each excerpt's radius and format,
+through the IEC reference readout and front end and the Domesday
+Duplicator profile (`build/levels_radius_model/`, `build/bler_model/`). In
+brackets, 0.5 µm phase pits with 45° walls, which matched GGV1069's chroma
+(findings, U8). GGV1069 (analogue audio at −26 dB, no EFM; T the
+readout's ratio H(f_I/v)/H(8.1 MHz/v)):
+
+| Picture | Radius | Readout T, I | I / II re carrier | Sync tip → blanking | Recorded level from the AM (D4) | 2f_c − f_I, 2f_c − f_II |
+|---|---|---|---|---|---|---|
+| 300 | 55.5 mm | +11.00 dB | -14.60 / -15.41 (-15.12 / -15.87) dB | -1.31 (—) dB | -25.99 (-27.24) dB | -90.4, -77.7 (-89.8, -82.4) dB |
+| 3000 | 60.0 mm | +9.32 dB | -16.27 / -17.02 (-16.79 / -17.49) dB | -1.05 (-1.04) dB | -26.00 (-27.27) dB | -66.8, -56.3 (-70.0, -59.0) dB |
+| 6000 | 65.0 mm | +7.91 dB | -17.68 / -18.37 (-18.18 / -18.83) dB | -0.84 (-0.80) dB | -26.00 (-27.20) dB | -49.4, -46.5 (-50.9, -47.4) dB |
+| 9000 | 70.0 mm | +6.83 dB | -18.76 / -19.41 (-19.24 / -19.84) dB | -0.68 (-0.64) dB | -26.01 (-27.10) dB | -43.0, -41.8 (-43.5, -42.1) dB |
+| 12000 | 75.0 mm | +5.98 dB | -19.61 / -20.23 (-20.08 / -20.64) dB | -0.58 (-0.53) dB | -26.01 (-27.00) dB | -39.3, -38.8 (-39.4, -38.9) dB |
+| 15000 | 80.0 mm | +5.30 dB | -20.30 / -20.88 (-20.74 / -21.28) dB | -0.49 (-0.45) dB | -26.01 (-26.93) dB | -36.8, -36.8 (-36.7, -36.7) dB |
+| 18000 | 85.0 mm | +4.73 dB | -20.86 / -21.42 (-21.29 / -21.80) dB | -0.40 (-0.32) dB | -26.02 (-26.85) dB | -35.0, -35.2 (-34.8, -35.1) dB |
+| 21000 | 90.0 mm | +4.26 dB | -21.33 / -21.87 (-21.74 / -22.23) dB | -0.34 (-0.18) dB | -26.01 (-26.77) dB | -33.6, -34.0 (-33.4, -33.8) dB |
+| 24700 | 96.2 mm | +3.79 dB | -21.81 / -22.33 (-22.20 / -22.67) dB | -0.32 (-0.37) dB | -26.02 (-26.67) dB | -32.3, -32.9 (-32.0, -32.7) dB |
+
+Discs with EFM (subcarriers at −30 dB, EFM at −27 dB). On CLV the levels
+do not depend on radius, since the track speed and so every spatial
+frequency is the same:
+
+| Disc | I / II re carrier | EFM re carrier | Sync tip → blanking | Recorded level from the AM (D4) | Carrier on EFM peaks |
+|---|---|---|---|---|---|
+| CAV 56.7 mm, programme EFM | -19.17 / -19.96 dB | -17.86 dB | -1.23 dB | -30.70 dB | -2.69 dB |
+| CLV 10.1 m/s, programme EFM | -17.80 / -18.64 dB | -16.39 dB | -1.45 dB | -30.78 dB | -2.69 dB |
+| CLV 10.1 m/s, digital silence (56.6 and 121.8 mm alike) | -17.72 / -18.57 dB | -16.25 dB | -1.45 dB | -30.66 dB | -1.59 dB |
+| as above, 0.5 µm phase pits | -18.21 / -19.00 dB | -17.05 dB | -1.51 dB | -35.52 dB | +0.84 dB |
+
+BLER against the surface-noise key (S9) and the video SNR measured as
+above, on the programme EFM (frames 180–219 of the audio and EFM
+programme). On the ideal disc the SNR is 38.2 dB (CAV) and 36.9 dB (CLV),
+not infinite: the audio and EFM's effect on the video (P1) sets that floor:
+
+| Surface noise key | CAV 56.7 mm: video SNR, BLER | CLV 10.1 m/s: video SNR, BLER |
+|---|---|---|
+| 50 dB | 27.6 dB, 0.93 | —, 0.95 |
+| 53 dB | 28.7 dB, 0.27 | 27.7 dB, 0.31 |
+| 56 dB | 31.3 dB, 0.024 | 30.1 dB, 0.029 |
+| 59 dB | 33.5 dB, 0.002 | 32.3 dB, 0.0023 |
+| 62 dB | 35.2 dB, 0 | 34.0 dB, 0.00022 |
+
+The predictions for each task:
+
+- **Task 3.2.** If R1 is the readout, the capture's sync tip → blanking
+  ratio departs from the model's as its subcarriers do, and the recorded
+  level from the AM is the model's (−26 dB on GGV1069) at every radius. If
+  it is the recording, the AM level is low by the same amount at every
+  radius and on every player. The per-player term is compared with the
+  0.6 dB of Task 8.3.
+- **Task 3.3.** Typical discs (58–63 dB CNR, Badger & Allen) read a video
+  SNR of 33–36 dB here and a BLER of 2 × 10⁻⁴ to 5 × 10⁻³. P2 (video
+  sidebands in the EFM band) adds about 1 in 10⁴ at high CNR.
+- **Task 3.4.** On GGV1069 the products rise from below −66 dB at
+  55–60 mm to −32 to −33 dB at 96 mm, as the readout passes 13.4–13.9 MHz.
+  On discs with EFM the carrier falls 2.7 dB on the top 0.1 % of programme
+  EFM.
+
+#### Results (outliers plan Phase 3)
+
+Every excerpt was measured as the model was (`build/levels_radius_model/json/`).
+
+**Task 3.2: GGV1069 against radius and player** (`scripts/level_decomposition.py`).
+The rows are the LD-V4300D unit 1 2019 capture. The 2020 and 2025
+captures agree with it within 0.1 dB in every column. The LD-V4400 capture
+starts at picture 832, so it has no picture 300. Task 8.3's "LD-V4400
+55 mm" excerpt (file frame 300) was therefore at about 56.4 mm, which by
+itself moves its prediction by about 0.5 dB.
+
+| Capture | Picture | Radius | Sync tip → blanking, capture / model | D I / II | ΔT I (from the ratio) | Recorded level from the AM, capture − model | Readout T I = read − recorded, capture / model |
+|---|---|---|---|---|---|---|---|
+| v4300d_2019 | 300 | 55.5 mm | -1.10 / -1.31 dB | -3.47 / -3.68 dB | -1.35 dB | -3.36 dB | +11.28 / +11.39 dB |
+| v4300d_2019 | 3000 | 60.0 mm | -0.90 / -1.05 dB | -2.77 / -2.99 dB | -1.04 dB | -3.26 dB | +10.22 / +9.73 dB |
+| v4300d_2019 | 6000 | 65.0 mm | -0.75 / -0.84 dB | -2.25 / -2.53 dB | -0.67 dB | -2.76 dB | +8.83 / +8.33 dB |
+| v4300d_2019 | 9000 | 70.0 mm | -0.62 / -0.68 dB | -1.94 / -2.16 dB | -0.48 dB | -2.59 dB | +7.90 / +7.25 dB |
+| v4300d_2019 | 12000 | 75.0 mm | -0.54 / -0.58 dB | -1.73 / -1.94 dB | -0.28 dB | -2.39 dB | +7.06 / +6.40 dB |
+| v4300d_2019 | 15000 | 80.0 mm | -0.47 / -0.49 dB | -1.61 / -1.85 dB | -0.13 dB | -2.19 dB | +6.30 / +5.72 dB |
+| v4300d_2019 | 18000 | 85.0 mm | -0.43 / -0.40 dB | -1.38 / -1.60 dB | +0.19 dB | -2.18 dB | +5.95 / +5.15 dB |
+| v4300d_2019 | 21000 | 90.0 mm | -0.43 / -0.34 dB | -1.33 / -1.57 dB | +0.62 dB | -2.32 dB | +5.67 / +4.68 dB |
+| v4300d_2019 | 24700 | 96.2 mm | -0.64 / -0.32 dB | -1.20 / -1.44 dB | +2.70 dB | -2.46 dB | +5.47 / +4.21 dB |
+
+D is capture minus the ideal-disc model. ΔT is the readout term estimated
+from the sync tip → blanking ratio. The recorded level from the AM is the
+capture minus the ideal model, both measured the same way; against 0.5 µm
+phase pits it is 0.65–1.27 dB less negative. The decomposition
+D = C + k·ΔT + P_player, over all five captures:
+
+Fit on pictures [300, 6000, 12000, 18000, 24700]: 48 values, rms residual 0.50 dB
+
+| Term | Value | ±2σ |
+|---|---|---|
+| C (constant) | -2.18 | 0.32 |
+| k (readout term) | +0.46 | 0.12 |
+| P v4300d_2020 − v4300d_2019 | -0.10 | 0.45 |
+| P v4300d_2025 − v4300d_2019 | -0.20 | 0.45 |
+| P v4400 − v4300d_2019 | +0.53 | 0.48 |
+| P v2800 − v4300d_2019 | -0.65 | 0.47 |
+
+Held out (40 values, pictures [3000, 9000, 15000, 21000]): rms residual 0.43 dB, largest 0.93 dB
+
+- **The constant is about −2.2 dB, and the carrier's AM places it on the
+  disc.** C = −2.18 ± 0.32 dB. The recorded level from the AM leaves out
+  the readout's and the player's response at 2.3–2.8 MHz. It is
+  2.2–3.4 dB below the model on every capture, and 1.3–2.1 dB below
+  against phase pits. GGV1069 records its subcarriers at about −28 to
+  −29 dB, outside §7.2.2's −26 ± 1 dB.
+- **The readout term is half what the sync tip → blanking ratio implies**
+  (k = 0.46 ± 0.12). On GGV1069 the two readout estimates disagree by up
+  to 1.3 dB. Read minus recorded matches the model at 55.5 mm (+11.28
+  against +11.39 dB) and is 0.5–1.3 dB flatter beyond 60 mm.
+- **Players.**
+  - The three LD-V4300D unit 1 captures (2019, 2020, 2025) agree within
+    0.2 dB. This is the repeatability floor.
+  - LD-V4400: +0.53 ± 0.48 dB. CLD-V2800: −0.65 ± 0.47 dB.
+  - Task 8.3's 0.6 dB difference (LD-V4400 lower) was mostly the radius
+    error above.
+  - The CLD-V2800's read-minus-recorded is 1.1–1.5 dB below the model's
+    at 55–80 mm and within 0.6 dB of it beyond 85 mm. The other players'
+    is flatter than the model's.
+- **Held out:** on the four radii not fitted, rms 0.43 dB and largest
+  0.93 dB.
+
+**Discs with EFM.** The CLV discs are compared with the model at 10.1 m/s
+and the CAV discs with the model at 56.7 mm. The model's recorded
+subcarrier level from the AM is −30.70 dB (CAV) and −30.78 dB (CLV). Its
+EFM re subcarrier I is +1.31 dB (CAV) and +1.41 dB (CLV).
+
+| Excerpt | Video SNR | Background, 2.45–2.66 MHz | BLER | Carrier on EFM peaks | EFM re subcarrier I | Recorded subcarrier level (AM) | Sync tip → blanking |
+|---|---|---|---|---|---|---|---|
+| Checking Dolby Surround, picture 546 | 38.5 dB | −52.2 dB | 62 of 9808 (6.3 × 10⁻³) | +0.03 dB | −0.53 dB | −32.81 dB | −0.97 dB |
+| as above, picture 14546 | 42.2 dB | −57.6 dB | 174 of 9808 (1.8 × 10⁻²) | −0.24 dB | −1.24 dB | −31.40 dB | −0.33 dB |
+| picture 29546 | 44.0 dB | −61.8 dB | 155 of 9808 (1.6 × 10⁻²) | −0.39 dB | −1.60 dB | −30.80 dB | −0.28 dB |
+| picture 44546 | 44.9 dB | −61.1 dB | 106 of 9808 (1.1 × 10⁻²) | −0.37 dB | −1.61 dB | −30.89 dB | −0.31 dB |
+| Bambi, 0:22 | 38.9 dB | −53.2 dB | 133 of 9563 (1.4 × 10⁻²) | −0.30 dB | −2.16 dB | −30.75 dB | −1.03 dB |
+| Bambi, 10:56 to 36:31 (four) | 39.8–39.9 dB | −54.9 to −55.1 dB | 10–19 of 9563 (1.0–2.0 × 10⁻³) | −0.30 to −0.37 dB | −2.21 to −2.40 dB | −30.59 to −30.72 dB | −0.88 to −0.89 dB |
+| Cinderella, 0:23 | 39.5 dB | −53.0 dB | 24 of 9564 (2.5 × 10⁻³) | −0.08 dB | −2.12 dB | −31.85 dB | −0.91 dB |
+| Cinderella, 10:57 to 38:45 (four) | 40.3–40.5 dB | −55.4 to −55.8 dB | 3–13 of 9564 (0.3–1.4 × 10⁻³) | −0.18 to −0.22 dB | −2.16 to −2.33 dB | −31.19 to −31.43 dB | −0.84 dB |
+| The Great Pyramid (CLV, Banana1), 0:22 | 38.6 dB | −54.0 dB | 18 of 9807 (1.8 × 10⁻³) | −0.15 dB | −2.82 dB | −31.19 dB | −1.09 dB |
+| Terminator 2 (CLV, Banana1), 0:23, 2:03 | 37.8 dB | −47.9 dB | 16, 20 of 9807 (1.6, 2.0 × 10⁻³) | −0.21, −0.20 dB | −2.29, −2.34 dB | −32.37, −32.28 dB | −1.07 dB |
+| Highlander THX opening (CLV, Banana1), 0:17 | 38.2 dB | −47.8 dB | 684 of 9808 (7.0 × 10⁻²) | −0.01 dB | −2.73 dB | −34.12 dB | −0.97 dB |
+| cat-a-log (CAV, Banana1), picture 660 | 35.8 dB | −50.4 dB | 20 of 9564 (2.1 × 10⁻³) | −0.41 dB | −0.40 dB | −30.24 dB | −1.10 dB |
+
+Airbus and Computer Graphics Special carry no EFM. ld-decode finds no EFM
+frame, and their 400–500 kHz band reads −52.7 dB and −46.6 to −58.2 dB.
+They carry analogue audio only, recorded at −26.9 dB and −27.2 to
+−27.6 dB by the AM.
+
+- **On the discs with EFM the recording is at the standard and the
+  readout is flatter.**
+  - The recorded subcarrier level from the AM is within 0.1 dB of the
+    model on Bambi.
+  - It is 0.5–1.1 dB below on Cinderella, The Great Pyramid and Dolby
+    beyond its first picture.
+  - It is 1.6–3.3 dB below on Terminator 2, Dolby's picture 546 and the
+    Highlander opening.
+  - On CLV the model's readout ratio does not depend on radius, and
+    neither does the captures': Bambi's and Cinderella's sync tip →
+    blanking is −0.84 to −0.89 dB at every playing time, against the
+    model's −1.45 dB.
+  - On Bambi, read minus recorded is 2.5 dB below the model's (10.5
+    against 13.0 dB). Through the model's own (ratio, T) pairs, the sync
+    tip → blanking ratio implies about 3 dB. The two estimates agree
+    within about 0.7 dB and account for Task 8.3's −2.4 to −3.1 dB.
+- **EFM re subcarrier I is low on every disc.**
+  - 3.5–4.2 dB below the model on every CLV disc: Bambi and Cinderella at
+    every playing time, The Great Pyramid, Terminator 2 and the Highlander
+    opening.
+  - 1.7–1.8 dB below on the two CAV discs at their inner pictures (Dolby,
+    cat-a-log).
+  - The model's readout reads 0.45 and 2.3 MHz nearly alike, and a flatter
+    readout would narrow the gap further. So either the EFM is recorded
+    low against the subcarriers, or the player's response falls from 2.3
+    to 0.45 MHz.
+  - A peak or quasi-peak Figure 25 detector (Task 3.1) would record the
+    EFM 2.2–2.5 dB below the rms reading. That leaves −1.0 to −1.8 dB on
+    the CLV discs and +0.4 to +0.6 dB on the CAV ones.
+- **The carrier hardly falls on EFM peaks.** Every disc reads −0.01 to
+  −0.41 dB, against −2.69 dB on the model's ideal disc and +0.84 dB with
+  0.5 µm phase pits. The measure depends on the readout model, so it
+  bounds the slice level only through that model.
+
+**Task 3.3: BLER against noise.**
+
+- **The captures are at or past the model's noiseless floor.** Their video
+  SNR is 35.8–44.9 dB, inside or above Badger & Allen's 38–43 dB. That is
+  above the model's own ideal disc with EFM (38.2 dB CAV, 36.9 dB CLV),
+  whose floor is the audio and EFM's effect on the video (P1). Their
+  background between the subcarriers (−47.8 to −61.8 dB) is likewise at
+  or below the model's ideal disc (−52.7 and −51.4 dB). So no capture's CNR
+  can be read from the model's SNR or background; each is beyond 62 dB.
+- **BLER against the prediction.** At that CNR the model reads 0 (CAV) and
+  2.2 × 10⁻⁴ (CLV). The captures read 3.1 × 10⁻⁴ to 1.8 × 10⁻², and
+  7.0 × 10⁻² on the Highlander opening.
+  - Within the predicted 2 × 10⁻⁴ to 5 × 10⁻³: Cinderella, Bambi beyond
+    its first minute, The Great Pyramid, Terminator 2 and cat-a-log.
+  - Not within it: Dolby (1.1–1.8 × 10⁻² at 42–45 dB SNR) and the
+    Highlander opening, at SNRs where the model's noise gives no errors.
+    Their errors come from something the model does not carry: defects
+    and dropouts (G11), or the player.
+- **P3 stays untested,** because no capture is near the §12.2.2 noise
+  limit.
+- **P2 gets an upper bound only:** 3 errored blocks in 9564 on Cinderella,
+  3.1 × 10⁻⁴, which is above the model's 0–1 × 10⁻⁴ from the video's
+  sidebands.
+
+**Task 3.4: the second-harmonic products** (2f_c − f_I, 2f_c − f_II re the
+carrier envelope):
+
+| Picture | Radius | Model, ideal / 0.5 µm phase pits | LD-V4300D 2019 | 2020 | 2025 | LD-V4400 | CLD-V2800 | Floor (2019) |
+|---|---|---|---|---|---|---|---|---|
+| 300 | 55.5 mm | -90.4, -77.7 / -89.8, -82.4 dB | -70.1, -77.1 | -69.8, -76.9 | -69.1, -76.1 | — | -82.7, -71.3 | -87, -92 dB |
+| 3000 | 60.0 mm | -66.8, -56.3 / -70.0, -59.0 dB | -75.3, -61.4 | -75.3, -62.0 | -73.9, -62.3 | -79.9, -60.0 | -63.7, -55.6 | -82, -91 dB |
+| 6000 | 65.0 mm | -49.4, -46.5 / -50.9, -47.4 dB | -56.8, -53.5 | -56.9, -53.6 | -57.1, -53.6 | -59.5, -53.2 | -54.4, -51.3 | -105, -113 dB |
+| 9000 | 70.0 mm | -43.0, -41.8 / -43.5, -42.1 dB | -51.6, -46.7 | -51.8, -46.8 | -51.9, -46.8 | -54.7, -49.1 | -49.3, -44.5 | -94, -102 dB |
+| 12000 | 75.0 mm | -39.3, -38.8 / -39.4, -38.9 dB | -47.6, -43.4 | -47.8, -43.5 | -48.0, -43.5 | -51.1, -46.2 | -45.3, -41.3 | -85, -93 dB |
+| 15000 | 80.0 mm | -36.8, -36.8 / -36.7, -36.7 dB | -41.0, -40.7 | -41.1, -40.7 | -41.1, -40.7 | -43.8, -39.7 | -39.0, -38.7 | -95, -96 dB |
+| 18000 | 85.0 mm | -35.0, -35.2 / -34.8, -35.1 dB | -45.6, -44.0 | -45.7, -44.1 | -45.8, -44.2 | -47.6, -44.5 | -44.3, -42.5 | -88, -92 dB |
+| 21000 | 90.0 mm | -33.6, -34.0 / -33.4, -33.8 dB | -40.0, -40.7 | -40.0, -40.7 | -40.0, -40.7 | -42.0, -38.8 | -38.3, -39.2 | -84, -89 dB |
+| 24700 | 96.2 mm | -32.3, -32.9 / -32.0, -32.7 dB | -39.2, -37.0 | -39.4, -37.1 | -39.6, -37.1 | -43.6, -39.2 | -37.0, -35.1 | -83, -89 dB |
+
+- **The products are seen on real discs for the first time.**
+  - Beyond 60 mm they stand 30–60 dB above the detection floor and rise
+    with radius as the model's do.
+  - Beyond 65 mm they are 2–11 dB below the model, for the ideal disc and
+    phase pits alike. 2–3 dB of that is the subcarriers' recorded level
+    (above). The rest is the readout near 13.4–13.9 MHz, which falls
+    faster there than the IEC reference optics.
+  - At 55.5 mm the reference readout cuts 13.9 MHz off (1.34 cycles/µm,
+    against its 1.26 cycles/µm cut-off). There the captures' 2f_c − f_I
+    reads −69 to −83 dB, 8–21 dB above the model: the real readout reaches
+    past the reference NA. 2f_c − f_II is within 6 dB of the model.
+  - On discs with EFM the products read −34 to −40 dB at the outer
+    pictures of Dolby and Computer Graphics Special, and −66 to −95 dB on
+    CLV near 56 mm.
+- **Against P1.** The model's lines are the right size within the
+  readout's uncertainty, but their effect on the video is not seen. No
+  capture's blank lines are as noisy as the model's ideal disc with EFM,
+  and the carrier does not fall on EFM peaks as it does on the model's
+  ideal disc. Both point to one of two causes:
+  - shallower slice levels on real discs (the EFM recorded low, above);
+  - a readout of the carrier's duty cycle unlike the linear model's.
+
+**Task 3.5: fit or explain.**
+
+- **R1 is explained on the discs with EFM, but not on GGV1069.**
+  - On Bambi and Cinderella the difference is the readout, measured twice
+    from the capture (the two within 0.7 dB of each other). The recorded
+    level is within 0.1–1.1 dB of the standard.
+  - On GGV1069 the disc records about 2.2 dB low: the decomposition's
+    constant and the AM agree. The readout term left over is not explained.
+    The sync tip → blanking ratio predicts twice the radius dependence
+    seen, and the AM's readout disagrees with it by up to 1.3 dB.
+  - No single readout fits both. An effective NA fitted to the levels
+    already failed GGV1069's chroma (Task 8.3), so no `calibrated` row is
+    added. R1 stays open, narrowed to GGV1069's readout term.
+- **R2 is explained in part.**
+  - The EFM is 3.5–4.2 dB low on CLV and 1.7–1.8 dB low on CAV, measured
+    against the subcarriers recorded on the same disc.
+  - A peak or quasi-peak Figure 25 detector accounts for 2.2–2.5 dB of
+    that on every disc. It is the only reading in Task 3.1 that does. It
+    would change decision 6, so it was put to the user. The source paper,
+    read since (S6 note, "The EFM's level in the source paper"), gives the
+    EFM as "approximately -22 dB" before the limiter, nearer the rms
+    reading's −21.5 dB than the peak reading's −23.7 to −24.0 dB, and the
+    user kept rms. R2 stays open: the EFM recorded low, or a player
+    roll-off (outliers plan Task 5.2).
+  - These captures do not separate it from a player roll-off between 2.3
+    and 0.45 MHz.
 
 ## Triage classes
 

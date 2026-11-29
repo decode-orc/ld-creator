@@ -41,6 +41,14 @@ nothing from ld-creator.
     python3 -E -B scripts/audio_efm_derivations.py audio-floor-measure <ref.wav>...
         AU4 of reference-demodulator WAVs of that programme, split into the
         lines at |f_II - f_I - n*7350 Hz| and the rest.
+    python3 -E -B scripts/audio_efm_derivations.py level-readings <silence.efm> <programme.efm>
+        The recorded levels under each reading of "in the recorded frequency
+        spectrum" (the D4 pit pattern, the Figure 22 sum before the limiter,
+        the read signal), and the Figure 25 EFM level as an rms, sample,
+        peak or quasi-peak detector reads it; the mean EFM density over
+        400-500 kHz on programme against digital silence (outliers plan
+        Task 3.1). The first file is the reference digital silence, the
+        second the .efm of ntsc_audio_efm_round_trip_videosynth.yaml.
 """
 
 import sys
@@ -683,6 +691,146 @@ def cmd_audio_floor_measure(paths):
                   % (ch, db(p[band].sum()), db(p[lines].sum()), db(p[band & ~lines].sum())))
 
 
+# --- Readings of the recorded level (outliers plan Task 3.1) ------------------
+
+# The sections of ntsc_audio_efm_round_trip_videosynth.yaml whose EFM is
+# programme (pair 1 tones, sweep and multitone): frames [120, 300).
+PROGRAMME_FRAMES = (120, 300)
+RBW_SIGMA_HZ = 30e3 / (2 * np.sqrt(2 * np.log(2)))  # Gaussian power response, -3 dB at 30 kHz
+EFM_BAND = (400e3, 500e3)  # Figure 25
+QP_CHARGE_S, QP_DISCHARGE_S = 1e-3, 160e-3  # CISPR 16-1-1 band B quasi-peak detector
+MAX_HOLD_SWEEPS = (10, 100)
+
+
+def stream_frames(path, frames):
+    """e(t) of the stream's frames [first, last), settled from 5 frames before."""
+    t = (np.fromfile(path, dtype=np.uint8) & 0x0F).astype(np.int64)
+    edges = np.concatenate([[0], np.cumsum(t)])
+    first = np.searchsorted(edges, max(frames[0] - 5, 0) * FRAME_BITS)
+    last = min(np.searchsorted(edges, frames[1] * FRAME_BITS), len(t))
+    e, rate = shaped_stream(t[first:last])
+    lo = int(round(max(frames[0] * FRAME_BITS - edges[first], 0) * rate / F_BIT))
+    return e[lo:], rate
+
+
+def rbw_envelopes(e, rate, centres, out_rate=240e3):
+    """Complex envelope through a Gaussian 30 kHz RBW at each centre, at out_rate."""
+    n = len(e)
+    spectrum = np.fft.rfft(e)
+    f = np.fft.rfftfreq(n, 1 / rate)
+    m = int(round(n * out_rate / rate))
+    out = []
+    for c in centres:
+        sel = np.abs(f - c) < 6 * RBW_SIGMA_HZ
+        k = np.flatnonzero(sel)
+        base = np.zeros(m, dtype=complex)
+        shift = (k - int(round(c * n / rate))) % m
+        base[shift] = spectrum[k] * np.exp(-0.25 * ((f[k] - c) / RBW_SIGMA_HZ) ** 2)
+        out.append(np.fft.ifft(base) * m / n * 2)
+    return np.array(out), out_rate
+
+
+def detector_readings(env, rate, quasi_peak=False):
+    """Each detector's reading of one RBW envelope, as a power (its square for voltages)."""
+    from scipy import signal
+    v = np.abs(env)
+    # VBW 30 kHz: one pole on the detected voltage.
+    alpha = 1 - np.exp(-2 * np.pi * 30e3 / rate)
+    w = signal.lfilter([alpha], [1, alpha - 1], v, zi=[v[0] * (1 - alpha)])[0]
+    p = w ** 2
+    out = {'rms (power average)': np.mean(v ** 2),
+           'sample, log-averaged': 10 ** np.mean(np.log10(p)),
+           'sample, median': np.median(p)}
+    # Max hold: the mean of the largest of n independent samples, taken
+    # 1 ms apart (beyond the envelope's correlation).
+    q = np.sort(p[::int(rate * 1e-3)])
+    ranks = np.arange(1, len(q) + 1) / len(q)
+    for n_sweeps in MAX_HOLD_SWEEPS:
+        weights = ranks ** n_sweeps - (ranks - 1 / len(q)) ** n_sweeps
+        out['positive peak, max hold %d sweeps' % n_sweeps] = float(np.sum(q * weights))
+    if quasi_peak:
+        step = 5
+        x, dt, qp = w[::step], step / rate, 0.0
+        trace = np.empty_like(x)
+        for i, value in enumerate(x):
+            qp += (value - qp) * dt / QP_CHARGE_S if value > qp else -qp * dt / QP_DISCHARGE_S
+            trace[i] = qp
+        out['quasi-peak (CISPR band B)'] = float(np.mean(trace[len(trace) // 2:]) ** 2)
+    return out
+
+
+def band_density(e, rate, band=EFM_BAND):
+    window = np.hanning(1 << 16)
+    acc, count = 0.0, 0
+    for start in range(0, len(e) - len(window), len(window) // 2):
+        p = one_sided_power(e[start:start + len(window)], window)
+        acc, count = acc + p, count + 1
+    f = np.fft.rfftfreq(len(window), 1 / rate)
+    sel = (f >= band[0]) & (f < band[1])
+    return float(np.mean((acc / count)[sel]))
+
+
+def cmd_level_readings(silence_path, programme_path):
+    import rf_analysis as ra
+
+    def closed(a, m=512):
+        th = 2 * np.pi * np.arange(m) / m
+        t1, t2 = np.meshgrid(th, th, indexing='ij')
+        x = a * (np.cos(t1) + np.cos(t2))
+        beta1 = 2 * np.mean(np.arcsin(x) * np.cos(t1))
+        return 20 * np.log10(beta1 / (2 * np.mean(np.sqrt(1 - x ** 2))))
+
+    print('Analogue subcarriers, no EFM: D4 level when the -26 / -30 dB is read elsewhere')
+    for target, a_d4 in ((-26.0, 0.099367), (-30.0, 0.063025)):
+        a_pre = 10 ** (target / 20)  # the Figure 22 sum: carrier amplitude 1, line amplitude a
+        print('  %g dB before the limiter: a_A %.6f (decision 5: %.6f); D4 level %.3f dB, '
+              'change %+.3f dB' % (target, a_pre, a_d4, closed(a_pre), closed(a_pre) - target))
+    print('  EFM read before the limiter: the carrier line is 1, not 4/pi, and the EFM 1, not 2/pi:'
+          ' a_E halves, change %+.3f dB' % (20 * np.log10(0.5)))
+
+    print('Read signal through the IEC reference readout (NA 0.40, rim 0.23): T = H(f_I/v)/H(8.1 MHz/v)')
+    track_speed = {'CAV 55 mm': 2 * np.pi * 0.055 * 30, 'CAV 74.6 mm': 2 * np.pi * 0.0746 * 30,
+                   'CAV 96.3 mm': 2 * np.pi * 0.0963 * 30, 'CAV 145 mm': 2 * np.pi * 0.145 * 30,
+                   'CLV 10.1 m/s': 10.1, 'CLV 11.4 m/s': 11.4}
+    fc, f_i = 514.8 * FH, 146.25 * FH
+    for label, v in track_speed.items():
+        t_db = 20 * np.log10(ra.readout_transfer_spatial(f_i / v) / ra.readout_transfer_spatial(fc / v))
+        print('  %-13s v %.2f m/s: T %+.2f dB; a level read there puts the D4 level, and every '
+              'capture, %+.2f dB from decision 5' % (label, v, t_db, -t_db))
+
+    print('Figure 25 detectors on digital silence and on programme, at a fixed a_E')
+    centres = np.arange(EFM_BAND[0], EFM_BAND[1] + 1, 2e3)
+    results = {}
+    for label, (path, frames) in (('digital silence', (silence_path, None)),
+                                  ('programme', (programme_path, PROGRAMME_FRAMES))):
+        if frames is None:
+            t = (np.fromfile(path, dtype=np.uint8) & 0x0F).astype(np.int64)
+            e, rate = shaped_stream(t)
+            e = e[int(3e-3 * rate):]
+        else:
+            e, rate = stream_frames(path, frames)
+        env, env_rate = rbw_envelopes(e, rate, centres)
+        env = env[:, int(2e-3 * env_rate):-int(2e-3 * env_rate)]
+        readings = [detector_readings(z, env_rate) for z in env]
+        top = int(np.argmax([r['rms (power average)'] for r in readings]))
+        qp = detector_readings(env[top], env_rate, quasi_peak=True)['quasi-peak (CISPR band B)']
+        names = list(readings[0])
+        best = {n: max(r[n] for r in readings) for n in names}
+        best['quasi-peak (CISPR band B), at the rms maximum'] = qp
+        names.append('quasi-peak (CISPR band B), at the rms maximum')
+        print('  %s: rms maximum at %.0f kHz' % (label, centres[top] / 1e3))
+        results[label] = (best, band_density(e, rate))
+        print('  %s (%.2f s): reading at the band maximum, re the rms detector' % (label, len(e) / rate))
+        for n in names:
+            change = 10 * np.log10(best[n] / best['rms (power average)'])
+            print('    %-36s %+6.2f dB; a_E, and the disc EFM level, %+6.2f dB' % (n, change, -change))
+    (_, dens_s), (_, dens_p) = results['digital silence'], results['programme']
+    rms_s = results['digital silence'][0]['rms (power average)']
+    rms_p = results['programme'][0]['rms (power average)']
+    print('  mean density 400-500 kHz, programme re digital silence: %+.2f dB '
+          '(band maximum in 30 kHz: %+.2f dB)' % (10 * np.log10(dens_p / dens_s), 10 * np.log10(rms_p / rms_s)))
+
+
 def main(argv):
     if len(argv) >= 2 and argv[1] == 'lowpass':
         cmd_lowpass()
@@ -696,6 +844,8 @@ def main(argv):
         cmd_efm_statistics(argv[2])
     elif len(argv) >= 3 and argv[1] == 'audio-floor':
         cmd_audio_floor(argv[2])
+    elif len(argv) >= 4 and argv[1] == 'level-readings':
+        cmd_level_readings(argv[2], argv[3])
     elif len(argv) >= 3 and argv[1] == 'audio-floor-measure':
         cmd_audio_floor_measure(argv[2:])
     else:
