@@ -181,7 +181,10 @@ ld-creator or ld-decode (`scripts/`, see `scripts/README.md`):
 - `scripts/test_rf_analysis.py` tests the tools themselves on synthetic
   signals, `scripts/test_cvbs_compare.py` the round-trip comparator,
   `scripts/test_reference_demod.py` the reference demodulator (video and
-  audio) and `scripts/test_efm_measure.py` the EFM truth placement
+  audio), `scripts/test_efm_measure.py` the EFM truth placement, and
+  `scripts/test_audio_compare.py` and `scripts/test_efm_compare.py` the
+  audio and EFM comparators (the latter on a stream from its own small EFM
+  encoder)
   (`python3 -E -B -m unittest discover -s scripts -p 'test_*.py'`).
 - `scripts/verify_stages.py` runs the pinned videosynth and the built
   ld-creator on `scripts/projects/` and, for audio and EFM, on the
@@ -205,12 +208,14 @@ videosynth ──CVBS/WAV/EFM──► ld-creator ──RF──► ld-decode �
 ```
 
 - The sister tools are pinned in `flake.lock` and are on `PATH` in the dev
-  shell (`videosynth`, `ld-decode`). Round-trip work always uses those pinned
-  builds, so a result is reproducible from a commit of this repository.
+  shell (`videosynth`, `ld-decode`, and decode-orc's `orc-cli` for the EFM's
+  PCM and sectors). Round-trip work always uses those pinned builds, so a
+  result is reproducible from a commit of this repository.
 - Round-trip tests are `functional`. They generate their videosynth inputs at
   test time into the build tree from committed project YAML and must skip
   (`GTEST_SKIP()`) — not fail — when a sister tool is absent from `PATH`.
-- Bumping a sister-tool pin (`nix flake update videosynth` / `ld-decode`) is a
+- Bumping a sister-tool pin (`nix flake update videosynth` / `ld-decode` /
+  `decode-orc`) is a
   deliberate change that can move every round-trip result; do it in its own
   commit.
 - A round-trip discrepancy is first checked against the specification
@@ -234,6 +239,17 @@ result with `scripts/cvbs_compare.py` against
 `docs-tech/user/ntsc-round-trip-metrics.md`. The recorded baselines and their
 verdicts are in that document; the discrepancies, their evidence and their
 classification are in `docs-tech/user/ld-decode-findings.md`.
+
+With `--audio` it also runs the audio and EFM discs: the committed
+`ntsc_audio_efm_round_trip_videosynth.yaml` and
+`ntsc_efm_data_round_trip_videosynth.yaml` programmes on every baseline
+geometry, with analogue audio, EFM audio or EFM data, and each programme's
+video alone. ld-decode's WAV and `.efm` are scored by
+`scripts/audio_compare.py` and `scripts/efm_compare.py` (with a C1 check
+written from IEC 60908), the PCM and sectors by decode-orc against its
+decode of the truth `.efm`, and the video by an A/B against the disc
+without audio and EFM. A decode-orc failure is triaged apart from
+ld-decode's.
 
 Disc impairments, noise and crosstalk, the phase-pit readout and the IEC
 tolerance edges of the video parameters are tested by A/B round trips

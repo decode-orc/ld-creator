@@ -23,9 +23,16 @@ of that range, nearest GGV1069. None of these discs' own VITS are known, so
 they show where ld-creator's RF sits among real discs, not which of them is
 right.
 
-Everything about ld-decode is taken from its external interface: its command
-line, its CVBS output, and the capture notes and log it writes. ld-decode's
-source was not read.
+The video findings take everything about ld-decode from its external
+interface: its command line, its CVBS output, and the capture notes and log
+it writes. Its source was not read for them. The audio and EFM round trip
+needs three facts that its interface does not state, so they are taken from
+its source at the pinned revision and cited where they are used: its
+analogue audio full scale (371 081 Hz of deviation, `lddecode/dsp.py`) and
+sign (`lddecode/audio.py`), which set the expected level and polarity
+(metrics AU1, AU6); and, in triage, its audio filter chain
+(`lddecode/rfdecode.py`), to account for a measured response
+([A1](#a1-analogue-audio-response-above-10-khz)).
 
 ## Versions
 
@@ -34,6 +41,7 @@ source was not read.
 | ld-decode | `8.0.0pre1+git.d6055b3` (flake pin `d6055b303f67869d005a23619e886453ff73130d`) |
 | videosynth | `cd9e698` (flake pin `cd9e698b08965f0d6dd2195c456e121f1dbdc53b`) |
 | ld-creator | `cea9361` plus the working tree |
+| decode-orc | flake pin `2004e5c41b2d64a78254b02a5c0bd934c7133ea0` (`orc-cli`, the EFM decode of the audio and EFM round trip) |
 | Real capture | Pioneer GGV1069 (NTSC CAV test disc), side 1, DomesdayDuplicator capture of 2019, 21.6 GB `.ldf`; not in the repository |
 | Other captures | Seven DomesdayDuplicator captures of NTSC discs, all on the same Pioneer LD-V4300D as the GGV1069 capture ([Other discs](#other-discs)); not in the repository |
 
@@ -624,11 +632,75 @@ residual 1.04° rms), where 0.6 µm pits alone decode at −5.4 %.
 On CLV, 0.4 µm phase pits bring C1 from −3.8 % (U1) to −1.5 %, within the
 ±2 % threshold: part of U1 on CLV is the stripe readout of the ideal disc.
 
+## Audio and EFM
+
+The audio and EFM round trip (audio and EFM plan, Phase 6; results in the
+metrics document, "Audio and EFM baselines"). ld-decode recovers the
+analogue level within 0.004 dB and the EFM within the §13.1.6 BLER on
+every disc, and decode-orc's PCM from its `.efm` is identical to the
+truth's. Three discrepancies remain. The video's change with audio and EFM
+is a disc effect, classified in the metrics document, not here.
+
+### A1: Analogue audio response above 10 kHz
+
+**Class: decoder characteristic.** On every disc, ld-decode's analogue
+audio is −0.19 dB at 10 kHz, −0.54 dB at 15 kHz and −1.67 dB at 20 kHz
+re 1 kHz (AU2, threshold ±0.5 dB to 15 kHz: refuted). The reference
+demodulator reads the same RF flat within 0.001 dB to 20 kHz, so the RF
+carries the §8.3 signal.
+
+The response follows from three stages of ld-decode's audio path at the
+pinned revision (`lddecode/rfdecode.py`, stage-2 audio filters;
+`lddecode/audio.py`, `_downscale_audio_to_output`):
+
+- de-emphasis with a zero: (1 + jω·5.3 µs)/(1 + jω·75 µs), "a 30 kHz
+  break frequency", where §8.3's pre-emphasis is 1 + jωt₁ alone;
+- a 10th-order Butterworth low-pass from `buttord` with ≤ 1 dB at 20 kHz
+  and 9 dB at 24 kHz, at 1.25 MHz;
+- decimation to 48 kHz by averaging each output interval, a boxcar whose
+  response is sinc(f / 48 kHz).
+
+Together they predict −0.17, −0.48 and −2.05 dB at 10, 15 and 20 kHz,
+within 0.06 dB of the measurement to 15 kHz. IEC 60857 specifies the
+recorded pre-emphasis but no player audio response, so this is a property
+of ld-decode's design, the same on any RF, and not a departure from the
+standard. The ±0.5 dB threshold assumed a flat decoder.
+
+### A2: Analogue audio distortion and noise
+
+**Class: unattributed.** THD+N at 1 kHz, −10 dBFS (AU3) is −56 to −57 dB
+on analogue-only discs and −50 to −53 dB with EFM, flagged above −60 dB.
+The reference demodulator reads −67 to −73 dB, and −61 to −64 dB with
+EFM, from the same RF; the noise on silence (AU4) differs likewise, by
+about 9 to 13 dB. So ld-decode adds about 10 dB. With EFM both rise, which
+is the EFM's own spectrum beside the subcarriers (S6 note, "EFM in the
+subcarrier band"). A candidate is A1's decimation: the low-pass is only
+9 dB down at 24 kHz, and a boxcar average aliases what lies above it.
+Not settled: no real capture with a known audio test signal has been
+measured (real-disc plan, and audio and EFM plan Task 8.3).
+
+### E1: Relock after the data gap
+
+**Class: lead-in shortfall, at the restart.** On every data disc the EFM
+after the 15-frame data gap is lost until ld-decode's EFM demodulator
+locks again: 396 to 2641 t-values (3 to 21 EFM frames), 12 to 40 blocks
+in all. That costs one subcode section (EF5: 1 CRC failure on each disc)
+and, on the carrier diagnostic and at 55 mm, the first sector after the
+gap, 340 (EF4). Elsewhere the data discs' EFM is exact apart from the few
+blocks every disc RF has (E2 note). The RF carries the EFM exactly across
+the gap: Phase 5 recovered every t-value there with an ideal clock, from
+the pit pattern and from the captured RF. The truth's stream restarts in
+one frame, and a decoder must first find the bit clock and the frame
+sync. The remedy, as for a lead-in, is in the project: a run-in of EFM
+after a restart before the first scored sector.
+
 ## Reproducing
 
 ```bash
 nix develop "git+file://$PWD" --command cmake --build build
 nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py
+# the audio and EFM discs (A1, A2, E1)
+nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py --baselines --audio
 ```
 
 `results.md` holds, for each baseline, the ld-decode table and the reference

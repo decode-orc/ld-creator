@@ -15,7 +15,7 @@ videosynth ──CVBS──► ld-creator ──RF──► ld-decode ──CVBS
 
 The same RF is also decoded by a reference demodulator written from the LaserVision standard alone. If it recovers the original, the RF itself is right by the standard.
 
-The round trip covers NTSC video. A disc run can record analogue audio and EFM, but their round trip through ld-decode is planned.
+The round trip covers NTSC video and, with `--audio`, the two analogue audio channels and the EFM channel, carrying digital audio or data (see [Audio and EFM](#audio-and-efm)).
 
 ## Running it
 
@@ -70,6 +70,35 @@ nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py \
 
 `results.md` then has an "A/B" section for every variant, with the change in each measurement and the verdict. Each run takes about two minutes, and those with surface noise or crosstalk two to three times as long, so the full sweep takes a few hours.
 
+## Audio and EFM
+
+`--audio` runs the audio and EFM discs. Their truth comes from two more videosynth projects in `tests/functional/projects/`, generated into the output directory together with the seeded media they read (`scripts/audio_efm_test_media.py`):
+
+- `ntsc_audio_efm_round_trip_videosynth.yaml`: 330 frames with test audio on channel pair 0 (silence, a 1 kHz tone on each channel in turn, a 20 Hz–20 kHz sweep and a multitone) and EFM digital audio on pair 1.
+- `ntsc_efm_data_round_trip_videosynth.yaml`: 235 frames of EFM data, 338 sectors that each hold their own address, with a gap where the stream stops and restarts.
+
+For each of the four baselines (the carrier diagnostic and the three ideal discs) it records five discs:
+
+| Run | Disc |
+|-----|------|
+| `audio_video_<baseline>` | The audio programme's video only: the reference for the next two |
+| `audio_<baseline>` | With the analogue audio, at the IEC 60857 §7.2.2 −26 dB |
+| `audio_efm_<baseline>` | With the analogue audio at the Amendment 2 §13.4 −30 dB and the EFM digital audio at −27 dB |
+| `data_video_<baseline>` | The data programme's video only |
+| `efm_data_<baseline>` | With the EFM data at −27 dB |
+
+`--audio audio_efm_cav_inner` runs the named ones only, with their video-only reference. `--baselines --audio` runs the audio and EFM discs without the video baselines. The projects are written into `build/round_trip/audio/`, except `audio_efm_cav_inner` and `efm_data_cav_inner`, which are the committed `ntsc_audio_efm_round_trip.yaml` and `ntsc_efm_data_round_trip.yaml`.
+
+ld-decode decodes each RF with the same options as its baseline and writes the analogue audio as a 48 kHz WAV and the EFM as a `.efm` beside its CVBS. Three comparisons follow:
+
+- **Analogue audio** (`scripts/audio_compare.py`): the decoded WAV against the original's channel pair 0: level, frequency response, distortion and noise, noise on silence, crosstalk between the channels, polarity and delay. ld-decode writes 371 081 Hz of deviation as full scale, against 100 kHz for the original, so its level is expected 11.39 dB lower. The reference demodulator's audio is measured the same way.
+- **EFM** (`scripts/efm_compare.py`): the decoded t-values against the original's; the block error rate, with an error check written from IEC 60908, judged against the Amendment 2 §13.1.6 limit; and the subcode's track and time codes.
+- **decode-orc**: decode-orc's EFM decoder, in the development shell as `orc-cli`, decodes the original `.efm` and ld-decode's into PCM audio or data sectors, which must be identical. Without `orc-cli` this comparison is skipped.
+
+The video of every audio and EFM disc is also compared with its video-only disc as an A/B run: audio and EFM must not change any video measurement beyond its threshold.
+
+`results.md` has an "Audio and EFM" section for each disc. The programmes are longer than the video baseline's, so the outer CAV discs start further in (144.44 mm and 144.60 mm) to end inside the IEC 60857 145 mm. A disc takes about five to eight minutes and a carrier-diagnostic run about two, so all twenty take about two hours.
+
 ## Viewing a round trip
 
 The round trip measures; to look at the pictures in decode-orc instead, run the end-to-end script:
@@ -100,7 +129,7 @@ Open the CVBS files in decode-orc, for example `orc-gui build/end_to_end/program
 
 ## Pinned tool versions
 
-The ld-creator development shell contains the exact versions of videosynth and ld-decode that it is tested against. Using those versions means a result can be reproduced later from the same ld-creator commit. `results.md` records the versions used. See the repository's `BUILDING.md` for how the versions are pinned and updated.
+The ld-creator development shell contains the exact versions of videosynth, ld-decode and decode-orc that it is tested against. Using those versions means a result can be reproduced later from the same ld-creator commit. `results.md` records the versions used. See the repository's `BUILDING.md` for how the versions are pinned and updated.
 
 ## Interpreting differences
 

@@ -435,7 +435,26 @@ and in a carrier-diagnostic run.
   makes it unnecessary for the spectrum, but it may say which carrier
   waveform the recorders used.
 - The EFM-into-subcarrier intermodulation from the arcsin's cubic term:
-  computed above (−44 dB in 30 kHz at 100 kHz from each line); its effect
-  on the analogue audio is measured in Phase 6.
+  computed above (−44 dB in 30 kHz at 100 kHz from each line). Measured in
+  the Phase 6 round trip, by the reference demodulator: with EFM, the
+  noise on the demodulated silence rises from −84 to −89 dB to −71 to
+  −72 dB re 100 % on every disc, and stays at −84 to −88 dB on the carrier
+  diagnostic, which has no pit pattern and so no arcsin (metrics document,
+  "Audio and EFM baselines"). That is the cubic term, and well inside the
+  system's 60 dB.
+- **The pit pattern's effect on the video (Phase 6, AV1 refuted on disc
+  RF).** The level derivation treats the subcarriers and EFM as moving the
+  carrier's edges symmetrically, which an FM demodulator ignores. That holds
+  for the carrier alone (the carrier diagnostic: no change), not for the
+  cut pattern. Its second harmonic carries the subcarriers at 2f_c ± f_I
+  and 2f_c ± f_II, −26.1 dB (the lines table), and the nearest, 13.90 MHz,
+  is inside the readout's pass band at 145 mm: there the video's picture
+  difference rises by about 1.1 IRE with audio, in ld-decode and in the
+  reference demodulator alike. And with analogue audio and programme EFM
+  together, |s| reaches 0.988, where the carrier line falls by up to 16 dB:
+  single frames then change by up to ±2 IRE in level and 25 ns in chroma
+  timing on every disc. Both follow from the spectrum above at the
+  standard's levels; whether real discs show them is for the real-disc
+  plan's Task 3.5 and the audio and EFM plan's Task 8.3.
 - The analyser detector behind Figure 25 is not stated. rms power is
   declared, for the reason above.

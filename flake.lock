@@ -1,5 +1,47 @@
 {
   "nodes": {
+    "decode-orc": {
+      "inputs": {
+        "ezpwd": "ezpwd",
+        "flake-utils": [
+          "flake-utils"
+        ],
+        "nixpkgs": "nixpkgs",
+        "nixpkgs-linux": "nixpkgs-linux",
+        "qtnodes": "qtnodes",
+        "videosynth": "videosynth"
+      },
+      "locked": {
+        "lastModified": 1795452898,
+        "narHash": "sha256-oQWhltIet6xmg75li4MI8xqQCQPjRGpYcuZDepwVqaA=",
+        "owner": "decode-orc",
+        "repo": "decode-orc",
+        "rev": "2004e5c41b2d64a78254b02a5c0bd934c7133ea0",
+        "type": "github"
+      },
+      "original": {
+        "owner": "decode-orc",
+        "repo": "decode-orc",
+        "type": "github"
+      }
+    },
+    "ezpwd": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1729810798,
+        "narHash": "sha256-GKStalynr6nRTnr63ekna4thd/bayPHZ6MG81iz+MP0=",
+        "owner": "pjkundert",
+        "repo": "ezpwd-reed-solomon",
+        "rev": "62a490c13f6e057fbf2dc6777fde234c7a19098e",
+        "type": "github"
+      },
+      "original": {
+        "owner": "pjkundert",
+        "repo": "ezpwd-reed-solomon",
+        "rev": "62a490c13f6e057fbf2dc6777fde234c7a19098e",
+        "type": "github"
+      }
+    },
     "flake-utils": {
       "inputs": {
         "systems": "systems"
@@ -23,7 +65,7 @@
         "flake-utils": [
           "flake-utils"
         ],
-        "nixpkgs": "nixpkgs"
+        "nixpkgs": "nixpkgs_2"
       },
       "locked": {
         "lastModified": 1795289097,
@@ -41,6 +83,38 @@
     },
     "nixpkgs": {
       "locked": {
+        "lastModified": 1792615934,
+        "narHash": "sha256-MlvRfa1O5Cqc2/a+gG+l9TSuowEoCKCmrJ1d9oAVm0I=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "da6dc0e7b26060f2f71ce3ef7088fb56ee44fa36",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-26.05",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nixpkgs-linux": {
+      "locked": {
+        "lastModified": 1767313136,
+        "narHash": "sha256-16KkgfdYqjaeRGBaYsNrhPRRENs0qzkQVUooNHtoy2w=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "ac62194c3917d5f474c1a844b6fd6da2db95077d",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-25.05",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nixpkgs_2": {
+      "locked": {
         "lastModified": 1774799055,
         "narHash": "sha256-Tsq9BCz0q47ej1uFF39m4tuhcwru/ls6vCCJzutEpaw=",
         "owner": "NixOS",
@@ -55,7 +129,7 @@
         "type": "github"
       }
     },
-    "nixpkgs_2": {
+    "nixpkgs_3": {
       "locked": {
         "lastModified": 1795370043,
         "narHash": "sha256-s/0jq8usZtLVOolYBwmyUmd3JsfAu7w3FU+a0dgMqSY=",
@@ -71,7 +145,7 @@
         "type": "github"
       }
     },
-    "nixpkgs_3": {
+    "nixpkgs_4": {
       "locked": {
         "lastModified": 1793865203,
         "narHash": "sha256-/cpdPHaySDIyCgZI6EWngiM6jK3YLUNzv1b7lTzy6Bk=",
@@ -87,12 +161,30 @@
         "type": "github"
       }
     },
+    "qtnodes": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1780937735,
+        "narHash": "sha256-32kZxqrWlqmgYw6hWhiu47Y5ulSPpbmThYka1A6ia+c=",
+        "owner": "paceholder",
+        "repo": "nodeeditor",
+        "rev": "1b173f885b52e4fd9616f663ea288435ccf1d0d8",
+        "type": "github"
+      },
+      "original": {
+        "owner": "paceholder",
+        "repo": "nodeeditor",
+        "rev": "1b173f885b52e4fd9616f663ea288435ccf1d0d8",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
+        "decode-orc": "decode-orc",
         "flake-utils": "flake-utils",
         "ld-decode": "ld-decode",
-        "nixpkgs": "nixpkgs_2",
-        "videosynth": "videosynth"
+        "nixpkgs": "nixpkgs_3",
+        "videosynth": "videosynth_2"
       }
     },
     "systems": {
@@ -113,9 +205,35 @@
     "videosynth": {
       "inputs": {
         "flake-utils": [
+          "decode-orc",
           "flake-utils"
         ],
-        "nixpkgs": "nixpkgs_3"
+        "nixpkgs": [
+          "decode-orc",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1794740079,
+        "narHash": "sha256-ta19XWP6JkfCdrtS9dbkwwUa3TpY3sH1PdMIgwuA3Ew=",
+        "owner": "decode-orc",
+        "repo": "videosynth",
+        "rev": "ac85300cb990a9d01d10a115b65eb71facd34a04",
+        "type": "github"
+      },
+      "original": {
+        "owner": "decode-orc",
+        "repo": "videosynth",
+        "rev": "ac85300cb990a9d01d10a115b65eb71facd34a04",
+        "type": "github"
+      }
+    },
+    "videosynth_2": {
+      "inputs": {
+        "flake-utils": [
+          "flake-utils"
+        ],
+        "nixpkgs": "nixpkgs_4"
       },
       "locked": {
         "lastModified": 1795881621,

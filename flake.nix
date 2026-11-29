@@ -9,6 +9,7 @@
     # through flake.lock; update deliberately with
     #   nix flake update videosynth
     #   nix flake update ld-decode
+    #   nix flake update decode-orc
     #
     # Their nixpkgs inputs are intentionally NOT made to follow ours: each tool
     # is built exactly as its own repository builds and tests it, so a
@@ -26,9 +27,17 @@
       url = "github:happycube/ld-decode";
       inputs.flake-utils.follows = "flake-utils";
     };
+
+    # Third tool for the audio and EFM round trip: its EFM decoder (orc-cli)
+    # turns a .efm into PCM audio or data sectors, so that they can be
+    # compared byte for byte with the truth (audio and EFM plan, decision 6).
+    decode-orc = {
+      url = "github:decode-orc/decode-orc";
+      inputs.flake-utils.follows = "flake-utils";
+    };
   };
 
-  outputs = { self, nixpkgs, flake-utils, videosynth, ld-decode }:
+  outputs = { self, nixpkgs, flake-utils, videosynth, ld-decode, decode-orc }:
     flake-utils.lib.eachDefaultSystem (system:
       let
         pkgs = import nixpkgs { inherit system; };
@@ -66,6 +75,7 @@
 
         videosynthPkg = videosynth.packages.${system}.default;
         ldDecodePkg = ld-decode.packages.${system}.default;
+        decodeOrcPkg = decode-orc.packages.${system}.default;
 
         # Python environment for the MkDocs documentation site. Uses the default
         # python3 so packages come from the binary cache: Hydra only builds the
@@ -163,6 +173,7 @@
           # repository without knowing their flake references.
           videosynth = videosynthPkg;
           ld-decode = ldDecodePkg;
+          decode-orc = decodeOrcPkg;
         };
 
         apps = {
@@ -202,6 +213,7 @@
             # Pinned sister tools for round-trip verification
             videosynthPkg
             ldDecodePkg
+            decodeOrcPkg
           ];
         };
 

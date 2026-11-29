@@ -81,7 +81,7 @@ with \(t = 0\) at 0H of line 1 of the first frame read.
 |-------|------|
 | [`input`](../reference/project-file.md#input) | `video_path`, `first_frame`, `frame_count` |
 
-Only NTSC composite video at 4fsc is accepted. Analogue audio and EFM inputs are planned.
+Only NTSC composite video at 4fsc is accepted. The analogue audio (`input.audio_pair`, a channel pair's WAV beside the `.cvbs`) and the EFM (`input.efm_path`) are read alongside it; [Signal combination](signal-combination.md) describes how they are recorded.
 
 ## Checking it
 

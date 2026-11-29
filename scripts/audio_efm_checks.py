@@ -34,6 +34,9 @@ from pathlib import Path
 
 import numpy as np
 
+import audio_compare
+from audio_compare import (MULTITONE_SETTLE_SAMPLES, RESPONSE_POINTS_HZ, band_response, fit_tone,
+                           read_wav, section_window, wav_index_of_frame)
 import audio_efm_test_media as media
 import efm_measure as em
 import reference_demod as rd
@@ -47,10 +50,9 @@ AUDIO_DISC = PROJECTS / "ntsc_audio_efm_round_trip.yaml"
 DATA_DISC = PROJECTS / "ntsc_efm_data_round_trip.yaml"
 
 # --- The audio project's sections (ntsc_audio_efm_round_trip_videosynth.yaml) -
-SECTIONS = {"Silence": (60, 120), "ToneI": (120, 150), "ToneII": (150, 180),
-            "Sweep": (180, 270), "Multitone": (270, 300)}
+SECTIONS = audio_compare.SECTIONS
 DATA_SECTIONS = {"DataA": (70, 130), "DataGap": (130, 145), "DataB": (145, 205)}
-TONE_HZ = 1000.0
+TONE_HZ = audio_compare.TONE_HZ
 TONE_AMPLITUDE = 10 ** (-10 / 20)  # -10 dBFS
 SWEEP_HZ = (20.0, 20_000.0)
 
@@ -74,9 +76,6 @@ FREQUENCY_TOLERANCE_HZ = 0.01  # line-locked subcarriers (A4)
 A4_TOLERANCE_DB, A4_TOLERANCE_DEG = 0.01, 0.1  # plan Task 3.1, as the A4 unit test
 PRE_EMPHASIS_TOLERANCE_DB = 0.05  # the sweep from the RF, 20 Hz-20 kHz
 SUBCARRIER_EFM_TOLERANCE_DB = 1.5  # against the S6 note's time-domain estimate
-AU1_TOLERANCE_DB = 0.1  # metrics AU1
-AU2_TOLERANCE_DB, AU2_LIMIT_HZ = 0.5, 15e3  # metrics AU2
-AUDIO_FLAG_DB = -60.0  # metrics AU3-AU5: flagged above -60 dB
 
 # --- Settings --------------------------------------------------------------------
 LEVEL_FRAMES = (62, 10)  # Silence, after the section's first frames
@@ -85,12 +84,6 @@ EFM_PROGRAMME_FRAMES = (135, 4)  # ToneI with 75 % bars
 DATA_FRAMES = (125, 25)  # DataA into the gap and out of it into DataB
 PROGRAMME_FRAMES = (60, 250)  # Silence to 10 frames into the lead-out
 OCCUPANCY_FRAME = 135
-AUDIO_BAND_HZ = (20.0, 20_000.0)
-MEASURE_MARGIN_S = 0.1  # kept clear of each section's ends
-MULTITONE_SETTLE_SAMPLES = 24  # 0.5 ms: the demodulator's filters settle in 0.2 ms
-RESPONSE_POINTS_HZ = (20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 15000, 20000)
-RESPONSE_BAND_OCTAVES = 1 / 6
-SWEEP_END_TAPER_S = 0.01  # the sweep's last 67 Hz
 RF_BANDS_MHZ = ((0.0, 0.02), (0.02, 0.5), (0.5, 1.0), (1.0, 1.75), (1.75, 2.15),
                 (2.15, 2.45), (2.45, 2.66), (2.66, 2.96), (2.96, 3.5))
 TRANSFER_POINTS_HZ = (2e3, 5e3, 10e3, 20e3, 50e3, 100e3, 300e3, 1e6, 1.5e6, 1.75e6)
@@ -157,59 +150,9 @@ def line_frequency(n, p, q, carrier_hz):
 # --- Inputs ------------------------------------------------------------------------------
 
 
-def read_wav(path: Path) -> np.ndarray:
-    """A PCM WAV as (samples, channels) fractions of full scale."""
-    data = path.read_bytes()
-    pos, fmt, payload = 12, None, None
-    while pos + 8 <= len(data):
-        tag, size = data[pos:pos + 4], int.from_bytes(data[pos + 4:pos + 8], "little")
-        body = data[pos + 8:pos + 8 + size]
-        if tag == b"fmt ":
-            fmt = (int.from_bytes(body[2:4], "little"), int.from_bytes(body[14:16], "little"))
-        elif tag == b"data":
-            payload = body
-        pos += 8 + size + (size & 1)
-    channels, bits = fmt
-    raw = np.frombuffer(payload, dtype=np.uint8).reshape(-1, bits // 8)
-    if bits == 24:
-        words = (raw[:, 0].astype(np.int32) | (raw[:, 1].astype(np.int32) << 8)
-                 | (raw[:, 2].astype(np.int32) << 16))
-        words = np.where(words >= 1 << 23, words - (1 << 24), words)
-        return (words / float((1 << 23) - 1)).reshape(-1, channels)
-    if bits == 16:
-        return (raw.view("<i2")[:, 0] / 32767.0).reshape(-1, channels)
-    raise ValueError(f"unsupported WAV sample size {bits}")
-
-
-def wav_index_of_frame(frame: int) -> int:
-    """WAV samples before video frame `frame`: 8008 per 5 frames (CVBS spec)."""
-    full, rest = divmod(frame, 5)
-    return 8008 * full + sum((1602, 1601, 1602, 1601, 1602)[:rest])
-
-
 def wav_time(m, first_frame):
     """Time of WAV sample m from the run's 0H (docs/reference/diagnostic-taps.md)."""
     return (np.asarray(m, float) - 8008 * first_frame / 5) / AUDIO_RATE_HZ + DATUM_S
-
-
-def section_window(name, margin_s=MEASURE_MARGIN_S):
-    first, last = SECTIONS[name]
-    margin = int(margin_s * AUDIO_RATE_HZ)
-    return wav_index_of_frame(first) + margin, wav_index_of_frame(last) - margin
-
-
-def fit_tone(t, x, frequency_hz, t_ref=0.0):
-    """Complex amplitude A·e^{jψ} of A·cos(ω(t − t_ref) + ψ), with a constant."""
-    w = 2 * np.pi * frequency_hz * (t - t_ref)
-    design = np.column_stack([np.ones_like(w), np.cos(w), np.sin(w)])
-    (_, a, b), *_ = np.linalg.lstsq(design, x, rcond=None)
-    return complex(a, -b)
-
-
-def band_limited(x, rate_hz, band):
-    f = np.fft.rfftfreq(x.size, 1 / rate_hz)
-    spectrum = np.fft.rfft(x) * ((f >= band[0]) & (f <= band[1]))
-    return np.fft.irfft(spectrum, x.size)
 
 
 def blank_copy(out: Path, base: str, name: str, wavs) -> Path:
@@ -354,30 +297,6 @@ def check_a4(run, wav):
             "error_db": error_db, "error_deg": error_deg, "channel_ii_max_hz": other}, ok
 
 
-def band_response(x, y, rate_hz, centre_hz, octaves=RESPONSE_BAND_OCTAVES, model=None):
-    """Σ Y·X* / Σ |X|² over a fractional-octave band: the transfer function.
-
-    Both records are tapered over their last SWEEP_END_TAPER_S by a half
-    cosine, so that the end does not leak into the band: the pre-emphasised
-    sweep steps by up to 0.94 of full scale where the section ends at
-    20 kHz. The start is left square: the sweep starts from 0 at 20 Hz,
-    and a taper there would remove the lowest frequencies, which a linear
-    sweep plays only at its start. With `model(f)`, returns the same average
-    of the model instead, Σ H·|X|² / Σ |X|², which is what the measurement
-    estimates where H varies across the band.
-    """
-    w = np.ones(x.size)
-    n = int(SWEEP_END_TAPER_S * rate_hz)
-    w[-n:] = 0.5 * (1 + np.cos(np.pi * np.arange(n) / n))
-    f = np.fft.rfftfreq(x.size, 1 / rate_hz)
-    sel = (f >= centre_hz * 2 ** (-octaves / 2)) & (f <= centre_hz * 2 ** (octaves / 2))
-    xs = np.fft.rfft(x * w)[sel]
-    if model is not None:
-        return np.sum(model(f[sel]) * np.abs(xs) ** 2) / np.sum(np.abs(xs) ** 2)
-    ys = np.fft.rfft(y * w)[sel]
-    return np.sum(ys * np.conj(xs)) / np.sum(np.abs(xs) ** 2)
-
-
 def check_pre_emphasis(m0, deviation, wav):
     """The sweep's deviation, demodulated from the RF, against 100 kHz·|1 + jωt₁|."""
     lo, hi = section_window("Sweep", 0.0)
@@ -422,83 +341,17 @@ def check_pre_emphasis_multitone(m0, deviation, wav):
 
 
 def check_reference_audio(m0, audio, wav):
-    """The reference demodulator's audio against the WAV (metrics AU1-AU7)."""
-    def decoded(lo, hi, c):
-        return audio[lo - m0:hi - m0, c]
+    """The reference demodulator's audio against the WAV (metrics AU1-AU7).
 
-    results, ok = {}, True
-    level, thd, crosstalk = [], [], []
-    for section, c in (("ToneI", 0), ("ToneII", 1)):
-        lo, hi = section_window(section)
-        t = np.arange(lo, hi) / AUDIO_RATE_HZ
-        truth = fit_tone(t, wav[lo:hi, c], TONE_HZ)
-        got = fit_tone(t, decoded(lo, hi, c), TONE_HZ)
-        ratio = got / truth
-        level.append({"channel": ("I", "II")[c], "db": 20 * math.log10(abs(ratio)),
-                      "phase_deg": math.degrees(np.angle(ratio))})
-        y = decoded(lo, hi, c)
-        w = 2 * np.pi * TONE_HZ * t
-        residual = y - (got.real * np.cos(w) - got.imag * np.sin(w))
-        residual = band_limited(residual - residual.mean(), AUDIO_RATE_HZ, AUDIO_BAND_HZ)
-        thd.append({"channel": ("I", "II")[c],
-                    "db": 20 * math.log10(np.sqrt(np.mean(residual ** 2)) / (abs(got) / math.sqrt(2)))})
-        leak = fit_tone(t, decoded(lo, hi, 1 - c), TONE_HZ)
-        crosstalk.append({"from": ("I", "II")[c], "db": 20 * math.log10(abs(leak) / abs(got))})
-    results["level"] = level
-    ok &= all(abs(r["db"]) <= AU1_TOLERANCE_DB for r in level)
-    results["thd_n"] = thd
-    results["crosstalk"] = crosstalk
-    results["polarity"] = "positive" if all(abs(r["phase_deg"]) < 90 for r in level) else "negative"
+    The measurements are audio_compare.py's, which the round trip uses on
+    ld-decode's audio; here the decode's sample k is the WAV's m0 + k, its
+    full scale is the WAV's, and its polarity must be positive (§8.2).
+    """
+    aligned = np.zeros_like(wav)
+    n = min(audio.shape[0], wav.shape[0] - m0)
+    aligned[m0:m0 + n] = audio[:n]
+    results, ok = audio_compare.measure(wav, aligned, gain_db=0.0, polarity="positive")
     ok &= results["polarity"] == "positive"
-
-    lo, hi = section_window("Silence")
-    noise = []
-    for c in (0, 1):
-        x = band_limited(decoded(lo, hi, c) - decoded(lo, hi, c).mean(), AUDIO_RATE_HZ,
-                         AUDIO_BAND_HZ)
-        noise.append({"channel": ("I", "II")[c],
-                      "db": 20 * math.log10(np.sqrt(np.mean(x ** 2)) / (1 / math.sqrt(2)))})
-    results["noise"] = noise
-
-    lo, hi = section_window("Sweep", 0.0)
-    response = []
-    for c in (0, 1):
-        x, y = wav[lo:hi, c], decoded(lo, hi, c)
-        ref = band_response(x, y, AUDIO_RATE_HZ, TONE_HZ)
-        for f in RESPONSE_POINTS_HZ:
-            db = 20 * math.log10(abs(band_response(x, y, AUDIO_RATE_HZ, f) / ref))
-            judged = f <= AU2_LIMIT_HZ
-            good = not judged or abs(db) <= AU2_TOLERANCE_DB
-            ok &= good
-            response.append({"channel": ("I", "II")[c], "hz": f, "db": db, "judged": judged,
-                             "pass": good})
-    results["response"] = response
-
-    # Multitone: each tone's gain, the other channel's leak, and the delay.
-    # One second, the file's own period (its tones are whole hertz), from
-    # just after the joint with the sweep: the section is 1.001 s long.
-    lo = wav_index_of_frame(SECTIONS["Multitone"][0]) + MULTITONE_SETTLE_SAMPLES
-    hi = lo + AUDIO_RATE_HZ
-    tones = media.multitone_frequencies()
-    multitone = []
-    for c in (0, 1):
-        x, y = wav[lo:hi, c], decoded(lo, hi, c)
-        X, Y = np.fft.rfft(x), np.fft.rfft(y)
-        own = tones[c::2].astype(int)
-        gains = Y[own] / X[own]
-        slope = np.polyfit(2 * np.pi * own[own <= 15000], np.unwrap(np.angle(gains[own <= 15000])), 1)[0]
-        other = tones[1 - c::2].astype(int)
-        leak = np.abs(Y[other]) / np.abs(np.fft.rfft(wav[lo:hi, 1 - c])[other])
-        multitone.append({"channel": ("I", "II")[c],
-                          "worst_gain_db": float(np.max(np.abs(20 * np.log10(np.abs(gains))))),
-                          "worst_gain_to_15k_db": float(np.max(np.abs(20 * np.log10(np.abs(
-                              gains[own <= 15000]))))),
-                          "worst_leak_db": float(20 * np.log10(leak.max())),
-                          "delay_us": float(-slope * 1e6)})
-    results["multitone"] = multitone
-    results["flagged"] = [name for name, rows in (("THD+N", thd), ("noise", noise),
-                                                  ("crosstalk", crosstalk))
-                          if any(r["db"] > AUDIO_FLAG_DB for r in rows)]
     return results, ok
 
 

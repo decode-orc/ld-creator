@@ -165,10 +165,12 @@ ld-decode command line is recorded with each result.
 
 ## Audio and EFM
 
-Designed ([audio and EFM plan](ntsc-audio-and-efm-plan.md), Phase 6). The
-runner and comparators of plan Task 6.1 are written from this section. As
-for video, a refuted prediction is triaged, never fixed by moving the disc
-model towards the decoder.
+The method of the [audio and EFM plan](ntsc-audio-and-efm-plan.md)'s
+Phase 6. The comparators of plan Task 6.1 are written from this section:
+[`scripts/audio_compare.py`](../../scripts/README.md) (AU1–AU7) and
+`scripts/efm_compare.py` (EF1–EF5), run by `scripts/round_trip.py --audio`.
+As for video, a refuted prediction is triaged, never fixed by moving the
+disc model towards the decoder.
 
 ### Test material
 
@@ -209,19 +211,32 @@ addresses 152–489, each sector holding its own address in bytes 0–3:
 
 ### Alignment
 
-- **Analogue.** ld-decode writes 16-bit stereo `.pcm` at 44 100 Hz by
-  default, not frame-locked for NTSC (`--ntsc_audio_rate` gives
-  1470 samples per frame). The comparator resamples the 48 kHz truth to
-  the decode's rate with its own band-limited interpolator (images and
-  ripple ≤ −100 dB, the A3 target, written independently). It then finds
-  the delay by cross-correlating a broadband stretch, to a sub-sample
-  fraction, and reports it (AU7). No measurement depends on the absolute
-  delay.
-- **EFM.** The decoded and truth t-value streams are aligned by matching
-  a window of 1000 run lengths exactly, then compared with a banded edit
-  distance, so that a slip (an inserted or lost run) is counted once and
-  does not misalign the rest. PCM and sectors are aligned by the decoded
-  subcode Q absolute time, never by file offset.
+- **Analogue.** With its CVBS output (the default), ld-decode writes the
+  analogue audio as `<out>_audio_0.wav`: 48 kHz, 24-bit, synchronous to its
+  video frames, as the CVBS specification requires. Truth and decode are
+  then on the same sample grid, apart from a delay. Its whole-sample part
+  is the peak of |cross-correlation| of the two files (whose sign is the
+  polarity); its fraction is the slope of the multitone's phase to 15 kHz,
+  and the decode is moved by it with an exact FFT shift. The delay is
+  reported (AU7) beyond the decode's first frame, which the video pairing
+  gives. No measurement depends on it.
+- **EFM.** The decoded and truth t-value streams are aligned by a window
+  of 1000 run lengths of the decode that matches the truth exactly and
+  only once (digital silence repeats frame for frame apart from the
+  subcode, so a window can match in more than one section), and extended
+  back while the runs still match: the decoded runs before that are the
+  decoder settling, reported. From there both are walked forward; where
+  they differ, a banded edit distance (band ±8) over the next 64 runs
+  finds the cheapest path to 32 runs that match again, so a slip (an
+  inserted or lost run) costs one edit and does not misalign the rest.
+  Where no such path exists, the next 1000-run window of the decode is
+  found in the truth; the runs skipped are errors, unless the truth's
+  stream restarts there (a data gap), when they are reported and not
+  scored.
+- **PCM and sectors.** decode-orc writes PCM with `zero_pad`, which
+  anchors it to subcode Q absolute time 00:00:00, so the truth's and the
+  decode's sample *n* are the same instant. It writes sectors at the
+  position of their address. Neither is aligned by file offset.
 
 ### Measurements
 
@@ -239,16 +254,23 @@ decision 1).
 | AU6 | Polarity | Sign of the AU1 fit | Positive (§8.2, decision 3). ld-decode negates its output in `_downscale_audio_to_output` | reported | Polarity is a convention; a sign error is reported, not failed |
 | AU7 | Delay | Cross-correlation | — | reported | The truth is synchronous; ld-decode places audio by its line timing |
 | EF1 | t-value error rate | (substitutions + insertions + deletions) / truth runs, over the aligned stream | 0 on the ideal disc | reported; judged through EF2 | The standard specifies BLER, not a run error rate |
-| EF2 | BLER | `scripts/efm_compare.py`: EFM frames found by their sync, 14-to-8 demodulated, and checked by an independent C1 (32, 28) syndrome written from IEC 60908; erroneous frames per second / 7350, averaged over every 10 s | 0 on the ideal disc | ≤ 3 × 10⁻² (recommended); ≤ 8 × 10⁻² (limit) | Amendment 2 §13.1.6 |
-| EF3 | Digital audio | decode-orc on the decoded `.efm` against decode-orc on the truth `.efm`; PCM compared after Q-time alignment | identical | identical (every sample) | C2 corrects all errors at a BLER within §13.1.6. Both sides go through the same decoder, so a difference comes from the disc and ld-decode, not decode-orc |
-| EF4 | Data sectors | As EF3, by sector address; each sector's user data against the image | identical | identical; the sectors the gap cuts are listed, not scored | as EF3 |
-| EF5 | Subcode | Decoded Q (track, index, absolute time) against the truth's | identical | 100 % | Codes are digital |
+| EF2 | BLER | `scripts/efm_compare.py`: the channel bits split into frames at the 24-bit sync (§14, two T11 runs), the 33 symbols 14-to-8 demodulated by the Figure 7 table, and an independent C1 (32, 28) syndrome check written from IEC 60908 §16 (each codeword the odd bytes of one frame and the even bytes of the next, ECMA-130 Figure C.4; parity un-inverted). A block is erroneous when its frame is missing, a symbol is not an EFM code, or a syndrome is not zero (§11.1.1). Erroneous blocks / blocks, in every 10 s (73 500 blocks) and over the run. The stream is split where video frames carry no t-values, and a run of more than 196 consecutive erroneous blocks (two sections) is reported as a span without EFM, not counted | 0 on the ideal disc | ≤ 3 × 10⁻² (recommended); ≤ 8 × 10⁻² (limit) | Amendment 2 §13.1.6 |
+| EF3 | Digital audio | decode-orc on the decoded `.efm` against decode-orc on the truth `.efm`; every PCM sample, aligned by Q time (above) | identical | identical (every sample) | C2 corrects all errors at a BLER within §13.1.6. Both sides go through the same decoder, so a difference comes from the disc and ld-decode, not decode-orc |
+| EF4 | Data sectors | As EF3, by sector address; each sector's user data against the image. A sector that decode-orc does not recover from the truth `.efm` either is listed, not scored: those the gap cuts, and the last one before it (sector 301), whose CIRC de-interleave the stream's stop leaves 108 frames short | identical | identical | as EF3 |
+| EF5 | Subcode | Each decoded section's Q block (bit Q of symbols 2–97, CRC x¹⁶ + x¹² + x⁵ + 1 checked, §17.5) against the truth's, in order: none may fail its CRC, differ, or be missing between the first and last matched | identical | 100 % | Codes are digital |
 | AV1 | Video with audio and EFM | L1–P1 as an A/B against the same disc without audio and EFM | no change beyond each measurement's threshold | each video threshold | The subcarriers and EFM move the carrier's edges symmetrically (S6), which an FM demodulator ignores to first order |
 
 A decode-orc failure (EF3, EF4) is triaged separately from ld-decode's
 (decision 6): the same `.efm` through the independent C1 check (EF2)
-shows which tool is responsible. decode-orc is pinned in `flake.lock` from
-plan Task 6.2, and its tests skip when it is absent.
+shows which tool is responsible. decode-orc is pinned in `flake.lock` and
+its `orc-cli` is on the dev shell's `PATH`; EF3 and EF4 are skipped when it
+is absent.
+
+**Comparator checks** (plan Task 6.1), run before any disc: the truth WAV
+against itself is confirmed and at +0.5 dB refuted (AU1); the truth `.efm`
+has no erroneous block, and with one t-value in 10³ changed (at seeded
+random places, so that clean 1000-run windows remain to align on) BLER is
+above zero and EF1 counts every change.
 
 ## Results
 
@@ -1060,6 +1082,144 @@ change in any frame):
 the disc's delay as predicted). Every other refutation: U4. No tolerance
 edge breaks a level, a VBI code or the chroma level.
 
+### Audio and EFM baselines (audio and EFM plan Tasks 6.3–6.5)
+
+**Tools.** ld-creator `72dd599` with the working tree; videosynth `2241123`
+(flake pin `2241123925202c615db26548f83d4b05d1196ab5`); ld-decode
+`8.0.0pre1+git.d6055b3`; decode-orc flake pin
+`2004e5c41b2d64a78254b02a5c0bd934c7133ea0` (`orc-cli`). Regenerated by
+`scripts/round_trip.py --audio` (`build/round_trip/results.md`, with every
+disc's project, RF SHA-256 and ld-decode command).
+
+**Discs.** The two programmes of "Audio and EFM" above, each on the four
+baseline geometries, with the same ld-decode options as the baseline
+(`-m 0` for the carrier diagnostic). The outer CAV discs end at the
+§4.12 145 mm, so they start at 144.44 mm (330 frames) and 144.60 mm
+(235 frames). ld-decode writes 300 of the 330 audio frames and 205 of the
+235 data frames (it leaves out the first two and the lead-out); every one
+pairs with the truth, and decoded frame 0 is truth frame 2 on every disc.
+
+**Video baselines with audio off.** The four video baselines' RF is
+byte-identical to the recorded RF above (same SHA-256 for all four), from
+the same truth: the audio and EFM stages leave a video-only disc unchanged.
+
+**Comparator checks** pass: the truth WAV against itself confirmed, at
++0.5 dB refuted; the truth `.efm` has 0 erroneous blocks in 80 929, and one
+t-value in 10³ changed gives BLER 0.21 and an EF1 rate of 9.5 × 10⁻⁴.
+
+**Analogue audio** (ld-decode, then the reference demodulator on the same
+RF; channel I, channel II where they differ):
+
+| Disc | AU1 | AU2 at 10 / 15 / 20 kHz | AU3 THD+N | AU4 noise | AU5 crosstalk | AU7 | Reference AU3 / AU4 |
+|------|-----|--------------------------|-----------|-----------|---------------|-----|---------------------|
+| Carrier, analogue | +0.003 dB | −0.19 / −0.54 / −1.67 dB | −57.2 dB | −81.3, −79.3 dB | −128 dB | +28.3 µs | −73.0 / −94.3 dB |
+| Carrier, with EFM | +0.003 dB | −0.19 / −0.54 / −1.67 dB | −56.9 dB | −78.9, −76.8 dB | −128, −119 dB | +28.3 µs | −68.3 / −87.7 dB |
+| CAV 55 mm, analogue | +0.004 dB | −0.19 / −0.54 / −1.67 dB | −56.2 dB | −76.5, −74.7 dB | −110, −119 dB | +28.3 µs | −67.0 / −88.9 dB |
+| CAV 55 mm, with EFM | +0.004 dB | −0.19 / −0.53 / −1.67 dB | −53.1, −52.5 dB | −65.0, −63.5 dB | −101, −105 dB | +28.3 µs | −60.9 / −71.6 dB |
+| CAV 145 mm, analogue | +0.004 dB | −0.19 / −0.54 / −1.67 dB | −56.2 dB | −76.6, −75.1 dB | −112, −114 dB | +28.3 µs | −66.9 / −88.2 dB |
+| CAV 145 mm, with EFM | +0.004 dB | −0.19 / −0.53 / −1.67 dB | −50.9, −49.7 dB | −62.6, −61.1 dB | −101, −97 dB | +28.3 µs | −60.9 / −71.5 dB |
+| CLV, analogue | +0.004 dB | −0.19 / −0.54 / −1.67 dB | −56.0, −55.7 dB | −74.4, −72.6 dB | −112 dB | +28.3 µs | −67.0 / −88.9 dB |
+| CLV, with EFM | +0.004 dB | −0.19 / −0.53 / −1.67 dB | −52.8, −52.0 dB | −64.4, −62.9 dB | −104, −100 dB | +28.3 µs | −60.9 / −71.6 dB |
+
+AU6: negative on every disc, as ld-decode's sign predicts. The reference
+demodulator's AU1 and AU2 are confirmed on every disc (within 0.001 dB to
+20 kHz).
+
+**EFM** (ld-decode's `.efm`; decode-orc on both `.efm`):
+
+| Disc | EF1 | EF2 BLER | EF5 | EF3 / EF4 |
+|------|-----|----------|-----|-----------|
+| Carrier, EFM audio | 0 errors in 8 791 525 runs | 0 of 73 572 | 750 sections, all equal | 267 872 samples identical |
+| CAV 55 mm, EFM audio | 1 substitution, 1 insertion | 1 of 73 572 (1.4 × 10⁻⁵) | 750, all equal | identical |
+| CAV 145 mm, EFM audio | 6 substitutions, 6 insertions | 6 of 73 572 (8.2 × 10⁻⁵) | 750, all equal | identical |
+| CLV, EFM audio | 1 substitution, 1 insertion | 1 of 73 572 | 750, all equal | identical |
+| Carrier, EFM data | 0 errors in 5 762 081 runs; 2641 runs to relock after the gap | 21 of 46 600 (4.5 × 10⁻⁴) | 475 equal, 1 CRC failure | 298 of 299 sectors; 340 missing |
+| CAV 55 mm, EFM data | 6 substitutions, 6 insertions; 2356 to relock | 28 of 46 601 (6.0 × 10⁻⁴) | 474 equal, 1 CRC failure, 1 missing | 298 of 299; 340 missing |
+| CAV 145 mm, EFM data | 24 substitutions, 24 insertions; 1410 to relock | 40 of 46 600 (8.6 × 10⁻⁴) | 475 equal, 1 CRC failure | 299 of 299 |
+| CLV, EFM data | 4 substitutions, 4 insertions; 396 to relock | 12 of 46 601 (2.6 × 10⁻⁴) | 475 equal, 1 CRC failure | 299 of 299 |
+
+Sectors 301–339 are not recovered from the truth either (the gap, and the
+last sector before it) and are not scored.
+
+**Video with audio and EFM (AV1)**, the largest single-frame change of each
+refuted measurement, and the mean change in P1:
+
+| Disc | Analogue audio | Analogue audio and EFM audio | EFM data |
+|------|----------------|------------------------------|----------|
+| Carrier | confirmed; P1 +0.01 IRE | confirmed; P1 +0.02 | confirmed; P1 +0.00 |
+| CAV 55 mm | C3p +1.43°; P1 +0.12 | L2 +1.06 IRE, C2 +3.4°, C3a +7.2 %, C3p −6.0°, F1 3 MHz +0.92 dB, F3g −2.5 %, F3d +25 ns; P1 +0.52 | C2 −1.4°, C3a +2.4 %, C3p −2.2°; P1 +0.04 |
+| CAV 145 mm | C3a −4.7 %, C3p +2.8°, F1 3 MHz −0.53 dB, F3g −2.7 %; P1 +1.06 | C1 −2.1 %, C2 −4.0°, C3a −7.4 %, C3p −6.0°, F1 3 MHz −0.61 dB, F3g −4.4 %, F3d +29 ns; P1 +1.03 | C2 +3.8°, C3a −5.8 %, C3p −5.5°, F3g −3.7 %, F3d −21 ns; P1 +1.31 |
+| CLV | C3a +2.3 %, C3p −2.3°; P1 +0.13 | L1 +1.01, L2 +1.09 IRE, C2 +3.0°, C3a −8.6 %, C3p −6.2°, F1 3 MHz +0.92 dB, F3g +3.7 %, F3d −25 ns; P1 +0.51 | C2 +1.9°, C3a −3.5 %, C3p −2.7°; P1 +0.07 |
+
+The mean changes of the judged measurements are small (|C3a| ≤ 1 %, the
+rest less), except where ld-decode's calibration moves (below).
+
+**Predictions** (each verdict over the discs that carry the channel):
+
+| # | Prediction | Verdict | Triage |
+|---|------------|---------|--------|
+| AU1 | −11.39 dB ± 0.1 dB | **confirmed** on all 8 (within 0.004 dB) | — |
+| AU2 | ±0.5 dB to 15 kHz | **refuted** on all 8 (−0.54 dB at 15 kHz) | ld-decode's audio filters: the reference is flat on the same RF, and the response follows from ld-decode's de-emphasis, low-pass and decimation ([findings](ld-decode-findings.md#a1-analogue-audio-response-above-10-khz)) |
+| AU3 | flagged above −60 dB | flagged on all 8 (−49.7 to −57.2 dB) | Unattributed: the reference reads −60.9 to −73.0 dB from the same RF ([findings](ld-decode-findings.md#a2-analogue-audio-distortion-and-noise)) |
+| AU4, AU5 | flagged above −60 dB | not flagged | With EFM the floor rises in both decoders (EFM in the subcarrier band, S6 note) |
+| AU6 | reported | negative, as predicted from ld-decode's sign | — |
+| AU7 | reported | +28.3 µs on every disc | — |
+| EF2 | BLER ≤ 3 × 10⁻² | **confirmed** on all 8 (worst 8.6 × 10⁻⁴) | The few errors on disc RF are the video's sidebands in the EFM band (E2 note, open item); the carrier diagnostic has none |
+| EF3 | identical PCM | **confirmed** on all 4 | — |
+| EF5 | 100 % | confirmed on the 4 audio discs; **refuted** on the 4 data discs (1 section each) | Lead-in shortfall at the data gap's restart ([findings](ld-decode-findings.md#e1-relock-after-the-data-gap)) |
+| EF4 | identical sectors | confirmed at 145 mm and on CLV; **refuted** on the carrier and at 55 mm (sector 340, the first after the gap) | as EF5 |
+| AV1 | no change beyond each threshold | confirmed on the carrier diagnostic; **refuted** on every disc | Disc effect (below) |
+
+**AV1 triage (Task 6.4).** Each refuted disc was decoded again with
+`reference_demod.py` (with a sharp RF high-pass at 3.3 MHz, above the
+f_c − f_I − f_II line at 2.99 MHz, and without the inverse MTF, whose
+gain near the cut-off would amplify the products there), and the same A/B
+taken. ld-decode decodes a given RF bit-exactly (a second decode of a
+video-only RF changes nothing), so every change is the RF's.
+
+- **The carrier diagnostic has no effect** in either decoder (reference:
+  every A/B confirmed, P1 +0.01 IRE). The video FM band of an FM carrier
+  with the subcarriers added carries nothing of them; only a demodulator
+  that lets the subcarriers in sees them (the reference with its 1.5 MHz
+  band edge: C3p up to 3.6°).
+- **The pit pattern adds the effect.** On disc RF the reference sees what
+  ld-decode sees: at 55 mm with analogue audio, single-frame staircase
+  changes (C3a 2.2 %, C3p 1.1°; P1 +0.22 IRE); at 145 mm, P1 +1.11 IRE
+  against ld-decode's +1.06; at 55 mm with analogue audio and EFM,
+  L1/L2 ±2.1 IRE, C3a −10.8 %, F3d +19 ns in single frames and P1
+  +0.69 IRE. Two mechanisms of the S6 note's pit-pattern spectrum account
+  for them:
+  - *The second harmonic's sidebands.* With s ≠ 0 the pattern has a
+    second harmonic, and on it the subcarriers at 2f_c ± f_I and
+    2f_c ± f_II, −26.1 dB re the carrier (S6 lines table). The nearest,
+    2f_c − f_I at 13.90 MHz, beats with the carrier at f(t) − f_I,
+    5.3–7.0 MHz. At 55 mm and on CLV the readout cuts off at 13.09 and
+    12.8 MHz and removes it; at 145 mm (34.5 MHz) it passes, and P1 rises
+    tenfold (+1.06 against +0.12 and +0.13 IRE). EFM alone puts its own
+    sidebands there (P1 +1.31 at 145 mm, +0.04 at 55 mm).
+  - *Deep slice levels.* With analogue audio and programme EFM together,
+    |s| reaches 0.988 (S6 note, "Bound on |s|"). The carrier line,
+    (4/π)·√(1 − s²), then falls by up to 16 dB for an instant, and the
+    pattern's other lines are no longer small beside it. This is where the
+    level and timing changes come from (L1, L2, F3d), on every disc
+    radius; neither mechanism alone gives them.
+- **ld-decode's calibration moves with them.** It settles its chroma
+  strength from the burst and the VITS: video only against with audio,
+  0.690 → 0.685 (55 mm, audio and EFM), 0.764 → 0.739 (CLV), 0.878 →
+  0.828 (145 mm, analogue) and 0.878 → 0.794 (145 mm, audio and EFM), and
+  its MTF level from 0.454 to 0.469 at 145 mm. That shifts every frame's
+  chroma: C3a and F3g by −0.95 % on average at 145 mm with analogue
+  audio, where the reference's mean change is 0.0 %.
+
+So AV1 is classified as a **disc effect**: the RF carries the change, by
+the S6 note's spectrum, and an independent decoder reads it as ld-decode
+does. The prediction "the subcarriers and EFM move the carrier's edges
+symmetrically, which an FM demodulator ignores" holds for the carrier
+alone (the carrier diagnostic) and is refuted for the pit pattern, whose
+harmonics and deep slice levels it left out. Raised as an open item in the
+S6 note. The real-disc plan's Task 3.5 has no recorded data yet, so the
+products cannot yet be compared with a real disc.
+
 ## Triage classes
 
 | Class | Meaning |
@@ -1067,6 +1227,7 @@ edge breaks a level, a VBI code or the chroma level.
 | Model | A stage does not conform to its note. Fix the stage, then rerun |
 | Lead-in shortfall | Failures are confined to the first programme frames and stop once the decoder has settled. Lengthen the lead-in and rerun |
 | Decoder finding | Every stage conforms to its note, the RF is shown to carry the right signal, and real-disc evidence shows that the RF resembles a real disc where the failure arises (a real capture decoded with the same settings settles the same way, or the decoder's behaviour is wrong on real discs too). Recorded with the evidence in `ld-decode-findings.md` |
+| Decoder characteristic | The RF carries the right signal, and the difference follows exactly from a property of the decoder's design that holds for any RF and that the standard does not specify (audio and EFM plan Task 6.5: ld-decode's audio response). Recorded with the derivation in `ld-decode-findings.md`. The threshold, which assumed otherwise, is kept, so the verdict stays refuted |
 | Unattributed | Every stage conforms to its note and the RF carries the IEC 60857 signal, but the decoder disagrees, and nothing yet shows whether ld-creator's IEC-nominal disc or the decoder's calibration departs from real discs. The decoder is calibrated on real discs, not on the standard, so conformance to the standard alone does not make the decoder wrong. Held open, with the evidence and what would settle it, in `ld-decode-findings.md` |
 | Disc effect | (A/B runs, plan Phase 8.) The impaired RF carries the change by its stage notes, predicted from them, and the decoder reads it within the prediction's accuracy. The decoder reproduces the disc; the IEC tolerance allows a change beyond the measurement's threshold |
 | Noise | (A/B runs with noise, plan Phase 9.) Single-frame changes beyond a threshold that come from the decoded noise, with the RF's noise shown to match its prediction. Not a discrepancy; such runs are judged by their mean changes |

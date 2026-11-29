@@ -25,11 +25,12 @@ decode chain.
 
 > **Status:** in development. ld-creator writes the RF of a modelled NTSC
 > disc (stages S1–S14) with video and, optionally, the two analogue audio
-> channels (A1–A4), as a DomesdayDuplicator capture would record it, and
-> runs the NTSC video round trip through ld-decode. The disc is ideal by
-> default; cutting, pit geometry (read as phase pits), playback mechanics,
-> noise and crosstalk can be impaired. EFM, CX noise reduction, PAL,
-> dropouts and the audio round trip are not yet implemented.
+> channels (A1–A4) and EFM digital audio or data (E1–E2), as a
+> DomesdayDuplicator capture would record it, and runs the NTSC round trip
+> of all three through ld-decode (with decode-orc for the EFM's PCM and
+> sectors). The disc is ideal by default; cutting, pit geometry (read as
+> phase pits), playback mechanics, noise and crosstalk can be impaired. CX
+> noise reduction, PAL and dropouts are not yet implemented.
 
 ---
 
@@ -60,7 +61,7 @@ docs-tech/design/     High-level design specification
 docs-tech/user/       Feature notes and implementation plans
 docs-tech/user/disc-model/  Physical disc model: stage notes, parameter register, project schema
 docs-tech/*-specification*/  Specification submodules (CVBS format, analogue video, LaserVision)
-flake.nix             Nix build, dev shell, and pinned videosynth / ld-decode
+flake.nix             Nix build, dev shell, and pinned videosynth / ld-decode / decode-orc
 ```
 
 ---

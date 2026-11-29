@@ -122,6 +122,86 @@ TEST(RoundTripTest, CarrierDiagnosticRoundTripRecoversLevelsAndCodes) {
   }
 }
 
+// One disc's section of results.md: from its "## Audio and EFM: <title>"
+// heading to the next top-level section.
+std::string AudioSection(const std::string& results, const std::string& title) {
+  const std::size_t start = results.find("## Audio and EFM: " + title + "\n");
+  if (start == std::string::npos) {
+    return "";
+  }
+  const std::size_t end = results.find("\n## ", start + 1);
+  return results.substr(
+      start, end == std::string::npos ? std::string::npos : end - start);
+}
+
+// Audio and EFM plan Task 6.2: the audio and EFM round trip on the carrier
+// diagnostic, skipped when a sister tool or the analysis Python is missing.
+// decode-orc is optional: without orc-cli its PCM comparison is skipped.
+//
+// The analogue level, the EFM's BLER and subcode, decode-orc's PCM and the
+// video's A/B against the same disc without audio and EFM must be
+// confirmed. The analogue response and the EFM data's restart are refuted
+// by ld-decode's own audio filters and its reacquisition after the data
+// gap (docs-tech/user/ld-decode-findings.md), so they are not asserted.
+TEST(RoundTripTest, CarrierDiagnosticAudioAndEfmRoundTripRecoversLevelAndEfm) {
+  for (const char* tool : {"videosynth", "ld-decode", "python3"}) {
+    if (!Available(std::string("command -v ") + tool)) {
+      GTEST_SKIP() << tool << " is not on PATH (use the dev shell)";
+    }
+  }
+  if (!Available("python3 -E -B -c 'import numpy, scipy'")) {
+    GTEST_SKIP()
+        << "the analysis Python has no NumPy/SciPy (use the dev shell)";
+  }
+  const bool orc = Available("command -v orc-cli");
+  const fs::path out =
+      fs::path(test::kBinaryDir) / "functional" / "round_trip_audio";
+  fs::remove_all(out);
+  fs::create_directories(out.parent_path());
+  const fs::path script =
+      fs::path(test::kSourceDir) / "scripts" / "round_trip.py";
+  const fs::path build = fs::path(test::kExecutablePath).parent_path();
+  const int status =
+      RunCommand("python3 -E -B \"" + script.string() + "\" --build-dir \"" +
+                 build.string() + "\" --output-dir \"" + out.string() +
+                 "\" --baselines --no-reference --audio audio_efm_carrier "
+                 "efm_data_carrier >\"" +
+                 (out.string() + ".log") + "\" 2>&1");
+  ASSERT_NE(status, kHarnessFailure) << ReadFile(out.string() + ".log");
+  const std::string results = ReadFile(out / "results.md");
+  EXPECT_NE(results.find("truth WAV against itself **confirmed**; at +0.5 dB "
+                         "**refuted**"),
+            std::string::npos);
+  EXPECT_NE(results.find("(check **passed**)"), std::string::npos);
+
+  const std::string audio = AudioSection(
+      results,
+      "Carrier diagnostic, analogue audio (−30 dB) and EFM audio (−27 dB)");
+  ASSERT_FALSE(audio.empty()) << results;
+  for (const char* key : {"AU1", "EF2", "EF5"}) {
+    EXPECT_EQ(Verdict(audio, key), "confirmed") << key << "\n" << audio;
+  }
+  EXPECT_NE(audio.find(" 0 substituted, 0 inserted, 0 deleted"),
+            std::string::npos)
+      << audio;
+  if (orc) {
+    EXPECT_NE(audio.find("| EF3 | Digital audio (decode-orc) |"),
+              std::string::npos);
+    EXPECT_NE(audio.find(": 0 differ | confirmed |"), std::string::npos)
+        << audio;
+  }
+  EXPECT_NE(audio.find("(AV1)\n\nA/B verdict: **confirmed**"),
+            std::string::npos)
+      << audio;
+
+  const std::string data =
+      AudioSection(results, "Carrier diagnostic, EFM data (−27 dB)");
+  ASSERT_FALSE(data.empty()) << results;
+  EXPECT_EQ(Verdict(data, "EF2"), "confirmed") << data;
+  EXPECT_NE(data.find("(AV1)\n\nA/B verdict: **confirmed**"), std::string::npos)
+      << data;
+}
+
 // The viewing projects of scripts/end_to_end.py validate against the
 // programme they read. Generating the programme takes a few seconds; the
 // discs themselves are not run here.

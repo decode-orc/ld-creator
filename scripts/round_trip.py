@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import math
 import subprocess
 import sys
 import time
@@ -35,7 +36,10 @@ from pathlib import Path
 
 import numpy as np
 
+import audio_compare as ac
+import audio_efm_test_media as media
 import cvbs_compare as cc
+import efm_compare as ec
 import reference_demod as rd
 
 REPO = Path(__file__).resolve().parent.parent
@@ -288,15 +292,200 @@ SWEEPS += [
 ]
 
 
+CUTTERS = {
+    "cav_inner": {"format": "cav", "start_radius_mm": 55.0, "track_pitch_um": 1.6667},
+    "cav_outer": {"format": "cav", "start_radius_mm": 144.83, "track_pitch_um": 1.6667},
+    "clv": {"format": "clv", "start_radius_mm": 55.0, "track_pitch_um": 1.6667,
+            "linear_velocity_m_s": 10.1},
+}
+
+
 def baseline_project(name: str) -> dict:
     """The committed baseline's blocks, as the variants extend them."""
-    cutters = {
-        "cav_inner": {"format": "cav", "start_radius_mm": 55.0, "track_pitch_um": 1.6667},
-        "cav_outer": {"format": "cav", "start_radius_mm": 144.83, "track_pitch_um": 1.6667},
-        "clv": {"format": "clv", "start_radius_mm": 55.0, "track_pitch_um": 1.6667,
-                "linear_velocity_m_s": 10.1},
-    }
-    return {"input": {"video_path": "{output}/" + TRUTH}, "disc_cutter": dict(cutters[name])}
+    return {"input": {"video_path": "{output}/" + TRUTH}, "disc_cutter": dict(CUTTERS[name])}
+
+
+# --- Audio and EFM (audio and EFM plan, Phase 6) ---------------------------------------------
+
+AUDIO_VIDEOSYNTH = PROJECTS / "ntsc_audio_efm_round_trip_videosynth.yaml"
+DATA_VIDEOSYNTH = PROJECTS / "ntsc_efm_data_round_trip_videosynth.yaml"
+PROGRAMMES = {"audio": "audio_efm_round_trip", "data": "efm_data_round_trip"}
+GEOMETRIES = ("carrier", "cav_inner", "cav_outer", "clv")
+
+
+@dataclass(frozen=True)
+class AudioRun:
+    """One disc of the audio and EFM programmes (plan Tasks 6.3 and 6.4)."""
+    name: str
+    title: str
+    geometry: str  # a baseline name: the disc, or the carrier diagnostic
+    programme: str  # "audio" or "data"
+    analogue: bool = False
+    efm: bool = False
+    # The same disc without audio or EFM, for the AV1 A/B (Task 6.4).
+    reference: str = ""
+
+
+def _audio_runs() -> dict:
+    runs = []
+    for g in GEOMETRIES:
+        def disc(programme):
+            if g != "cav_outer":
+                return BASELINES[g].title
+            start = audio_cutter(g, programme)["start_radius_mm"]
+            return f"Ideal disc, CAV, {start:g}-{OUTER_RADIUS_MM:g} mm"
+        a, d = disc("audio"), disc("data")
+        runs += [
+            AudioRun(f"audio_video_{g}", f"{a}, audio programme, video only", g, "audio"),
+            AudioRun(f"audio_{g}", f"{a}, analogue audio (−26 dB)", g, "audio",
+                     analogue=True, reference=f"audio_video_{g}"),
+            AudioRun(f"audio_efm_{g}", f"{a}, analogue audio (−30 dB) and EFM audio (−27 dB)",
+                     g, "audio", analogue=True, efm=True, reference=f"audio_video_{g}"),
+            AudioRun(f"data_video_{g}", f"{d}, data programme, video only", g, "data"),
+            AudioRun(f"efm_data_{g}", f"{d}, EFM data (−27 dB)", g, "data", efm=True,
+                     reference=f"data_video_{g}"),
+        ]
+    return {r.name: r for r in runs}
+
+
+# The committed ld-creator projects of plan Task 5.1 are these two runs.
+COMMITTED_AUDIO_RUNS = {"audio_efm_cav_inner": "ntsc_audio_efm_round_trip.yaml",
+                        "efm_data_cav_inner": "ntsc_efm_data_round_trip.yaml"}
+
+
+# Frames in each programme. The outer CAV disc must end inside the IEC 60857
+# §4.12 145 mm, so it starts that many tracks in from there (the video
+# baseline's 144.83 mm holds its 100 frames).
+PROGRAMME_FRAMES = {"audio": 330, "data": 235}
+OUTER_RADIUS_MM = 145.0
+
+
+def audio_cutter(geometry: str, programme: str) -> dict:
+    cutter = dict(CUTTERS["cav_inner" if geometry == "carrier" else geometry])
+    if geometry == "cav_outer":
+        span_mm = PROGRAMME_FRAMES[programme] * cutter["track_pitch_um"] / 1000
+        cutter["start_radius_mm"] = math.floor((OUTER_RADIUS_MM - span_mm) * 100) / 100
+    return cutter
+
+
+AUDIO_RUNS = _audio_runs()
+
+
+def audio_run_project(run: AudioRun, rf_path: str) -> dict:
+    truth = PROGRAMMES[run.programme]
+    project = {"project": {"name": run.name, "description": run.title},
+               "input": {"video_path": f"{{output}}/{truth}.cvbs"},
+               "disc_cutter": audio_cutter(run.geometry, run.programme),
+               "output": {"rf_path": rf_path}}
+    if run.analogue:
+        project["input"]["audio_pair"] = 0
+    if run.efm:
+        project["input"]["efm_path"] = f"{{output}}/{truth}.efm"
+    if run.geometry == "carrier":
+        project["output"]["mode"] = "carrier_diagnostic"
+    return project
+
+
+def programme_frame_offset(pairs: list) -> int | None:
+    """Truth frame of the decode's frame 0, from the video's picture pairing."""
+    for t, d, label in pairs:
+        if label.startswith("picture"):
+            return t - d
+    return None
+
+
+def audio_self_checks(out: Path) -> dict:
+    """Plan Task 6.1 acceptance, on the generated truths."""
+    wav = ac.read_wav(out / f"{PROGRAMMES['audio']}_audio_0.wav")
+    efm = ec.read_efm(out / f"{PROGRAMMES['audio']}.efm")
+    return {"audio": ac.self_check(wav), "efm": ec.self_check(efm.t_values)}
+
+
+def run_audio(run: AudioRun, out: Path, ld_creator: Path, args, log, truths: dict) -> dict:
+    """ld-creator, ld-decode and the three comparators on one audio or EFM disc."""
+    committed = COMMITTED_AUDIO_RUNS.get(run.name)
+    if committed:
+        project = PROJECTS / committed
+        rf = out / f"{PROGRAMMES[run.programme]}.s16"
+    else:
+        audio_dir = out / "audio"
+        audio_dir.mkdir(exist_ok=True)
+        project = audio_dir / f"{run.name}.yaml"
+        rf = audio_dir / f"{run.name}.s16"
+        project.write_text(json.dumps(audio_run_project(run, str(rf)), indent=2) + "\n")
+    decoded = rf.parent / f"{run.name}_decoded"
+    ld_decode = ["ld-decode", "--NTSC", *BASELINES[run.geometry].ld_decode_args, rf.name,
+                 decoded.name]
+    if not (args.reuse and decoded.with_suffix(".cvbs").exists()):
+        command = [ld_creator, "--project", project, "--output-root", out]
+        if args.threads:
+            command += ["--threads", args.threads]
+        log.run(command)
+        log.run(ld_decode, cwd=rf.parent)
+    truth_name = PROGRAMMES[run.programme]
+    if truth_name not in truths:
+        truths[truth_name] = cc.read_cvbs(out / f"{truth_name}.cvbs")
+    video = cc.compare(truths[truth_name], cc.read_cvbs(decoded.with_suffix(".cvbs")))
+    result = {"title": run.title, "geometry": run.geometry, "programme": run.programme,
+              "project": str(project.relative_to(REPO) if project.is_relative_to(REPO)
+                             else project.relative_to(out)),
+              "ld_decode": " ".join(ld_decode), "video": video.to_json(),
+              "video_table": cc.markdown_table(video)}
+    resolved = rf.parent / (rf.stem + ".resolved.yaml")
+    result["rf_sha256"] = next((line.split('"')[1] for line in resolved.read_text().splitlines()
+                                if line.strip().startswith("rf_sha256")), "")
+    offset = programme_frame_offset(video.pairs)
+    result["frame_offset"] = offset
+    judged = []
+    if run.analogue:
+        truth_wav = ac.read_wav(out / f"{truth_name}_audio_0.wav")
+        decoded_wav = Path(str(decoded) + "_audio_0.wav")
+        audio = ac.compare(truth_wav, ac.read_wav(decoded_wav), frame_offset=offset)
+        result["audio"] = audio
+        judged += [audio["verdicts"]["AU1"], audio["verdicts"]["AU2"]]
+        if not args.no_reference:
+            reference_wav = rf.parent / f"{run.name}_reference_audio.wav"
+            log.file.write(f"# reference_demod audio {rf.name}\n")
+            rd.main(["audio", str(rf), str(resolved), str(reference_wav)])
+            result["reference_audio"] = ac.compare(truth_wav, ac.read_wav(reference_wav),
+                                                   gain_db=0.0, polarity="positive")
+    if run.efm:
+        efm = ec.compare(ec.read_efm(out / f"{truth_name}.efm"),
+                         ec.read_efm(Path(str(decoded) + ".efm")))
+        mode = "audio" if run.programme == "audio" else "data"
+        image = (out / "audio_efm_sectors.dat").read_bytes() if mode == "data" else None
+        efm.update(ec.decode_orc_checks(out / f"{truth_name}.cvbs",
+                                        decoded.with_suffix(".cvbs"), mode, rf.parent, image,
+                                        media.FIRST_ADDRESS, log))
+        result["efm"] = efm
+        judged += [efm["ef2"]["verdict"], efm["ef5"]["verdict"]]
+        orc = efm.get("ef3") or efm.get("ef4")
+        if "verdict" in orc:
+            judged.append(orc["verdict"])
+    result["verdict"] = "refuted" if any(v != "confirmed" for v in judged) else "confirmed"
+    return result
+
+
+def audio_report(name: str, r: dict) -> list:
+    out = [f"## Audio and EFM: {r['title']}", "",
+           f"Project `{r['project']}`; RF SHA-256 `{r['rf_sha256']}`. ld-decode command: "
+           f"`{r['ld_decode']}`. Frames: truth {r['video']['truth_frames']}, decoded "
+           f"{r['video']['decoded_frames']}, paired {len(r['video']['pairs'])} (decoded frame 0 "
+           f"is truth frame {r['frame_offset']}). Audio and EFM verdict: **{r['verdict']}**; "
+           f"video verdict {r['video']['verdict']}.", ""]
+    if "audio" in r:
+        out += [f"### {r['title']}: analogue audio (ld-decode)", ""]
+        out += ac.markdown(r["audio"]) + [""] + ac.response_table(r["audio"]) + [""]
+    if "reference_audio" in r:
+        out += [f"### {r['title']}: analogue audio (reference demodulator)", ""]
+        out += ac.markdown(r["reference_audio"]) + [""]
+    if "efm" in r:
+        out += [f"### {r['title']}: EFM", ""] + ec.markdown(r["efm"]) + [""]
+    if "ab" in r:
+        out += [f"### {r['title']}: video against `{r['ab']['against']}` (AV1)", "",
+                f"A/B verdict: **{r['ab']['verdict']}**.", "", ab_table(r["ab"]["rows"]), ""]
+    out += [f"### {r['title']}: video", "", r["video_table"], ""]
+    return out
 
 
 def variant_project(v: Variant, rf_path: str) -> dict:
@@ -385,7 +574,10 @@ def capture(command) -> str:
 
 
 def tool_versions(ld_creator: Path) -> dict:
-    lock = json.loads((REPO / "flake.lock").read_text())["nodes"]
+    nodes = json.loads((REPO / "flake.lock").read_text())["nodes"]
+    # Pins by this flake's own input names: node names are not input names
+    # (decode-orc's own videosynth input holds the node "videosynth").
+    lock = {name: nodes[node] for name, node in nodes["root"]["inputs"].items()}
     dirty = capture(["git", "-C", REPO, "status", "--porcelain"])
     return {
         "ld-creator commit": capture(["git", "-C", REPO, "rev-parse", "--short", "HEAD"])
@@ -395,6 +587,9 @@ def tool_versions(ld_creator: Path) -> dict:
         "videosynth flake pin": lock["videosynth"]["locked"]["rev"],
         "ld-decode": capture(["ld-decode", "--version"]),
         "ld-decode flake pin": lock["ld-decode"]["locked"]["rev"],
+        # orc-cli has no --version; the pin names the build.
+        "decode-orc flake pin": lock.get("decode-orc", {}).get("locked", {}).get("rev", "absent"),
+        "orc-cli": "on PATH" if ec.orc_available() else "absent (EF3, EF4 skipped)",
     }
 
 
@@ -408,7 +603,7 @@ def self_check(truth: cc.CvbsFile) -> dict:
                                    if s["verdict"] == "refuted"]}
 
 
-def report(versions, check, results, ab=None) -> str:
+def report(versions, check, results, ab=None, audio=None, audio_check=None) -> str:
     out = ["# NTSC round trip results", "",
            f"Generated {datetime.datetime.now(datetime.timezone.utc):%Y-%m-%d %H:%M} UTC by "
            "`scripts/round_trip.py`.", "", "## Tools", "",
@@ -418,6 +613,14 @@ def report(versions, check, results, ab=None) -> str:
             f"- Truth against itself: **{check['truth_vs_truth']}**.",
             f"- Truth against truth + 2 IRE: **{check['plus_2_ire']}** "
             f"({', '.join(check['plus_2_ire_refuted'])}).", ""]
+    if audio_check:
+        a, e = audio_check["audio"], audio_check["efm"]
+        out += [f"- Audio: truth WAV against itself **{a['truth_vs_truth']}**; at +0.5 dB "
+                f"**{a['plus_half_db']}**.",
+                f"- EFM: truth BLER {e['truth_bler']:.0e} over {e['truth_blocks']} blocks; one "
+                f"t-value in 10³ changed gives BLER {e['perturbed_bler']:.3f} and a t-value "
+                f"error rate of {e['perturbed_error_rate']:.2e} (check "
+                f"**{'passed' if e['ok'] else 'failed'}**).", ""]
     for name, r in results.items():
         b = BASELINES[name]
         out += [f"## {b.title}", "",
@@ -441,6 +644,8 @@ def report(versions, check, results, ab=None) -> str:
                 f"`{r['rf_sha256']}`. Frames paired {r['pairs']}. A/B verdict: "
                 f"**{r['verdict']}** (absolute verdict {r['absolute_verdict']}).", "",
                 r["table"], ""]
+    for name, r in (audio or {}).items():
+        out += audio_report(name, r)
     return "\n".join(out)
 
 
@@ -463,6 +668,9 @@ def main(argv=None) -> int:
                              "ld-creator and ld-decode (to rescore)")
     parser.add_argument("--threads", type=int, default=0,
                         help="ld-creator threads (0: its default); output does not depend on it")
+    parser.add_argument("--audio", nargs="*", choices=sorted(AUDIO_RUNS),
+                        help="audio and EFM discs to run (audio and EFM plan, Phase 6; none "
+                             "named: all); each one's A/B reference is run too")
     args = parser.parse_args(argv)
 
     variants = []
@@ -485,6 +693,12 @@ def main(argv=None) -> int:
     for v in variants:
         place(v)
     variants = ordered
+    audio_runs = []
+    for name in ([] if args.audio is None else (args.audio or list(AUDIO_RUNS))):
+        run = AUDIO_RUNS[name]
+        for r in ([AUDIO_RUNS[run.reference]] if run.reference else []) + [run]:
+            if r not in audio_runs:
+                audio_runs.append(r)
     baselines = list(args.baselines)
     for v in variants:
         if v.baseline not in baselines:
@@ -575,6 +789,35 @@ def main(argv=None) -> int:
                           "rows": rows, "table": ab_table(rows),
                           "absolute": data["metrics"]}
             print(f"A/B {v.title}: {verdict}")
+        audio, audio_check = {}, None
+        if audio_runs:
+            # Plan Task 5.1: the seeded media first, then both programmes.
+            log.file.write(f"# audio_efm_test_media.py {out}\n")
+            media.main(["audio_efm_test_media.py", str(out)])
+            for programme in sorted({r.programme for r in audio_runs}):
+                project = AUDIO_VIDEOSYNTH if programme == "audio" else DATA_VIDEOSYNTH
+                log.run(["videosynth", "--project", project, "--output-root", out])
+            if any(r.programme == "audio" for r in audio_runs):
+                audio_check = audio_self_checks(out)
+                print(f"Audio and EFM comparator check: audio {audio_check['audio']['ok']}, "
+                      f"EFM {audio_check['efm']['ok']}")
+                if not (audio_check["audio"]["ok"] and audio_check["efm"]["ok"]):
+                    print("The audio or EFM comparator's own check failed", file=sys.stderr)
+                    return 2
+            truths = {}
+            for run in audio_runs:
+                r = run_audio(run, out, ld_creator, args, log, truths)
+                if run.reference:
+                    rows = ab_compare(audio[run.reference]["video"], r["video"])
+                    judged = [x["verdict"] for x in rows if x["threshold"] is not None]
+                    r["ab"] = {"against": run.reference, "rows": rows,
+                               "verdict": "refuted" if ("refuted" in judged or "no data" in judged)
+                               else "confirmed"}
+                    if r["ab"]["verdict"] != "confirmed":
+                        r["verdict"] = "refuted"
+                audio[run.name] = r
+                print(f"{run.title}: {r['verdict']} (video {r['video']['verdict']}"
+                      + (f", A/B {r['ab']['verdict']}" if "ab" in r else "") + ")")
     except (subprocess.CalledProcessError, OSError, ValueError) as error:
         print(f"Round trip failed: {error}", file=sys.stderr)
         return 2
@@ -587,12 +830,18 @@ def main(argv=None) -> int:
                                {p: q for p, q in y.items() if p != "table"})
                            for x, y in v.items() if x != "table"}
                        for k, v in results.items()},
-         "ab": {k: {x: y for x, y in v.items() if x != "table"} for k, v in ab.items()}},
+         "ab": {k: {x: y for x, y in v.items() if x != "table"} for k, v in ab.items()},
+         "audio_self_check": audio_check,
+         "audio": {k: {x: y for x, y in v.items() if x != "video_table"}
+                   for k, v in audio.items()}},
         indent=1))
-    (out / "results.md").write_text(report(versions, check, results, ab))
+    (out / "results.md").write_text(report(versions, check, results, ab, audio, audio_check))
     print(f"Results: {out / 'results.md'}")
     confirmed = all(r["verdict"] == "confirmed" for r in results.values())
     confirmed &= all(r["verdict"] == "confirmed" for r in ab.values())
+    # An audio or EFM run is judged on its audio, EFM and AV1 verdicts; the
+    # video-only references are judged through the A/B alone.
+    confirmed &= all(r["verdict"] == "confirmed" for r in audio.values())
     return 0 if confirmed else 1
 
 

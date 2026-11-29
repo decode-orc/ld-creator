@@ -318,4 +318,10 @@ grid.
   sweep of the low-pass is defined.
 - The video carrier's FM sidebands in the EFM band close an ideal zero
   slicer's eye on 75 % bars: one bit in 568 076 (Verification). Phase 6's
-  BLER (§13.1.6) measures whether that matters to a decoder.
+  BLER (§13.1.6) measured whether that matters to a decoder: ld-decode
+  decodes the programme video discs with 1 to 40 erroneous blocks in
+  46 600 to 73 572 (BLER at most 8.6 × 10⁻⁴, inside the recommended
+  3 × 10⁻²), and the carrier diagnostic, which has no pits, with none
+  (metrics document, "Audio and EFM baselines"). C2 corrects them all:
+  decode-orc's PCM is identical to the truth's. Open only as to whether
+  real discs show the same.

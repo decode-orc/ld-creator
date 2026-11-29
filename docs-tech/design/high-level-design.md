@@ -547,7 +547,7 @@ See `scripts/README.md`.
 
 ---
 
-## 6. Round-trip harness — *implemented (NTSC video)*
+## 6. Round-trip harness — *implemented (NTSC video, audio and EFM)*
 
 `scripts/round_trip.py` drives the loop in §1 with the pinned tools, writing
 only beneath the build directory:
@@ -593,6 +593,26 @@ with noise by their mean changes; crosstalk and tracking offset against
 the same pit geometry without them). The
 baseline's own unattributed differences therefore cancel. Results are in the
 metrics document, "Disc impairments".
+
+With `--audio` the runner also runs the audio and EFM discs (audio and EFM
+plan, Phase 6): the programmes of
+`tests/functional/projects/ntsc_audio_efm_round_trip_videosynth.yaml`
+(analogue test audio on pair 0, EFM digital audio on pair 1) and
+`ntsc_efm_data_round_trip_videosynth.yaml` (EFM data with a gap), each on
+the four baseline geometries, with and without their audio and EFM.
+
+- ld-decode's analogue audio (its 48 kHz synchronous WAV) is compared with
+  pair 0 by `scripts/audio_compare.py`; its `.efm` with the truth by
+  `scripts/efm_compare.py`, which aligns the t-values and computes BLER and
+  the subcode Q with checks written from IEC 60908.
+- The pinned decode-orc (`orc-cli`, a third tool: decision 6 of that plan)
+  decodes both `.efm` into PCM or sectors, which are compared byte for byte.
+  A decode-orc failure is triaged apart from ld-decode's.
+- The video of each disc with audio or EFM is an A/B against the same disc
+  without them, so the effect of the subcarriers and the EFM on the video
+  is measured on its own.
+
+Results are in the metrics document, "Audio and EFM baselines".
 
 ---
 

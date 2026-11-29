@@ -3,7 +3,7 @@
 The Nix flake is the authoritative build environment. Its development shell
 supplies CMake, Ninja, a C++20 toolchain, spdlog, SQLite, yaml-cpp, Google Test,
 clang-format/clang-tidy, Python 3 (NumPy, SciPy), MkDocs — and the pinned
-sister tools `videosynth` and `ld-decode`.
+sister tools `videosynth`, `ld-decode` and decode-orc (`orc-cli`).
 
 ## Requirements
 
@@ -101,11 +101,16 @@ nix develop "git+file://$PWD" --command python3 -E -B scripts/verify_stages.py
 
 # NTSC round trip through the pinned ld-decode (needs build/ld-creator)
 nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py
+
+# The same with audio and EFM: every audio and EFM disc, and decode-orc's EFM decode
+nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py --baselines --audio
 ```
 
 Plain shell, with Python 3, NumPy and SciPy installed:
 `python3 -E -B scripts/verify_stages.py --build-dir build`. The round trip
-also needs `videosynth` and `ld-decode` on `PATH`.
+also needs `videosynth` and `ld-decode` on `PATH`, and its audio and EFM runs
+use `orc-cli` when it is there (without it, the PCM and sector comparisons are
+skipped).
 
 ## Nix package and apps
 
@@ -124,20 +129,27 @@ recorded in `flake.lock`.
 |-------|------------|------|
 | `videosynth` | [decode-orc/videosynth](https://github.com/decode-orc/videosynth) | Generates the truth CVBS, audio and EFM that ld-creator modulates |
 | `ld-decode` | [happycube/ld-decode](https://github.com/happycube/ld-decode) | Decodes ld-creator's RF; the system under test |
+| `decode-orc` | [decode-orc/decode-orc](https://github.com/decode-orc/decode-orc) | Its EFM decoder (`orc-cli`) turns the truth's and ld-decode's `.efm` into PCM audio or data sectors, for the byte-for-byte comparison of the audio and EFM round trip. A third tool: a failure in it is triaged apart from ld-decode's |
 
 Each tool builds with its **own** pinned nixpkgs, exactly as its upstream
 repository builds it, so a round-trip result is never confounded by a different
 dependency set.
 
-Both are on `PATH` inside the dev shell, and are also exposed as flake outputs:
+decode-orc's flake carries two nixpkgs of its own (nixos-25.05 for what it
+compiles on Linux, matching its Flatpak release, and 26.05 for its source
+tools); only `flake-utils` is shared with ld-creator.
+
+All three are on `PATH` inside the dev shell, and are also exposed as flake
+outputs:
 
 ```bash
 nix develop "git+file://$PWD" --command videosynth --version
 nix develop "git+file://$PWD" --command ld-decode --help
+nix develop "git+file://$PWD" --command orc-cli --help
 
 nix run "git+file://$PWD#videosynth" -- --help
 nix run "git+file://$PWD#ld-decode" -- --help
-nix build "git+file://$PWD#videosynth"      # or #ld-decode
+nix build "git+file://$PWD#videosynth"      # or #ld-decode, #decode-orc
 ```
 
 To move a pin (a deliberate change that can shift every round-trip result —
@@ -146,6 +158,7 @@ commit it on its own):
 ```bash
 nix flake update videosynth --flake "git+file://$PWD"
 nix flake update ld-decode --flake "git+file://$PWD"
+nix flake update decode-orc --flake "git+file://$PWD"
 ```
 
 The specification repositories are documents rather than applications and are

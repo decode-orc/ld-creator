@@ -2,7 +2,8 @@
 
 Analysis tools, independent verification and the round trip (TESTING.md,
 "Independent verification" and "Round-trip verification"). Scripts run
-inside the Nix dev shell, use the pinned `videosynth` and `ld-decode` and the
+inside the Nix dev shell, use the pinned `videosynth`, `ld-decode` and
+decode-orc (`orc-cli`) and the
 built `ld-creator`, and write all generated media beneath the build
 directory, never into the source tree.
 
@@ -23,7 +24,11 @@ keeps Python's bytecode cache out of the source tree.
 | `test_efm_measure.py` | Self-tests of its truth placement: the NTSC 44.1 kHz sequence, frame spans and a gap |
 | `cvbs_compare.py` | The round-trip comparator: CVBS reader, IEC 60857 §10 VBI decoders, frame alignment and the measurements of `docs-tech/user/ntsc-round-trip-metrics.md` |
 | `test_cvbs_compare.py` | Self-tests of the comparator on synthetic lines |
-| `round_trip.py` | The round-trip runner: videosynth, ld-creator, ld-decode, the reference demodulator and the comparator (plan Tasks 7.2 and 7.4), and the A/B runs and sweeps of the disc impairments, noise and crosstalk, the phase-pit readout and the IEC tolerance edges (plan Tasks 8.5, 9.4, 10.1 and 10.3) |
+| `round_trip.py` | The round-trip runner: videosynth, ld-creator, ld-decode, the reference demodulator and the comparator (plan Tasks 7.2 and 7.4), and the A/B runs and sweeps of the disc impairments, noise and crosstalk, the phase-pit readout and the IEC tolerance edges (plan Tasks 8.5, 9.4, 10.1 and 10.3); with `--audio`, the audio and EFM discs scored by `audio_compare.py`, `efm_compare.py` and decode-orc (audio and EFM plan, Phase 6) |
+| `audio_compare.py` | The analogue audio comparator (audio and EFM plan Task 6.1): the decoded WAV aligned to the truth by cross-correlation and the multitone's phase slope, and measurements AU1–AU7 of the metrics document. `audio_efm_checks.py` scores the reference demodulator's audio with the same measurements |
+| `test_audio_compare.py` | Self-tests on synthetic audio: the truth against itself, +0.5 dB, ld-decode's scale, sign and delay, a lost treble and crosstalk |
+| `efm_compare.py` | The EFM comparator (audio and EFM plan Task 6.1): t-values aligned by a unique 1000-run window and a banded edit distance (EF1); BLER from an independent 14-to-8 demodulation and C1 syndrome check written from IEC 60908 (EF2); subcode Q with its CRC (EF5); and decode-orc's PCM and sectors from the truth's and the decode's `.efm` (EF3, EF4) |
+| `test_efm_compare.py` | Self-tests on a synthetic EFM stream from an encoder written in the test (C1 parity, interleave, inversion, subcode, merging bits): no block errors, a wrong byte, one t-value in 10³, the Q CRC, slips, the settling run, the sector and PCM comparisons; and the EFM table against the IEC 60908 transcription |
 | `end_to_end.py` | Runs a programme of stills and moving clips through videosynth, ld-creator and ld-decode on five discs, for viewing: leaves the original and decoded CVBS side by side for decode-orc, with the comparator's measurements of each |
 | `reference_demod.py` | A reference NTSC demodulator written from IEC 60857 alone: FM demodulation, de-emphasis, the §9.1.7 playback equaliser and the inverse readout transfer; writes CVBS the comparator scores. Its `audio` mode recovers analogue channels I and II from the RF by §8 alone (audio and EFM plan Task 5.3) and writes a WAV aligned sample for sample with the truth's |
 | `test_reference_demod.py` | Self-tests of the reference demodulator on synthetic FM, video and audio |
@@ -199,6 +204,9 @@ Options:
 - `--sweep [<name>…]`: the sweep points of `SWEEPS`, each written as a
   project into `<output>/sweep/` and run there; all of them when none is
   named.
+- `--audio [<name>…]`: the audio and EFM discs of `AUDIO_RUNS` (below); all
+  of them when none is named. Each one's video-only reference is run too.
+  `--baselines --audio` runs them without the video baselines.
 
 A/B runs also run the baselines they compare with. A run whose effect needs
 a setting the baseline lacks (crosstalk and tracking offset need the pit
@@ -210,8 +218,9 @@ more than the measurement's threshold.
 
 The script does the following:
 
-1. It logs the tool versions: the ld-creator commit and build, and the
-   videosynth and ld-decode versions with their `flake.lock` pins.
+1. It logs the tool versions: the ld-creator commit and build, the
+   videosynth and ld-decode versions with their `flake.lock` pins, and
+   decode-orc's pin.
 2. It runs videosynth on
    `tests/functional/projects/ntsc_round_trip_videosynth.yaml`: 100 NTSC CAV
    frames with LaserVision VITS and VBI codes.
@@ -248,6 +257,43 @@ python3 -E -B scripts/reference_demod.py <rf.s16> <truth.cvbs> <out.cvbs> \
 
 The recorded results are in `docs-tech/user/ntsc-round-trip-metrics.md`
 ("Results"), and the discrepancies in `docs-tech/user/ld-decode-findings.md`.
+
+### Audio and EFM
+
+With `--audio`, after the video runs:
+
+1. `audio_efm_test_media.py` writes the seeded multitone and sector image
+   into the output directory, and videosynth runs
+   `ntsc_audio_efm_round_trip_videosynth.yaml` and
+   `ntsc_efm_data_round_trip_videosynth.yaml` there.
+2. The audio and EFM comparators check themselves: the truth WAV against
+   itself is confirmed and at +0.5 dB refuted; the truth `.efm` has no
+   block errors, and one t-value in 10³ changed gives a BLER above zero.
+3. Each disc of `AUDIO_RUNS` is recorded: for each baseline geometry, the
+   audio programme's video alone (`audio_video_<g>`), with the analogue
+   audio (`audio_<g>`), with analogue and EFM audio (`audio_efm_<g>`), the
+   data programme's video alone (`data_video_<g>`) and with its EFM data
+   (`efm_data_<g>`). The projects are written into `<output>/audio/`;
+   `audio_efm_cav_inner` and `efm_data_cav_inner` are the committed
+   `ntsc_audio_efm_round_trip.yaml` and `ntsc_efm_data_round_trip.yaml`.
+4. ld-decode decodes each with its baseline's options. The video is
+   compared with the truth, and with the video-only disc as an A/B (AV1).
+   The analogue audio (`<run>_decoded_audio_0.wav`) goes to
+   `audio_compare.py`, as does the reference demodulator's
+   (`<run>_reference_audio.wav`); the EFM (`<run>_decoded.efm`) to
+   `efm_compare.py`; and both `.efm` through decode-orc (`orc-cli`, a
+   two-stage project of CVBS source and EFM decoder sink written beside the
+   run), whose PCM or sectors are compared byte for byte.
+
+A disc's verdict is confirmed when AU1 and AU2 (analogue), EF2, EF5 and EF3
+or EF4 (EFM), and its AV1 A/B are. Both comparators also run on their own:
+
+```bash
+python3 -E -B scripts/audio_compare.py <truth_audio_0.wav> <decoded_audio_0.wav> \
+    [--gain-db G] [--polarity positive|negative] [--frame-offset F] [--json out.json]
+python3 -E -B scripts/efm_compare.py <truth.efm> <decoded.efm> [--json out.json]
+python3 -E -B scripts/efm_compare.py --bler <file.efm>
+```
 
 ## End to end
 
