@@ -112,6 +112,15 @@ equations and with the model. Page numbers are the book's.
 | S6–S8 | pp. 55–58, eqs. 2.62–2.70; Figs. 2.37, 5.2 | Asymmetry and intermodulation of duty-cycle-modulated pits against recording level; exposure tolerance about ±10 % |
 | S9, S11 | pp. 65–70, eqs. 2.73–2.89 | Shot noise (CNR = m²i/(4Be)) and substrate roughness noise: roughness scatters coherently with the pits as an additive background; 3 nm rms roughness measured as 64 dB CNR in 30 kHz at 10 m/s |
 
+### Rigorous coupled-wave analysis (validation plan Task 2.5)
+
+| Stage | Source | What it establishes |
+|-------|--------|---------------------|
+| S11 | M.G. Moharam, E.B. Grann, D.A. Pommet, T.K. Gaylord, "Formulation for stable and efficient implementation of the rigorous coupled-wave analysis of binary gratings", JOSA A 12, 1068–1076 (1995) | The method of `scripts/rcwa_grating.py`, implemented from the standard formulation (not read) |
+| S11 | P. Lalanne, G.M. Morris, JOSA A 13, 779–784 (1996); L. Li, "Use of Fourier series in the analysis of discontinuous periodic structures", JOSA A 13, 1870–1876 (1996) | The TM factorisation that makes a metal grating converge |
+| S11 | D. Song, Y.Y. Lu, "High order finite difference modal method for diffraction gratings", author's version (personal.cityu.edu.hk/mayylu/papers/dawei3r.pdf), §6, Fig. 1(a), Tables 1–2 | Benchmark: period 1 µm, depth 1 µm, ridge 0.5 µm, ε = (0.22 + 6.71i)², λ = 1 µm, 30°, TM; R₀ = 0.848484 (citing Song, Yuan & Lu, JOSA A 28, 613 (2011)). **Reproduced**: within 1e-4 at each truncation of their FMM column, 9e-6 extrapolated |
+| S11 | A.D. Rakić, Appl. Opt. 34, 4755–4767 (1995); K.M. McPeak et al., ACS Photonics 2, 326–333 (2015), as tabulated in the refractiveindex.info database (CC0) | Aluminium n, k at 632.8 and 780 nm: 1.448 + 7.537i and 2.654 + 8.465i (Rakić, primary); 1.153 + 6.690i and 2.232 + 7.604i (McPeak, second film) |
+
 ### Legierse and Pasman, "Materials for mastering and replication processes" (1989)
 
 P.E.J. Legierse & J.H.T. Pasman, "Materials for mastering and replication

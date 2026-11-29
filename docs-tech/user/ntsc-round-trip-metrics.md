@@ -111,6 +111,8 @@ spans a whole number of subcarrier cycles, so its mean holds no chroma.
 | L5 | 20 | Staircase steps | each step's mean | ±1 IRE | as L1 |
 | C1 | 19, 282 | VIRS chroma reference amplitude | least-squares sinusoid at fsc; ratio decoded / truth | ±2 % | Plan Task 1.5 |
 | C2 | 19, 282 | VIRS chroma phase | phase relative to the line's burst; difference | ±1° | Plan Task 1.5 |
+| B1 | 19, 282 | Burst amplitude | least-squares sinusoid at fsc over the burst; ratio decoded / truth | reported | A decoder that scales chroma by the burst (ld-decode) holds it near 0; one that does not (the reference demodulator) shows the RF's burst level (outliers plan Task 2.4) |
+| C1b | 19, 282 | VIRS chroma amplitude relative to the line's burst | C1's amplitude over B1's; ratio decoded / truth | reported | C1 as a burst-referred decoder reads it, for comparing the two decoders (outliers plan Task 2.4) |
 | C3 | 20 | Staircase chroma amplitude and phase (differential gain and phase) | as C1/C2, per step | ±2 %, ±1° | as C1/C2 |
 | F1 | 283 (NTC-7 combination) | Multiburst packets, 0.5–4.2 MHz | least-squares sinusoid amplitude per packet; ratio in dB | ±0.5 dB to 3.58 MHz; reported at 4.2 MHz | The disc's pre-emphasis and the decoder's de-emphasis are complementary, and the decoder compensates the readout MTF that the RF carries (see below) |
 | F2 | 20 | 2T pulse | peak amplitude ratio; half-amplitude duration difference | reported; reported | The truth's 2T pulse is sampled from a sin² at 4fsc without band-limiting, so it has energy to 7 MHz. Any decoder that limits the video band changes its peak by several percent (the reference decoder, flat to 4.6 MHz: +4.7 %), so no amplitude threshold is derivable (found in Task 7.5) |
@@ -970,7 +972,7 @@ unchanged.
 
 | Refuted (A/B) | Runs | Class | Evidence |
 |---------------|------|-------|----------|
-| F3d | tangential tilt | Disc effect | The RF carries a chroma–luma delay of +23 ns (10 mrad) and +17 ns (7.07 + 7.07 mrad) by the S11 model; ld-decode reads +29 and +21 ns. A disc tilted within §11.3.1 changes the picture beyond the F3d threshold, and the decoder reproduces it |
+| F3d | tangential tilt | Decoder (U6) | Reclassified by outliers plan Task 2.4. The RF carries +2.3 ns (10 mrad) and +0.1 ns (7.07 + 7.07 mrad), as the reference demodulator reads it and the full-readout derivation predicts (+2.0, +1.7 ns). The +23 and +17 ns first given here were the narrow-band estimate, which does not hold at this modulation index. ld-decode reads +29 and +21 ns, so the delay arises in the decoder ("Disc impairments through the full readout") |
 | C1, C3a, F1 3.58 MHz, F3g | cutting exposure (0.6–0.8 µm spot; θ ≠ ½) | Unattributed (U5) | The edges are the model's. The chroma change at θ = ½ follows in sign from the cutting spot's MTF. Away from ½ the reference demodulator and ld-decode disagree in sign. Whether real recorders leave this in the cut (or correct it with an aperture corrector, Isailović §2.6) is not known |
 | C1, C3a, F3g | pit geometry; focus ±1.3 µm (C3a) | Unattributed (U6) | The RF carries the modelled geometry, but ld-decode's chroma change has the opposite sign to the narrow-band estimate. The geometry is itself the linear model's least certain part (S11 note, Assumptions; plan Task 10.1) |
 | C3p, C3a (single frames) | most | Unattributed (U4) | Frame-by-frame scatter of ld-decode's differential phase and gain under small RF changes, with means below 0.2° and 1.4 % |
@@ -978,6 +980,153 @@ unchanged.
 No A/B discrepancy is a model finding: every impaired stage matches its
 note by the unit tests and the independent checks. None is a decoder
 finding: no real capture has been compared for these effects.
+
+### Disc impairments through the full readout (outliers plan Task 2.4)
+
+The Phase 8 predictions above used the narrow-band estimate, which holds
+only for a small modulation index. The VIRS chroma and the 12.5T pulse
+deviate the carrier by several hundred kilohertz at 3.58 MHz, so this
+prediction carries the actual lines through the whole disc instead
+(`scripts/chroma_prediction.py`, nothing from ld-creator):
+
+1. the truth's line 19 (VIRS) and line 20 (NTC-7 composite), frame 10,
+   each periodic in its line;
+2. §9.1.7 pre-distortion, §9.2.4 pre-emphasis and FM at §9.2.1–9.2.3;
+3. the ideal limiter (S7), then the Gaussian-spot exposure (S8);
+4. the pit train's exact Fourier series times the readout transfer of the
+   run, at its track speed, through H* (`rf_analysis.py`'s independent
+   quadratures for stripes, pit geometry and the aberrated spot);
+5. the capture's mean removed (S13): with the linear readout the mean is
+   the duty cycle times G₀, which never reaches the FM band, so it changes
+   nothing here;
+6. the reference demodulator's decode (FM band, nominal H divided out,
+   de-emphasis, video low-pass, playback equaliser);
+7. the comparator's C1, B1 (burst on line 19), C1b (C1 against B1), F3g and
+   F3d.
+
+Each case is against the same chain on the ideal disc at its speed. It is
+written before the reference demodulator was run on these RFs. The
+reference demodulator does not scale chroma by the burst, so it is
+compared on C1; ld-decode scales by the burst, so it is compared on C1b.
+The capture's DdD filter (S13) is common to A and B and left out.
+
+| Case | C1 % | B1 % | C1b % | F3g % | F3d ns |
+|---|---|---|---|---|---|
+| Exposure 0.6 µm, θ ½ (`cav_inner_exposure`) | +12.32 | +7.62 | +4.37 | +10.48 | −1.6 |
+| Exposure θ 0.4 | +13.13 | +7.09 | +5.64 | +10.47 | +1.4 |
+| Exposure θ 0.45 | +12.34 | +7.33 | +4.67 | +10.21 | +0.2 |
+| Exposure θ 0.55 | +12.89 | +7.97 | +4.56 | +11.14 | −4.1 |
+| Exposure θ 0.6 | +14.31 | +8.51 | +5.34 | +12.46 | −7.7 |
+| Exposure θ 0.4, CAV 145 mm | +0.20 | +0.25 | −0.05 | +0.15 | −0.0 |
+| Cutting spot 0.3 µm | +0.01 | +0.00 | +0.01 | +0.00 | −0.0 |
+| Cutting spot 0.8 µm | +57.87 | +41.05 | +11.92 | +50.16 | −4.9 |
+| Pit 0.8 µm, 45° (`cav_inner_pit_geometry`) | −16.79 | −11.03 | −6.47 | −14.08 | −0.5 |
+| Pit 0.6 µm, vertical | −16.62 | −11.36 | −5.94 | −14.12 | −0.8 |
+| Pit 0.7 µm, vertical | −16.78 | −11.22 | −6.26 | −14.16 | −0.6 |
+| Pit 1.0 µm, vertical | −17.11 | −10.52 | −7.36 | −14.06 | +0.1 |
+| Focus ±1.3 µm (`cav_inner_focus`, `sweep_focus_m1p3`) | +1.46 | +2.46 | −0.97 | +1.79 | +0.4 |
+| Focus 0.65 µm | +0.36 | +0.60 | −0.24 | +0.44 | +0.1 |
+| Focus 2.49 µm, CAV 145 mm | +0.40 | +0.13 | +0.27 | +0.32 | −0.1 |
+| Focus 1.3 µm, CLV | −1.17 | +2.44 | −3.52 | +0.96 | +0.8 |
+| Radial tilt 10 mrad | −0.05 | +0.60 | −0.65 | +0.19 | +0.3 |
+| Tangential tilt 10 mrad | −8.93 | −2.55 | −6.54 | −5.83 | +1.0 |
+| Tilt 7.07 + 7.07 mrad (`cav_inner_tilt`) | −4.54 | −0.18 | −4.37 | −2.69 | +0.8 |
+
+Against the truth, the same chain on the ideal disc gives C1 −8.87 % at
+55 mm, −0.01 % at 145 mm and −49.9 % on CLV at 10.1 m/s. The reference
+demodulator zeroes the band where the nominal H is below 0.005, and at the
+inner speeds that removes the VIRS chroma's upper sideband (the 70 IRE
+carrier plus 3.58 MHz is 12.5 MHz, against a cut-off of 13.1 MHz at 55 mm
+and 12.8 MHz at 10.1 m/s). These offsets are common to A and B.
+
+**Against the narrow-band predictions.** The full readout changes three of
+them:
+
+- the 0.6 µm cutting spot gives C1b +4.37 %, not +10 %;
+- pit geometry gives −5.9 to −7.4 %, the sign ld-decode measured, where
+  the narrow-band estimate gave +1.9 to +2.5 %;
+- tangential tilt gives a chroma–luma delay of +1.0 ns, not +23.2 ns
+  (10 mrad), but C1b −6.5 %.
+
+The last is checked on the RF in the results below.
+
+**Results.** `scripts/round_trip.py --reuse` decoded each Phase 8 RF with
+the reference demodulator. Its change from its own decode of the baseline
+is reported beside ld-decode's. The eccentric disc is left out: the
+reference demodulator has no time-base correction.
+
+The prediction above leaves out the capture's DdD filter, and the RFs
+carry it. Including it (`--capture-filter`: `fit_ddd_filter.py`'s netlist
+at the register's fitted values, added after these results were seen)
+reproduces the reference demodulator's absolute offset at 145 mm: the
+chain gives C1 −15.14 % on the ideal disc against the truth, and the
+reference demodulator reads −15.06 % (baseline results above). So the
+table compares that version.
+
+| Run | Prediction C1 % | Reference C1 % | Prediction C1b % | Reference C1b % | ld-decode C1 % | Prediction F3d ns | Reference F3d ns | ld-decode F3d ns |
+|---|---|---|---|---|---|---|---|---|
+| Exposure 0.6 µm, θ ½ | +12.39 | +10.37 | +4.40 | +4.47 | +4.29 | −1.8 | −0.5 | −1.7 |
+| θ 0.4 | +14.22 | +11.36 | +5.04 | +4.67 | +8.09 | −3.0 | −4.3 | −2.5 |
+| θ 0.45 | +12.64 | +10.39 | +4.32 | +4.39 | +5.15 | −1.6 | +0.7 | −1.4 |
+| θ 0.55 | +13.14 | +10.74 | +5.02 | +4.72 | −4.03 | −3.2 | −1.6 | −1.6 |
+| θ 0.6 | +15.27 | +11.40 | +6.30 | +5.24 | −25.95 | −6.1 | +0.6 | −1.5 |
+| θ 0.4, CAV 145 mm | −0.07 | −0.09 | −1.14 | −0.05 | −0.04 | −0.0 | −0.1 | +0.2 |
+| Spot 0.3 µm | +0.01 | +0.01 | +0.01 | +0.03 | +0.01 | −0.0 | +0.1 | +0.0 |
+| Spot 0.8 µm | +58.39 | +48.41 | +11.98 | +11.69 | +5.10 | −5.8 | −3.6 | −3.3 |
+| Pit 0.8 µm, 45° | −14.80 | −14.36 | −6.14 | −8.04 | −1.72 | −6.9 | −4.3 | +0.2 |
+| Pit 0.6 µm | −14.52 | −14.13 | −5.65 | −7.45 | −1.98 | −7.3 | −2.5 | +0.9 |
+| Pit 0.7 µm | −14.74 | −13.92 | −5.94 | −7.14 | −1.85 | −7.1 | −1.5 | +0.4 |
+| Pit 1.0 µm | −15.32 | −14.06 | −6.96 | −7.99 | −2.35 | −6.2 | −1.8 | +0.2 |
+| Focus ±1.3 µm | +1.30 | +1.40 | −0.99 | −0.56 | −1.73 | +0.5 | +1.3 | +1.0 |
+| Focus 0.65 µm | +0.32 | +0.56 | −0.25 | +0.25 | −0.43 | +0.1 | +1.2 | +0.6 |
+| Focus 2.49 µm, 145 mm | +0.78 | +0.66 | +0.19 | +0.18 | +0.01 | −0.8 | −0.9 | −0.2 |
+| Focus 1.3 µm, CLV | −1.17 | −0.53 | −3.38 | −1.77 | −1.35 | +0.6 | +2.7 | +0.5 |
+| Radial tilt 10 mrad | −0.14 | +0.23 | −0.64 | −0.38 | −0.86 | +0.3 | +0.1 | +0.5 |
+| Tangential tilt 10 mrad | −4.16 | −3.02 | −7.05 | −4.96 | −0.36 | +2.0 | +2.3 | +29.2 |
+| Tilt 7.07 + 7.07 mrad | −1.10 | −0.45 | −4.19 | −2.83 | −0.73 | +1.7 | +0.1 | +20.9 |
+
+Against the outliers plan's acceptance (the reference demodulator's change
+predicted within 0.5 % in chroma and 2 ns in delay):
+
+- **Tilt (P6), the delay: met.** The RF carries a chroma–luma delay of
+  +2.3 ns (10 mrad tangential) and +0.1 ns (7.07 + 7.07 mrad), predicted
+  +2.0 and +1.7 ns. The narrow-band +23.2 and +16.6 ns were wrong: the
+  estimate does not hold at the VIRS chroma's and the 12.5T pulse's
+  modulation index. ld-decode's +29.2 and +20.9 ns are therefore not in
+  the RF. They are a decoder finding (U6, "Tilt").
+- **Focus at 55 and 145 mm, radial tilt, the 0.3 µm spot, θ 0.4 at 145 mm
+  and pits of 0.6 and 0.8 µm: met in C1** (within 0.44 %).
+- **Not met.** Five cases are outside 0.5 % in C1:
+  - the exposure threshold away from 0.3 µm: C1 too large by 2.0–3.9 %,
+    and the 0.8 µm spot by 10 %, though C1b, which is what a
+    burst-referred decoder reads, is within 0.4 % at θ ½ and 0.45 and
+    within 1.1 % elsewhere;
+  - pits of 0.7 and 1.0 µm: 0.8 and 1.3 %;
+  - tangential tilt: 1.1 %;
+  - the combined tilt: 0.65 %;
+  - focus on CLV: 0.64 %.
+
+  The pits' delay is also predicted 2.6–5.6 ns more negative than read.
+  The derivation takes one line as periodic and a single frame, and the
+  RF is rendered by S8–S13 with their own discretisations. The next step
+  is the plan's bisection: synthesise the exposure case's pit train from
+  the derivation, render it, and compare it with the RF sample by sample.
+
+**ld-decode against the RF.**
+
+- *Exposure.* At θ ½ and 0.45, ld-decode's C1 follows the RF's
+  burst-referred chroma (+4.29 against +4.47 %, +5.15 against +4.39 %). At
+  0.4, 0.55 and 0.6 it departs by +3.4, −8.8 and −31.2 %, where the RF's
+  C1b stays at +4.7 to +5.2 %. Away from ½ the duty cycle adds a carrier
+  second harmonic, and ld-decode's response to it is the difference.
+- *Pit geometry.* The RF's burst-referred chroma falls 7.1–8.0 %, and
+  ld-decode's 1.6–2.4 %.
+- *Tilt.* The RF's burst-referred chroma falls 5.0 % (tangential), and
+  ld-decode's 0.4 %.
+
+ld-decode's chroma servo (its inverse-MTF strength, set from the burst
+level; finding U7) re-equalises the response, so it is not expected to
+follow C1b where the change is a change of MTF shape.
 
 ### Noise, crosstalk and the player (plan Task 9.4)
 
@@ -1584,11 +1733,15 @@ outside §13.1.2, so that run tested an out-of-tolerance setting (E2 note,
   used, so a disc at the edge of the PAL tolerance reads 0.14 dB off at
   high frequencies.
 - **Levels.** The audio is unchanged, as predicted for FM. The prediction
-  that the AU4 floor follows the subcarrier level is refuted: at −31 dB it
-  does not rise. The floor with EFM is the EFM's own intermodulation with
-  the subcarriers (S6 note, open items), which scales with them, so their
-  ratio does not change. Lowering the EFM by 1 dB lowers it by 1.2 dB in
-  ld-decode and 1.9 dB in the reference, as predicted.
+  that the AU4 floor follows the subcarrier level is refuted; the S6 note
+  ("The audio floor with EFM") derives why. The floor is the other
+  subcarrier's amplitude modulation by 1/√(1 − x_E²). Digital silence's
+  frame-rate lines near f_II − f_I become tones at 4.2, 3.1, 11.6, 10.5 and
+  18.9 kHz. Against the subcarrier, this does not depend on a_A. The
+  derivation predicts −71.47 / −71.03 dB at nominal, +0.07 dB at −31 dB
+  analogue and −1.93 dB at −28 dB EFM. The reference demodulator measured
+  −71.57 / −71.15 dB, +0.04 dB and −1.92 dB: within 0.13 dB everywhere.
+  ld-decode's floor moves by 1.2 dB for the 1 dB of EFM.
 - **EFM filters and cutoff.** No change in the audio, and BLER at its
   baseline value or below, as predicted.
 - **Past the carrier's peak.** Six edges raise the EFM's peaks (more

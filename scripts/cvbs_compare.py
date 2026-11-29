@@ -361,6 +361,12 @@ def metric_table() -> dict:
         Metric("L5", "NTC-7 staircase treads, line 20", "IRE", 1.0),
         Metric("C1", "VIRS chroma amplitude, decoded/truth − 1", "%", 2.0),
         Metric("C2", "VIRS chroma phase relative to burst", "deg", 1.0),
+        # Reported: a decoder that scales chroma by the burst (as ld-decode
+        # does) reads C1 as C1b; one that does not (the reference
+        # demodulator) reads them apart, and B1 is the difference.
+        Metric("B1", "Burst amplitude, lines 19/282, decoded/truth − 1", "%", None),
+        Metric("C1b", "VIRS chroma amplitude relative to the line's burst, "
+                      "decoded/truth − 1", "%", None),
         Metric("C3a", "Staircase chroma amplitude (DG), decoded/truth − 1", "%", 2.0),
         Metric("C3p", "Staircase chroma phase (DP) relative to burst", "deg", 1.0),
     ]
@@ -509,6 +515,9 @@ def measure_pair(label, truth, decoded, metrics, score_signal: bool):
         (ta, tp), (da, dp) = chroma(truth[row(ln)], VIRS_CHROMA), chroma(decoded[row(ln)], VIRS_CHROMA)
         each("C1", 100 * (da / ta - 1))
         each("C2", wrap_degrees(dp - tp))
+        tb, db = abs(fsc_phasor(truth[row(ln)], *BURST)), abs(fsc_phasor(decoded[row(ln)], *BURST))
+        each("B1", 100 * (db / tb - 1))
+        each("C1b", 100 * ((da / db) / (ta / tb) - 1))
     for tread in STAIRCASE_TREADS:
         (ta, tp), (da, dp) = chroma(tl, tread), chroma(dl, tread)
         each("C3a", 100 * (da / ta - 1))

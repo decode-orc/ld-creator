@@ -234,9 +234,43 @@ Appendix B ±5 %, at about four times the cost of M = 2.
 The curve is 2:1 above the knee and +21.94 dB below it, as drawn. Near
 the knee the model is softer than Figure B1's sharp corner. A tone just
 above the knee spends part of each cycle with k·|h| below V_K, and the
-floor raises the mean of F there. The largest difference, −0.43 dB at the
-knee itself, is within the ±5 % (±0.42 dB) of the curve only to rounding,
-so the unit test checks the curve away from the knee.
+floor raises the mean of F there. The largest difference is −0.43 dB, at
+the knee itself.
+
+**Figure B1 at the knee.** The −0.431 dB is 0.011 dB beyond the ±5 %
+(±0.42 dB) of the curve. Two checks settle it.
+
+*The readings Appendix B leaves open.* `scripts/cx_model.py knee`
+recomputes the threshold (−43.88 dB in, −21.94 dB out) under each:
+
+| Reading | −20 dB in | −40 dB in | At the knee |
+|---------|-----------|-----------|-------------|
+| Knee a floor on k·\|h\| (A2) | −10.020 dB | −20.234 dB | −0.430 dB |
+| Knee a floor on F, after the fast block | −10.000 dB | −20.000 dB | −0.015 dB |
+| Knee a floor on V_c | −10.000 dB | −20.000 dB | 0.000 dB |
+| θ_a on F itself, k recalibrated for 0 dB | −8.300 dB | −18.277 dB | 0.000 dB |
+
+A floor on F or on V_c gives the sharp corner. Both contradict
+US 4 376 916, whose knee diode feeds the rectifier line ("the output on
+line A will be the voltage VC"), and B2 2), which feeds the knee's level
+to "the following block", the fast block. θ_a on F itself puts the
+compensator on at every level above 0.208 V_ref and breaks the 2:1 law by
+1.7 dB at −20 dB. The rectifier scale has no free reading: the 0 dB point
+fixes k, and the +21.94 dB below the knee fixes V_K in the rectifier's
+units. A2 keeps its reading.
+
+*The figure's reading error.* On the standard's scan of Figure B1
+(515 × 537 px), the input axis is 6.80 px/dB and the output axis
+6.89 px/dB, with the tick marks on a straight line to 0.13 dB. The drawn
+corner is at −44.06 dB in and −21.92 dB out, on the asymptotes'
+intersection to 0.18 dB and 0.02 dB. The curve is drawn 3 px (0.44 dB)
+thick, and its centre follows the asymptotes to within 0.17 dB from −55
+to −5 dB in. A point is therefore read from the figure to ±0.22 dB, half
+the line's width.
+
+The 0.011 dB excess is within that. The unit test checks the knee to
+±0.64 dB (±5 % plus the reading error), and that the model is below the
+corner, not above it.
 
 **Other frequencies.** The high-pass weights the control path. At 10 and
 15 kHz, −20 dB in gives −10.50 dB out: the rectified signal has more ripple
@@ -327,7 +361,8 @@ tolerance (Task 7.1 acceptance):
   stays off below θ_a.
 - **The high-pass corner.** It is 500 Hz ± 5 %.
 - **The Figure B1 static curve.** It holds at 0, −20, −40, −55 and −70 dB
-  to ±5 %.
+  to ±5 %, and at the threshold (−43.88 dB) to ±0.64 dB, below the corner
+  ("Figure B1 at the knee").
 - **Behaviour.** The tests also cover:
   - the gain from rest, 12.5;
   - the code grid;
@@ -344,8 +379,9 @@ state, and solves for the C at which C′ averages zero over a cycle. Its
 k is 1/0.786201, and at 1 kHz it gives −0.002, −5.006, −10.020, −15.066,
 −20.234, −22.371 (the knee), −28.062 and −38.062 dB for the inputs of
 "What the model gives", and −3.483 dB for −20 dB at 100 Hz: the same as
-A2's output after 12 s, to 0.001 dB. It draws the published site's CX
-figure (`scripts/doc_diagrams.py`).
+A2's output after 12 s, to 0.001 dB. With the argument `knee` it computes
+the threshold under each reading Appendix B leaves open. It draws the
+published site's CX figure (`scripts/doc_diagrams.py`).
 
 The round trip compares ld-decode's output with A2's output, the recorded
 signal (plan Task 7.2).

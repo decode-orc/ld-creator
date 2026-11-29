@@ -273,7 +273,10 @@ The committed ones are `ntsc_round_trip_cav_inner_<effect>.yaml`; sweep
 points are generated into the build tree. Each is judged by how much every
 paired frame's measurement changed from the baseline's, against the
 measurement's threshold, so the baseline's own unattributed differences
-cancel. The functional test validates the committed A/B projects but does
+cancel. Unless `--no-reference` is given, each variant is also decoded by
+the reference demodulator, and its change from that decoder's own decode
+of the baseline is reported (not judged), except for eccentricity and
+time-base error, which it cannot align. The functional test validates the committed A/B projects but does
 not run them (about two minutes each).
 
 `scripts/end_to_end.py` runs the same loop for viewing rather than

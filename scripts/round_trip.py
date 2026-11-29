@@ -864,6 +864,19 @@ def variant_project(v: Variant, rf_path: str) -> dict:
     return project
 
 
+def has_time_base_error(resolved_text: str) -> bool:
+    """Whether a resolved project sets eccentricity or a time-base error.
+
+    The reference demodulator has no time-base correction, so it cannot
+    align such a disc's frames; its A/B is not run for them.
+    """
+    for line in resolved_text.splitlines():
+        key, _, value = line.partition(":")
+        if key.strip() in ("eccentricity_um", "time_base_error_us_pp") and float(value) != 0.0:
+            return True
+    return False
+
+
 def ab_compare(base: dict, variant: dict) -> list:
     """Per metric, the variant's change from its baseline over paired frames.
 
@@ -1009,6 +1022,12 @@ def report(versions, check, results, ab=None, audio=None, audio_check=None) -> s
                 f"`{r['rf_sha256']}`. Frames paired {r['pairs']}. A/B verdict: "
                 f"**{r['verdict']}** (absolute verdict {r['absolute_verdict']}).", "",
                 r["table"], ""]
+        if "reference" in r:
+            out += [f"### A/B: {r['title']}: reference demodulator", "",
+                    "`scripts/reference_demod.py` with "
+                    f"`{r['reference']['options'].replace(str(REPO) + '/', '')}`, against its "
+                    f"own decode of `{r['baseline']}` (reported, not judged).", "",
+                    r["reference"]["table"], ""]
     for name, r in (audio or {}).items():
         out += audio_report(name, r)
     return "\n".join(out)
@@ -1108,6 +1127,8 @@ def main(argv=None) -> int:
             print("The comparator's own check failed", file=sys.stderr)
             return 2
         results = {}
+        # The reference demodulator's decode of each run, for its A/B.
+        reference_data = {}
         for name in baselines:
             b = BASELINES[name]
             command = [ld_creator, "--project", PROJECTS / f"ntsc_round_trip_{name}.yaml",
@@ -1128,9 +1149,12 @@ def main(argv=None) -> int:
                 options = ["--playback-equaliser"]
                 if b.has_mtf:
                     options += ["--mtf", str(out / f"{name}.resolved.yaml")]
-                log.file.write(f"# reference_demod {name}.s16 {' '.join(options)}\n")
-                rd.main([str(out / f"{name}.s16"), str(out / TRUTH), str(reference), *options])
+                if not (args.reuse and reference.exists()):
+                    log.file.write(f"# reference_demod {name}.s16 {' '.join(options)}\n")
+                    rd.main([str(out / f"{name}.s16"), str(out / TRUTH), str(reference),
+                             *options])
                 ref = cc.compare(truth, cc.read_cvbs(reference))
+                reference_data[name] = ref.to_json()
                 results[name]["reference"] = {
                     "options": " ".join(options), "verdict": ref.verdict(),
                     "metrics": ref.summaries(), "table": cc.markdown_table(ref)}
@@ -1175,6 +1199,23 @@ def main(argv=None) -> int:
                           "verdict": verdict, "absolute_verdict": data["verdict"],
                           "rows": rows, "table": ab_table(rows),
                           "absolute": data["metrics"]}
+            if (not args.no_reference and judged_against in reference_data
+                    and not has_time_base_error(resolved.read_text())):
+                # Reported, not judged: whether the RF itself carries the
+                # change, read by a decoder from the standard alone with the
+                # same options as its baseline.
+                reference = rf.parent / f"{v.name}_reference.cvbs"
+                options = ["--playback-equaliser"]
+                if BASELINES[v.baseline].has_mtf:
+                    options += ["--mtf", str(resolved)]
+                if not (args.reuse and reference.exists()):
+                    log.file.write(f"# reference_demod {rf.name} {' '.join(options)}\n")
+                    rd.main([str(rf), str(out / TRUTH), str(reference), *options])
+                ref = cc.compare(truth, cc.read_cvbs(reference)).to_json()
+                reference_data[v.name] = ref
+                ref_rows = ab_compare(reference_data[judged_against], ref)
+                ab[v.name]["reference"] = {"options": " ".join(options), "rows": ref_rows,
+                                           "table": ab_table(ref_rows)}
             print(f"A/B {v.title}: {verdict}")
         audio, audio_check = {}, None
         if audio_runs:

@@ -141,6 +141,24 @@ The nominal frequencies, φ₀ = 0.
 - a 4.2 MHz, 50 IRE modulation matches the analytic phase within 10⁻⁶ rad;
 - output identical across block sizes.
 
+**Bessel null** (`tests/unit/test_carrier_bessel_null.cpp`, validation
+plan Task 2.1). A tone of `f_m` and deviation `Δf` has the spectrum
+`Σ J_n(β)·e^{i·n·ω_m·t}` about the carrier, `β = Δf/f_m`, and the carrier
+vanishes at the first zero of J₀, β = 2.4048: the classic deviation
+calibration. Fm = 945/11 MHz and f_b = 8.1 MHz = 33·Fm/350, so a tone of
+Fm/350 (245.45 kHz) makes φ periodic in one tone period and each line
+`|c_n|` of `e^{i(φ − 2π f_b t)}` an exact sum over 350 samples. A
+golden-section search on the tone's amplitude finds:
+
+| Check | Result | Acceptance |
+|-------|--------|------------|
+| Null against `2.4048·f_m/k`, k = 1.7 MHz / 140 IRE (§9.2.1–9.2.3) | 1 + 2.9·10⁻¹² | within 0.1 % |
+| Carrier at the null | −229 dBc | below −60 dBc |
+| J₁–J₄ at the null; J₀–J₄ at β = 0.5, 1.5, 3, 5 | within 10⁻¹⁰ dB | within 0.05 dB |
+
+S7 and the ideal disc are in their notes ([S7](s07-recording-limiter.md),
+Verification; [S11](s11-optical-readout.md), Verification).
+
 **Independent check.** `scripts/verify_stages.py` (plan Task 6.2) checks the taps of real runs with tools written independently of the implementation ([scripts/README.md](../../../scripts/README.md)). One frame (a photograph with NTC-7 and FCC test
 lines), CAV 55 mm. The carrier is the least-squares phase slope over each
 constant-level window, measured three ways: from φ (D3), from the analytic

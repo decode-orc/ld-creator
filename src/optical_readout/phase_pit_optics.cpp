@@ -29,21 +29,13 @@ namespace {
 // Quadrature of the cross-track profile: the floor and each wall.
 constexpr std::size_t kFloorOrder = 32;
 constexpr std::size_t kWallOrder = 16;
-// The chord integral of G_k.
-constexpr std::size_t kChordOrder = 32;
-// The spectrum tables: spacing 1/512 of NA/λ on |g| ≤ 2. Hermite error
-// below 1e-10 for the profiles and offsets in range (unit tests).
-constexpr int kSpectrumPerUnit = 512;
+// The spectrum tables reach |g| ≤ 2 (the header's kPhasePitSpectrumPerUnit
+// gives their spacing; Hermite error below 1e-10 for the profiles and
+// offsets in range, unit tests).
 constexpr double kSpectrumReach = 2.0;
-// PhasePitPeriodicResponse: points per panel in θ and across, and the
-// samples of one period that find the extremes.
-constexpr std::size_t kTrainPanelOrder = 16;
-constexpr std::size_t kTrainAcrossOrder = 64;
+// PhasePitPeriodicResponse: the samples of one period that find the
+// extremes.
 constexpr std::size_t kTrainSamples = 4096;
-// BuildPhasePitSpectra: points per panel in θ and across (S11 note: these
-// converge to 1e-10; unit tests check against higher orders).
-constexpr std::size_t kGridPanelOrder = 6;
-constexpr std::size_t kGridAcrossOrder = 24;
 // Pupil points per pass of the bilinear accumulation; affects memory only.
 constexpr std::size_t kPointsPerPass = 512;
 // Pivoted Cholesky's relative tolerance for B: far below the modes kept.
@@ -59,6 +51,13 @@ template <std::size_t Order>
 const GaussLegendreRule& RuleOf() {
   static const GaussLegendreRule rule = MakeGaussLegendreRule(Order);
   return rule;
+}
+
+// The rule of a run-time order, built per call: O(n²), negligible beside
+// the quadrature it serves.
+GaussLegendreRule RuleFor(std::size_t order) {
+  assert(order > 0);
+  return MakeGaussLegendreRule(order);
 }
 
 ComplexValue Rotor(double radians) {
@@ -204,7 +203,8 @@ ComplexValue PhasePitWallTransfer(const PitCrossSection& pit,
 }
 
 PhasePitPupilField::PhasePitPupilField(const PhasePitOptics& optics,
-                                       std::vector<double> track_offsets_m)
+                                       std::vector<double> track_offsets_m,
+                                       const PhasePitFieldSettings& settings)
     : optics_(optics),
       offsets_m_(std::move(track_offsets_m)),
       unit_per_m_(optics.numerical_aperture / kReadoutWavelengthM),
@@ -213,16 +213,19 @@ PhasePitPupilField::PhasePitPupilField(const PhasePitOptics& optics,
       wave_number_(kTwoPi / kReadoutWavelengthM),
       contrast_(PitFloorContrast(optics.pit.floor_phase_rad)),
       incident_power_(PupilPower(beta_)),
-      aberration_(optics.numerical_aperture, optics.aberration) {
+      aberration_(optics.numerical_aperture, optics.aberration),
+      chord_rule_(MakeGaussLegendreRule(settings.chord_order)),
+      spectrum_per_unit_(settings.spectrum_per_unit) {
+  assert(settings.chord_order > 0 && spectrum_per_unit_ > 0);
   const auto nodes =
-      static_cast<std::size_t>(2.0 * kSpectrumReach * kSpectrumPerUnit) + 1;
+      static_cast<std::size_t>(2.0 * kSpectrumReach * spectrum_per_unit_) + 1;
   for (const double offset : offsets_m_) {
     std::vector<ComplexValue> values(nodes);
     std::vector<ComplexValue> slopes(nodes);
     for (std::size_t i = 0; i < nodes; ++i) {
       const double g =
           -kSpectrumReach +
-          (static_cast<double>(i) / static_cast<double>(kSpectrumPerUnit));
+          (static_cast<double>(i) / static_cast<double>(spectrum_per_unit_));
       const double nu = g * unit_per_m_;
       // T(g) = u·Q(u g)·e^{−2πi·u g·y}, dT/dg = u²·(Q′ − 2πi·y·Q)·e.
       const SinCosValue turn = SinCosTurns(-nu * offset);
@@ -241,14 +244,14 @@ PhasePitPupilField::PhasePitPupilField(const PhasePitOptics& optics,
 ComplexValue PhasePitPupilField::Spectrum(std::size_t track, double g) const {
   const std::vector<ComplexValue>& value = spectrum_value_[track];
   const std::vector<ComplexValue>& slope = spectrum_slope_[track];
-  const double position = (g + kSpectrumReach) * kSpectrumPerUnit;
+  const double position = (g + kSpectrumReach) * spectrum_per_unit_;
   auto index = static_cast<std::size_t>(std::max(0.0, position));
   if (index + 1 >= value.size()) {
     index = value.size() - 2;
   }
   const double f = position - static_cast<double>(index);
   const double h = 1.0 - f;
-  const double step = 1.0 / kSpectrumPerUnit;
+  const double step = 1.0 / spectrum_per_unit_;
   const double h00 = (1.0 + 2.0 * f) * h * h;
   const double h10 = f * h * h;
   const double h01 = f * f * (3.0 - 2.0 * f);
@@ -284,8 +287,8 @@ void PhasePitPupilField::Diffracted(double xi_along, double xi_across,
     return;
   }
   const double half_chord = std::sqrt(1.0 - (dx * dx));
-  const GaussLegendreRule& rule = RuleOf<kChordOrder>();
-  for (std::size_t i = 0; i < kChordOrder; ++i) {
+  const GaussLegendreRule& rule = chord_rule_;
+  for (std::size_t i = 0; i < rule.nodes.size(); ++i) {
     const double t = rule.nodes[i];
     // g = ξ_y + h·t; the pupil argument is (dx, ξ_y − g) = (dx, −h·t).
     const double g = xi_across + (half_chord * t);
@@ -308,8 +311,9 @@ double PhasePitTrainResponse::Fundamental() const {
   return harmonics.size() > 1 ? 2.0 * Magnitude(harmonics[1]) : 0.0;
 }
 
-PhasePitTrainResponse PhasePitPeriodicResponse(const PhasePitPupilField& field,
-                                               double frequency_per_m) {
+PhasePitTrainResponse PhasePitPeriodicResponse(
+    const PhasePitPupilField& field, double frequency_per_m,
+    const PhasePitTrainSettings& settings) {
   const double nu = frequency_per_m / field.UnitPerM();
   assert(nu > 0.0);
   // Harmonics below the cut-off at 2 (the transfer is zero from there).
@@ -330,7 +334,7 @@ PhasePitTrainResponse PhasePitPeriodicResponse(const PhasePitPupilField& field,
                            }),
                breaks.end());
   const std::vector<PupilPoint> points = PupilPoints(
-      breaks, RuleOf<kTrainPanelOrder>(), RuleOf<kTrainAcrossOrder>());
+      breaks, RuleFor(settings.panel_order), RuleFor(settings.across_order));
 
   // The 50 %-duty train p(x) = 1 on [0, L/2): a₀ = ½, a_m = (1 − e^{−iπm})/
   // (2πim), with the walls' S(mν) and the floor contrast c.
@@ -410,8 +414,10 @@ double PredictedPhasePitHfmi(double numerical_aperture, double rim_intensity,
 }
 
 PhasePitSpectra BuildPhasePitSpectra(const PhasePitPupilField& field,
-                                     unsigned int threads) {
-  const int grid = kPhasePitGridPerUnit;
+                                     unsigned int threads,
+                                     const PhasePitSpectraSettings& settings) {
+  assert(settings.grid_per_unit > 0 && settings.panel_splits > 0);
+  const int grid = settings.grid_per_unit;
   const std::size_t frequencies = (4 * static_cast<std::size_t>(grid)) + 1;
   const std::size_t tracks = field.TrackCount();
   const std::size_t width = tracks * frequencies;
@@ -420,12 +426,14 @@ PhasePitSpectra BuildPhasePitSpectra(const PhasePitPupilField& field,
            static_cast<double>(grid);
   };
 
+  // Every grid frequency is a break; split panels subdivide them evenly.
+  const int cuts = grid * settings.panel_splits;
   std::vector<double> breaks;
-  for (int l = -grid; l <= grid; ++l) {
-    breaks.push_back(static_cast<double>(l) / static_cast<double>(grid));
+  for (int l = -cuts; l <= cuts; ++l) {
+    breaks.push_back(static_cast<double>(l) / static_cast<double>(cuts));
   }
   const std::vector<PupilPoint> points = PupilPoints(
-      breaks, RuleOf<kGridPanelOrder>(), RuleOf<kGridAcrossOrder>());
+      breaks, RuleFor(settings.panel_order), RuleFor(settings.across_order));
   std::vector<ComplexValue> walls(frequencies);
   for (std::size_t m = 0; m < frequencies; ++m) {
     walls[m] = field.WallTransfer(frequency(m));
@@ -494,7 +502,7 @@ PhasePitSpectra BuildPhasePitSpectra(const PhasePitPupilField& field,
   const std::vector<std::vector<ComplexValue>> factor =
       PivotedCholesky(bilinear, kCholeskyTolerance);
   const std::vector<std::vector<ComplexValue>> leading =
-      LeadingFactors(factor, kPhasePitModeFloor);
+      LeadingFactors(factor, settings.mode_floor);
   double largest = 0.0;
   for (const std::vector<ComplexValue>& mode : leading) {
     double energy = 0.0;
@@ -515,7 +523,7 @@ PhasePitSpectra BuildPhasePitSpectra(const PhasePitPupilField& field,
       for (const ComplexValue& value : part) {
         energy += (value.re * value.re) + (value.im * value.im);
       }
-      kept.push_back(energy >= kPhasePitTrackPartFloor * largest);
+      kept.push_back(energy >= settings.track_part_floor * largest);
       parts.push_back(std::move(part));
     }
     spectra.modes.push_back(std::move(parts));

@@ -68,7 +68,7 @@ nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py \
     --baselines cav_inner cav_outer clv --variants --sweep --no-reference
 ```
 
-`results.md` then has an "A/B" section for every variant, with the change in each measurement and the verdict. Each run takes about two minutes, and those with surface noise or crosstalk two to three times as long, so the full sweep takes a few hours.
+`results.md` then has an "A/B" section for every variant, with the change in each measurement and the verdict. Unless `--no-reference` is given, each variant is also decoded by the reference demodulator and its change from the reference demodulator's decode of the baseline is reported beside it (not judged): it shows whether the RF itself carries the change. Variants with eccentricity or a time-base error are left out, because the reference demodulator has no time-base correction. `--reuse` keeps the RF and decodes already in the output directory and only rescores them. Besides C1, the tables report B1, the burst amplitude on the VIRS lines, and C1b, the VIRS chroma relative to that burst: ld-decode scales its chroma by the burst, so its C1 compares with the reference demodulator's C1b. Each run takes about two minutes, and those with surface noise or crosstalk two to three times as long, so the full sweep takes a few hours.
 
 ## Audio and EFM
 

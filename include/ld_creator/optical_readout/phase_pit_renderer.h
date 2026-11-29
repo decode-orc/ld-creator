@@ -35,6 +35,16 @@ inline constexpr std::size_t kPhasePitTableSubsteps = 4;
 inline constexpr std::size_t kPhasePitWindowCoreIntervals = 648;
 inline constexpr std::size_t kPhasePitWindowTaperIntervals = 648;
 
+// The kernels' table and window. The model uses the defaults above; other
+// values serve convergence studies only (scripts/phase_pit_convergence.cpp).
+// The inverse FFT has kPhasePitTableSubsteps·intervals_per_period points (a
+// power of two), and the window, 2·(core + taper) intervals, must fit in it.
+struct PhasePitKernelSettings {
+  std::size_t intervals_per_period = kPhasePitTableIntervalsPerPeriod;
+  std::size_t window_core_intervals = kPhasePitWindowCoreIntervals;
+  std::size_t window_taper_intervals = kPhasePitWindowTaperIntervals;
+};
+
 // The edge responses E_q(u) = ∫_{−W}^{u} k_q of several complex kernels on
 // one table, read together: one position gives the cubic Hermite basis once
 // for every kernel. Per node the table holds, for every kernel, the real and
@@ -84,15 +94,16 @@ struct PhasePitTrack {
 // Track k's kernels from the spectra: kernel 0 the linear kernel h_k, then
 // track k's part of each kept mode. Each is the windowed inverse transform
 // ℓ(u) = Δf·Σ_m L_m·e^{2πi·f_m·u} on the sub-steps (one inverse FFT of
-// kPhasePitTableIntervalsPerPeriod·kPhasePitTableSubsteps points, exact for
+// settings.intervals_per_period·kPhasePitTableSubsteps points, exact for
 // the grid's period), windowed as above.
 struct PhasePitTrackKernels {
   ComplexEdgeResponseBank bank;
   std::vector<std::size_t> mode_of;
   std::vector<ComplexValue> mean;
 };
-PhasePitTrackKernels MakePhasePitTrackKernels(const PhasePitSpectra& spectra,
-                                              std::size_t track);
+PhasePitTrackKernels MakePhasePitTrackKernels(
+    const PhasePitSpectra& spectra, std::size_t track,
+    const PhasePitKernelSettings& settings = {});
 
 // The phase-pit photocurrent (S11 note, "Phase-pit readout"):
 //

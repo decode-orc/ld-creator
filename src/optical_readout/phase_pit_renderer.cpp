@@ -139,17 +139,23 @@ void ComplexEdgeResponseBank::Accumulate(double u, double delta, double* re,
   }
 }
 
-PhasePitTrackKernels MakePhasePitTrackKernels(const PhasePitSpectra& spectra,
-                                              std::size_t track) {
+PhasePitTrackKernels MakePhasePitTrackKernels(
+    const PhasePitSpectra& spectra, std::size_t track,
+    const PhasePitKernelSettings& settings) {
   const std::size_t points =
-      kPhasePitTableIntervalsPerPeriod * kPhasePitTableSubsteps;
-  const std::size_t per_side =
-      kPhasePitWindowCoreIntervals + kPhasePitWindowTaperIntervals;
+      settings.intervals_per_period * kPhasePitTableSubsteps;
+  const std::size_t core = settings.window_core_intervals;
+  const std::size_t taper = settings.window_taper_intervals;
+  const std::size_t per_side = core + taper;
+  if (2 * per_side >= settings.intervals_per_period || taper == 0) {
+    throw std::invalid_argument(
+        "MakePhasePitTrackKernels: window does not fit the period");
+  }
   const auto reach =
       static_cast<std::int64_t>(per_side * kPhasePitTableSubsteps);
   const double period = 1.0 / spectra.spacing_per_m;
   const double spacing =
-      period / static_cast<double>(kPhasePitTableIntervalsPerPeriod);
+      period / static_cast<double>(settings.intervals_per_period);
   const std::size_t centre = (spectra.linear[track].size() - 1) / 2;
 
   std::vector<const std::vector<ComplexValue>*> transforms = {
@@ -179,10 +185,9 @@ PhasePitTrackKernels MakePhasePitTrackKernels(const PhasePitSpectra& spectra,
       const double intervals = static_cast<double>(std::abs(j)) /
                                static_cast<double>(kPhasePitTableSubsteps);
       double window = 1.0;
-      if (intervals > static_cast<double>(kPhasePitWindowCoreIntervals)) {
-        const double into =
-            (intervals - static_cast<double>(kPhasePitWindowCoreIntervals)) /
-            static_cast<double>(kPhasePitWindowTaperIntervals);
+      if (intervals > static_cast<double>(core)) {
+        const double into = (intervals - static_cast<double>(core)) /
+                            static_cast<double>(taper);
         // Raised cosine: ½(1 + cos πs), s = 0 … 1.
         window = into >= 1.0 ? 0.0 : 0.5 * (1.0 + CosTurns(0.5 * into));
       }

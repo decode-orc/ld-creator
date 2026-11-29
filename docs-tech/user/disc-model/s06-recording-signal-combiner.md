@@ -268,6 +268,68 @@ On the pit pattern (plan Task 5.2, "Verification" below) it measures
 −46.1 dB (I) and −46.9 dB (II) at 200 kHz below. Phase 6 measures its
 effect as analogue noise with EFM on.
 
+### The audio floor with EFM (outliers plan Task 2.6)
+
+On digital silence, the EFM sets the floor in the demodulated audio by
+amplitude-modulating the subcarriers. Expand arcsin(a_A·u + x_E) in a_A,
+with u = cos θ_I + cos θ_II and x_E = a_E·e kept exact:
+
+```
+b = (2/π)·[arcsin x_E + a_A·u·g + (a_A²/2)·u²·k + …]
+g = 1/√(1 − x_E²),   k = x_E/(1 − x_E²)^{3/2}
+```
+
+- **On a subcarrier's own line**, g is AM, which an FM demodulator
+  ignores.
+- **On the other subcarrier**, g's sidebands at Δ ∓ ν fall at f_I ± ν,
+  with Δ = f_II − f_I = 32.5 fH = 511.36 kHz. That is phase noise
+  `S_φ(ν) = [S_g(Δ − ν) + S_g(Δ + ν)]/(4Ḡ²)`, Ḡ = E[g], which does not
+  depend on a_A.
+
+Through the frequency demodulator (ν²), the §8.3 de-emphasis and
+20 Hz–20 kHz, against a 100 % sine of (100 kHz)²/2:
+
+```
+AU4 = ∫ ν²·S_φ(ν) / (1 + (2πν·t₁)²) dν / (10¹⁰/2)
+```
+
+Digital silence repeats frame by frame, so S_g has lines at n·7350 Hz. The
+floor is therefore a set of tones at |Δ − n·7350 Hz|, the same in both
+channels:
+
+| n | 69 | other lines |
+|---|----|-------------|
+| Tone | 4213.6 Hz | 3136.5, 11 563.8, 10 486.1, 18 913.6 Hz |
+| \|g_n\|/Ḡ | 1.21·10⁻² | — |
+
+The other terms are much smaller:
+
+- **The cubic term alone** (g ≈ 1 + x_E²/2, ∝ a_A·a_E²) gives 1.4 dB less
+  than the exact g. With σ_E ≈ 0.24, the higher powers of x_E count.
+- **The EFM alone** in the subcarrier band (∝ 1/a_A²) is −105 dB.
+- **The a_A² terms** are −118 dB or below.
+
+The floor without EFM is added to this, taken from the analogue-only disc
+(−88.9 / −84.0 dB at a_A = 0.099367) and scaled as additive interference
+by (0.099367/a_A)².
+
+`scripts/audio_efm_derivations.py audio-floor` computes this from the
+run's `.efm` (the audio programme's Silence section, through this note's
+Figure 23/24 shaper). Against the reference demodulator (I / II):
+
+| Run | a_A, a_E | Predicted | Measured |
+|-----|----------|-----------|----------|
+| −30 dB analogue, −27 dB EFM | 0.059260, 1.836891 | −71.47 / −71.03 dB | −71.57 / −71.15 dB |
+| Analogue −31 dB | 0.052851, 1.838307 | −71.40 / −70.86 dB | −71.53 / −70.98 dB |
+| EFM −28 dB | 0.059998, 1.654920 | −73.40 / −72.74 dB | −73.49 / −72.84 dB |
+| t₂ 5.1 µs | 0.059260, 1.836891 | −71.79 / −71.31 dB | −71.88 / −71.41 dB |
+
+Every prediction is within 0.13 dB. That is inside the outliers plan's
+acceptance: 1 dB at nominal and 0.5 dB at the Task 8.2 edges. Against
+nominal, the analogue edge changes the floor by +0.07 dB (measured
++0.04 dB): the floor does not follow the subcarrier level. On programme
+EFM, which does not repeat, the lines spread into a continuous floor.
+
 ### Bound on |s|
 
 - With digital silence and silent audio: |s| ≤ 2·0.0593 + 1.837·0.359 =
@@ -445,14 +507,6 @@ and in a carrier-diagnostic run.
 - Panter p. 542 has not been read (loan-only copy). The derivation above
   makes it unnecessary for the spectrum, but it may say which carrier
   waveform the recorders used.
-- The EFM-into-subcarrier intermodulation from the arcsin's cubic term:
-  computed above (−44 dB in 30 kHz at 100 kHz from each line). Measured in
-  the Phase 6 round trip, by the reference demodulator: with EFM, the
-  noise on the demodulated silence rises from −84 to −89 dB to −71 to
-  −72 dB re 100 % on every disc, and stays at −84 to −88 dB on the carrier
-  diagnostic, which has no pit pattern and so no arcsin (metrics document,
-  "Audio and EFM baselines"). That is the cubic term, and well inside the
-  system's 60 dB.
 - **The pit pattern's effect on the video (Phase 6, AV1 refuted on disc
   RF).** The level derivation treats the subcarriers and EFM as moving the
   carrier's edges symmetrically, which an FM demodulator ignores. That holds

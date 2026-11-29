@@ -30,6 +30,17 @@ nothing from ld-creator.
         ntsc_efm_digital_silence_videosynth.yaml): P_RBW, and |e| over the
         whole stream after the filters have settled, as the rms value of
         each of 64 equal-probability bins (S6 note, "Levels with EFM").
+    python3 -E -B scripts/audio_efm_derivations.py audio-floor <file.efm>
+        The AU4 noise floor with EFM (S6 note, "The audio floor with EFM";
+        outliers plan Task 2.6), from the .efm of
+        tests/functional/projects/ntsc_audio_efm_round_trip_videosynth.yaml
+        (its Silence section): the arcsin's terms in each subcarrier band,
+        through the reference demodulator's FM demodulation, 20 Hz-20 kHz and
+        the 8.3 de-emphasis, at the nominal levels and the Task 8.2 edges,
+        against the reference demodulator's AU4.
+    python3 -E -B scripts/audio_efm_derivations.py audio-floor-measure <ref.wav>...
+        AU4 of reference-demodulator WAVs of that programme, split into the
+        lines at |f_II - f_I - n*7350 Hz| and the rest.
 """
 
 import sys
@@ -195,10 +206,10 @@ def group_delay(f, sections, df=0.1):
     return -np.angle(np.exp(1j * (p1 - p0))) / (2 * np.pi * 2 * df)
 
 
-def efm_shaper(f, sections=ALL_SECTIONS):
+def efm_shaper(f, sections=ALL_SECTIONS, t2=T2_PE):
     w = 2 * np.pi * np.asarray(f, float)
     hp = 1j * w * T1_HP / (1 + 1j * w * T1_HP)
-    pe = (1 + 1j * w * T3_PE) / (1 + 1j * w * T2_PE)
+    pe = (1 + 1j * w * T3_PE) / (1 + 1j * w * t2)
     return lowpass(np.maximum(f, 1.0), sections) * hp * pe
 
 
@@ -430,15 +441,15 @@ def cmd_efm_level(path):
               % (np.abs(e).max(), e.std(), 2 * 0.063025 + a_e * np.abs(e).max()))
 
 
-def shaped_stream(t, oversample=4, chunk=1 << 22, overlap=1 << 20):
+def shaped_stream(t, oversample=4, chunk=1 << 22, overlap=1 << 20, t2=T2_PE):
     """e(t) at `oversample` points per channel bit for the whole stream, by
-    overlap-save FFT filtering with the whole-netlist shaper response; the
-    stream starts from rest at bit 0."""
+    overlap-save FFT filtering with the whole-netlist shaper response (its
+    Figure 24 t2 as given); the stream starts from rest at bit 0."""
     nrz = np.repeat(np.where(np.arange(len(t)) % 2 == 0, 1.0, -1.0), t)
     x = np.concatenate([np.zeros(overlap), np.repeat(nrz, oversample)])
     rate = F_BIT * oversample
     fg = np.concatenate([np.linspace(0, 3e6, 30001), np.linspace(3e6, rate / 2, 3001)[1:]])
-    hg = efm_shaper(fg)
+    hg = efm_shaper(fg, t2=t2)
     ff = np.fft.rfftfreq(chunk, 1 / rate)
     h = np.interp(ff, fg, np.abs(hg)) * np.exp(1j * np.interp(ff, fg, np.unwrap(np.angle(hg))))
     out = []
@@ -482,6 +493,196 @@ def cmd_efm_statistics(path):
         print('  E[e^%d]: samples %.6e, bins %.6e' % (m, np.mean(e ** m), np.mean(q ** m)))
 
 
+# --- The AU4 floor with EFM (S6 note; outliers plan Task 2.6) -----------------
+
+F_I, F_II = 146.25 * FH, 178.75 * FH  # IEC 60857 8: channel I and II subcarriers
+SPACING = F_II - F_I  # 32.5 fH = 511 363.6 Hz
+AUDIO_FULL_SCALE_HZ = 100e3  # 8.1: 100 % modulation is +-100 kHz
+AUDIO_T1 = 75e-6  # 8.3 de-emphasis, as the reference demodulator applies it
+AUDIO_BAND_HZ = (20.0, 20e3)  # AU4: rms 20 Hz-20 kHz, re a 100 % sine
+EFM_FRAME_HZ = F_BIT / 588  # 7350 Hz: digital silence repeats frame for frame
+FRAME_BITS = F_BIT * 1001 / 30000  # channel bits per video frame
+# The Silence section of ntsc_audio_efm_round_trip_videosynth.yaml, frames
+# [60, 120), less AU4's 0.1 s (three frames) at each end.
+SILENCE_FRAMES = (63, 117)
+LINE_HALF_WIDTH_HZ = 1.7  # +-3 bins of AU4's 1.8 s record
+# The floor without EFM: the reference demodulator's AU4 on the analogue-only
+# CAV 55 mm disc (-26 dB, a_A = 0.099367), channels I and II (metrics,
+# "Audio and EFM baselines", which quotes channel I).
+NO_EFM_FLOOR_DB = (-88.88, -83.96)
+NO_EFM_A_A = 0.099367
+# The Task 8.2 runs on the inner CAV disc: (label, a_A, a_E, t2, AU4 by the
+# reference demodulator, I and II). a_A and a_E are ld-creator's solve for
+# the run's levels ("Slice level" line of --validate); the AU4 values are
+# measured from each run's reference WAV with `audio-floor-measure`.
+FLOOR_CASES = (
+    ('nominal (-30 dB, -27 dB)', 0.059260, 1.836891, 5.0e-6, (-71.57, -71.15)),
+    ('analogue_level_db -31', 0.052851, 1.838307, 5.0e-6, (-71.53, -70.98)),
+    ('efm_level_db -28', 0.059998, 1.654920, 5.0e-6, (-73.49, -72.84)),
+    ('pre_emphasis_t2_us 5.1', 0.059260, 1.836891, 5.1e-6, (-71.88, -71.41)),
+    ('analogue_level_db -29', 0.066435, 1.835111, 5.0e-6, (-71.60, -71.26)),
+    ('efm_level_db -26', 0.058354, 2.033675, 5.0e-6, (-69.60, -69.32)),
+)
+
+
+def one_sided_power(x, window):
+    """Power of x − mean in each rfft bin (Hann-weighted; sums to the mean square)."""
+    spectrum = np.fft.rfft((x - x.mean()) * window)
+    return 2 * np.abs(spectrum) ** 2 / (x.size * np.sum(window ** 2))
+
+
+def audio_weight(nu):
+    """Frequency noise nu^2 through the 8.3 de-emphasis, re a 100 % sine's power."""
+    inside = (nu >= AUDIO_BAND_HZ[0]) & (nu <= AUDIO_BAND_HZ[1])
+    return inside * nu ** 2 / (1 + (2 * np.pi * nu * AUDIO_T1) ** 2) / (AUDIO_FULL_SCALE_HZ ** 2 / 2)
+
+
+def frame_line_mask(nu):
+    """Audio frequencies |SPACING − n·7350 Hz|, where digital silence puts its lines."""
+    mask = np.zeros(nu.shape, bool)
+    for n in range(int((SPACING - 25e3) / EFM_FRAME_HZ), int((SPACING + 25e3) / EFM_FRAME_HZ) + 2):
+        mask |= np.abs(nu - abs(SPACING - n * EFM_FRAME_HZ)) <= LINE_HALF_WIDTH_HZ
+    return mask
+
+
+def floor_terms(e, rate, a_a, a_e):
+    """The terms of the AU4 floor (powers re a 100 % sine) for one pair of
+    amplitudes, from e(t) over the Silence section.
+
+    b = (2/pi)·arcsin(x), x = a_A·(cos th_I + cos th_II) + x_E, x_E = a_E·e,
+    expanded in a_A with x_E exact:
+      a_A^0: arcsin(x_E), the EFM alone in each subcarrier's band (T0);
+      a_A^1: a_A·(cos th_I + cos th_II)·g, g = 1/sqrt(1 − x_E^2): each
+             subcarrier amplitude-modulated by g. On its own subcarrier that
+             is AM, which the instantaneous frequency ignores; the other
+             subcarrier's AM sidebands at f_II − f_I − nu fall at f_I + nu (T1);
+      a_A^2: (a_A^2/2)·u^2·k, k = x_E/(1 − x_E^2)^(3/2), u^2 = 1 + cos(th_II −
+             th_I) + cos(th_I + th_II) + cos(2th_I)/2 + cos(2th_II)/2 (T2).
+    """
+    n = e.size
+    window = np.hanning(n)
+    f = np.fft.rfftfreq(n, 1 / rate)
+    x = a_e * e
+    g = 1 / np.sqrt(1 - x ** 2)
+    g_mean = g.mean()
+    out = {'g_mean': g_mean}
+    # T1: the subcarrier's complex envelope is 1 + g~/G (AM) + (g/G)·e^{+-j2pi SPACING t}
+    # (the other subcarrier); phase = Im of the second; one-sided S_phi(nu) =
+    # [S_g(SPACING − nu) + S_g(SPACING + nu)]/(4 G^2), frequency noise nu^2 S_phi.
+    nu = np.abs(f - SPACING)
+    near = nu <= AUDIO_BAND_HZ[1]
+    lines = frame_line_mask(nu[near])
+    for key, gg, gm in (('T1', g, g_mean), ('T1_cubic', 1 + x ** 2 / 2, 1 + np.mean(x ** 2) / 2)):
+        pg = one_sided_power(gg, window)[near]
+        p = pg * audio_weight(nu[near]) / (4 * gm ** 2)
+        out[key] = p.sum()
+        if key == 'T1':
+            out['T1_lines'] = p[lines].sum()
+            best = np.argmax(p)
+            k = np.abs(nu[near] - nu[near][best]) <= LINE_HALF_WIDTH_HZ
+            # |g_n|/E[g]: the line's two-sided coefficient, the phase tone's amplitude
+            out['T1_peak'] = (nu[near][best], p[k].sum(), np.sqrt(np.sum(pg[k]) / 2) / gm)
+    del g
+    # T0 and T2: additive noise N near f_c against the line a_A·G (both
+    # through (2/pi), which cancels): S_phi(nu) = [N(f_c + nu) + N(f_c − nu)]/A^2.
+    amp = a_a * g_mean
+    p_h = one_sided_power(np.arcsin(x), window)
+    p_k = one_sided_power(x / (1 - x ** 2) ** 1.5, window)
+    for ch, fc in (('I', F_I), ('II', F_II)):
+        out['T0_' + ch] = np.sum(p_h * audio_weight(np.abs(f - fc))) / amp ** 2
+        t2 = np.sum(p_k * audio_weight(np.abs(f - fc)))  # the u^2 mean, 1
+        for fpsi, c in ((SPACING, 1.0), (F_I + F_II, 1.0), (2 * F_I, 0.5), (2 * F_II, 0.5)):
+            for centre in (abs(fc - fpsi), fc + fpsi):
+                t2 += c ** 2 / 4 * np.sum(p_k * audio_weight(np.abs(f - centre)))
+        out['T2_' + ch] = (a_a ** 2 / 2) ** 2 * t2 / amp ** 2
+    return out
+
+
+def silence_stream(path, t2):
+    t = (np.fromfile(path, dtype=np.uint8) & 0x0F).astype(np.int64)
+    edges = np.concatenate([[0], np.cumsum(t)])
+    first = np.searchsorted(edges, (SILENCE_FRAMES[0] - 5) * FRAME_BITS)  # 0.17 s to settle
+    last = np.searchsorted(edges, SILENCE_FRAMES[1] * FRAME_BITS)
+    e, rate = shaped_stream(t[first:last], t2=t2)
+    lo = int(round((SILENCE_FRAMES[0] * FRAME_BITS - edges[first]) * rate / F_BIT))
+    hi = int(round((SILENCE_FRAMES[1] * FRAME_BITS - edges[first]) * rate / F_BIT))
+    return e[lo:hi], rate
+
+
+def db(p):
+    return 10 * np.log10(p)
+
+
+def cmd_audio_floor(path):
+    print('Silence section, frames %d-%d of the .efm; f_II - f_I = %.1f Hz, EFM frame rate %.1f Hz'
+          % (SILENCE_FRAMES[0], SILENCE_FRAMES[1], SPACING, EFM_FRAME_HZ))
+    streams = {}
+    rows = []
+    for label, a_a, a_e, t2, measured in FLOOR_CASES:
+        if t2 not in streams:
+            streams[t2] = silence_stream(path, t2)
+        e, rate = streams[t2]
+        r = floor_terms(e, rate, a_a, a_e)
+        no_efm = [10 ** (fl / 10) * (NO_EFM_A_A / a_a) ** 2 for fl in NO_EFM_FLOOR_DB]
+        total = [r['T1'] + r['T0_' + ch] + r['T2_' + ch] + no_efm[i] for i, ch in enumerate(('I', 'II'))]
+        fixed = [r['T1'] + r['T0_' + ch] + r['T2_' + ch] + 10 ** (NO_EFM_FLOOR_DB[i] / 10)
+                 for i, ch in enumerate(('I', 'II'))]
+        rows.append((label, total, measured))
+        print('\n%s: a_A %.6f, a_E %.6f, t2 %.1f us; e rms %.4f, peak %.4f; E[g] = %.6f'
+              % (label, a_a, a_e, t2 * 1e6, e.std(), np.abs(e).max(), r['g_mean']))
+        nu, p, ratio = r['T1_peak']
+        print('  T1, the other subcarrier AM by g (independent of a_A): %.2f dB '
+              '(cubic term alone, g = 1 + x_E^2/2: %.2f dB); on the frame-rate lines %.2f dB;'
+              % (db(r['T1']), db(r['T1_cubic']), db(r['T1_lines'])))
+        print('      largest line %.1f Hz at %.2f dB (|g_n|/E[g] = %.3e)' % (nu, db(p), ratio))
+        print('  T0, EFM alone (∝ 1/a_A^2): I %.1f, II %.1f dB;  T2 (∝ a_A^2): I %.1f, II %.1f dB'
+              % (db(r['T0_I']), db(r['T0_II']), db(r['T2_I']), db(r['T2_II'])))
+        print('  floor without EFM, scaled by (%.6f/a_A)^2: I %.2f, II %.2f dB'
+              % (NO_EFM_A_A, db(no_efm[0]), db(no_efm[1])))
+        for i, ch in enumerate(('I', 'II')):
+            print('  AU4 %-2s predicted %.2f dB (floor unscaled: %.2f); measured %.2f; difference %+.2f dB'
+                  % (ch, db(total[i]), db(fixed[i]), measured[i], db(total[i]) - measured[i]))
+    print('\nAgainst the nominal (the Task 8.2 A/B), predicted and measured change, I / II:')
+    base = rows[0]
+    for label, total, measured in rows[1:]:
+        print('  %-24s %+.2f / %+.2f dB  measured %+.2f / %+.2f dB'
+              % (label, db(total[0]) - db(base[1][0]), db(total[1]) - db(base[1][1]),
+                 measured[0] - base[2][0], measured[1] - base[2][1]))
+
+
+def read_float_wav(path):
+    data = open(path, 'rb').read()
+    pos, channels, payload = 12, 2, b''
+    while pos + 8 <= len(data):
+        tag, size = data[pos:pos + 4], int.from_bytes(data[pos + 4:pos + 8], 'little')
+        if tag == b'fmt ':
+            channels = int.from_bytes(data[pos + 10:pos + 12], 'little')
+            if int.from_bytes(data[pos + 8:pos + 10], 'little') != 3:
+                raise ValueError('%s: not a float WAV (the reference demodulator writes one)' % path)
+        elif tag == b'data':
+            payload = data[pos + 8:pos + 8 + size]
+        pos += 8 + size + (size & 1)
+    x = np.frombuffer(payload, dtype='<f4').astype(float)
+    return x[:x.size - x.size % channels].reshape(-1, channels)
+
+
+def cmd_audio_floor_measure(paths):
+    """AU4 of the reference demodulator's WAV, split into the frame-rate lines and the rest."""
+    lo = 8008 * 60 // 5 + 4800  # WAV sample of frame 60, plus 0.1 s (CVBS spec, 8008 per 5 frames)
+    hi = 8008 * 120 // 5 - 4800
+    for path in paths:
+        x = read_float_wav(path)
+        print(path)
+        for c, ch in enumerate(('I', 'II')):
+            y = x[lo:hi, c] - x[lo:hi, c].mean()
+            f = np.fft.rfftfreq(y.size, 1 / 48000)
+            p = 2 * np.abs(np.fft.rfft(y)) ** 2 / y.size ** 2 / 0.5
+            band = (f >= AUDIO_BAND_HZ[0]) & (f <= AUDIO_BAND_HZ[1])
+            lines = frame_line_mask(f) & band
+            print('  %-2s AU4 %.2f dB; frame-rate lines %.2f dB; the rest %.2f dB'
+                  % (ch, db(p[band].sum()), db(p[lines].sum()), db(p[band & ~lines].sum())))
+
+
 def main(argv):
     if len(argv) >= 2 and argv[1] == 'lowpass':
         cmd_lowpass()
@@ -493,6 +694,10 @@ def main(argv):
         cmd_efm_level(argv[2])
     elif len(argv) >= 3 and argv[1] == 'efm-statistics':
         cmd_efm_statistics(argv[2])
+    elif len(argv) >= 3 and argv[1] == 'audio-floor':
+        cmd_audio_floor(argv[2])
+    elif len(argv) >= 3 and argv[1] == 'audio-floor-measure':
+        cmd_audio_floor_measure(argv[2:])
     else:
         print(__doc__)
         return 2

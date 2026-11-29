@@ -265,6 +265,24 @@ TEST(AudioCompressorTest, ReproducesTheFigureB1StaticCurve) {
   }
 }
 
+// Figure B1's threshold, where its 2:1 and linear segments meet: 8 kHz out
+// (20·log10 0.08 = −21.94 dB) for −43.88 dB in. The figure draws a sharp
+// corner; the knee is a floor on the rectified signal (US 4 376 916), so a
+// tone at the threshold spends part of each cycle on the floor and comes
+// out 0.43 dB low. The bound is ±5 % plus the figure's reading error: its
+// curve is drawn 0.44 dB thick on the scan, so a point is read to within
+// ±0.22 dB of the line's centre.
+TEST(AudioCompressorTest, MeetsTheFigureB1ThresholdWithinItsReadingError) {
+  constexpr double kFigureB1ReadingDb = 0.22;
+  const double tolerance_db =
+      20.0 * std::log10(1.0 + kTolerance) + kFigureB1ReadingDb;
+  const double knee_db = 20.0 * std::log10(kKnee);
+  const double output_db = 20.0 * std::log10(SteadyOutput(2.0 * knee_db, 10.0));
+  EXPECT_NEAR(output_db, knee_db, tolerance_db);
+  // The corner is softened, never sharpened: the floor only raises F.
+  EXPECT_LT(output_db, knee_db);
+}
+
 TEST(AudioCompressorTest, SilenceStaysSilentAtTheKneeGain) {
   std::vector<double> silence(4800, 0.0);
   std::vector<double> step(4800, 0.0);

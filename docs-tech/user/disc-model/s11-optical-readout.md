@@ -218,9 +218,47 @@ within **1.1 × 10⁻⁴** at every spatial frequency of 110 cycles/mm or more
 spectrum's lower edge). The error peaks near the cut-off, where the window
 smears H's corner, and falls only slowly with a wider window (6 × 10⁻⁵ at
 ±25 µm, 2.5 × 10⁻⁵ at ±40 µm), and not at all with a smoother taper, so
-±20 µm is used. A pit pattern with content below 110 cycles/mm, such as
-long pits from a future slice level (S6), would see K's DC mass,
-1 − 0.00305, instead of 1; this must be revisited when audio or EFM exists.
+±20 µm is used.
+
+**Below 110 cycles/mm.** The subcarriers and EFM move the slice level
+(S6), so the pit pattern has content below 110 cycles/mm, which K reads
+instead of H. At ν → 0, K is the kernel's mass, 1 − 0.00305. The
+difference K − H is at most 3.05 × 10⁻³ (−0.026 dB) at DC, under
+1.2 × 10⁻³ above 5 cycles/mm, and changes sign near 10 cycles/mm (unit
+test). Over each signal's band, at the slowest and fastest track speeds:
+
+| Band | CAV 55 mm (10.36 m/s) | CAV 145 mm (27.31 m/s) | CLV 10.1–11.4 m/s |
+|------|-----------------------|------------------------|-------------------|
+| EFM 2–20 kHz | −0.026 to −0.020 dB | −0.026 to −0.024 dB | −0.026 to −0.019 dB |
+| EFM 0.02–0.5 MHz | −0.020 to +0.009 dB | −0.024 to +0.008 dB | −0.020 to +0.009 dB |
+| EFM 0.5–1.75 MHz | −0.004 to +0.001 dB | −0.004 to +0.009 dB | −0.004 to +0.001 dB |
+| Subcarrier I, ±100 kHz | −0.0001 dB | +0.0011 to +0.0014 dB | ±0.0001 dB |
+| Subcarrier II, ±100 kHz | 0.0000 dB | +0.0002 to +0.0007 dB | ±0.0001 dB |
+
+What each error moves, against a tenth of its threshold:
+
+- **Subcarrier levels** (±1 dB, `S6.analogue_level`): at most 0.0014 dB.
+  The audio's level is the subcarriers' deviation, which the readout's
+  gain does not touch, so AU1 and AU2 do not move. AU4 is the audio's
+  noise relative to 100 %: the subcarriers' carrier-to-noise moves by at
+  most 0.0014 dB, and the noise floor with EFM (P9) is formed in S6, before
+  the readout, which is linear, so the readout adds no intermodulation.
+- **EFM level** (±1 dB, measured at 400–500 kHz): +0.006 to +0.009 dB at
+  145 mm, −0.003 dB at 55 mm.
+- **EFM response** (the E2 passband, ±0.5 dB): at most 0.035 dB peak to
+  peak across the band, 0.026 dB at its low edge.
+- **BLER.** The error is a linear filter, so it adds to the read EFM at
+  most 3.05 × 10⁻³ of the EFM's own amplitude: 5 % of the ±6 % (±0.5 dB)
+  the E2 passband tolerance allows the recorded EFM, so a BLER change
+  from the window is below that of a tenth of the E2 tolerance.
+
+Every change is below a tenth of its threshold, so the window is not
+widened. With S9 geometry the low end is better still: a pit of finite
+width has a weaker corner at ν = 0, and the kernels of the 0.6 µm linear
+model (followed track and neighbours) match H(ν; y₀) within 3.2 × 10⁻⁵
+below 110 cycles/mm. The phase-pit kernels' 5–10 µm window gives the
+linear kernel 2.3 × 10⁻⁴ of H(0) at DC, and every mode at most 1.2 × 10⁻³
+of it, for widths 0.4–0.8 µm.
 
 **Edges.** With E the edge response of k, tabulated at 5 nm on [−W, W]
 with Hermite interpolation (register `S11.kernel_table_spacing`):
@@ -655,7 +693,7 @@ range that is about 5 % of the mean's own fall with frequency (below).
    integrated with 6 points in θ (`ξ = a + (b − a)(1 − cos θ)/2`, which
    makes the square roots smooth) and 24 across: 11 520 points. G_k's own
    chord takes 32 Gauss–Legendre points, with Q tabulated at 1/512 of
-   NA/λ (cubic Hermite, below 1e-10). The prototype converged to 1e-10
+   NA/λ (cubic Hermite, below 1e-10). The prototype converged to 1e-10 (3·10⁻⁹ on rendered trains)
    against 10 × 32 points per panel and 48 on the chord.
 3. **Modes** (register `S11.phase_pit_modes`). `B_mn = ∫ G_m·G_n* dξ / ∫|P|²`
    over every (track, frequency) pair is Hermitian and positive
@@ -701,8 +739,37 @@ photocurrent by direct pupil quadrature, cut at ±1 and every `m·ν ± 1`, 16
 points per panel in θ and 64 across): the first two harmonics within
 1e-4 of land (worst 7.5·10⁻⁵), the mean within 2e-4 (worst 1.7·10⁻⁴, a
 1 µm pit with focus error and tilt, the modes left out). With both
-neighbours, the change their pits make to the fundamental within 1.3 % and
+neighbours, the change their pits make to the fundamental within 1.4 % and
 the mean within 3·10⁻⁴.
+
+**Convergence** (validation plan Task 2.3,
+`scripts/phase_pit_convergence.py`). Each discretisation was refined in
+turn by factors of two, on the rendered trains above (0.4, 0.6 and 0.8 µm
+pits with 45° walls, and a 1.0 µm pit with focus error and tilt, at
+350–802 pits/mm) and on the three-track spiral. The default's error was
+estimated by Richardson extrapolation. The mode floor converges only
+slowly, so its error is the difference from a converged run (every mode,
+grid 80 and the window ×4), which matches `PhasePitPeriodicResponse`
+within 7·10⁻⁶.
+
+The mode floor dominates. Every other discretisation is below 10⁻⁵ of
+land.
+
+| Discretisation | Worst estimated error (land = 1) | Neighbours: crosstalk / mean change |
+|---|---|---|
+| Pupil: θ points, panels (6, 80) | 2.7·10⁻⁹ | 0.00 % / 1.6·10⁻⁹ |
+| Pupil: across, chord, Q table (24, 32, 1/512) | < 10⁻¹³ | 0.00 % / 10⁻¹³ |
+| Grid (40 per NA/λ) | 1.3·10⁻⁷ | 0.00 % / 5·10⁻⁸ |
+| Mode floor (1e-4) | mean 1.8·10⁻⁴, harmonics 3.9·10⁻⁵ | 1.35 % / 2.6·10⁻⁴ |
+| Track-part floor (1e-10) | 0 | 0 / 0 |
+| Table interval (Per/8192) | 7·10⁻¹⁰ | 0.00 % / 10⁻¹¹ |
+| Window (±10 µm) | 7.8·10⁻⁶ | 0.01 % / 1.3·10⁻⁶ |
+| Reference quadrature (16 × 64) | 2.5·10⁻¹² | 0.00 % / 2.5·10⁻⁷ |
+
+Each error is within the stated tolerances. The one exception is the
+crosstalk with both neighbours, at 1.35 %, so that tolerance is now
+1.4 %. Lowering the mode floor to 5·10⁻⁵ would bring it to 0.31 %, at
+about 35 % more rendering; that would change the RF.
 
 **What changes from the linear model.**
 
@@ -867,6 +934,80 @@ not reproduced:
   against 0.58), but gives about 0.9 for 625 nm pits where the vector
   results give 0.5–0.7. The model's modulation rises with pit width and the
   vector results' falls.
+- **Crosstalk, pp. 49–52, Figs. 2.32 (a) and 2.34.** The book gives about
+  −29 dB (±1 dB as read) at 1.67 µm pitch with a 0.2 µm tracking offset and
+  a comatic spot at NA 0.40, from a five-track model. The phase-pit model,
+  each track read alone at its offset, with 0.6 µm pits of depth λ/(4n) and
+  45° walls (presumed: the book does not give them), Fig. 2.29's coma
+  (W₃₁ = 0.2, as a radial tilt) and defocus (W₂₀ = 1/8), gives −40.1 dB
+  without the coma, −33.9 dB with it on the worse side and −73.1 dB on the
+  other: at best 4.9 dB less crosstalk than the book. Fig. 2.34 (crosstalk
+  against pitch, 1° disc tilt, 8.6 and 9.5 m/s) is not reproduced either:
+  the residuals are 14–37 dB rms, with the presumed frequencies, offset and
+  tilt direction. The spot's other Fig. 2.29 aberrations, the pits and the
+  bilinear term between tracks of different frequency are not in the
+  comparison, so the book's −29 dB is not reproduced and not yet explained.
+
+**Bound on the scalar approximation** (validation plan Task 2.5;
+`scripts/rcwa_grating.py`). The method is an independent rigorous
+coupled-wave analysis of 1-D lamellar gratings: Moharam et al. 1995, with
+the Lalanne–Morris/Li factorisation for TM. It reproduces the metal-grating
+benchmark of Song & Lu (zeroth TM order 0.848484) to 9·10⁻⁶ after
+extrapolation.
+
+The geometry is read through the substrate onto aluminium (Rakić 1995),
+with the pits as metal bumps with vertical walls. The script gives the
+reflected orders of two gratings, referred to the land plane with
+land = 1:
+
+- the cross-track grating of tracks (1.67 µm);
+- the along-track grating (1.1–2.0 µm, 50 % duty).
+
+Against the scalar mask this model assumes:
+
+- the cross-track first orders are up to 1.5 dB stronger in TE;
+- the zeroth orders move by up to 0.1;
+- the 50 % along-track grating has a second order of 0.06–0.40, which the
+  scalar mask does not.
+
+These orders are carried through the pupil-overlap readout: NA 0.40,
+rim 0.23, aligned neighbours, normal-incidence orders, 2-D orders built
+separably from the two gratings, unpolarised. The bound is:
+
+| λ (nm) | Depth (nm) | 0.4 µm: fundamental (dB), mean slope | 0.5 µm | 0.6 µm | 0.8 µm |
+|---|---|---|---|---|---|
+| 632.8 | 103.74 | −0.9 to −0.2, +61 % | −1.4 to −0.4, +42 % | −2.2 to −0.8, +29 % | −3.6 to −0.9, +8 % |
+| 632.8 | 120 | −0.3 to +0.3, +76 % | −0.7 to +0.1, +55 % | −1.2 to −0.1, +40 % | −2.7 to −0.4, +17 % |
+| 780 | 103.74 | −1.1 to −0.2, +87 % | −1.4 to −0.4, +56 % | −1.6 to −0.3, +41 % | −3.1 to −0.7, +28 % |
+| 780 | 120 | −0.7 to +0.1, +96 % | −1.1 to −0.1, +60 % | −1.4 to −0.1, +42 % | −2.7 to −0.4, +25 % |
+
+The fundamental is rigorous over scalar, across 500–909 cycles/mm. The
+slope is the change in d(mean)/d(frequency); the rigorous one is
+steeper.
+
+The rigorous fundamental falls with pit width where the scalar one does
+not, which is the direction of Bouwhuis Fig. 3.28. The bound exceeds the
+plan's thresholds:
+
+- 1 dB in the fundamental, for 0.5–0.8 µm pits;
+- 20 % in the mean's slope, for 0.4–0.6 µm pits, and for 0.8 µm at
+  780 nm.
+
+It was put to the user before Phase 3 measures U8, as the plan requires.
+The user accepted the scalar model with this bound recorded. Results that
+depend on the phase-pit readout carry the bound as their model
+uncertainty.
+
+The bound is itself approximate:
+
+- the orders change by up to 2.8 dB between normal and pupil-edge
+  incidence;
+- the 2-D orders are separable;
+- the walls are vertical;
+- reading the relief as grooves instead of bumps reverses the
+  fundamental's sign.
+
+A crossed-grating calculation integrated over the pupil would remove those.
 
 **Against a real capture.** Through the IEC chain without compensation,
 0.5–0.6 µm phase pits at 55 mm reproduce the burst, VIRS chroma and the 2
@@ -933,7 +1074,8 @@ the ideal disc carried 0.5–0.8 dB more chroma
   With S9 geometry, "Pit cross-section" and the phase-pit model replace
   the stripes.
 - **Kernel window and far field.** Error 1.1e-4 in the transfer function
-  above 110 cycles/mm (Rendering).
+  above 110 cycles/mm, and at most 3.05e-3 (−0.026 dB at DC) below it,
+  where the EFM and subcarriers' slice-level content lies (Rendering).
 - **Focus and tilt.** At the ideal setting the disc is at the Figure 1a
   design point, in focus and untilted. With S10's focus error and tilt the
   spot is aberrated as in "Aberrations". The objective is ideal for the
@@ -988,13 +1130,61 @@ not depend on those settings' code. With pit geometry the phase-pit model
 `tests/unit/test_readout_transfer.cpp` and
 `tests/unit/test_optical_readout.cpp`: the computed H matches the
 uniform-pupil closed form; the kernel's transfer matches H within 1.1e-4
-from 110 cycles/mm; the LSF is non-negative; the table matches direct
+from 110 cycles/mm, and within its missing mass (3.05e-3) below it, under
+1.2e-3 from 5 cycles/mm; the LSF is non-negative; the table matches direct
 integration within 1e-10; constant-frequency pit trains at 500, 802 and
 1000 pits/mm give the predicted fundamental, `(2/π)·m·H`, within 1.1e-4 and
 the mean level 1 − m/2; at 802 pits/mm the peak-to-peak is the HFMI,
 inside Figure 18; the output does not depend on block size; and the
 finite-width bound above. The spot diameter and ring level were computed
 for this note (Pupil).
+
+**Invariants** (`tests/unit/test_readout_invariants.cpp`, validation plan
+Task 2.2). Both models are rendered on 100 seeded pit patterns per case.
+Half are FM with the audio subcarriers, and half add EFM, which swings the
+duty from 19 % to 81 %. The cases are the round trip's 0.5 and 0.6 µm pits
+at λ/(4n), the stripes, the register's range edges (NA 0.39–0.41, rim
+0.22–0.24, 0.4–0.8 µm pits, 30–65° walls, 86–120 nm deep, CAV 55 and
+145 mm), and 1.3 µm of focus error with 10 mrad of tangential tilt and a
+0.5 µm tracking offset.
+
+- The photocurrent stays in [0, 1].
+- Shifting the pits and the spot together shifts the output, to 10⁻¹⁴.
+- Reversing the track reverses the output, to 3·10⁻¹⁴. Tangential tilt is
+  the exception: its coma breaks the symmetry by 0.1–0.25.
+- Doubling the speed reads every second sample, exactly.
+- Halving every length (pits, walls, λ/NA) with the speed gives the
+  phase-pit RF bit for bit. The linear model gives it within half the
+  change in the kernel's missing mass plus 2.2·10⁻⁴: 5.1·10⁻⁴ for stripes
+  with EFM, the slow-content error bounded under "Below 110 cycles/mm".
+- i − 1 falls as φ² and as the width w in both models.
+- The phase-pit model's term linear in the pattern, the part odd in
+  c = e^{iφ} − 1, is the linear model with contrast 4m (m = (1 − cos φ)/2),
+  within 1.1·10⁻⁴, the two kernel windows' error. The rest, |c|²·Σ|ℓ⋆a|²,
+  is never negative and falls in proportion to w.
+- A pit as wide as every track (an infinite stripe at φ = π) gives a
+  photocurrent even in the pattern: no odd signal and no fundamental for a
+  50 % train. A 5 µm pit leaves 6 % of odd signal, falling as 1/w.
+- Small steps in NA, rim intensity, width and φ change the output in
+  proportion: halving the step halves the change, to within 0.24–0.52.
+
+**Bessel null after the disc** (validation plan Task 2.1; S5 and S7 notes,
+Verification). The linear readout multiplies the line at f_b + n·f_m by
+H((f_b + n·f_m)/v), so the carrier's null stays a null and each sideband
+moves by H's tilt across the band. For the 245.45 kHz tone of the S5
+check, relative to the carrier:
+
+| n | −4 | −3 | −2 | −1 | +1 | +2 | +3 | +4 |
+|---|----|----|----|----|----|----|----|----|
+| CAV 55 mm (dB) | +2.93 | +2.25 | +1.54 | +0.79 | −0.83 | −1.70 | −2.62 | −3.60 |
+| CAV 145 mm (dB) | +0.41 | +0.31 | +0.21 | +0.11 | −0.11 | −0.22 | −0.34 | −0.45 |
+
+`tests/unit/test_carrier_bessel_null.cpp` renders S7's edges at the null
+through the linear readout at both speeds (27 tone periods are exactly
+8800 samples at Fr, so each line is an exact DFT bin): the carrier stays at
+−194 dBc, as after S7, and J₂–J₄ times this tilt, scaled from J₁, agree
+within 3·10⁻⁶ dB (55 mm) and 2.5·10⁻⁵ dB (145 mm). No departure beyond the
+documented MTF.
 
 **Independent check.** `scripts/verify_stages.py` (plan Task 6.2) checks the
 taps of real runs with tools written independently of the implementation
@@ -1109,7 +1299,7 @@ the player".
 - The modes kept decrease, all above 1e-4·λ₁, 8–24 of them.
 - Rendered pit trains match `PhasePitPeriodicResponse` (harmonics within
   1e-4, mean within 2e-4), and with both neighbours the crosstalk within
-  1.3 % and the mean within 3 × 10⁻⁴ ("Phase-pit readout", accuracy).
+  1.4 % and the mean within 3 × 10⁻⁴ ("Phase-pit readout", accuracy).
 - Plan Task 10.1 acceptance: the small-signal limit; the departure halves
   with the width.
 - The predicted HFMI lies inside Figure 18 for 0.4–0.8 µm.
@@ -1207,8 +1397,12 @@ or surface noise it carries them.
 - The scalar phase-pit model departs from Bouwhuis et al.'s vector results
   for wide LaserVision pits (Fig. 3.28: about 0.9 against 0.5–0.7 at
   625 nm), though the book says scalar theory "may also be applied" there
-  ("Calibration against measured data"). A rigorous vector calculation
-  would bound it (validation plan Task 2.5).
+  ("Calibration against measured data"). The RCWA bound ("Bound on the
+  scalar approximation") puts the departure at up to 3.6 dB in the
+  fundamental and +8 to +96 % in the slope of the mean, falling with pit
+  width as Fig. 3.28 does. That exceeds the validation plan's thresholds.
+  The user accepted the scalar model with the bound recorded; a
+  crossed-grating calculation over the pupil would tighten it.
 - The book's frequency-response curves (Figs. 2.22–2.29) are not
   reproduced by either model; the pit geometry they were computed for is not
   stated ("Calibration against measured data").

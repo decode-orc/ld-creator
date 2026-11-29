@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "ld_creator/dsp/complex_value.h"
+#include "ld_creator/dsp/gauss_legendre.h"
 #include "ld_creator/optical_readout/readout_optics.h"
 #include "ld_creator/standards/iec_60857.h"
 
@@ -26,6 +27,53 @@ struct PhasePitOptics {
   double rim_intensity = iec60857::kReadoutRimIntensity;
   PitCrossSection pit;
   ReadoutAberration aberration;
+};
+
+// The discretisations of the phase-pit model (S11 note, "Phase-pit
+// readout", "Computing it"). The model uses the defaults; other values serve
+// convergence studies only (scripts/phase_pit_convergence.cpp).
+//
+// G_k's chord: Gauss–Legendre points, and the spectrum Q's table nodes per
+// unit of NA/λ (register S11.phase_pit_quadrature).
+inline constexpr std::size_t kPhasePitChordOrder = 32;
+inline constexpr int kPhasePitSpectrumPerUnit = 512;
+// BuildPhasePitSpectra's pupil quadrature: points per panel in θ and across
+// (register S11.phase_pit_quadrature).
+inline constexpr std::size_t kPhasePitGridPanelOrder = 6;
+inline constexpr std::size_t kPhasePitGridAcrossOrder = 24;
+// PhasePitPeriodicResponse's pupil quadrature: points per panel in θ and
+// across.
+inline constexpr std::size_t kPhasePitTrainPanelOrder = 16;
+inline constexpr std::size_t kPhasePitTrainAcrossOrder = 64;
+// Grid density of PhasePitSpectra: points per normalised unit NA/λ
+// (register S11.phase_pit_grid).
+inline constexpr int kPhasePitGridPerUnit = 40;
+// Register S11.phase_pit_modes: the modes kept, λ_j ≥ this × λ₁.
+inline constexpr double kPhasePitModeFloor = 1e-4;
+// A track's part of a mode is dropped when its energy is below this × λ₁.
+inline constexpr double kPhasePitTrackPartFloor = 1e-10;
+
+// PhasePitPupilField's discretisation.
+struct PhasePitFieldSettings {
+  std::size_t chord_order = kPhasePitChordOrder;
+  int spectrum_per_unit = kPhasePitSpectrumPerUnit;
+};
+
+// BuildPhasePitSpectra's discretisation. The pupil is cut at every grid
+// frequency, and each such panel is split into `panel_splits` equal panels.
+struct PhasePitSpectraSettings {
+  int grid_per_unit = kPhasePitGridPerUnit;
+  int panel_splits = 1;
+  std::size_t panel_order = kPhasePitGridPanelOrder;
+  std::size_t across_order = kPhasePitGridAcrossOrder;
+  double mode_floor = kPhasePitModeFloor;
+  double track_part_floor = kPhasePitTrackPartFloor;
+};
+
+// PhasePitPeriodicResponse's pupil quadrature.
+struct PhasePitTrainSettings {
+  std::size_t panel_order = kPhasePitTrainPanelOrder;
+  std::size_t across_order = kPhasePitTrainAcrossOrder;
 };
 
 // The pit floor's reflectance against the land, less one: e^{iφ} − 1 for
@@ -66,14 +114,16 @@ ComplexValue PhasePitWallTransfer(const PitCrossSection& pit,
 // (relative to the spot, positive outward), the field in the pupil from the
 // along-track spatial frequency f is
 //   G_k(ξ, f) = ∫ P(ξ − (f, g))·Q(g·NA/λ)·e^{−2πi·g·y_k·NA/λ} dg·NA/λ,
-// the integral over the chord |ξ − (f, g)| ≤ 1 by 32-point Gauss–Legendre.
-// Q is tabulated per track at spacing 1/512 on |g| ≤ 2 with cubic Hermite
+// the integral over the chord |ξ − (f, g)| ≤ 1 by Gauss–Legendre
+// (settings.chord_order points, 32 by default). Q is tabulated per track at
+// spacing 1/settings.spectrum_per_unit (1/512) on |g| ≤ 2 with cubic Hermite
 // interpolation. Immutable after construction; safe to share between
 // threads.
 class PhasePitPupilField {
  public:
   PhasePitPupilField(const PhasePitOptics& optics,
-                     std::vector<double> track_offsets_m);
+                     std::vector<double> track_offsets_m,
+                     const PhasePitFieldSettings& settings = {});
 
   [[nodiscard]] std::size_t TrackCount() const { return offsets_m_.size(); }
   [[nodiscard]] const PhasePitOptics& Optics() const { return optics_; }
@@ -103,7 +153,10 @@ class PhasePitPupilField {
   ComplexValue contrast_;
   double incident_power_;
   PupilAberration aberration_;
-  // Per track: value and slope of the tabulated spectrum at g = −2 + i/512.
+  GaussLegendreRule chord_rule_;
+  int spectrum_per_unit_;
+  // Per track: value and slope of the tabulated spectrum at g = −2 + i/N,
+  // N = spectrum_per_unit_.
   std::vector<std::vector<ComplexValue>> spectrum_value_;
   std::vector<std::vector<ComplexValue>> spectrum_slope_;
 };
@@ -123,11 +176,13 @@ struct PhasePitTrainResponse {
 
 // The train's photocurrent by direct quadrature over the pupil: the pupil
 // is cut into panels at ±1 and at every m·ν ± 1 (breaks closer than 1e-12
-// merged), each integrated with 16 points in θ (ξ = a + (b − a)(1 − cos θ)/2,
-// which makes the chord ends' square roots smooth) and 64 across. The minimum
-// and maximum are taken from 4096 points of one period. Pure function.
-PhasePitTrainResponse PhasePitPeriodicResponse(const PhasePitPupilField& field,
-                                               double frequency_per_m);
+// merged), each integrated with settings.panel_order points in θ (16;
+// ξ = a + (b − a)(1 − cos θ)/2, which makes the chord ends' square roots
+// smooth) and settings.across_order across (64). The minimum and maximum are
+// taken from 4096 points of one period. Pure function.
+PhasePitTrainResponse PhasePitPeriodicResponse(
+    const PhasePitPupilField& field, double frequency_per_m,
+    const PhasePitTrainSettings& settings = {});
 
 // The HFMI that the phase-pit model predicts with these optics (nominal
 // focus, one track): the peak-to-peak of the 802 pits/mm train's
@@ -155,21 +210,16 @@ struct PhasePitSpectra {
   std::vector<std::vector<bool>> mode_on_track;
 };
 
-// Grid density of PhasePitSpectra: points per normalised unit NA/λ.
-inline constexpr int kPhasePitGridPerUnit = 40;
-// Register S11.phase_pit_modes: the modes kept, λ_j ≥ this × λ₁.
-inline constexpr double kPhasePitModeFloor = 1e-4;
-// A track's part of a mode is dropped when its energy is below this × λ₁.
-inline constexpr double kPhasePitTrackPartFloor = 1e-10;
-
 // Builds the spectra: G_k(ξ, f_m) at a pupil quadrature cut at every grid
-// frequency (80 panels of 6 points in θ, 24 across), the linear transfer
-// H_k(f_m) = ∫ P*·G_k dξ / ∫|P|², the bilinear matrix
+// frequency (by default 80 panels of 6 points in θ, 24 across), the linear
+// transfer H_k(f_m) = ∫ P*·G_k dξ / ∫|P|², the bilinear matrix
 // B = ∫ G·Gᴴ dξ / ∫|P|² over every (track, frequency) pair, its pivoted
 // Cholesky factor (relative tolerance 1e-12) and the factor's leading
-// eigenpairs above kPhasePitModeFloor. `threads` (≥ 1) only shares the
-// work; the result does not depend on it. About 1–3 s.
-PhasePitSpectra BuildPhasePitSpectra(const PhasePitPupilField& field,
-                                     unsigned int threads);
+// eigenpairs above settings.mode_floor. `settings.grid_per_unit` takes the
+// place of kPhasePitGridPerUnit above. `threads` (≥ 1) only shares the
+// work; the result does not depend on it. About 1–3 s with the defaults.
+PhasePitSpectra BuildPhasePitSpectra(
+    const PhasePitPupilField& field, unsigned int threads,
+    const PhasePitSpectraSettings& settings = {});
 
 }  // namespace ld_creator

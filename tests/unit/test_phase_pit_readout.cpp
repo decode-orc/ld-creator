@@ -481,7 +481,7 @@ TEST(PhasePitReadoutTest, RenderedCrosstalkFollowsTheThreeTrackResponse) {
       crosstalk.amplitude, predicted,
       20.0 * std::log10(predicted / one.Fundamental()), mean,
       three.mean - one.mean);
-  // The modes left out: 1.3 % of the crosstalk, and 3e-4 in the mean.
+  // The modes left out: 1.4 % of the crosstalk, and 3e-4 in the mean.
   EXPECT_NEAR(crosstalk.amplitude, predicted, 0.02 * predicted);
   EXPECT_NEAR(mean, three.mean - one.mean, 4e-4);
 }

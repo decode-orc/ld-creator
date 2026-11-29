@@ -549,6 +549,25 @@ with pit geometry, reads the same pits very differently (U8); the Phase 8
 runs named here keep the linear model. ld-decode's own response to a
 changed MTF shape remains the question.
 
+**Through the full readout** (outliers plan Task 2.4;
+[metrics](ntsc-round-trip-metrics.md), "Disc impairments through the full
+readout"). The reference demodulator, run on the same Phase 8 RFs, reads
+the pit widths' burst-referred chroma (C1b) 7.1–8.0 % lower, where
+ld-decode reads 1.6–2.4 % lower. So the sign ld-decode measured is the
+RF's, and the narrow-band estimate of +1.9 to +2.5 % was wrong. The size
+differs because ld-decode re-equalises the MTF from the burst level
+(U7). A derivation that carries the lines through the actual pit train's
+transfer predicts the RF's C1 within 0.44 % for 0.6 and 0.8 µm pits.
+
+**Tilt.** The same runs settle the chroma–luma delay. With 10 mrad of
+tangential tilt the RF carries +2.3 ns (reference demodulator; +2.0 ns
+predicted), and with 7.07 + 7.07 mrad +0.1 ns. ld-decode reads +29.2 and
++20.9 ns, so 27 and 21 ns of that arise in ld-decode. Its handling of a
+spot that is asymmetric along the track (a complex readout transfer) is
+the candidate: it equalises with a zero-phase inverse MTF. Phase 8
+classed this as a disc effect on the narrow-band estimate of +23 ns,
+which does not hold at the 12.5T pulse's modulation index.
+
 The frame-by-frame scatter of C3p and C3a under every small RF change
 (up to 1.8° and 5 % in single frames, means below 0.2° and 1.4 %) is
 recorded under U4.
@@ -579,13 +598,44 @@ video SNR demodulated from it at blanking is the predicted one within
 so it adds no chroma to the RF on average; a least-squares fit of a
 sinusoid in additive white noise has no downward bias.
 
-**Not settled.** Where the bias arises in the decode. One candidate is a
-chroma gain set from the colour burst: noise in the burst window raises its
-measured amplitude, and the chroma is scaled down by the same factor. This
-is a hypothesis, not tested here: the reference demodulator was not run on
-these RFs. What would settle it: the reference demodulator's A/B change on
-the same RFs, and a measurement of the burst-referred gain against a known
-burst under noise.
+**Attributed: ld-decode's burst-referred chroma gain** (outliers plan
+Task 2.5). ld-decode measures each line's burst as rms·√2 of the
+demodulated burst area (5.5–7.9 µs from 0H, its mean removed;
+`lddecode/field.py`, `get_burstlevel`). It then servos its inverse-MTF
+strength until the median over the field reads the specified 20 IRE
+(`decoder.py`, `_deemp_calibrate`). Noise of variance σ² in that window
+reads the burst as √(A² + 2σ²), so the servo scales the true burst, and the
+chroma with it, by 1/√(1 + 2σ²/A²). `scripts/burst_noise_bias.py` takes σ
+from the decodes alone (each noisy decode minus the noiseless one, in the
+burst window of every normal-sync line). Against the measured A/B:
+
+| Run | σ in the burst window (IRE rms) | Predicted C1 % | ld-decode C1 % | ld-decode B1 % | Reference C1 % | Reference C1b % |
+|-----|------|------|------|------|------|------|
+| Surface noise 70 dB, CAV 55 mm | 0.47 | −0.05 | −0.03 | −0.18 | +0.16 | +0.30 |
+| Surface noise 65 dB | 0.81 | −0.15 | −0.24 | −0.51 | −0.09 | +0.26 |
+| Surface noise 60 dB | 1.41 | −0.47 | −0.50 | −0.82 | +0.10 | +0.17 |
+| Surface noise 57 dB | 1.98 | −0.91 | −0.97 | −1.44 | +0.24 | +0.41 |
+| Surface noise 54.8 dB (§12.2.2 limit) | 2.54 | −1.49 | −1.51 | −2.02 | +0.01 | +0.02 |
+| Surface noise 46 dB, CAV 145 mm (§12.2.2 limit) | 3.57 | −2.86 | −3.33 | −3.46 | −0.22 | +0.65 |
+| Surface noise 55.4 dB, CLV (§12.2.2 limit) | 2.40 | −1.33 | −1.80 | −1.69 | −0.10 | +0.04 |
+| Detector noise 70 dB, CAV 55 mm | 0.47 | −0.05 | +0.06 | −0.01 | +0.96 | +1.30 |
+| Detector noise 60 dB | 1.39 | −0.45 | −0.41 | −0.62 | +2.88 | +5.62 |
+
+At CAV 55 mm the prediction from the noise alone matches ld-decode's fall
+within 0.1 %, and at 145 mm and on CLV within 0.5 %. ld-decode's burst, as
+the comparator measures it (B1), falls with its chroma, as a gain applied
+to both would make it. Under surface noise the reference demodulator,
+which scales nothing by the burst, keeps the chroma within 0.25 %, so the
+RF carries no chroma loss. U7 is a property of ld-decode's burst
+estimator: the rms of a noisy burst is not its amplitude. A phasor fit at
+fsc over the same window would be biased by only about σ_b²/(4A²), with
+σ_b the noise in the fitted phasor.
+
+The reference demodulator's own rise under detector noise (+1.0 % and
++2.9 % C1) has a different cause. It divides the RF by the nominal H up to
+where H is 0.005, so white detector noise near the cut-off is amplified up
+to 200 times there. Surface noise, read through the spot, falls with H and
+is not amplified.
 
 ### U8: Chroma level with phase pits (plan Task 10.1)
 

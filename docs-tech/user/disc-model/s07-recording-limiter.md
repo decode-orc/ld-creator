@@ -374,6 +374,15 @@ Unit tests (`tests/unit/test_recording_limiter.cpp`, plan Task 4.2):
   - s = ±1.2 throughout: no edges, and every pit (or land) vanished.
 - A slice level that changes faster than the carrier is rejected.
 
+**Bessel null** (`tests/unit/test_carrier_bessel_null.cpp`, validation
+plan Task 2.1; S5 note, Verification). S7 cuts at cos φ = 0, so the
+limited carrier's fundamental zone is (4/π)·cos φ and the tone's Bessel
+spectrum carries over. Each line of the ±1 square wave at
+f_b + n·f_m is integrated exactly between S7's edges over one tone period
+and divided by 2/π. At the null the carrier is −194 dBc, and J₁–J₄ agree
+within 6 × 10⁻⁹ dB; at β = 1.5 and 5, J₀–J₄ within 5 × 10⁻⁸ dB. The other
+zones (3f_b ± n·f_m, …) do not reach the fundamental's.
+
 **Independent check.** `scripts/verify_stages.py` (plan Task 6.2) checks the taps of real runs with tools written independently of the implementation ([scripts/README.md](../../../scripts/README.md)). The reference edges are the roots of
 φ(t) = (k + ½)π found from the D3 tap alone, on the degree-5 Lagrange
 polynomial through the six φ samples around each bracket (no use of f or

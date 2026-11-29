@@ -49,6 +49,23 @@ TEST(ReadoutKernelTest,
   }
 }
 
+// Below 110 cycles/mm, where the slice level's subcarriers and EFM put the
+// pattern's slow content (S11 note, "Below 110 cycles/mm"), K departs from H
+// by at most the kernel's missing mass, 1 − M, which it reaches at DC, and
+// by under 1.2e-3 from 5 cycles/mm.
+TEST(ReadoutKernelTest, TransferBelowTheLowestPatternFrequencyIsWithinTheMass) {
+  const double deficit = 1.0 - Table().Mass();
+  EXPECT_NEAR(deficit, 3.05e-3, 1e-5);
+  for (double nu = 0.0; nu < kLowestPatternFrequency; nu += 0.5e3) {
+    const double h = ReadoutTransfer(nu, kNa, kRim, kReadoutWavelengthM);
+    const double error = std::abs(Table().Transfer(nu) - h);
+    EXPECT_LE(error, deficit + 1e-6) << nu;
+    if (nu >= 5e3) {
+      EXPECT_LT(error, 1.2e-3) << nu;
+    }
+  }
+}
+
 TEST(ReadoutKernelTest, LineSpreadFunctionIsTheTransformOfTheTransfer) {
   // ∫ LSF = H(0) = 1; the kernel keeps all but the tail beyond the window.
   EXPECT_NEAR(Table().Mass(), 0.99695, 1e-5);

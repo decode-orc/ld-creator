@@ -1,0 +1,309 @@
+/*
+ * File:        test_carrier_bessel_null.cpp
+ * Module:      tests
+ * Purpose:     Bessel-null deviation check of S5 and S7 with a single tone
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * SPDX-FileCopyrightText: 2026 Simon Inns
+ */
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <complex>
+#include <cstddef>
+#include <cstdint>
+#include <numbers>
+#include <vector>
+
+#include "ld_creator/fm_phase_modulator/fm_phase_modulator.h"
+#include "ld_creator/optical_readout/optical_readout.h"
+#include "ld_creator/optical_readout/readout_kernel.h"
+#include "ld_creator/optical_readout/readout_transfer.h"
+#include "ld_creator/recording_limiter/recording_limiter.h"
+#include "ld_creator/video_rate_converter/video_rate_converter.h"
+#include "pit_train.h"
+
+namespace ld_creator {
+namespace {
+
+// The classic FM deviation check (validation plan Task 2.1): a tone of
+// frequency f_m and deviation Δf has the spectrum Σ J_n(β)·e^{i·n·ω_m·t}
+// about the carrier, β = Δf/f_m, and the carrier vanishes at the first zero
+// of J_0. Fm = 945/11 MHz and f_b = 8.1 MHz = 33·Fm/350, so a tone of
+// f_m = Fm/350 (245.45 kHz) makes both S5's phase and S7's limited carrier
+// periodic in one tone period: their Fourier coefficients are then exact
+// sums, with no leakage.
+constexpr std::size_t kSamplesPerTone = 350;
+constexpr double kBlankingHz = 8.1e6;
+// IEC 60857-1986 9.2.1–9.2.3: 1.7 MHz from sync tip (−40 IRE) to white
+// (+100 IRE).
+constexpr double kHzPerIre = 1.7e6 / kDeviationSpanIre;
+// The first zero of J_0.
+constexpr double kBesselNull = 2.404825557695773;
+// Tone periods run, and the one analysed (away from the run's start).
+constexpr std::size_t kTonePeriods = 4;
+constexpr std::size_t kAnalysedPeriod = 2;
+
+double ToneHz() {
+  return kModellingRateHz / static_cast<double>(kSamplesPerTone);
+}
+
+CarrierPhaseBlock Modulate(double amplitude_ire,
+                           std::size_t periods = kTonePeriods) {
+  FmPhaseModulator stage(FmPhaseModulatorConfig{});
+  IreSampleBlock in;
+  in.first_sample = 0;
+  in.ire.resize(kSamplesPerTone * periods);
+  for (std::size_t m = 0; m < in.ire.size(); ++m) {
+    in.ire[m] = amplitude_ire *
+                std::sin(2.0 * std::numbers::pi * static_cast<double>(m) /
+                         static_cast<double>(kSamplesPerTone));
+  }
+  CarrierPhaseBlock all;
+  CarrierPhaseBlock out;
+  stage.Process(in, &out);
+  all = out;
+  stage.Finish(&out);
+  for (std::size_t i = 0; i < out.phase_rad.size(); ++i) {
+    all.phase_rad.push_back(out.phase_rad[i]);
+    all.frequency_hz.push_back(out.frequency_hz[i]);
+    all.slice_level.push_back(out.slice_level[i]);
+    all.slice_slope_per_s.push_back(out.slice_slope_per_s[i]);
+  }
+  return all;
+}
+
+// |c_n| of z = e^{i(φ − 2π·f_b·t)} over the analysed tone period of S5's
+// output: |J_n(β)| for an exact modulator.
+std::vector<double> ModulatorLines(const CarrierPhaseBlock& phase, int top) {
+  std::vector<double> lines;
+  const std::size_t first = kAnalysedPeriod * kSamplesPerTone;
+  for (int n = 0; n <= top; ++n) {
+    std::complex<double> sum = 0.0;
+    for (std::size_t j = 0; j < kSamplesPerTone; ++j) {
+      const std::size_t m = first + j;
+      const double t = static_cast<double>(m) / kModellingRateHz;
+      const double carrier = 2.0 * std::numbers::pi * kBlankingHz * t;
+      const double tone = 2.0 * std::numbers::pi * n * static_cast<double>(j) /
+                          static_cast<double>(kSamplesPerTone);
+      sum += std::polar(1.0, phase.phase_rad[m] - carrier - tone);
+    }
+    lines.push_back(std::abs(sum) / static_cast<double>(kSamplesPerTone));
+  }
+  return lines;
+}
+
+// The limited carrier, +1 in a pit and −1 on land, from S7's edges: its
+// coefficient at f_b + n·f_m over the analysed period, divided by 2/π (the
+// square wave's fundamental zone is (4/π)·cos φ), so an exact limiter gives
+// |J_n(β)| again. Each segment's integral of e^{−iωt} is exact.
+RecordedEdgeBlock Limit(const CarrierPhaseBlock& phase) {
+  RecordingLimiter limiter;
+  RecordedEdgeBlock edges;
+  RecordedEdgeBlock out;
+  limiter.Process(phase, &out);
+  edges = out;
+  limiter.Finish(&out);
+  edges.edges.insert(edges.edges.end(), out.edges.begin(), out.edges.end());
+  return edges;
+}
+
+std::vector<double> LimiterLines(const CarrierPhaseBlock& phase, int top) {
+  const RecordedEdgeBlock edges = Limit(phase);
+
+  const double period = 1.0 / ToneHz();
+  const double start = static_cast<double>(kAnalysedPeriod) * period;
+  const double end = start + period;
+  std::vector<double> lines;
+  for (int n = 0; n <= top; ++n) {
+    const double omega = 2.0 * std::numbers::pi * (kBlankingHz + n * ToneHz());
+    const auto integral = [omega](double a, double b) {
+      // ∫_a^b e^{−iωt} dt.
+      return (std::polar(1.0, -omega * b) - std::polar(1.0, -omega * a)) /
+             std::complex<double>(0.0, -omega);
+    };
+    std::complex<double> sum = 0.0;
+    double from = start;
+    // The level before the first edge in the period: the polarity of the
+    // last edge before it.
+    double level = 0.0;
+    for (const RecordedEdge& edge : edges.edges) {
+      const double value =
+          edge.polarity == EdgePolarity::kPitStart ? 1.0 : -1.0;
+      if (edge.time_s <= start) {
+        level = value;
+        continue;
+      }
+      if (edge.time_s >= end) {
+        break;
+      }
+      sum += level * integral(from, edge.time_s);
+      from = edge.time_s;
+      level = value;
+    }
+    sum += level * integral(from, end);
+    lines.push_back(std::abs(sum) / period / (2.0 / std::numbers::pi));
+  }
+  return lines;
+}
+
+double Db(double ratio) { return 20.0 * std::log10(ratio); }
+
+// The ideal disc: S7's edges at constant speed `speed`, read by the linear
+// readout at the IEC §11 optics. 27 tone periods are 8800 samples at
+// Fr = 80 MHz exactly (27·350·80/(945/11) = 8800), so |I_n|, the
+// photocurrent's line at f_b + n·f_m, is an exact DFT bin over the 27
+// periods after the first 27.
+constexpr std::size_t kReadoutPeriods = 27;
+constexpr std::size_t kReadoutWindow = 8800;
+constexpr double kNa = 0.40;
+constexpr double kRim = 0.23;
+
+std::vector<double> DiscLines(double amplitude_ire, double speed, int top) {
+  const RecordedEdgeBlock recorded =
+      Limit(Modulate(amplitude_ire, (2 * kReadoutPeriods) + 2));
+  ScanBlock scan;
+  for (const RecordedEdge& edge : recorded.edges) {
+    scan.edges.push_back({.arc_length_m = speed * edge.time_s,
+                          .radius_m = 0.0,
+                          .polarity = edge.polarity});
+  }
+  const double end_s =
+      static_cast<double>((2 * kReadoutPeriods) + 2) / ToneHz();
+  scan.complete_until_s = end_s;
+  const test::ConstantSpeedTrajectory spot(speed);
+  LinearOpticalReadout readout(
+      {.numerical_aperture = kNa,
+       .rim_intensity = kRim,
+       .hfmi = MaximumHfmi(kNa, kRim)},
+      &spot,
+      {.sample_count = static_cast<std::int64_t>(2 * kReadoutWindow) + 100,
+       .end_arc_length_m = speed * end_s});
+  std::vector<double> level;
+  ReadoutBlock out;
+  readout.Process(scan, &out);
+  level = out.photocurrent.level;
+  readout.Finish(&out);
+  level.insert(level.end(), out.photocurrent.level.begin(),
+               out.photocurrent.level.end());
+  std::vector<double> lines;
+  for (int n = 0; n <= top; ++n) {
+    // Bin of f_b + n·f_m over the window: 27·(33 + n).
+    const double bin = static_cast<double>(kReadoutPeriods) * (33.0 + n);
+    std::complex<double> sum = 0.0;
+    for (std::size_t j = 0; j < kReadoutWindow; ++j) {
+      sum += level[kReadoutWindow + j] *
+             std::polar(1.0, -2.0 * std::numbers::pi * bin *
+                                 static_cast<double>(j) /
+                                 static_cast<double>(kReadoutWindow));
+    }
+    lines.push_back(std::abs(sum) / static_cast<double>(kReadoutWindow));
+  }
+  return lines;
+}
+
+// The tone amplitude at the carrier's first null, by golden-section search
+// on |c_0| over the bracket [lower, upper] in IRE.
+double NullAmplitude(double lower, double upper) {
+  const double ratio = (std::sqrt(5.0) - 1.0) / 2.0;
+  const auto carrier = [](double amplitude) {
+    return ModulatorLines(Modulate(amplitude), 0)[0];
+  };
+  double a = lower;
+  double b = upper;
+  for (int iteration = 0; iteration < 60 && b - a > 1e-9; ++iteration) {
+    const double c = b - (ratio * (b - a));
+    const double d = a + (ratio * (b - a));
+    if (carrier(c) < carrier(d)) {
+      b = d;
+    } else {
+      a = c;
+    }
+  }
+  return 0.5 * (a + b);
+}
+
+TEST(CarrierBesselNullTest, ToneAndCarrierArePeriodicInOneTonePeriod) {
+  // f_b·T = 33 cycles exactly.
+  EXPECT_NEAR(kBlankingHz / ToneHz(), 33.0, 1e-9);
+}
+
+TEST(CarrierBesselNullTest, ModulatorPutsTheFirstNullAtTheIecDeviation) {
+  const double nominal = kBesselNull * ToneHz() / kHzPerIre;
+  const double found = NullAmplitude(0.95 * nominal, 1.05 * nominal);
+  // Plan Task 2.1: the null within 0.1 % of the deviation §9.2 implies.
+  EXPECT_NEAR(found / nominal, 1.0, 1e-3);
+  const std::vector<double> lines = ModulatorLines(Modulate(found), 4);
+  // The carrier at the null below −60 dBc.
+  EXPECT_LT(Db(lines[0]), -60.0);
+  // J_1 … J_4 within 0.05 dB.
+  for (int n = 1; n <= 4; ++n) {
+    EXPECT_NEAR(Db(lines[static_cast<std::size_t>(n)]),
+                Db(std::abs(std::cyl_bessel_j(n, kBesselNull))), 0.05)
+        << n;
+  }
+}
+
+TEST(CarrierBesselNullTest, ModulatorSidebandsFollowTheBesselFunctions) {
+  for (const double beta : {0.5, 1.5, 3.0, 5.0}) {
+    const std::vector<double> lines =
+        ModulatorLines(Modulate(beta * ToneHz() / kHzPerIre), 4);
+    for (int n = 0; n <= 4; ++n) {
+      const double expected = std::abs(std::cyl_bessel_j(n, beta));
+      EXPECT_NEAR(Db(lines[static_cast<std::size_t>(n)]), Db(expected), 0.05)
+          << beta << " " << n;
+    }
+  }
+}
+
+TEST(CarrierBesselNullTest, LimiterKeepsTheNullAndTheSidebands) {
+  // S7 cuts the carrier at cos φ = 0, so the limited carrier's fundamental
+  // zone is (4/π)·cos φ: the null and J_n carry over unchanged, to the
+  // edge-time error (4 ps in 4.07 µs).
+  const double amplitude = kBesselNull * ToneHz() / kHzPerIre;
+  const std::vector<double> lines = LimiterLines(Modulate(amplitude), 4);
+  EXPECT_LT(Db(lines[0]), -60.0);
+  for (int n = 1; n <= 4; ++n) {
+    EXPECT_NEAR(Db(lines[static_cast<std::size_t>(n)]),
+                Db(std::abs(std::cyl_bessel_j(n, kBesselNull))), 0.05)
+        << n;
+  }
+  for (const double beta : {1.5, 5.0}) {
+    const std::vector<double> other =
+        LimiterLines(Modulate(beta * ToneHz() / kHzPerIre), 4);
+    for (int n = 0; n <= 4; ++n) {
+      EXPECT_NEAR(Db(other[static_cast<std::size_t>(n)]),
+                  Db(std::abs(std::cyl_bessel_j(n, beta))), 0.05)
+          << beta << " " << n;
+    }
+  }
+}
+
+TEST(CarrierBesselNullTest, DiscWeightsEachSidebandByTheTransfer) {
+  // The linear readout multiplies the line at f_b + n·f_m by
+  // H((f_b + n·f_m)/v) (S11 note): the null stays a null, and each
+  // sideband moves by H's tilt across the band.
+  const double amplitude = kBesselNull * ToneHz() / kHzPerIre;
+  for (const double speed : {10.3577, 27.305}) {
+    const std::vector<double> lines = DiscLines(amplitude, speed, 4);
+    const auto transfer = [speed](int n) {
+      return ReadoutTransfer((kBlankingHz + (n * ToneHz())) / speed, kNa, kRim,
+                             kReadoutWavelengthM);
+    };
+    // The line an unmodulated carrier would give, from J_1.
+    const double unmodulated =
+        lines[1] / (std::abs(std::cyl_bessel_j(1, kBesselNull)) * transfer(1));
+    EXPECT_LT(Db(lines[0] / (unmodulated * transfer(0))), -60.0) << speed;
+    for (int n = 2; n <= 4; ++n) {
+      const double expected =
+          std::abs(std::cyl_bessel_j(n, kBesselNull)) * transfer(n);
+      EXPECT_NEAR(Db(lines[static_cast<std::size_t>(n)] / unmodulated),
+                  Db(expected), 0.05)
+          << speed << " " << n;
+    }
+  }
+}
+
+}  // namespace
+}  // namespace ld_creator
