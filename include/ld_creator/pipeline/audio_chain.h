@@ -13,6 +13,7 @@
 #include <memory>
 #include <vector>
 
+#include "ld_creator/audio_compressor/audio_compressor.h"
 #include "ld_creator/audio_input/audio_input.h"
 #include "ld_creator/audio_pre_emphasis/audio_pre_emphasis.h"
 #include "ld_creator/audio_subcarrier_modulator/audio_subcarrier_modulator.h"
@@ -48,6 +49,17 @@ class TappedAudioSource final : public IAudioSampleSource {
   std::vector<double> interleaved_;
 };
 
+// A1 for a run: the run's samples with kAudioContextSamples on each side,
+// or, with A2 enabled, from WAV sample 0 to W samples beyond that, since
+// the compressor starts at rest at sample 0 and interpolates ahead.
+std::unique_ptr<AudioInput> MakeRunAudioInput(IByteSource* wav,
+                                              const PreparedRun& run);
+
+// A2 for a run, emitting the samples A1 would without it; null when
+// audio_compressor.enabled is false.
+std::unique_ptr<AudioCompressor> MakeAudioCompressor(
+    const PreparedRun& run, IAudioSampleSource* source);
+
 // Writes the DE1 runs passing from `source` to the efm_input taps, then
 // hands them on.
 //
@@ -68,10 +80,10 @@ class TappedEfmRunSource final : public IEfmRunSource {
 };
 
 // The recording signal combiner (S6) of a run and the stages behind it.
-// With input.audio_pair: A1 reads the WAV with its context, A3
-// pre-emphasises it and A4 modulates the subcarriers. With input.efm_path:
-// E1 places the t-values, from kEfmLeadInTimeConstants slowest time
-// constants before the run, and E2 shapes them. S6 pulls DA2 and DE2 for
+// With input.audio_pair: A1 reads the WAV with its context, A2 compresses
+// it when enabled, A3 pre-emphasises it and A4 modulates the subcarriers. With
+// input.efm_path: E1 places the t-values, from kEfmLeadInTimeConstants slowest
+// time constants before the run, and E2 shapes them. S6 pulls DA2 and DE2 for
 // each D3 block. With neither, S6 is the pass-through.
 //
 // Thread safety: the stages run on S6's thread. Ownership: owns every stage
@@ -101,6 +113,8 @@ class RecordingSignalStages {
   std::unique_ptr<IByteSource> wav_;
   std::unique_ptr<AudioInput> input_;
   std::unique_ptr<TappedAudioSource> tapped_input_;
+  std::unique_ptr<AudioCompressor> compressor_;
+  std::unique_ptr<TappedAudioSource> tapped_compressor_;
   std::unique_ptr<AudioPreEmphasis> pre_emphasis_;
   std::unique_ptr<AudioSubcarrierModulator> modulator_;
   std::unique_ptr<IByteSource> efm_;

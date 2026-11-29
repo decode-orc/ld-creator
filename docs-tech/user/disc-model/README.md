@@ -14,7 +14,7 @@ implemented.
 | Document | Contents |
 |----------|----------|
 | [s01-cvbs-input.md](s01-cvbs-input.md) … [s14-rf-sample-writer.md](s14-rf-sample-writer.md) | One note per stage |
-| [a01-audio-input.md](a01-audio-input.md) … [a04-audio-subcarrier-modulator.md](a04-audio-subcarrier-modulator.md), [e01-efm-input.md](e01-efm-input.md), [e02-efm-signal-shaper.md](e02-efm-signal-shaper.md) | The audio (A) and EFM (E) source branches that feed S6 ([plan](../ntsc-audio-and-efm-plan.md)); implemented except A2 (CX, a pass-through until plan Phase 7) |
+| [a01-audio-input.md](a01-audio-input.md) … [a04-audio-subcarrier-modulator.md](a04-audio-subcarrier-modulator.md), [e01-efm-input.md](e01-efm-input.md), [e02-efm-signal-shaper.md](e02-efm-signal-shaper.md) | The audio (A) and EFM (E) source branches that feed S6 ([plan](../ntsc-audio-and-efm-plan.md)); implemented, A2 (CX) included |
 | [parameter-register.md](parameter-register.md) | Every parameter, its value, tolerance, source, status and project key |
 | [project-file-schema.md](project-file-schema.md) | How the project YAML relates to the model; keys reserved for later phases. The key-by-key reference is [docs/reference/project-file.md](../../../docs/reference/project-file.md) |
 | [examples/](examples/) | Example projects: the ideal CAV disc, and a project with every key set |
@@ -33,7 +33,7 @@ implemented.
 | S4 | [s04-video-pre-emphasis.md](s04-video-pre-emphasis.md) | `video_pre_emphasis` | D2 → D2 |
 | S5 | [s05-fm-phase-modulator.md](s05-fm-phase-modulator.md) | `fm_phase_modulator` | D2 → D3 |
 | A1 | [a01-audio-input.md](a01-audio-input.md) | `audio_input` | `_audio_<pair>.wav` → DA1 |
-| A2 | [a02-audio-compressor.md](a02-audio-compressor.md) | `audio_compressor` | DA1 → DA1 (designed; pass-through) |
+| A2 | [a02-audio-compressor.md](a02-audio-compressor.md) | `audio_compressor` | DA1 → DA1 (CX; off by default) |
 | A3 | [a03-audio-pre-emphasis.md](a03-audio-pre-emphasis.md) | `audio_pre_emphasis` | DA1 → DA1′ |
 | A4 | [a04-audio-subcarrier-modulator.md](a04-audio-subcarrier-modulator.md) | `audio_subcarrier_modulator` | DA1′ → DA2 |
 | E1 | [e01-efm-input.md](e01-efm-input.md) | `efm_input` | `.efm` + `.efm.meta` → DE1 |
@@ -146,7 +146,7 @@ Decisions taken with the user before the audio and EFM work
 | When does the −30 dB analogue level apply? | When the run has any EFM input, audio or data, for the whole run, gaps included (§13.4); −26 dB otherwise (§7.2.2). Key `recording_signal_combiner.analogue_level_db`, ±1 dB about whichever default applies | [S6](s06-recording-signal-combiner.md) |
 | Where are the IEC levels measured? | On the cut pit pattern (D4), as line ratios in the spectrum of the pit waveform, independent of radius and readout. Readout-side levels are a prediction for Task 8.3 | [S6](s06-recording-signal-combiner.md) |
 | How is EFM checked in the round trip? | Three instruments: `scripts/efm_compare.py` for the t-value error rate, an independent C1 check from IEC 60908 for BLER (§13.1.6), and decode-orc, pinned in `flake.lock`, for byte-level PCM and sector comparison (its tests skip when it is absent). decode-orc failures are triaged separately from ld-decode's | [metrics](../ntsc-round-trip-metrics.md#audio-and-efm) |
-| Is CX compression modelled? | Deferred, with the slot kept: A2 is a pass-through and `audio_compressor` a reserved block until plan Phase 7, which runs after the Phase 6 baselines | [A2](a02-audio-compressor.md) |
+| Is CX compression modelled? | Deferred, with the slot kept, until plan Phase 7, after the Phase 6 baselines. Phase 7 models it: `audio_compressor.enabled` (default off) and `mode` | [A2](a02-audio-compressor.md) |
 
 Decisions taken with the user while implementing the audio and EFM stages
 (plan Phases 3 and 4):
@@ -157,3 +157,15 @@ Decisions taken with the user while implementing the audio and EFM stages
 | The Figure 23 network misses §13.1.2 at two points (+0.509 dB passband, −49.6 dB stop band). Use it? | Yes, as drawn; the two points are recorded departures, not corrected | [E2](e02-efm-signal-shaper.md) |
 | How are a_E, and a_A with EFM, calibrated? | On committed statistics of a reference digital-silence stream (P_RBW and 64 bins of \|e\|), from which run setup solves both levels for any key | [S6](s06-recording-signal-combiner.md#levels-with-efm) |
 | Where do E2's filters start? | At rest 40 slowest time constants before t = 0 (3 ms), from the EFM before the run's first frame, as A1 reads the WAV around the run | [E2](e02-efm-signal-shaper.md), [E1](e01-efm-input.md) |
+
+Modelling choices made in plan Phase 7 (A2, CX) where IEC 60857 Appendix B
+is silent. US 4 376 916, the CX patent, settles each; they are declared in
+the A2 note for review:
+
+| Question | Choice | Recorded in |
+|----------|--------|-------------|
+| How do the stereo channels feed the one control path? | The larger rectified signal (the patent's shared diode line) | [A2](a02-audio-compressor.md#the-control-path-figure-b2-detail-control-path) |
+| Do the slow blocks pass the whole difference beyond θ_s, or the excess? | The excess (a diode's forward drop) | [A2](a02-audio-compressor.md#the-control-path-figure-b2-detail-control-path) |
+| Is the attack compensator's 0.52 V_CR on its input or after its 30 ms high-pass? | After the high-pass (the patent's diode follows its RC) | [A2](a02-audio-compressor.md#open-items) |
+| Where does the compressor start? | At rest at WAV sample 0, so a run's recorded programme does not depend on its first frame | [A2](a02-audio-compressor.md#start) |
+| How is the round trip judged with CX? | Against A2's output (its `audio_compressor` tap), since ld-decode does not expand CX | [metrics](../ntsc-round-trip-metrics.md) |

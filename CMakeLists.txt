@@ -111,6 +111,7 @@ endif()
 # the same code the application runs. Add new sources here as modules land
 # (see docs-tech/design/high-level-design.md, "Module layout").
 add_library(ld_creator_core
+    src/audio_compressor/audio_compressor.cpp
     src/audio_input/audio_input.cpp
     src/audio_pre_emphasis/audio_pre_emphasis.cpp
     src/audio_subcarrier_modulator/audio_subcarrier_modulator.cpp

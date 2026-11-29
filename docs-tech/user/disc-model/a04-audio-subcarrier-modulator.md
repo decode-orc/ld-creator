@@ -63,7 +63,8 @@ is listed in `allow_out_of_tolerance`. In that case the audio is recorded
 as given. Nothing is clipped, ever.
 
 - `--validate` (and every run, which applies the same checks) scans the
-  WAV pair: y on a grid at 16 × 48 kHz over the run's times 0 ≤ t < T_run,
+  WAV pair, after A2 when CX is enabled (the compressed programme is what
+  is recorded): y on a grid at 16 × 48 kHz over the run's times 0 ≤ t < T_run,
   reporting the peak and the first offending frame. On that grid, a single
   tone's peak can fall at most 1 − cos(π·24/768) = 0.48 % between grid
   points. The grid point g/16 is in file frame

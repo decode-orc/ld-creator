@@ -202,6 +202,61 @@ TEST(RoundTripTest, CarrierDiagnosticAudioAndEfmRoundTripRecoversLevelAndEfm) {
       << data;
 }
 
+// Audio and EFM plan Task 7.2: the CX programme on the carrier diagnostic
+// with the compressor (A2) on, against the same programme with it off,
+// skipped when a sister tool or the analysis Python is missing.
+//
+// ld-decode does not expand CX, so its audio must follow the recorded
+// (compressed) programme: AU1 against A2's output, and CX1, its level
+// against the uncompressed programme being A2's own gain. A2 changes only
+// the subcarriers' modulation, so the video A/B must hold.
+TEST(RoundTripTest, CarrierDiagnosticCxRoundTripFollowsTheRecordedProgramme) {
+  for (const char* tool : {"videosynth", "ld-decode", "python3"}) {
+    if (!Available(std::string("command -v ") + tool)) {
+      GTEST_SKIP() << tool << " is not on PATH (use the dev shell)";
+    }
+  }
+  if (!Available("python3 -E -B -c 'import numpy, scipy'")) {
+    GTEST_SKIP()
+        << "the analysis Python has no NumPy/SciPy (use the dev shell)";
+  }
+  const fs::path out =
+      fs::path(test::kBinaryDir) / "functional" / "round_trip_cx";
+  fs::remove_all(out);
+  fs::create_directories(out.parent_path());
+  const fs::path script =
+      fs::path(test::kSourceDir) / "scripts" / "round_trip.py";
+  const fs::path build = fs::path(test::kExecutablePath).parent_path();
+  const int status =
+      RunCommand("python3 -E -B \"" + script.string() + "\" --build-dir \"" +
+                 build.string() + "\" --output-dir \"" + out.string() +
+                 "\" --baselines --no-reference --audio cx_carrier >\"" +
+                 (out.string() + ".log") + "\" 2>&1");
+  ASSERT_NE(status, kHarnessFailure) << ReadFile(out.string() + ".log");
+  const std::string results = ReadFile(out / "results.md");
+
+  const std::string on =
+      AudioSection(results, "Carrier diagnostic, CX programme, A2 on (−26 dB)");
+  ASSERT_FALSE(on.empty()) << results;
+  EXPECT_EQ(Verdict(on, "AU1"), "confirmed") << on;
+  EXPECT_NE(on.find("Programme status code (truth, line 16): CX on; A2 on."),
+            std::string::npos)
+      << on;
+  EXPECT_NE(on.find("follows the recorded programme): **confirmed**"),
+            std::string::npos)
+      << on;
+  EXPECT_NE(on.find("(AV1)\n\nA/B verdict: **confirmed**"), std::string::npos)
+      << on;
+
+  // The A2-off run is the A/B control: its status code says CX on.
+  const std::string off = AudioSection(
+      results, "Carrier diagnostic, CX programme, A2 off (−26 dB)");
+  ASSERT_FALSE(off.empty()) << results;
+  EXPECT_EQ(Verdict(off, "AU1"), "confirmed") << off;
+  EXPECT_NE(off.find("they disagree (the A/B control"), std::string::npos)
+      << off;
+}
+
 // The viewing projects of scripts/end_to_end.py validate against the
 // programme they read. Generating the programme takes a few seconds; the
 // discs themselves are not run here.

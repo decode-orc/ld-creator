@@ -46,6 +46,25 @@ struct InputConfig {
   std::optional<std::string> efm_path;
 };
 
+// Which channels share a CX control path (IEC 60857-1986 Appendix B,
+// Figures B2 and B3; register A2.mode).
+enum class AudioCompressorMode {
+  // Figure B2: one control path fed by both channels drives both VCAs.
+  kStereo,
+  // Figure B3: each channel has its own control path.
+  kBilingual,
+};
+
+// `audio_compressor` block (A2): the optional CX compression of
+// IEC 60857-1986 8.4 and Appendix B.
+struct AudioCompressorConfig {
+  // Register A2.enabled. IEC 60857-1986 8.4: compression is the programme
+  // maker's option, so off is the default.
+  bool enabled = false;
+  // Register A2.mode.
+  AudioCompressorMode mode = AudioCompressorMode::kStereo;
+};
+
 // `audio_pre_emphasis` block (A3).
 struct AudioPreEmphasisConfig {
   // Register A3.t1.
@@ -359,6 +378,7 @@ struct ProjectConfig {
   GroupDelayPredistorterConfig group_delay_predistorter;
   VideoPreEmphasisConfig video_pre_emphasis;
   FmPhaseModulatorConfig fm_phase_modulator;
+  AudioCompressorConfig audio_compressor;
   AudioPreEmphasisConfig audio_pre_emphasis;
   AudioSubcarrierModulatorConfig audio_subcarrier_modulator;
   EfmSignalShaperConfig efm_signal_shaper;
@@ -393,6 +413,7 @@ inline ReadoutModel EffectiveReadoutModel(const ProjectConfig& config) {
 }
 
 // Text forms used in the project file.
+const char* ToString(AudioCompressorMode value);
 const char* ToString(AudioPolarity value);
 const char* ToString(DiscFormat value);
 const char* ToString(ExposureModel value);

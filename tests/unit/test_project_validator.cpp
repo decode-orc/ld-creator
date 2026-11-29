@@ -727,7 +727,8 @@ TEST(ProjectValidatorTest, AudioTapsNeedAnalogueAudio) {
   ProjectConfig config = IdealCav();
   config.taps = {{.stage = "audio_input", .path = "/t/a"},
                  {.stage = "audio_subcarrier_modulator", .path = "/t/b"},
-                 {.stage = "recording_signal_combiner", .path = "/t/c"}};
+                 {.stage = "recording_signal_combiner", .path = "/t/c"},
+                 {.stage = "audio_compressor", .path = "/t/d"}};
   const ProjectDiagnostics without = Validate(config);
   EXPECT_TRUE(Contains(without.errors,
                        "diagnostics.taps[0].stage = 'audio_input' needs "
@@ -736,6 +737,9 @@ TEST(ProjectValidatorTest, AudioTapsNeedAnalogueAudio) {
                        "diagnostics.taps[1].stage = "
                        "'audio_subcarrier_modulator' needs"));
   EXPECT_FALSE(Contains(without.errors, "diagnostics.taps[2]"));
+  EXPECT_TRUE(Contains(without.errors,
+                       "diagnostics.taps[3].stage = 'audio_compressor' needs "
+                       "input.audio_pair"));
 
   config.input.audio_pair = 0;
   config.output.mode = OutputMode::kCarrierDiagnostic;

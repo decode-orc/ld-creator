@@ -196,13 +196,6 @@ TEST(ProjectParserTest, RejectsSettingsBlocksOfStagesWithNoSettings) {
                        "unsupported key 'recording_limiter'"));
 }
 
-TEST(ProjectParserTest, RejectsContentInReservedBlocks) {
-  const ProjectParseResult result =
-      ParseProjectText(kRequired + "audio_compressor:\n  enabled: true\n");
-  EXPECT_TRUE(HasError(result, "audio_compressor accepts no keys"));
-  EXPECT_TRUE(ParseProjectText(kRequired + "audio_compressor: {}\n").config);
-}
-
 // kRequired with analogue audio and EFM named.
 const std::string kWithAudioAndEfm =
     "input:\n"
@@ -218,6 +211,9 @@ const std::string kWithAudioAndEfm =
 
 TEST(ProjectParserTest, ReadsTheAudioAndEfmKeys) {
   const ProjectConfig config = ParseValid(kWithAudioAndEfm +
+                                          "audio_compressor:\n"
+                                          "  enabled: true\n"
+                                          "  mode: bilingual\n"
                                           "audio_pre_emphasis: {t1_us: 74.5}\n"
                                           "audio_subcarrier_modulator:\n"
                                           "  deviation_khz_at_full_scale: 90\n"
@@ -232,6 +228,8 @@ TEST(ProjectParserTest, ReadsTheAudioAndEfmKeys) {
 
   EXPECT_EQ(config.input.audio_pair, 2);
   EXPECT_EQ(config.input.efm_path, "{output}/in.efm");
+  EXPECT_TRUE(config.audio_compressor.enabled);
+  EXPECT_EQ(config.audio_compressor.mode, AudioCompressorMode::kBilingual);
   EXPECT_EQ(config.audio_pre_emphasis.t1_us, 74.5);
   EXPECT_EQ(config.audio_subcarrier_modulator.deviation_khz_at_full_scale,
             90.0);
@@ -247,6 +245,9 @@ TEST(ProjectParserTest, ReadsTheAudioAndEfmKeys) {
 TEST(ProjectParserTest, AudioAndEfmKeysDefaultToTheStandard) {
   const ProjectConfig config = ParseValid(kWithAudioAndEfm);
 
+  // IEC 60857-1986 8.4: CX is the programme maker's option.
+  EXPECT_FALSE(config.audio_compressor.enabled);
+  EXPECT_EQ(config.audio_compressor.mode, AudioCompressorMode::kStereo);
   EXPECT_EQ(config.audio_pre_emphasis.t1_us, 75.0);
   EXPECT_EQ(config.audio_subcarrier_modulator.deviation_khz_at_full_scale,
             100.0);
@@ -270,6 +271,7 @@ TEST(ProjectParserTest, LeavesAudioAndEfmOffWhenTheirInputsAreAbsent) {
 TEST(ProjectParserTest, RejectsAudioAndEfmSettingsWithoutTheirInput) {
   const ProjectParseResult result =
       ParseProjectText(kRequired +
+                       "audio_compressor: {enabled: true}\n"
                        "audio_pre_emphasis: {t1_us: 75}\n"
                        "audio_subcarrier_modulator: {}\n"
                        "efm_signal_shaper: {high_pass_t1_us: 75}\n"
@@ -277,6 +279,7 @@ TEST(ProjectParserTest, RejectsAudioAndEfmSettingsWithoutTheirInput) {
                        "efm_level_db: -27}\n");
 
   EXPECT_FALSE(result.config);
+  EXPECT_TRUE(HasError(result, "audio_compressor needs input.audio_pair"));
   EXPECT_TRUE(HasError(result, "audio_pre_emphasis needs input.audio_pair"));
   EXPECT_TRUE(
       HasError(result, "audio_subcarrier_modulator needs input.audio_pair"));
@@ -293,17 +296,30 @@ TEST(ProjectParserTest, RejectsBadAudioAndEfmValues) {
       "input: {video_path: in.cvbs, audio_pair: one, efm_path: [a]}\n"
       "disc_cutter: {format: cav, start_radius_mm: 55, track_pitch_um: 1.6}\n"
       "output: {rf_path: out.s16}\n"
+      "audio_compressor: {enabled: maybe, mode: quad}\n"
       "audio_subcarrier_modulator: {polarity: up}\n"
       "recording_signal_combiner: {gain_db: 1}\n");
 
   EXPECT_TRUE(HasError(result, "input.audio_pair must be an integer"));
   EXPECT_TRUE(HasError(result, "input.efm_path must be a string"));
+  EXPECT_TRUE(
+      HasError(result, "audio_compressor.enabled must be true or false"));
+  EXPECT_TRUE(HasError(
+      result,
+      "audio_compressor.mode = 'quad' is not one of: stereo, bilingual"));
   EXPECT_TRUE(HasError(result,
                        "audio_subcarrier_modulator.polarity = 'up' is not one "
                        "of: positive, negative"));
   EXPECT_TRUE(HasError(result,
                        "recording_signal_combiner contains "
                        "unsupported key 'gain_db'"));
+}
+
+TEST(ProjectParserTest, RejectsUnknownAudioCompressorKeys) {
+  // The Appendix B constants are fixed, not keys (A2 note, "Parameters").
+  EXPECT_TRUE(HasError(
+      ParseProjectText(kWithAudioAndEfm + "audio_compressor: {ratio: 2}\n"),
+      "audio_compressor contains unsupported key 'ratio'"));
 }
 
 TEST(ProjectParserTest, ParsesTheImpairmentBlocks) {

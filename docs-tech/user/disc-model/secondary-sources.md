@@ -176,6 +176,23 @@ magnitude and bounds**, never for parameter values that IEC 60857 sets.
 
 **Proposed upstream:** none; the transcription is already in the submodule.
 
+### US 4 376 916
+
+J. B. Glaberson (CBS Inc.), "Signal compression and expansion system",
+granted 1983-03-15; read at patents.google.com/patent/US4376916A. This is
+the CX compressor that IEC 60857 Appendix B condenses, and the one
+US 4 485 483 cites. The description (about the first 80 000 of its 137 000
+characters) was read; the claims only in summary, and nothing is taken from
+them.
+
+| Stage | Location | What it establishes |
+|-------|----------|---------------------|
+| A2 | Description of Figure 2 (rectifier 18) | The rectifier diodes share one line, which takes the largest signal: stereo channels combine by maximum. A diode from a DC threshold terminal holds the line at V_C when no signal exceeds it: the knee is a floor. The diodes are ideal (no forward drop) |
+| A2 | Description of Figure 3 (smoothing filter 20) | Diode-steered RC: attack about 1 ms, decay about 10 ms, decaying towards the filter's input |
+| A2 | Description of Figure 2 (network 21) | Common capacitor fed by a resistor with no diode (about 2 s), and by two diode-and-resistor paths poled oppositely (about 30 ms rising, about 200 ms falling) that conduct once the difference exceeds the diode drop. A separate series capacitor and resistor (about 30 ms decay) through a diode passes large rapid changes; the two branches are summed for the control voltage |
+| A2 | Description of Figure 1 (multipliers 62, 64) | The VCA is a two-quadrant multiplier: output = input × control ÷ the control voltage for unity gain at the zero level |
+| A2 | Description of Figure 4 | Its compressor threshold is −40 dB, for records; LaserDisc's is Figure B1's, so this value is not used |
+
 ### Open-access sources from the wider search
 
 Found by searching for the missing information rather than for specific

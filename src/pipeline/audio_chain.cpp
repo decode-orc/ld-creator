@@ -66,6 +66,38 @@ void TappedAudioSource::Finish() {
   taps_.clear();
 }
 
+std::unique_ptr<AudioInput> MakeRunAudioInput(IByteSource* wav,
+                                              const PreparedRun& run) {
+  const ProjectConfig& config = run.config;
+  if (!config.audio_compressor.enabled) {
+    return std::make_unique<AudioInput>(
+        wav, run.audio_layout, config.input.first_frame, run.frame_count,
+        kAudioBlockSamples, kAudioContextSamples, kAudioContextSamples);
+  }
+  // A2 starts at rest at WAV sample 0 (A2 note, "Start") and looks W
+  // samples beyond the last sample it emits.
+  return std::make_unique<AudioInput>(
+      wav, run.audio_layout, config.input.first_frame, run.frame_count,
+      kAudioBlockSamples, AudioSampleAtFrameStart(config.input.first_frame),
+      kAudioContextSamples + kAudioKernelHalfWidth);
+}
+
+std::unique_ptr<AudioCompressor> MakeAudioCompressor(
+    const PreparedRun& run, IAudioSampleSource* source) {
+  const ProjectConfig& config = run.config;
+  if (!config.audio_compressor.enabled) {
+    return nullptr;
+  }
+  // A2 emits what A1 would read without it: the run and its context.
+  const std::int64_t first = AudioSampleAtFrameStart(config.input.first_frame);
+  const std::int64_t end =
+      AudioSampleAtFrameStart(config.input.first_frame + run.frame_count);
+  return std::make_unique<AudioCompressor>(
+      config.audio_compressor.mode, source,
+      std::max<std::int64_t>(0, first - kAudioContextSamples),
+      end + kAudioContextSamples, kAudioBlockSamples);
+}
+
 TappedEfmRunSource::TappedEfmRunSource(
     IEfmRunSource* source, std::vector<std::unique_ptr<EfmRunTapWriter>> taps)
     : source_(source), taps_(std::move(taps)) {
@@ -156,15 +188,20 @@ void RecordingSignalStages::BuildAudio(const PreparedRun& run,
           -static_cast<double>(AudioPositionNumerator(0, first_frame)) /
           static_cast<double>(kAudioPositionDenominator)};
   std::vector<std::unique_ptr<SampledTapWriter>> input_taps;
+  std::vector<std::unique_ptr<SampledTapWriter>> compressor_taps;
   std::vector<std::unique_ptr<SampledTapWriter>> modulator_taps;
   const SampleClock fm_clock{.rate_hz = kModellingRateHz,
                              .origin_samples = 0.0};
   for (const TapConfig& tap : config.taps) {
-    if (tap.stage == "audio_input") {
-      input_taps.push_back(std::make_unique<SampledTapWriter>(
+    if (tap.stage == "audio_input" || tap.stage == "audio_compressor") {
+      auto& taps = tap.stage == "audio_input" ? input_taps : compressor_taps;
+      taps.push_back(std::make_unique<SampledTapWriter>(
           sinks, tap.path,
-          IdentityOf(tap, "audio_input", "DA1", "full scale = 1"), audio_clock,
-          AudioSampleAtFrameStart(first_frame + tap.first_frame),
+          IdentityOf(
+              tap,
+              tap.stage == "audio_input" ? "audio_input" : "audio_compressor",
+              "DA1", "full scale = 1"),
+          audio_clock, AudioSampleAtFrameStart(first_frame + tap.first_frame),
           AudioSampleAtFrameStart(first_frame + tap.first_frame +
                                   tap.frame_count),
           ChannelNames()));
@@ -179,14 +216,17 @@ void RecordingSignalStages::BuildAudio(const PreparedRun& run,
   }
 
   wav_ = sources->Open(run.audio_path);
-  input_ = std::make_unique<AudioInput>(
-      wav_.get(), run.audio_layout, first_frame, run.frame_count,
-      kAudioBlockSamples, kAudioContextSamples);
+  input_ = MakeRunAudioInput(wav_.get(), run);
   tapped_input_ =
       std::make_unique<TappedAudioSource>(input_.get(), std::move(input_taps));
+  compressor_ = MakeAudioCompressor(run, tapped_input_.get());
+  tapped_compressor_ = std::make_unique<TappedAudioSource>(
+      compressor_ ? static_cast<IAudioSampleSource*>(compressor_.get())
+                  : tapped_input_.get(),
+      std::move(compressor_taps));
   pre_emphasis_ = std::make_unique<AudioPreEmphasis>(
       config.audio_pre_emphasis.t1_us / kMicrosecondsPerSecond,
-      tapped_input_.get());
+      tapped_compressor_.get());
   const bool allow_over_deviation =
       std::find(config.allow_out_of_tolerance.begin(),
                 config.allow_out_of_tolerance.end(),
@@ -236,6 +276,7 @@ void RecordingSignalStages::BuildEfm(const PreparedRun& run,
 void RecordingSignalStages::Finish() {
   if (tapped_input_) {
     tapped_input_->Finish();
+    tapped_compressor_->Finish();
   }
   if (tapped_efm_) {
     tapped_efm_->Finish();

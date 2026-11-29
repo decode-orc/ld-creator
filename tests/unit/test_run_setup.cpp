@@ -317,6 +317,37 @@ TEST_F(AudioEfmRunSetupTest, ReportsAProgrammeBeyondTheSection81Limit) {
   EXPECT_GT(allowed.run.value_or(PreparedRun{}).audio_peak_deviation_hz, 200e3);
 }
 
+// With A2 the §8.1 scan sees the compressed programme: a −30 dBFS 10 kHz
+// tone peaks near ±15 kHz as recorded without CX (±19 kHz with the abrupt
+// start's ringing), but CX starts at rest with a gain of 12.5 (+21.94 dB),
+// so its onset reaches about ±190 kHz.
+TEST_F(AudioEfmRunSetupTest, ScansTheProgrammeAsCompressed) {
+  AddAudio();
+  std::vector<std::byte>& wav = bytes_.files["/m/in_audio_1.wav"];
+  constexpr std::size_t kDataOffset = 44;
+  for (std::size_t m = 2000; m < 4805; ++m) {
+    const double angle = 2.0 * std::numbers::pi * 10000.0 *
+                         static_cast<double>(m - 2000) / 48000.0;
+    const auto code = static_cast<std::int32_t>(
+        std::lround(8388607.0 * 0.0316 * std::sin(angle)));
+    const std::size_t at = kDataOffset + (6 * m);
+    for (std::size_t byte = 0; byte < 3; ++byte) {
+      wav[at + byte] = static_cast<std::byte>((code >> (8 * byte)) & 0xFF);
+    }
+  }
+
+  const RunSetupResult plain = PrepareWith(kAudioInput);
+  ASSERT_TRUE(plain.run.has_value());
+  EXPECT_LT(plain.run.value_or(PreparedRun{}).audio_peak_deviation_hz, 25e3);
+
+  const RunSetupResult compressed =
+      PrepareWith(kAudioInput, "audio_compressor: {enabled: true}\n");
+  EXPECT_FALSE(compressed.run.has_value());
+  EXPECT_TRUE(Contains(compressed.diagnostics.errors,
+                       "kHz on channel I, and first reaches ±150 kHz at "
+                       "frame 1 (/m/in.cvbs)"));
+}
+
 TEST_F(AudioEfmRunSetupTest, ReportsThePeakOfAProgrammeWithinTheLimit) {
   AddAudio();
   const RunSetupResult result = PrepareWith(kAudioInput);

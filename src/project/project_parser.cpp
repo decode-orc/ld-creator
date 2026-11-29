@@ -25,6 +25,10 @@
 
 namespace ld_creator {
 
+const char* ToString(AudioCompressorMode value) {
+  return value == AudioCompressorMode::kStereo ? "stereo" : "bilingual";
+}
+
 const char* ToString(AudioPolarity value) {
   return value == AudioPolarity::kPositive ? "positive" : "negative";
 }
@@ -70,6 +74,7 @@ const std::vector<std::string>& TapStageNames() {
                                                  "video_pre_emphasis",
                                                  "fm_phase_modulator",
                                                  "audio_input",
+                                                 "audio_compressor",
                                                  "audio_subcarrier_modulator",
                                                  "efm_input",
                                                  "efm_signal_shaper",
@@ -84,7 +89,8 @@ const std::vector<std::string>& TapStageNames() {
 }
 
 bool IsAudioTapStage(const std::string& stage) {
-  return stage == "audio_input" || stage == "audio_subcarrier_modulator";
+  return stage == "audio_input" || stage == "audio_compressor" ||
+         stage == "audio_subcarrier_modulator";
 }
 
 bool IsEfmTapStage(const std::string& stage) {
@@ -92,9 +98,9 @@ bool IsEfmTapStage(const std::string& stage) {
 }
 
 bool IsCarrierDiagnosticTapStage(const std::string& stage) {
-  // The first ten tap stages, S1–S5, A1, A4, E1, E2 and S6, in
+  // The first eleven tap stages, S1–S5, A1, A2, A4, E1, E2 and S6, in
   // TapStageNames() order.
-  constexpr std::size_t kCarrierDiagnosticStages = 10;
+  constexpr std::size_t kCarrierDiagnosticStages = 11;
   const std::vector<std::string>& names = TapStageNames();
   return std::find(names.begin(), names.begin() + kCarrierDiagnosticStages,
                    stage) != names.begin() + kCarrierDiagnosticStages;
@@ -365,6 +371,24 @@ void ParseFmModulator(const YAML::Node& node, NodeReader* reader,
                      &config->initial_phase_rad);
 }
 
+void ParseAudioCompressor(const YAML::Node& node, NodeReader* reader,
+                          AudioCompressorConfig* config) {
+  const std::string path = "audio_compressor";
+  if (!reader->CheckMap(node, path, {"enabled", "mode"}) || node.IsNull()) {
+    return;
+  }
+  if (const YAML::Node enabled = node["enabled"]) {
+    if (const auto value = reader->Boolean(enabled, path + ".enabled")) {
+      config->enabled = *value;
+    }
+  }
+  reader->ReadChoice<AudioCompressorMode>(
+      node, path, "mode",
+      {{"stereo", AudioCompressorMode::kStereo},
+       {"bilingual", AudioCompressorMode::kBilingual}},
+      &config->mode);
+}
+
 void ParseAudioPreEmphasis(const YAML::Node& node, NodeReader* reader,
                            AudioPreEmphasisConfig* config) {
   const std::string path = "audio_pre_emphasis";
@@ -432,8 +456,8 @@ void CheckSettingsHaveTheirInput(const YAML::Node& root,
     return node && node.IsMap() && node[key];
   };
   if (!config.HasAnalogueAudio()) {
-    for (const char* block :
-         {"audio_pre_emphasis", "audio_subcarrier_modulator"}) {
+    for (const char* block : {"audio_compressor", "audio_pre_emphasis",
+                              "audio_subcarrier_modulator"}) {
       if (root[block]) {
         reader->Error(std::string(block) +
                       " needs input.audio_pair: without analogue audio it "
@@ -741,18 +765,6 @@ void ParseResolved(const YAML::Node& node, NodeReader* reader,
   *resolved = std::move(record);
 }
 
-// Blocks reserved for later phases accept no keys yet
-// (docs/reference/project-file.md, "Reserved blocks").
-void ParseReservedBlock(const YAML::Node& node, const std::string& path,
-                        NodeReader* reader) {
-  const bool empty = node.IsNull() || (node.IsMap() && node.size() == 0);
-  if (!empty) {
-    reader->Error(path +
-                  " accepts no keys in this version (reserved for a later "
-                  "phase)");
-  }
-}
-
 }  // namespace
 
 ProjectParseResult ParseProjectText(std::string_view text) {
@@ -819,7 +831,7 @@ ProjectParseResult ParseProjectText(std::string_view text) {
       ParseFmModulator(node, &reader, &config.fm_phase_modulator);
     }
     if (const YAML::Node node = root["audio_compressor"]) {
-      ParseReservedBlock(node, "audio_compressor", &reader);
+      ParseAudioCompressor(node, &reader, &config.audio_compressor);
     }
     if (const YAML::Node node = root["audio_pre_emphasis"]) {
       ParseAudioPreEmphasis(node, &reader, &config.audio_pre_emphasis);

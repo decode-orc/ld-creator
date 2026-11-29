@@ -176,6 +176,7 @@ TEST(ResolvedProjectTest, WritesTheAudioAndEfmKeysWithTheEffectiveLevel) {
       "disc_cutter: {format: cav, start_radius_mm: 55, track_pitch_um: "
       "1.6667}\n"
       "output: {rf_path: /media/out.s16}\n"
+      "audio_compressor: {enabled: true}\n"
       "audio_subcarrier_modulator: {deviation_khz_at_full_scale: 97.5}\n"
       "efm_signal_shaper: {pre_emphasis_t3_ns: 320.5}\n";
   ResolvedRecord record = Record();
@@ -190,6 +191,7 @@ TEST(ResolvedProjectTest, WritesTheAudioAndEfmKeysWithTheEffectiveLevel) {
   for (const std::string& line :
        {std::string("  audio_pair: 3\n"),
         std::string("  efm_path: \"/media/in.efm\"\n"),
+        std::string("audio_compressor:\n  enabled: true\n  mode: stereo\n"),
         std::string("audio_pre_emphasis:\n  t1_us: 75\n"),
         std::string("  deviation_khz_at_full_scale: 97.5\n  polarity: "
                     "positive\n"),
@@ -202,6 +204,8 @@ TEST(ResolvedProjectTest, WritesTheAudioAndEfmKeysWithTheEffectiveLevel) {
     EXPECT_NE(first.find(line), std::string::npos) << line;
   }
   EXPECT_LT(first.find("\nfm_phase_modulator:"),
+            first.find("\naudio_compressor:"));
+  EXPECT_LT(first.find("\naudio_compressor:"),
             first.find("\naudio_pre_emphasis:"));
   EXPECT_LT(first.find("\nrecording_signal_combiner:"),
             first.find("\ndisc_cutter:"));

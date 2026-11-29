@@ -212,7 +212,7 @@ parameter.
 | S4 | `video_pre_emphasis` | §9.2.4 pre-emphasis | implemented |
 | S5 | `fm_phase_modulator` | §9.2 FM: carrier phase | implemented |
 | A1 | `audio_input` | Programme sound: WAV pair to channels I and II at 48 kHz | implemented |
-| A2 | `audio_compressor` | §8.4 CX compression (deferred: pass-through) | designed |
+| A2 | `audio_compressor` | §8.4 and Appendix B CX compression (optional; off by default) | implemented |
 | A3 | `audio_pre_emphasis` | §8.3 pre-emphasis, 1 + jωt₁, t₁ = 75 µs | implemented |
 | A4 | `audio_subcarrier_modulator` | §8 FM subcarriers at 146.25 fH and 178.75 fH | implemented |
 | E1 | `efm_input` | EFM t-values to runs on the 4.3218 Mbit/s grid | implemented |
@@ -318,7 +318,7 @@ disc, and exists to place a fault before or after S7.
 ### 3.3 Analogue audio path
 
 ```
-WAV (48 kHz) → A1 → A2 [CX, deferred] → A3 pre-emphasis (§8.3) → A4 FM subcarriers at Fm → PWM in S6
+WAV (48 kHz) → A1 → A2 CX (optional, Appendix B) → A3 pre-emphasis (§8.3) → A4 FM subcarriers at Fm → PWM in S6
 ```
 
 The stage notes are
@@ -327,11 +327,16 @@ A3 needs no discrete filter. The phase is the integral of the deviation,
 ∝ X + t₁·x, where X is the integral of the WAV's band-limited interpolant,
 taken as an exact integer prefix sum plus a windowed-sinc kernel's
 integral. A4 forms the carrier term in integer arithmetic, since
-f_I/Fm = 3/112 and f_II/Fm = 11/336 exactly. The chain is implemented
-(`src/audio_input/`, `src/audio_pre_emphasis/`,
-`src/audio_subcarrier_modulator/`, assembled by
-`src/pipeline/audio_chain.cpp`). It runs inside S6, which pulls the
-subcarrier phases for each D3 block. A2 is deferred (plan Phase 7).
+f_I/Fm = 3/112 and f_II/Fm = 11/336 exactly. A2, when enabled, is the
+Appendix B feedback compressor: y = x/V_c, with V_c from a control path
+(high-pass, rectifier with a knee, fast block, common capacitor with slow
+blocks and integrator, attack compensator) fed by y and stepped 8 times
+per 48 kHz sample. It starts at rest at WAV sample 0, so it reads the WAV
+from the start ([A2](../user/disc-model/a02-audio-compressor.md)). The
+chain is implemented (`src/audio_input/`, `src/audio_compressor/`,
+`src/audio_pre_emphasis/`, `src/audio_subcarrier_modulator/`, assembled
+by `src/pipeline/audio_chain.cpp`). It runs inside S6, which pulls the
+subcarrier phases for each D3 block.
 
 | Parameter | PAL (IEC 60856 §8) | NTSC (IEC 60857 §8) |
 |-----------|--------------------|---------------------|
@@ -484,7 +489,7 @@ Implemented modules are marked ✔; the rest are planned.
 | ✔ standards | `include/ld_creator/standards/` | Exact NTSC timing constants (header only) |
 | ✔ cvbs_input | `src/cvbs_input/` | S1: read `.cvbs` and `.meta`, convert to IRE |
 | ✔ audio_input | `src/audio_input/` | A1: WAV channel-pair layout (RIFF, RF64), sample-count check, sample times, DA1 reader |
-| audio_compressor | `src/audio_compressor/` | A2: CX (deferred: pass-through) |
+| ✔ audio_compressor | `src/audio_compressor/` | A2: the CX control path, its calibration and the feedback compressor on DA1 |
 | ✔ audio_pre_emphasis | `src/audio_pre_emphasis/` | A3: the tabulated interpolation kernel, the exact Fm-to-audio position, and the pre-emphasised pair (X + t₁x, y) |
 | ✔ audio_subcarrier_modulator | `src/audio_subcarrier_modulator/` | A4: subcarrier phases and frequencies, the run-time §8.1 check, and the validator's §8.1 scan |
 | ✔ efm_input | `src/efm_input/` | E1: `.efm.meta` frame index and its rules (`efm_index`), run placement on the channel-bit clock, stream checks and DE1 reader (`efm_input`) |
@@ -611,8 +616,13 @@ the four baseline geometries, with and without their audio and EFM.
 - The video of each disc with audio or EFM is an A/B against the same disc
   without them, so the effect of the subcarriers and the EFM on the video
   is measured on its own.
+- The CX programme (`ntsc_cx_round_trip_videosynth.yaml`: the audio
+  programme's sections, quieter, with the programme status code saying CX
+  on) runs on the carrier diagnostic and the inner CAV disc with A2 on and
+  off (Phase 7). ld-decode does not expand CX, so its audio is compared
+  with A2's output, taken from the `audio_compressor` tap.
 
-Results are in the metrics document, "Audio and EFM baselines".
+Results are in the metrics document, "Audio and EFM baselines" and "CX".
 
 ---
 

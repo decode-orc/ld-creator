@@ -55,7 +55,7 @@ A path without a root is relative to the project file's directory; an absolute p
 | [`group_delay_predistorter`](#group_delay_predistorter) | No | S3 | IEC 60857 §9.1.7 group-delay pre-distortion |
 | [`video_pre_emphasis`](#video_pre_emphasis) | No | S4 | IEC 60857 §9.2.4 pre-emphasis |
 | [`fm_phase_modulator`](#fm_phase_modulator) | No | S5 | IEC 60857 §9.2 video carrier |
-| `audio_compressor` | No | A2 | Reserved: CX compression (IEC 60857 §8.4) |
+| [`audio_compressor`](#audio_compressor) | No; only with `input.audio_pair` | A2 | IEC 60857 §8.4 CX compression |
 | [`audio_pre_emphasis`](#audio_pre_emphasis) | No; only with `input.audio_pair` | A3 | IEC 60857 §8.3 audio pre-emphasis |
 | [`audio_subcarrier_modulator`](#audio_subcarrier_modulator) | No; only with `input.audio_pair` | A4 | IEC 60857 §8 audio subcarriers |
 | [`efm_signal_shaper`](#efm_signal_shaper) | No; only with `input.efm_path` | E2 | IEC 60857 Amendment 2 §13.1 EFM filters |
@@ -71,7 +71,7 @@ A path without a root is relative to the project file's directory; an absolute p
 | [`allow_out_of_tolerance`](#allow_out_of_tolerance) | No | — | Key paths allowed outside their IEC tolerance |
 | [`resolved`](#the-resolved-project) | No | — | Written by ld-creator into a resolved project |
 
-The video rate converter (S2) and recording limiter (S7) have no settings and no block. `audio_compressor` (A2) is reserved: it may be present but empty, and any key in it is an error until CX compression is modelled. The audio input (A1) and EFM input (E1) are set in `input`.
+The video rate converter (S2) and recording limiter (S7) have no settings and no block. The audio input (A1) and EFM input (E1) are set in `input`.
 
 Leaving out `disc_replicator` and `playback_mechanics`, the `disc_cutter` exposure keys and the `optical_readout` and `player_front_end` impairment keys gives the ideal disc: perfect pit edges, pits read as stripes across the track, no noise and no crosstalk, read by a noiseless IEC reference player locked to the disc that tracks and focuses perfectly. Each impairment is off until its keys are set.
 
@@ -125,6 +125,21 @@ Delays are relative to 0.5 MHz. Between the table points the delay follows a smo
 
 `deviation_hz` is the carrier's swing from sync tip (−40 IRE) to white (+100 IRE).
 
+## `audio_compressor`
+
+Only with `input.audio_pair`; without it, the block is an error.
+
+| Key | Type | Default | Range | IEC tolerance |
+|-----|------|---------|-------|---------------|
+| `enabled` | bool | `false` | — | Optional (IEC 60857 §8.4) |
+| `mode` | string | `stereo` | `stereo`, `bilingual` | — |
+
+With `enabled: true` the two channels are compressed by the CX system of IEC 60857 Appendix B before pre-emphasis, as a programme maker's CX encoder would (see [Signal combination](../mastering-process/signal-combination.md#cx-compression)). `stereo` is Figure B2, one control path for both channels; `bilingual` is Figure B3, one per channel. The Appendix B time constants and levels are fixed.
+
+The compressor starts at rest at the start of the WAV and runs over everything before the run, so the recorded programme does not depend on the run's first frame. The IEC 60857 §8.1 scan (below) judges the compressed programme: CX raises quiet passages by up to 21.94 dB, and a sudden loud start overshoots before the compressor reacts, so a programme within ±150 kHz uncompressed can exceed it compressed.
+
+The disc's programme status code, written by videosynth (`code_type: programme_status`), should say CX on ("8DC…") when `enabled` is true and off ("8BA…") otherwise. ld-creator does not check it.
+
 ## `audio_pre_emphasis`
 
 Only with `input.audio_pair`; without it, the block is an error.
@@ -146,7 +161,7 @@ Only with `input.audio_pair`; without it, the block is an error.
 
 `deviation_khz_at_full_scale` is the deviation of a low-frequency full-scale sample: IEC 60857 §8.1's 100 % modulation, ±100 kHz. `positive` means a higher sample gives a higher subcarrier frequency (IEC 60857 §8.2).
 
-IEC 60857 §8.1 also requires every instantaneous peak to stay below ±150 kHz. That depends on the programme, so `--validate` and every run scan the run's pre-emphasised WAV on a grid of 16 points per sample and report its peak. A programme that reaches ±150 kHz is an error naming the channel and the first frame that reaches it, unless `audio_subcarrier_modulator.deviation_khz_at_full_scale` is in `allow_out_of_tolerance`; the audio is then recorded as given. The run also checks every modelling-rate sample, and stops if one reaches the limit that the scan's grid missed. Nothing is clipped.
+IEC 60857 §8.1 also requires every instantaneous peak to stay below ±150 kHz. That depends on the programme, so `--validate` and every run scan the run's pre-emphasised WAV (compressed first when `audio_compressor.enabled` is true) on a grid of 16 points per sample and report its peak. A programme that reaches ±150 kHz is an error naming the channel and the first frame that reaches it, unless `audio_subcarrier_modulator.deviation_khz_at_full_scale` is in `allow_out_of_tolerance`; the audio is then recorded as given. The run also checks every modelling-rate sample, and stops if one reaches the limit that the scan's grid missed. Nothing is clipped.
 
 ## `efm_signal_shaper`
 
@@ -315,14 +330,14 @@ diagnostics:
 | Key | Type | Required | Default | Description |
 |-----|------|----------|---------|-------------|
 | `taps` | list | Yes | — | One entry per tap |
-| `taps[].stage` | string | Yes | — | `cvbs_input`, `video_rate_converter`, `group_delay_predistorter`, `video_pre_emphasis`, `fm_phase_modulator`, `audio_input`, `audio_subcarrier_modulator`, `efm_input`, `efm_signal_shaper`, `recording_signal_combiner`, `recording_limiter`, `disc_cutter`, `playback_mechanics`, `optical_readout`, `player_front_end` or `rf_capture`. `audio_input` and `audio_subcarrier_modulator` need `input.audio_pair`; `efm_input` and `efm_signal_shaper` need `input.efm_path` |
+| `taps[].stage` | string | Yes | — | `cvbs_input`, `video_rate_converter`, `group_delay_predistorter`, `video_pre_emphasis`, `fm_phase_modulator`, `audio_input`, `audio_compressor`, `audio_subcarrier_modulator`, `efm_input`, `efm_signal_shaper`, `recording_signal_combiner`, `recording_limiter`, `disc_cutter`, `playback_mechanics`, `optical_readout`, `player_front_end` or `rf_capture`. `audio_input`, `audio_compressor` and `audio_subcarrier_modulator` need `input.audio_pair`; `efm_input` and `efm_signal_shaper` need `input.efm_path` |
 | `taps[].path` | string | Yes | — | Base path; each tap needs its own |
 | `taps[].first_frame` | integer | No | 0 | First frame to write, counted from `input.first_frame` |
 | `taps[].frame_count` | integer | No | 1 | Frames to write; the range must lie within the run |
 
 Taps never change the RF. Their file formats are in [Diagnostic taps](diagnostic-taps.md).
 
-With `output.mode: carrier_diagnostic`, only the stages that run can be tapped: `cvbs_input`, `video_rate_converter`, `group_delay_predistorter`, `video_pre_emphasis`, `fm_phase_modulator`, `audio_input`, `audio_subcarrier_modulator`, `efm_input`, `efm_signal_shaper` and `recording_signal_combiner`. A tap on a later stage is an error.
+With `output.mode: carrier_diagnostic`, only the stages that run can be tapped: `cvbs_input`, `video_rate_converter`, `group_delay_predistorter`, `video_pre_emphasis`, `fm_phase_modulator`, `audio_input`, `audio_compressor`, `audio_subcarrier_modulator`, `efm_input`, `efm_signal_shaper` and `recording_signal_combiner`. A tap on a later stage is an error.
 
 ## `allow_out_of_tolerance`
 

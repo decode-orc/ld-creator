@@ -321,18 +321,20 @@ void DecodeAudioSampleFrames(std::span<const std::byte> bytes,
 
 AudioInput::AudioInput(IByteSource* source, const WavLayout& layout,
                        std::int64_t first_frame, std::int64_t frame_count,
-                       std::int64_t block_samples, std::int64_t context_samples)
+                       std::int64_t block_samples, std::int64_t context_before,
+                       std::int64_t context_after)
     : source_(source),
       layout_(layout),
       first_sample_(AudioSampleAtFrameStart(first_frame)),
       end_sample_(AudioSampleAtFrameStart(first_frame + frame_count)),
-      read_begin_(std::max<std::int64_t>(0, first_sample_ - context_samples)),
-      read_end_(end_sample_ + context_samples),
+      read_begin_(std::max<std::int64_t>(0, first_sample_ - context_before)),
+      read_end_(end_sample_ + context_after),
       block_samples_(block_samples),
       next_sample_(read_begin_) {
   assert(source_ != nullptr);
   assert(block_samples_ > 0);
-  assert(context_samples >= 0);
+  assert(context_before >= 0);
+  assert(context_after >= 0);
   // At most the one sample past a file of offset(N) samples (see above).
   assert(end_sample_ <= layout_.sample_count + 1);
 }

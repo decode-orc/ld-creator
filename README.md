@@ -29,8 +29,9 @@ decode chain.
 > DomesdayDuplicator capture would record it, and runs the NTSC round trip
 > of all three through ld-decode (with decode-orc for the EFM's PCM and
 > sectors). The disc is ideal by default; cutting, pit geometry (read as
-> phase pits), playback mechanics, noise and crosstalk can be impaired. CX
-> noise reduction, PAL and dropouts are not yet implemented.
+> phase pits), playback mechanics, noise and crosstalk can be impaired, and
+> the analogue audio can be CX-compressed. PAL and dropouts are not yet
+> implemented.
 
 ---
 

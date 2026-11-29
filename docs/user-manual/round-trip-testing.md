@@ -99,6 +99,17 @@ The video of every audio and EFM disc is also compared with its video-only disc 
 
 `results.md` has an "Audio and EFM" section for each disc. The programmes are longer than the video baseline's, so the outer CAV discs start further in (144.44 mm and 144.60 mm) to end inside the IEC 60857 145 mm. A disc takes about five to eight minutes and a carrier-diagnostic run about two, so all twenty take about two hours.
 
+### CX
+
+Four more runs record a CX programme, `ntsc_cx_round_trip_videosynth.yaml`. It has the audio programme's sections, 10–30 dB quieter so that it stays inside ±150 kHz once compressed, with no EFM, and its programme status code says CX on. Each run is on the carrier diagnostic and on the inner CAV disc:
+
+| Run | Disc |
+|-----|------|
+| `cx_off_<baseline>` | The CX programme with [CX compression](../mastering-process/signal-combination.md#cx-compression) off: the reference for the next |
+| `cx_<baseline>` | With `audio_compressor.enabled: true` |
+
+ld-decode does not expand CX, so its audio is compared with what was recorded: the compressor's output, which each run writes as an `audio_compressor` [tap](../reference/diagnostic-taps.md). The CX section of each disc also checks that the decode's level against the uncompressed programme equals the compressor's own gain, so no expansion has been applied. It reports the programme status code and whether it agrees with the run. On the A2-off runs it disagrees by design. `--audio cx_carrier cx_cav_inner` runs the four.
+
 ## Viewing a round trip
 
 The round trip measures; to look at the pictures in decode-orc instead, run the end-to-end script:

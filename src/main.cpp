@@ -116,6 +116,10 @@ int RunProject(const ld_creator::CommandLineOptions& options) {
     spdlog::info("Analogue audio: {} (channel pair {}, {} samples)",
                  run.audio_path, run.config.input.audio_pair.value_or(0),
                  run.audio_layout.sample_count);
+    if (run.config.audio_compressor.enabled) {
+      spdlog::info("CX compression: on ({})",
+                   ld_creator::ToString(run.config.audio_compressor.mode));
+    }
     spdlog::info("Peak deviation of the pre-emphasised programme: {:.3f} kHz",
                  run.audio_peak_deviation_hz / kHzPerKhz);
   }

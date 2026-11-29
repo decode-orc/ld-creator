@@ -19,12 +19,12 @@ keeps Python's bytecode cache out of the source tree.
 | `verify_stages.py` | Stage-by-stage checks and the RF occupancy survey (plan Tasks 6.2 and 6.3), the disc-impairment checks (plan Phase 8), the phase-pit readout check (plan Task 10.1), the noise, crosstalk and player checks (plan Phase 9), and the audio and EFM checks of `audio_efm_checks.py` |
 | `projects/` | The videosynth projects `verify_stages.py` runs; `projects/end_to_end/` holds the programme and disc projects `end_to_end.py` runs |
 | `audio_efm_checks.py` | The audio and EFM checks `verify_stages.py` runs (audio and EFM plan, Phase 5): the projects' validation, the S6 lines and the subcarrier frequencies from the D4 edges, the A4 deviation from its tap, the A3 pre-emphasis of the sweep from the RF, the reference demodulator's audio against the WAV, the EFM checks of `efm_measure.py`, and the audio and EFM occupancy |
-| `audio_efm_test_media.py` | Seeded media the audio and EFM videosynth projects read (audio and EFM plan Task 5.1): a one-second stereo multitone WAV and an EFM data sector image whose every sector holds its own address. Writes into a given directory, which must be the projects' output root |
+| `audio_efm_test_media.py` | Seeded media the audio and EFM videosynth projects read (audio and EFM plan Tasks 5.1 and 7.2): a one-second stereo multitone WAV, the same 20 dB down for the CX programme, and an EFM data sector image whose every sector holds its own address. Writes into a given directory, which must be the projects' output root |
 | `efm_measure.py` | The EFM recovered from the pit pattern (D4) or the captured RF with an ideal clock, against the `.efm` truth placed by the E1 timing contract; the Figure 25 EFM level; the recorded EFM spectrum against \|H_E\|² times the truth NRZ's (audio and EFM plan Task 5.4) |
 | `test_efm_measure.py` | Self-tests of its truth placement: the NTSC 44.1 kHz sequence, frame spans and a gap |
 | `cvbs_compare.py` | The round-trip comparator: CVBS reader, IEC 60857 §10 VBI decoders, frame alignment and the measurements of `docs-tech/user/ntsc-round-trip-metrics.md` |
 | `test_cvbs_compare.py` | Self-tests of the comparator on synthetic lines |
-| `round_trip.py` | The round-trip runner: videosynth, ld-creator, ld-decode, the reference demodulator and the comparator (plan Tasks 7.2 and 7.4), and the A/B runs and sweeps of the disc impairments, noise and crosstalk, the phase-pit readout and the IEC tolerance edges (plan Tasks 8.5, 9.4, 10.1 and 10.3); with `--audio`, the audio and EFM discs scored by `audio_compare.py`, `efm_compare.py` and decode-orc (audio and EFM plan, Phase 6) |
+| `round_trip.py` | The round-trip runner: videosynth, ld-creator, ld-decode, the reference demodulator and the comparator (plan Tasks 7.2 and 7.4), and the A/B runs and sweeps of the disc impairments, noise and crosstalk, the phase-pit readout and the IEC tolerance edges (plan Tasks 8.5, 9.4, 10.1 and 10.3); with `--audio`, the audio and EFM discs scored by `audio_compare.py`, `efm_compare.py` and decode-orc, and the CX discs (audio and EFM plan, Phases 6 and 7) |
 | `audio_compare.py` | The analogue audio comparator (audio and EFM plan Task 6.1): the decoded WAV aligned to the truth by cross-correlation and the multitone's phase slope, and measurements AU1–AU7 of the metrics document. `audio_efm_checks.py` scores the reference demodulator's audio with the same measurements |
 | `test_audio_compare.py` | Self-tests on synthetic audio: the truth against itself, +0.5 dB, ld-decode's scale, sign and delay, a lost treble and crosstalk |
 | `efm_compare.py` | The EFM comparator (audio and EFM plan Task 6.1): t-values aligned by a unique 1000-run window and a banded edit distance (EF1); BLER from an independent 14-to-8 demodulation and C1 syndrome check written from IEC 60908 (EF2); subcode Q with its CRC (EF5); and decode-orc's PCM and sectors from the truth's and the decode's `.efm` (EF3, EF4) |
@@ -262,10 +262,11 @@ The recorded results are in `docs-tech/user/ntsc-round-trip-metrics.md`
 
 With `--audio`, after the video runs:
 
-1. `audio_efm_test_media.py` writes the seeded multitone and sector image
-   into the output directory, and videosynth runs
-   `ntsc_audio_efm_round_trip_videosynth.yaml` and
-   `ntsc_efm_data_round_trip_videosynth.yaml` there.
+1. `audio_efm_test_media.py` writes the seeded multitones and sector image
+   into the output directory, and videosynth runs the programmes the
+   chosen discs need there: `ntsc_audio_efm_round_trip_videosynth.yaml`,
+   `ntsc_efm_data_round_trip_videosynth.yaml` and
+   `ntsc_cx_round_trip_videosynth.yaml`.
 2. The audio and EFM comparators check themselves: the truth WAV against
    itself is confirmed and at +0.5 dB refuted; the truth `.efm` has no
    block errors, and one t-value in 10³ changed gives a BLER above zero.
@@ -276,6 +277,10 @@ With `--audio`, after the video runs:
    (`efm_data_<g>`). The projects are written into `<output>/audio/`;
    `audio_efm_cav_inner` and `efm_data_cav_inner` are the committed
    `ntsc_audio_efm_round_trip.yaml` and `ntsc_efm_data_round_trip.yaml`.
+   On the carrier diagnostic and the inner CAV disc, the CX programme is
+   recorded with A2 off (`cx_off_<g>`) and on (`cx_<g>`, its A/B against
+   the former), each with an `audio_compressor` tap of the recorded
+   programme.
 4. ld-decode decodes each with its baseline's options. The video is
    compared with the truth, and with the video-only disc as an A/B (AV1).
    The analogue audio (`<run>_decoded_audio_0.wav`) goes to
@@ -285,8 +290,13 @@ With `--audio`, after the video runs:
    two-stage project of CVBS source and EFM decoder sink written beside the
    run), whose PCM or sectors are compared byte for byte.
 
+A CX run's audio truth is its tap, the compressed programme, since
+ld-decode does not expand CX. Its CX section reports the truth's programme
+status code (CX0) and checks that the decode's level against the
+uncompressed WAV is A2's own gain (CX1).
+
 A disc's verdict is confirmed when AU1 and AU2 (analogue), EF2, EF5 and EF3
-or EF4 (EFM), and its AV1 A/B are. Both comparators also run on their own:
+or EF4 (EFM), CX1 (with A2 on), and its AV1 A/B are. Both comparators also run on their own:
 
 ```bash
 python3 -E -B scripts/audio_compare.py <truth_audio_0.wav> <decoded_audio_0.wav> \

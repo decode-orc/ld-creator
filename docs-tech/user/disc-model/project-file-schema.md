@@ -68,15 +68,17 @@ relates to the model, and the keys reserved for later phases.
 The audio and EFM plan ([ntsc-audio-and-efm-plan.md](../ntsc-audio-and-efm-plan.md),
 Task 1.6) adds these keys. They are parsed, validated and written to the
 resolved project, and `run_setup` checks the inputs they name (A1, E1).
-The audio and EFM stages (A1, A3, A4, E1, E2, S6 and the slice-level S7)
-are built, so a run with `input.audio_pair` or `input.efm_path` records it.
-A2 (CX) is a reserved pass-through until plan Phase 7. Each key has a
+The audio and EFM stages (A1–A4, E1, E2, S6 and the slice-level S7) are
+built, so a run with `input.audio_pair` or `input.efm_path` records it. A2
+(CX) is off unless `audio_compressor.enabled` is set. Each key has a
 register row.
 
 | Key | Type | Default | Range | IEC tolerance | Note |
 |-----|------|---------|-------|---------------|------|
 | `input.audio_pair` | int | absent: no analogue audio | 0–7 | — | [A1](a01-audio-input.md) |
 | `input.efm_path` | path | absent: no EFM | a `.efm` with its `.efm.meta` | — | [E1](e01-efm-input.md) |
+| `audio_compressor.enabled` | bool | false | — | — | [A2](a02-audio-compressor.md); §8.4: optional |
+| `audio_compressor.mode` | `stereo` or `bilingual` | `stereo` | — | — | [A2](a02-audio-compressor.md); Appendix B Figures B2, B3 |
 | `audio_pre_emphasis.t1_us` | float | 75 | 1–1000 | 73.5–76.5 | [A3](a03-audio-pre-emphasis.md) |
 | `audio_subcarrier_modulator.deviation_khz_at_full_scale` | float | 100 | 1–150 | — (the §8.1 ±150 kHz peak is checked on the programme) | [A4](a04-audio-subcarrier-modulator.md), decisions 1–2 |
 | `audio_subcarrier_modulator.polarity` | string | `positive` | `positive`, `negative` | `negative` with EFM (Amd 2 §13.5) | [A4](a04-audio-subcarrier-modulator.md), decision 3 |
@@ -148,12 +150,10 @@ How they relate to the model:
 
 | Block or key | Phase | Purpose |
 |--------------|-------|---------|
-| `audio_compressor.*` | audio and EFM plan, Phase 7 | CX compression (decision 7) |
 | `disc_replicator` defect keys | later | dropouts (S9 note, open items) |
 | `optical_readout.model` | 10 | `linear` or `phase_pit` |
 
-The reserved `audio_compressor` block is accepted when empty; any key in
-it is an error until plan Phase 7 adds CX (decision 7). The impairment
+The impairment
 keys of `disc_cutter`, `disc_replicator`, `playback_mechanics`,
 `optical_readout` and `player_front_end` are implemented and defined in
 the published reference.

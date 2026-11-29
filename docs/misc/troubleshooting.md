@@ -50,13 +50,9 @@ The file is not valid YAML. The message gives the line and column.
 
 The key is not part of the [project file](../reference/project-file.md) at that level. Check for a typo, or for a key in the wrong block. `video_rate_converter` and `recording_limiter` have no settings, so they have no block.
 
-### `… accepts no keys in this version (reserved for a later phase)`
-
-`audio_compressor` is reserved for CX compression, which is not modelled yet. Leave it out, or leave it empty.
-
 ### `… needs input.audio_pair: without analogue audio it has no effect` / `… needs input.efm_path: without EFM it has no effect`
 
-`audio_pre_emphasis`, `audio_subcarrier_modulator` and `recording_signal_combiner.analogue_level_db` apply only to a run with analogue audio, and `efm_signal_shaper` and `recording_signal_combiner.efm_level_db` only to a run with EFM. Name the input in the `input` block, or remove the setting.
+`audio_compressor`, `audio_pre_emphasis`, `audio_subcarrier_modulator` and `recording_signal_combiner.analogue_level_db` apply only to a run with analogue audio, and `efm_signal_shaper` and `recording_signal_combiner.efm_level_db` only to a run with EFM. Name the input in the `input` block, or remove the setting.
 
 ### `audio_subcarrier_modulator.polarity = negative on a disc with EFM is outside …`
 
@@ -73,6 +69,8 @@ On a disc with EFM, the analogue and EFM levels together would drive the slice l
 ### `audio_subcarrier_modulator.deviation_khz_at_full_scale = …: the pre-emphasised programme peaks at ±… kHz on channel …, and first reaches ±150 kHz at frame …`
 
 IEC 60857 §8.1 requires every instantaneous deviation to stay below ±150 kHz. The audio pre-emphasis raises high frequencies, so at the default ±100 kHz for full scale a full-scale tone above 2.37 kHz goes beyond the limit, and so can loud programme with strong treble. The message names the first frame that reaches the limit.
+
+With `audio_compressor.enabled: true` the scan judges the CX-compressed programme. CX raises quiet passages by up to 21.94 dB, and a sound that starts suddenly after quiet overshoots for a millisecond or so before the compressor's gain falls, so a programme well inside the limit can exceed it once compressed. Lower the programme's level, or let loud passages rise gradually.
 
 - Lower the programme's level in videosynth.
 - Lower `audio_subcarrier_modulator.deviation_khz_at_full_scale`, which also lowers the 100 % modulation level.

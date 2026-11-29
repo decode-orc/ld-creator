@@ -89,6 +89,12 @@ ends in the vertical interval. A run that ends at the file's last frame
 N_file, with N_file mod 5 = 2 or 4, needs one sample past the file's
 offset(N_file); it is 0, like the context beyond the file.
 
+**With CX (A2).** When `audio_compressor.enabled` is set, A1 reads from
+WAV sample 0, and 20 samples further past the run's end. A2 starts at rest
+at sample 0 and interpolates up to W samples ahead, and it hands A3
+exactly the run and its 21-sample context
+([A2](a02-audio-compressor.md), "Start").
+
 **Checks.** Each is an error, reported with the file and the frame:
 
 - the WAV is missing, or its format is not the CVBS spec's;

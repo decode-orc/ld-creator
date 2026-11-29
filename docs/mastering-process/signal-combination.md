@@ -6,20 +6,21 @@ Step 6 of 14 · Mastering signal processing · previous: [FM modulation](fm-modu
 
 On a disc with sound, the two analogue audio subcarriers, and on later discs the EFM digital audio, are added to the video carrier by **symmetrical double-edge pulse-width modulation** (IEC 60857 §7.2.1; Amendment 2 §13.1.5). They do not add to the carrier like a mixer. Instead they shift its zero crossings, moving each rising and falling crossing of a cycle by equal amounts in opposite directions. That changes the ratio of pit length to land length (the duty cycle) and leaves the pit spacing, which carries the video, untouched.
 
-Each sound channel is pre-emphasised first, and then frequency-modulates its own line-locked oscillator: channel I at 2.30 MHz and channel II at 2.81 MHz (§8, §8.3). The EFM channel bits, at 4.3218 Mbit/s, are low-pass filtered below the subcarriers, with a group-delay pre-distortion for the player's own low-pass, and given a high-pass and a falling shelf (Amendment 2 §13.1, Figures 23 and 24). The recorder adds the video carrier, the two subcarriers and the filtered EFM before its limiter (Amendment 2 Figure 22). On a disc with EFM the subcarriers are recorded 4 dB lower (§13.4).
+The programme maker may first compress the sound with the **CX** noise-reduction system (§8.4, Appendix B), developed by CBS. A CX encoder raises quiet passages and lowers loud ones, halving the programme's range in decibels above a threshold, so that quiet sound sits further above the disc's noise. A decoding player expands it again; a player without a decoder plays the compressed sound, which Appendix B calls "completely satisfactory". The disc's programme status code says whether CX is on. Each sound channel is then pre-emphasised, and frequency-modulates its own line-locked oscillator: channel I at 2.30 MHz and channel II at 2.81 MHz (§8, §8.3). The EFM channel bits, at 4.3218 Mbit/s, are low-pass filtered below the subcarriers, with a group-delay pre-distortion for the player's own low-pass, and given a high-pass and a falling shelf (Amendment 2 §13.1, Figures 23 and 24). The recorder adds the video carrier, the two subcarriers and the filtered EFM before its limiter (Amendment 2 Figure 22). On a disc with EFM the subcarriers are recorded 4 dB lower (§13.4).
 
 ## What ld-creator does
 
 The [recording limiter](recording-limiter.md) places each pit edge where the carrier crosses a **slice level** \(s\), which travels with the carrier phase from the [FM modulator](fm-modulation.md). This step sets it:
 
 - **Video only** (no `input.audio_pair`): \(s\) is exactly zero, and the step passes the carrier through unchanged, so the pits occupy half of the track. The RF is byte-identical to a project without any audio keys.
-- **With analogue audio** (`input.audio_pair` set): the channel pair's WAV is read beside the `.cvbs`, pre-emphasised, and turned into the phases of the two subcarriers. The slice level is their sum, scaled so that each subcarrier lies −26 dB below the carrier in the spectrum of the cut pits (§7.2.2), or −30 dB on a disc with EFM (Amendment 2 §13.4).
+- **With analogue audio** (`input.audio_pair` set): the channel pair's WAV is read beside the `.cvbs`, CX-compressed if `audio_compressor.enabled` is set, pre-emphasised, and turned into the phases of the two subcarriers. The slice level is their sum, scaled so that each subcarrier lies −26 dB below the carrier in the spectrum of the cut pits (§7.2.2), or −30 dB on a disc with EFM (Amendment 2 §13.4).
 - **With EFM** (`input.efm_path` set): the t-values are placed on the channel-bit clock, filtered, and added to the slice level, scaled so that the EFM lies −27 dB below the carrier in Figure 25's measurement during digital silence (Amendment 2 §13.1.5). EFM digital audio and EFM data are the same here: ld-creator records the t-values it is given.
 
 ```mermaid
 flowchart LR
     W[WAV channel pair] --> A1[Audio input<br/>48 kHz samples]
-    A1 --> A3[Audio pre-emphasis<br/>1 + jωt₁]
+    A1 --> A2[CX compression<br/>optional]
+    A2 --> A3[Audio pre-emphasis<br/>1 + jωt₁]
     A3 --> A4[Subcarrier FM<br/>θ_I, θ_II]
     T[EFM t-values] --> E1[EFM input<br/>runs on the bit clock]
     E1 --> E2[EFM filters<br/>low-pass, high-pass, shelf]
@@ -40,6 +41,86 @@ t_m = \frac{57/90}{4f_{sc}} + \frac{m - 8008\,F/5}{48\,000\ \text{Hz}}
 \]
 
 on a run that starts at frame \(F\). That is the CVBS rule that the first audio sample is synchronous with the first stored video sample, and the 8008 samples per 5 frames of 48 kHz audio at 29.97 Hz. A code \(c\) becomes \(x = c/2^{23}\), so full scale is ±1. The run reads 21 samples more on each side, taken from the file, so that the interpolation below sees the programme on both sides of the run rather than a step to silence; only samples beyond the end of the file are 0.
+
+### CX compression
+
+Off unless `audio_compressor.enabled` is set.
+
+**What a CX encoder is.** CX is a *feedback* compressor. A voltage-controlled amplifier divides each channel by a control voltage \(V_c\), and the circuit that makes \(V_c\), the control path, listens to the encoder's own *output* (IEC 60857 Appendix B, Figure B2). Because the output is what is on the disc, a player's expander can rebuild exactly the same \(V_c\) from the disc and multiply by it. In stereo one control path drives both channels; in bilingual mode (Figure B3) each channel has its own.
+
+```mermaid
+flowchart LR
+    X[x] --> VCA["y = x / V_c"]
+    VCA --> Y[y, recorded]
+    VCA --> HP[High-pass 500 Hz]
+    HP --> R["Rectifier<br/>floor at the knee"]
+    R --> F["Fast attack 1 ms<br/>release 10 ms"]
+    F --> C["Common capacitor<br/>slow attack 30 ms, release 200 ms<br/>integrator 2 s"]
+    F --> AC["Attack compensator<br/>30 ms"]
+    C --> SUM["V_c = C + A"]
+    AC --> SUM
+    SUM --> VCA
+```
+
+**The control path, block by block.**
+
+- **High-pass, 500 Hz.** Only the output above about 500 Hz drives the control path fully, so low notes are compressed less. US 4 376 916 gives the reason: low frequencies would leave ripple in the detector, so removing them lets the detector use fast time constants without distorting the sound.
+- **Rectifier and knee.** The high-passed output is rectified. Below a fixed level, the *knee*, the rectifier holds that level instead. So quiet sound gets a fixed gain of +21.94 dB rather than ever more, which is the linear part of Figure B1.
+- **Fast block.** A detector that follows the rectified signal up in about 1 ms and down in about 10 ms.
+- **Common capacitor.** It holds the slow part of the control voltage. Three paths charge it from the fast block: an integrator (2 s) that always conducts and sets the steady level; a slow-attack path (30 ms) for rises; and a slow-release path (200 ms) for falls. The slow paths conduct only when the fast block and the capacitor differ by more than a threshold, so small changes settle on the 2 s integrator and large ones on 30 or 200 ms.
+- **Attack compensator.** On a sudden rise the capacitor is still slow, so this path adds the fast block's rapid rise directly, and lets it decay away with 30 ms as the capacitor catches up.
+- **Adder.** \(V_c\) is the capacitor's voltage plus the compensator's.
+
+In steady state \(V_c\) follows the output's level, so the output's level squared follows the input's: 2:1 in decibels above the knee, with no logarithm anywhere.
+
+**Where the sources leave off.** Appendix B gives the blocks' time constants, thresholds and the curve, but not how some of them are built. ld-creator takes those points from the CX patent, US 4 376 916 (J. B. Glaberson, CBS, 1983, "Signal compression and expansion system"). That is the circuit Appendix B condenses; US 4 485 483, which IEC 60857 lists, refers to it. Its time constants agree with Appendix B. From it:
+
+| Point Appendix B leaves open | What ld-creator does | From US 4 376 916 |
+|------------------------------|----------------------|-------------------|
+| How two stereo channels feed one control path | The larger of the two rectified channels drives it | The rectifier diodes share one line, which takes the largest signal |
+| What "the d.c. level corresponding to the knee" is | A floor: the rectifier output never falls below \(V_K\) | A diode from a DC threshold terminal holds the line at that voltage |
+| Whether a slow path passes the whole difference once past its threshold, or only the part beyond it | Only the part beyond it | Each slow path is a diode and resistor; it conducts once the difference exceeds the diode's drop |
+| Where the fast block decays to | Towards its input, not towards zero | Its discharge resistor returns to the filter's input |
+| What the amplifier does | It divides by \(V_c\) (a plain multiplier in a feedback loop) | The multiplier's output is input × control ÷ the control voltage for unity gain |
+
+!!! note "One point is a reading, not settled"
+    Appendix B says the attack compensator "is active for the input level of this block with more than 0.52 V_CR". ld-creator applies that threshold after the compensator's 30 ms high-pass, where the patent's threshold diode sits. Read literally, the threshold could instead be on the block's input level. Both readings agree on steady signals, where the compensator is off; they differ only during attacks. It is listed as an open item in the A2 developer note.
+
+The patent's own compressor threshold, −40 dB, is for records and is not used: LaserDisc's is Figure B1's.
+
+**The equations.** In order: the output is the input divided by the control voltage; the control path high-passes the output, rectifies it with the knee as a floor, smooths it in the fast block, and charges the common capacitor and the compensator from that.
+
+\[
+y = \frac{x}{V_c}, \qquad r = \max\bigl(k\,\lvert h\rvert,\ V_K\bigr), \qquad h = y - P, \quad P' = \frac{y - P}{\tau_h}
+\]
+
+\[
+F' = \frac{r - F}{\tau_{fa}}\ (r > F), \quad \frac{r - F}{\tau_{fr}}\ (\text{otherwise}), \qquad
+C' = \frac{F - C}{\tau_i} + \frac{(F - C - \theta_s)^+}{\tau_{sa}} - \frac{(C - F - \theta_s)^+}{\tau_{sr}}
+\]
+
+\[
+L' = \frac{F - L}{\tau_{ac}}, \qquad A = (F - L - \theta_a)^+, \qquad V_c = C + A
+\]
+
+Voltages are in units of the steady control voltage of a 1 kHz tone at 100 % modulation, Figure B1's 0 dB; \((u)^+ = \max(u, 0)\). \(P\) is the high-pass's internal state, \(F\) the fast block's output, \(C\) the common capacitor's voltage and \(L\) the compensator's.
+
+| Symbol | Meaning | Value | Source |
+|--------|---------|-------|--------|
+| \(\tau_h\) | High-pass, first order (6 dB/octave) | \(1/(2\pi\cdot 500\ \text{Hz})\), ± 5 % | Appendix B, B2 1) |
+| \(V_K\) | Knee: the rectifier's floor, where the curve turns from 2:1 to linear | 0.08 (8 kHz of 100 kHz) | Figure B1; a floor per US 4 376 916 |
+| \(k\) | Rectifier scale, making a 1 kHz tone at 0 dB pass at unity gain | \(1/0.786201\) | calibrated on the model: \(1/\text{mean}(F)\) for that tone |
+| \(\tau_{fa}\), \(\tau_{fr}\) | Fast attack and release | 1 ms, 10 ms ± 5 % | B2 3) |
+| \(\tau_{sa}\), \(\tau_{sr}\), \(\tau_i\) | Slow attack, slow release, integrator, on the common capacitor | 30 ms, 200 ms, 2 s ± 5 % | B2 4) |
+| \(\theta_s\) | Threshold of the slow paths, which act on the difference beyond it | \(0.26\,V_{CR} = 0.104\) | B2 5); "beyond it" per US 4 376 916 |
+| \(\tau_{ac}\), \(\theta_a\) | Attack compensator: a 30 ms high-pass of \(F\), active beyond its threshold | 30 ms, \(0.52\,V_{CR} = 0.208\) | B2 6); the threshold's place per US 4 376 916 (see the note above) |
+| \(V_{CR}\) | Steady control voltage at ±40 kHz | 0.4 | B2 5) |
+
+\(k\) is the one number not taken from a source. Appendix B defines its voltages relative to the control voltage, not in volts, so the rectifier's scale is fixed by requiring Figure B1's 0 dB point: ld-creator runs a 1 kHz tone at full scale through the high-pass and fast block until they settle, and takes \(k\) so the control voltage is then exactly 1. Every other point of the curve follows from the model.
+
+**What it gives.** At 1 kHz after 12 s: 0 dB in gives −0.002 dB out, −20 dB gives −10.02 dB, −40 dB gives −20.23 dB, and below the knee the gain is +21.94 dB exactly (Figure B1: 2:1 above the threshold at 8 kHz output, linear below). Near the knee the model is up to 0.43 dB softer than the figure's sharp corner, because a tone just above the knee spends part of each cycle below the rectifier's floor. Low frequencies are compressed less: −20 dB at 100 Hz comes out at −3.5 dB.
+
+**Start and transients.** The compressor starts at rest, at the knee (a gain of 12.5, +21.94 dB), at the first sample of the WAV, and runs over the whole programme before the run, so a run that starts mid-programme records what a longer run would. A loud start after silence overshoots, because the gain falls only as fast as the control path reacts: from rest, a 1 kHz tone stepping to 0 dB peaks at 4.4 times full scale at its onset. The §8.1 scan judges the compressed programme, so such a programme is refused unless allowed; CX programmes are mastered with that in mind. The 2 s integrator makes small level changes settle slowly: a 1 kHz tone at −30 dB is at −13.6 dB after one second and −15 dB once settled.
 
 ### Audio pre-emphasis
 
@@ -181,7 +262,9 @@ L_A = 20\log_{10}\frac{\beta_1}{2C}, \qquad L_E = 20\log_{10}\frac{a_E\,G\,\sqrt
 | EFM grid | Every transition and modelling-rate sample lies on a grid of 1/(18 865 \(F_m\)), 0.62 ps | Each step is an exact number of grid units |
 | EFM start | At rest 40 slowest time constants before the run | The start's transient has decayed by \(e^{-40}\) |
 | Slice limit | \(\lvert s\rvert < 0.999\) at every sample and EFM transition, or the run stops | At \(\lvert s\rvert \ge 1\) a pit or land would vanish. Programme EFM at −27 dB reaches 0.988 at its rare peaks, so the limit sits just below 1. Without EFM it allows up to −9.25 dB, above the key's range |
-| §8.1 scan | \(y\) of the run's programme on a grid of 16 points per 48 kHz sample | Between grid points a single tone's peak falls at most 0.48 % |
+| CX grid | The control path is stepped 8 times per 48 kHz sample, each state by the exact solution of its linear equation with its input held over the step, and the output \(y\) from the control at the step's start; \(x\) between samples by the kernel \(\kappa\) | Within 1.2 % of the continuous system at the worst transient tested (a +40 dB step from rest), 0.001 dB in steady state; every time constant exact for a held input |
+| CX output | Rounded to the nearest \(2^{-23}\) of full scale; never clipped | The pre-emphasis's exact integral needs whole codes; the rounding is at most \(2^{-24}\) (−144 dB) |
+| §8.1 scan | \(y\) of the run's programme, compressed first with CX on, on a grid of 16 points per 48 kHz sample | Between grid points a single tone's peak falls at most 0.48 % |
 | Run-time check | \(\lvert k_d\,y\rvert < 150\) kHz at every modelling-rate sample | Catches a peak that falls between the scan's points |
 
 ## Settings
@@ -190,17 +273,18 @@ The audio input is named in `input.audio_pair` and the EFM in `input.efm_path`; 
 
 | Block | Keys |
 |-------|------|
+| `audio_compressor` | `enabled`, `mode` |
 | `audio_pre_emphasis` | `t1_us` |
 | `audio_subcarrier_modulator` | `deviation_khz_at_full_scale`, `polarity` |
 | `efm_signal_shaper` | `high_pass_t1_us`, `pre_emphasis_t2_us`, `pre_emphasis_t3_ns` |
 | `recording_signal_combiner` | `analogue_level_db` (with audio), `efm_level_db` (with EFM) |
 
-`--validate` scans the run's pre-emphasised programme for the IEC 60857 §8.1 limit of ±150 kHz and reports its peak. A programme beyond the limit is an error naming the first frame that reaches it, unless `audio_subcarrier_modulator.deviation_khz_at_full_scale` is listed in `allow_out_of_tolerance`; the audio is then recorded as given. Nothing is ever clipped. `--validate` also checks the EFM stream against its index and the video (each frame's channel-bit budget, the t-values 3–11, no doubt flags), and solves the levels; a pair of levels the slice limit cannot reach is an error. Every key is described in the [project file reference](../reference/project-file.md).
+`--validate` scans the run's pre-emphasised programme (compressed, with CX on) for the IEC 60857 §8.1 limit of ±150 kHz and reports its peak. A programme beyond the limit is an error naming the first frame that reaches it, unless `audio_subcarrier_modulator.deviation_khz_at_full_scale` is listed in `allow_out_of_tolerance`; the audio is then recorded as given. Nothing is ever clipped. `--validate` also checks the EFM stream against its index and the video (each frame's channel-bit budget, the t-values 3–11, no doubt flags), and solves the levels; a pair of levels the slice limit cannot reach is an error. Every key is described in the [project file reference](../reference/project-file.md).
 
 ## Checking it
 
-Five [diagnostic taps](../reference/diagnostic-taps.md) cover this step: `audio_input` writes the WAV samples the run reads, `audio_subcarrier_modulator` the deviation of each subcarrier in Hz, `efm_input` the EFM runs on the channel-bit clock, `efm_signal_shaper` the filtered EFM \(e\), and `recording_signal_combiner` the slice level \(s\). A [carrier diagnostic](../user-manual/carrier-diagnostic.md) run renders \(\cos\varphi - s\), the sum before the limiter.
+Six [diagnostic taps](../reference/diagnostic-taps.md) cover this step: `audio_input` writes the WAV samples the run reads, `audio_compressor` the programme after CX compression (the input unchanged with CX off), `audio_subcarrier_modulator` the deviation of each subcarrier in Hz, `efm_input` the EFM runs on the channel-bit clock, `efm_signal_shaper` the filtered EFM \(e\), and `recording_signal_combiner` the slice level \(s\). A [carrier diagnostic](../user-manual/carrier-diagnostic.md) run renders \(\cos\varphi - s\), the sum before the limiter.
 
 ## Technical detail
 
-Developer notes on GitHub: [S6 signal combination](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/s06-recording-signal-combiner.md){target="_blank"}, [A1 audio input](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/a01-audio-input.md){target="_blank"}, [A3 audio pre-emphasis](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/a03-audio-pre-emphasis.md){target="_blank"} [A4 subcarrier modulator](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/a04-audio-subcarrier-modulator.md){target="_blank"}, [E1 EFM input](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/e01-efm-input.md){target="_blank"} and [E2 EFM signal shaper](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/e02-efm-signal-shaper.md){target="_blank"}.
+Developer notes on GitHub: [S6 signal combination](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/s06-recording-signal-combiner.md){target="_blank"}, [A1 audio input](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/a01-audio-input.md){target="_blank"}, [A2 CX compression](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/a02-audio-compressor.md){target="_blank"}, [A3 audio pre-emphasis](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/a03-audio-pre-emphasis.md){target="_blank"}, [A4 subcarrier modulator](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/a04-audio-subcarrier-modulator.md){target="_blank"}, [E1 EFM input](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/e01-efm-input.md){target="_blank"} and [E2 EFM signal shaper](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/e02-efm-signal-shaper.md){target="_blank"}.

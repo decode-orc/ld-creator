@@ -307,7 +307,7 @@ TEST(AudioInputTest, ReadsTheRunsSamplesInBlocks) {
   ASSERT_TRUE(read.layout.has_value());
   const WavLayout layout = read.layout.value_or(WavLayout{});
 
-  AudioInput input(&source, layout, 2, 2, 1000, 0);
+  AudioInput input(&source, layout, 2, 2, 1000, 0, 0);
   EXPECT_EQ(input.FirstSample(), 3204);
   EXPECT_EQ(input.EndSample(), 6407);
   AudioSampleBlock block;
@@ -338,7 +338,7 @@ TEST(AudioInputTest, ReadsZeroPastTheEndOfTheFile) {
   const WavLayout layout = read.layout.value_or(WavLayout{});
   ASSERT_EQ(CheckAudioSampleCount(layout.sample_count, 0, 2, 2), "");
 
-  AudioInput input(&source, layout, 0, 2, 4096, 0);
+  AudioInput input(&source, layout, 0, 2, 4096, 0, 0);
   AudioSampleBlock block;
   ASSERT_TRUE(input.ReadBlock(&block));
   ASSERT_EQ(block.channel_i.size(), 3204U);
@@ -362,7 +362,7 @@ TEST(AudioInputTest, ReadsTheFilesSamplesOnEitherSideOfTheRun) {
   ASSERT_TRUE(read.layout.has_value());
 
   AudioInput input(&source, read.layout.value_or(WavLayout{}), 2, 2, 4096,
-                   kAudioContextSamples);
+                   kAudioContextSamples, kAudioContextSamples);
   EXPECT_EQ(input.ReadBegin(), 3204 - 21);
   EXPECT_EQ(input.ReadEnd(), 6407 + 21);
   AudioSampleBlock block;
@@ -382,7 +382,7 @@ TEST(AudioInputTest, ReadsNoContextBeforeTheFirstSample) {
   ASSERT_TRUE(read.layout.has_value());
 
   AudioInput input(&source, read.layout.value_or(WavLayout{}), 0, 2, 4096,
-                   kAudioContextSamples);
+                   kAudioContextSamples, kAudioContextSamples);
   EXPECT_EQ(input.ReadBegin(), 0);
   AudioSampleBlock block;
   ASSERT_TRUE(input.ReadBlock(&block));

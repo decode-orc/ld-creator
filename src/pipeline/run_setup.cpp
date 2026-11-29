@@ -72,10 +72,14 @@ AudioDeviationPeak ScanRunAudio(IByteSourceFactory* sources,
   constexpr double kMicrosecondsPerSecond = 1e6;
   constexpr double kHzPerKhz = 1000.0;
   const std::unique_ptr<IByteSource> wav = sources->Open(run.audio_path);
-  AudioInput input(wav.get(), run.audio_layout, run.config.input.first_frame,
-                   run.frame_count, kAudioBlockSamples, kAudioContextSamples);
+  const std::unique_ptr<AudioInput> input = MakeRunAudioInput(wav.get(), run);
+  // With A2, the recorded programme is the compressed one.
+  const std::unique_ptr<AudioCompressor> compressor =
+      MakeAudioCompressor(run, input.get());
   return ScanAudioDeviation(
-      &input, run.config.audio_pre_emphasis.t1_us / kMicrosecondsPerSecond,
+      compressor ? static_cast<IAudioSampleSource*>(compressor.get())
+                 : input.get(),
+      run.config.audio_pre_emphasis.t1_us / kMicrosecondsPerSecond,
       run.config.audio_subcarrier_modulator.deviation_khz_at_full_scale *
           kHzPerKhz,
       run.config.input.first_frame, run.frame_count);

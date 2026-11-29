@@ -45,6 +45,35 @@ inline constexpr double kTimeBaseErrorCornerHz = 30.0;
 // NTSC transcription has no value; Isailović 1.9.1 gives 75 µs (register
 // A3.t1).
 inline constexpr double kAudioPreEmphasisT1Us = 75.0;
+// IEC 60857-1986 Appendix B, B2 1): the control path's high-pass, 6 dB/oct
+// (first order), cut-off 500 Hz ± 5 % (register A2.high_pass).
+inline constexpr double kCxHighPassHz = 500.0;
+// IEC 60857-1986 Appendix B, B2 3): fast attack 1 ms and fast release
+// 10 ms, ± 5 % (registers A2.fast_attack, A2.fast_release).
+inline constexpr double kCxFastAttackS = 1e-3;
+inline constexpr double kCxFastReleaseS = 10e-3;
+// IEC 60857-1986 Appendix B, B2 4): slow attack 30 ms, slow release 200 ms
+// and integrator 2 s on the common capacitor, ± 5 % (registers
+// A2.slow_attack, A2.slow_release, A2.integrator).
+inline constexpr double kCxSlowAttackS = 30e-3;
+inline constexpr double kCxSlowReleaseS = 200e-3;
+inline constexpr double kCxIntegratorS = 2.0;
+// IEC 60857-1986 Appendix B, B2 5): the slow blocks act beyond 0.26 V_CR
+// ± 10 % (register A2.slow_threshold).
+inline constexpr double kCxSlowThresholdOfVcr = 0.26;
+// IEC 60857-1986 Appendix B, B2 6): the attack compensator decays with
+// 30 ms ± 5 % and acts beyond 0.52 V_CR ± 10 % (registers
+// A2.compensator_decay, A2.compensator_threshold).
+inline constexpr double kCxCompensatorDecayS = 30e-3;
+inline constexpr double kCxCompensatorThresholdOfVcr = 0.52;
+// IEC 60857-1986 Appendix B, B2 5): V_CR is the steady control voltage at
+// ±40 kHz deviation, 0.4 of the 100 kHz reference (register A2.v_cr).
+inline constexpr double kCxReferenceControlOfFullScale = 0.4;
+// IEC 60857-1986 Appendix B, Figure B1: 2:1 above the threshold at 8 kHz
+// output deviation, linear below it, 0 dB = 100 kHz at 1 kHz (register
+// A2.knee).
+inline constexpr double kCxKneeOfFullScale = 0.08;
+inline constexpr double kCxCurveFrequencyHz = 1000.0;
 // IEC 60857-1986 8.1: ±100 kHz deviation at 100 % modulation, here a
 // low-frequency full-scale sample (register A4.deviation, decision 1).
 inline constexpr double kAudioDeviationAtFullScaleKhz = 100.0;

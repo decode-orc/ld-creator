@@ -272,6 +272,44 @@ has no erroneous block, and with one t-value in 10³ changed (at seeded
 random places, so that clean 1000-run windows remain to align on) BLER is
 above zero and EF1 counts every change.
 
+### CX
+
+The method of the audio and EFM plan's Task 7.2. CX compression (A2) is
+the programme maker's option (§8.4). A decoding player expands it, and
+ld-decode does not: its analogue audio is the recorded signal. So the truth
+of a CX run is **A2's output**, the compressed programme, read from the
+run's `audio_compressor` tap. The uncompressed WAV is the reference for
+the expansion check.
+
+**Test material.** `tests/functional/projects/ntsc_cx_round_trip_videosynth.yaml`
+(330 frames) has the audio programme's sections, frame for frame, on
+pair 0. It has no EFM, and a programme status code that says CX on (8DC…,
+Appendix C) on every programme-area frame. Its levels sit 10–30 dB below
+the audio programme's, so that the compressed programme stays inside the
+§8.1 ±150 kHz:
+
+| Section | Analogue pair 0 | Recorded after A2 |
+|---------|-----------------|-------------------|
+| ToneI, ToneII | 1 kHz at −30 dBFS | about −15 dB once settled; the 1 s tones are still settling on the 2 s integrator |
+| Sweep | 20 Hz–20 kHz at −40 dBFS | about −22 dB |
+| Multitone | the seeded multitone, 20 dB down (`audio_cx_multitone.wav`) | about +18 dB of gain |
+
+**Runs.** `cx_carrier` and `cx_cav_inner` record it with A2 on, at
+−26 dB. `cx_off_carrier` and `cx_off_cav_inner` record the same programme
+with A2 off; there the status code disagrees with the audio, by design.
+AU1–AU7 are measured against each run's own recorded programme. For the
+A2-off runs that is the WAV itself, since the tap then holds A1's samples.
+AU3 fits a tone of constant amplitude. A compressed tone that is still
+settling on A2's 2 s integrator leaves its envelope in the residual, so
+the CX section reports the recorded programme's own AU3 beside the
+decode's.
+
+| # | Measurement | Method | Prediction | Threshold | Reason |
+|---|-------------|--------|------------|-----------|--------|
+| CX0 | Programme status code | The truth video's biphase code on line 16 of frame 100: "DC" in bits 19–12 is CX on, "BA" off | CX on; agrees with `audio_compressor.enabled` on the A2-on runs | reported | It comes from videosynth, so it is a consistency check of the inputs (A2 note, open items) |
+| CX1 | No expansion | The ToneI/II level of ld-decode's output against the uncompressed WAV, minus A2's own gain there (the tap against the WAV) | 0 dB: ld-decode applies no CX expansion, so its output follows the recorded programme. Together with AU1 against the recorded programme | ±0.1 dB (AU1's) | Plan Task 7.2: any expansion ld-decode applies is a finding |
+| AV1 | Video with A2 on | L1–P1 of the A2-on disc as an A/B against the A2-off disc | no change beyond each threshold | each video threshold | A2 changes only the subcarriers' modulation |
+
 ## Results
 
 For each baseline (carrier diagnostic; CAV at 55 mm; CAV at 145 mm; CLV), the
@@ -1219,6 +1257,82 @@ alone (the carrier diagnostic) and is refuted for the pit pattern, whose
 harmonics and deep slice levels it left out. Raised as an open item in the
 S6 note. The real-disc plan's Task 3.5 has no recorded data yet, so the
 products cannot yet be compared with a real disc.
+
+### CX (audio and EFM plan Task 7.2)
+
+```bash
+nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py \
+    --baselines --audio cx_carrier cx_cav_inner
+```
+
+ld-creator built from `3b25d1f` with the A2 changes uncommitted; the
+pins are as for the audio and EFM baselines. The four runs took 19 min.
+
+**A2 off changes nothing.** The Phase 6 disc `audio_carrier`, rendered
+again with this build, has the same RF SHA-256 (`ce1866a8…`), and so do
+the video baselines.
+
+| Run | RF SHA-256 |
+|-----|------------|
+| `cx_off_carrier` | `ff2815549b863bea48eb33846027ba640ae34a3b6a8f438c7e4079c987a5ee44` |
+| `cx_carrier` | `03a36ac9c719026193b2b16322015c94a54e5c471f5f9e8bafdec61d4a3f17a1` |
+| `cx_off_cav_inner` | `67991d2b5cec17c7aa73e29da627ceed3b4472aba0344ce066dbe9f2aaac8d05` |
+| `cx_cav_inner` | `f3adb991957761326ab4b098884c199ed8d48fa433c1eeb7673a1c57f8988735` |
+
+**A2's effect on the programme**, from the taps: at the end of the 1 s
+tones it adds +16.42 dB (channel I) and +15.43 dB (channel II), against
++15 dB once settled. Channel II starts with V_c already raised by
+channel I's tone. A2 adds +17.7 dB on the sweep and +18.3 dB on the
+multitone. The compressed programme peaks at 115 kHz (§8.1 scan), at
+ToneI's onset from the silence before it.
+
+| # | Carrier, A2 off | Carrier, A2 on | CAV 55 mm, A2 off | CAV 55 mm, A2 on |
+|---|-----------------|----------------|-------------------|------------------|
+| CX0 | CX on; disagrees (control) | CX on; agrees | CX on; disagrees (control) | CX on; agrees |
+| AU1 | +0.003 dB, confirmed | +0.003 dB, confirmed | +0.004 dB, confirmed | +0.004 dB, confirmed |
+| CX1 | — | +16.427 / +15.429 dB against A2's +16.424 / +15.426: **confirmed** | — | +16.428 / +15.430 dB: **confirmed** |
+| AU2 at 10 / 15 / 20 kHz | −0.19 / −0.52 / −1.64 dB | −0.19 / −0.53 / −1.67 dB | −0.19 / −0.52 / −1.64 dB | −0.19 / −0.53 / −1.67 dB |
+| AU2 at 20 / 50 Hz | −1.41 / +0.81 dB (I), −1.70 / +1.00 dB (II) | −0.25 / +0.13 dB | −1.43 / +0.82 dB, −1.72 / +1.01 dB | −0.28 / +0.14 dB |
+| AU2 verdict | refuted | refuted | refuted | refuted |
+| AU3 (recorded programme's own) | −48.7, −48.3 dB (−116 dB) | −26.6, −37.3 dB (−26.6, −37.3 dB) | −43.8, −43.0 dB (−116 dB) | −26.6, −37.2 dB (−26.6, −37.3 dB) |
+| AU4 | −81.4, −79.4 dB | −81.4, −79.4 dB | −76.5, −74.6 dB | −76.5, −74.6 dB |
+| AU7 | +28.3 µs | +28.3 µs | +28.3 µs | +28.3 µs |
+| AV1 (A2 on against off) | — | **confirmed** | — | **refuted**: C3p −1.54° (43 frame values beyond ±1°, mean −0.03°) |
+
+The reference demodulator gives AU1 +0.000 dB and AU2 flat to 0.011 dB on
+all four discs, and the same AU3 as the recorded programme with A2 on.
+
+**Triage.**
+
+- **CX1, confirmed.** ld-decode applies no CX expansion. Its output follows
+  the recorded programme to 0.004 dB, and its level against the
+  uncompressed programme is A2's own gain. That is the plan's prediction,
+  so there is no finding. ld-decode ships an optional expander
+  (`lddecode/cx.py`, run by its `scripts/pcm_to_wav.py --cx`) that its
+  decode does not apply. The round trip does not exercise it
+  ([findings](ld-decode-findings.md#cx)).
+- **AU2 at 10–20 kHz.** As in Phase 6: ld-decode's audio filters
+  (finding A1, a decoder characteristic).
+- **AU2 at 20–50 Hz with A2 off.** This is new here because the sweep is
+  20 dB quieter than Phase 6's. Each band's error grows as the level falls:
+  −0.16 dB at 20 Hz at −20 dBFS (Phase 6), −1.41 dB at −40 dBFS (A2 off),
+  and −0.25 dB with A2's +18 dB. The reference demodulator is flat there,
+  so the error is additive content in ld-decode's output that a quiet
+  sweep's narrow low-frequency bands do not swamp. On silence ld-decode
+  shows field-rate harmonics (59.94, 119.9, 179.8 Hz…) at about −123 dB
+  of 100 %, too small to account for it alone. It is unattributed and
+  joins finding A2 (distortion and noise).
+- **AU3 with A2 on** is the method, not the decoder. The fit assumes a
+  constant amplitude, and the compressed tone is still settling on A2's
+  2 s integrator. The recorded programme's own AU3 is the same value, and
+  so is the reference demodulator's. With A2 off, ld-decode's −43.8 to
+  −48.7 dB on −30 dBFS tones (−50 to −57 dB on Phase 6's −10 dBFS tones)
+  is finding A2.
+- **AV1 on the inner disc** is the disc effect of Phase 6 (above). A2
+  changes only the subcarriers' frequencies, not their amplitude, so the
+  pattern's intermodulation products move and single frames change.
+  Their size is that of Phase 6's 55 mm analogue A/B (C3p +1.43°). On the
+  carrier diagnostic, which has no pit pattern, the A/B holds.
 
 ## Triage classes
 

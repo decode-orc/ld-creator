@@ -19,6 +19,9 @@ here, deterministically, into the build tree:
   pre-emphasised peak, 100 kHz · max|x + t1·x'| with t1 = 75 us (A3 and A4
   notes), is MULTITONE_PEAK_DEVIATION_HZ, inside the IEC 60857 §8.1
   ±150 kHz limit.
+- `audio_cx_multitone.wav`: the same multitone CX_MULTITONE_DB lower, for
+  `tests/functional/projects/ntsc_cx_round_trip_videosynth.yaml`, whose CX
+  compressor raises a quiet programme by up to about 20 dB.
 - `audio_efm_sectors.dat`: the EFM data image read by
   `tests/functional/projects/ntsc_efm_data_round_trip_videosynth.yaml`,
   SECTOR_COUNT sectors of 2048 bytes. Sector n holds its own address,
@@ -44,6 +47,9 @@ FULL_SCALE_24 = (1 << 23) - 1
 T1_S = 75e-6  # A3: §8.3 Figure 5, t1 = 75 us
 DEVIATION_HZ_AT_FULL_SCALE = 100e3  # A4, decision 1
 MULTITONE_PEAK_DEVIATION_HZ = 100e3  # well inside ±150 kHz (§8.1)
+# tests/functional/projects/ntsc_cx_round_trip_videosynth.yaml: CX raises a
+# quiet multitone by up to about 20 dB, so its copy is 20 dB down.
+CX_MULTITONE_DB = -20.0
 TONE_COUNT = 30
 TONE_LOW_HZ, TONE_HIGH_HZ = 31.0, 19_000.0
 PEAK_GRID_OVERSAMPLE = 16  # as the A4 validator's scan: 16 × 48 kHz
@@ -117,12 +123,16 @@ def main(argv) -> int:
     (left, f_left, s_left), (right, f_right, s_right) = multitone_channels()
     wav = out / "audio_efm_multitone.wav"
     write_wav_24(wav, left, right)
+    # The CX round trip's multitone, CX_MULTITONE_DB down (the CX programme).
+    cx_wav = out / "audio_cx_multitone.wav"
+    cx_gain = 10 ** (CX_MULTITONE_DB / 20)
+    write_wav_24(cx_wav, cx_gain * left, cx_gain * right)
     dat = out / "audio_efm_sectors.dat"
     dat.write_bytes(sector_image())
     print("left tones (Hz): " + ", ".join("%d" % f for f in f_left))
     print("right tones (Hz): " + ", ".join("%d" % f for f in f_right))
     print("per-tone amplitude: left %.6f, right %.6f of full scale" % (s_left, s_right))
-    for path in (wav, dat):
+    for path in (wav, cx_wav, dat):
         print("%s  %s" % (hashlib.sha256(path.read_bytes()).hexdigest(), path))
     return 0
 

@@ -127,10 +127,11 @@ inline constexpr std::int64_t kAudioContextSamples = 21;
 // run of N frames from F: exactly the samples with 0 ≤ t_m < T_run (A1
 // note, "Extent"), since the first stored video sample lies 0.0021 of an
 // audio sample period after 0H, less than the 0.2-sample steps of 8008·F/5.
-// It reads `context_samples` more on each side, taken from the file where
-// it has them (never before sample 0); samples past the end of the file are
-// 0 (register A1.outside_run). Blocks hold `block_samples` (fewer at the
-// end).
+// It reads `context_before` more before the run and `context_after` more
+// after it, taken from the file where it has them (never before sample 0);
+// samples past the end of the file are 0 (register A1.outside_run). A2
+// reads from sample 0 (A2 note, "Start"). Blocks hold `block_samples`
+// (fewer at the end).
 //
 // Thread safety: one thread at a time. Ownership: borrows `source`.
 class AudioInput final : public IAudioSampleSource {
@@ -139,7 +140,8 @@ class AudioInput final : public IAudioSampleSource {
   // passed CheckAudioSampleCount().
   AudioInput(IByteSource* source, const WavLayout& layout,
              std::int64_t first_frame, std::int64_t frame_count,
-             std::int64_t block_samples, std::int64_t context_samples);
+             std::int64_t block_samples, std::int64_t context_before,
+             std::int64_t context_after);
 
   // The first and one-past-last WAV sample of the run.
   [[nodiscard]] std::int64_t FirstSample() const { return first_sample_; }

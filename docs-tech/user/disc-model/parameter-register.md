@@ -100,11 +100,29 @@ amendment to it.
 | A1.time_origin | Time of WAV sample m | (57/90)/4fsc + (m − 8008F/5)/48 000 | exact | s | CVBS spec audio–video synchronisation; [S1](s01-cvbs-input.md) | derived | fixed |
 | A1.outside_run | Samples outside the run | the file's own, 21 on each side (`kAudioContextSamples`, the A3 half-width + 1); 0 beyond the end of the file | — | — | [A1](a01-audio-input.md) | declared | fixed |
 
-## A2 — Audio compressor (designed)
+## A2 — Audio compressor
 
 | ID | Name | Value | Tolerance | Unit | Source | Status | Project key |
 |----|------|-------|-----------|------|--------|--------|-------------|
-| A2.enabled | CX compression | off (pass-through) | — | — | §8.4 ("may"); decision 7 | declared | reserved block `audio_compressor` |
+| A2.enabled | CX compression | off | — | — | §8.4 ("may"); decision 7 | declared | `audio_compressor.enabled` |
+| A2.mode | Control paths | stereo (one shared path, Figure B2); bilingual: one per channel (Figure B3) | — | — | Appendix B, Figures B2, B3; Amd 2 Figure B.3 | sourced | `audio_compressor.mode` |
+| A2.high_pass | Control-path high-pass, first order | 500 | ±5 % | Hz | Appendix B, B2 1) | sourced | fixed |
+| A2.fast_attack | Fast attack | 1 | ±5 % | ms | B2 3); US 4 376 916 | sourced | fixed |
+| A2.fast_release | Fast release | 10 | ±5 % | ms | B2 3); US 4 376 916 | sourced | fixed |
+| A2.slow_attack | Slow attack, on the common capacitor | 30 | ±5 % | ms | B2 4); US 4 376 916 | sourced | fixed |
+| A2.slow_release | Slow release, on the common capacitor | 200 | ±5 % | ms | B2 4); US 4 376 916 | sourced | fixed |
+| A2.integrator | Integrator, on the common capacitor | 2 | ±5 % | s | B2 4); US 4 376 916 | sourced | fixed |
+| A2.slow_threshold | Slow blocks act beyond, as a diode offset | 0.26 V_CR | ±10 % | — | B2 5); US 4 376 916 (diode drop) | sourced | fixed |
+| A2.compensator_decay | Attack compensator decay | 30 | ±5 % | ms | B2 6); US 4 376 916 | sourced | fixed |
+| A2.compensator_threshold | Attack compensator acts beyond, on the high-passed fast output | 0.52 V_CR | ±10 % | — | B2 6); applied after the high-pass per US 4 376 916 | sourced (placement declared) | fixed |
+| A2.v_cr | V_CR, the control voltage at ±40 kHz | 0.4 of the 0 dB reference | — | — | B2 5) | sourced | fixed |
+| A2.knee | Threshold (knee), a floor on the rectifier output | 0.08 of the 0 dB reference (8 kHz of 100 kHz) | — | — | Figure B1; US 4 376 916 | sourced | fixed |
+| A2.reference | 0 dB | 100 % modulation at 1 kHz = full scale | — | — | Figure B1; decision 1 | sourced | fixed |
+| A2.stereo_combine | Stereo rectifiers combined | the larger of the two | — | — | US 4 376 916 | sourced | fixed |
+| A2.rectifier_scale | Rectifier scale k | 1/0.786201: 1/mean(F) for a unit 1 kHz output | — | — | [A2](a02-audio-compressor.md), "Calibration of k" | derived | fixed |
+| A2.start | State at WAV sample 0 | at rest: every state at the knee, high-pass at 0 | — | — | [A2](a02-audio-compressor.md) | declared | fixed |
+| A2.sub_steps | Control-path steps per 48 kHz sample | 8 (explicit exponential integration) | within 1.2 % of the continuous system at a +40 dB step; 0.001 dB steady | — | [A2](a02-audio-compressor.md), "Error bound" | declared | fixed |
+| A2.output_grid | Output rounding | nearest 2⁻²³ | ≤ 2⁻²⁴ of full scale | — | [A2](a02-audio-compressor.md) (A3's exact prefix sum) | declared | fixed |
 
 ## A3 — Audio pre-emphasis
 

@@ -249,7 +249,11 @@ video alone. ld-decode's WAV and `.efm` are scored by
 written from IEC 60908), the PCM and sectors by decode-orc against its
 decode of the truth `.efm`, and the video by an A/B against the disc
 without audio and EFM. A decode-orc failure is triaged apart from
-ld-decode's.
+ld-decode's. The CX runs (`cx_<g>`, `cx_off_<g>` on the carrier diagnostic
+and the inner CAV disc) record `ntsc_cx_round_trip_videosynth.yaml` with
+the CX compressor on and off. ld-decode does not expand CX, so their audio
+is scored against the compressor's output, read from its `audio_compressor`
+tap.
 
 Disc impairments, noise and crosstalk, the phase-pit readout and the IEC
 tolerance edges of the video parameters are tested by A/B round trips

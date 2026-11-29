@@ -2,7 +2,7 @@
 
 A **tap** writes the signal between two stages to a file, so each stage can be inspected on its own. Taps are declared in the project's [`diagnostics`](project-file.md#diagnostics) block and never change the RF.
 
-A disc run can write every tap below. A [carrier-diagnostic](../user-manual/carrier-diagnostic.md) run stops after `recording_signal_combiner`, so only the first ten can be tapped there. The `audio_input` and `audio_subcarrier_modulator` taps need analogue audio (`input.audio_pair`), and the `efm_input` and `efm_signal_shaper` taps need EFM (`input.efm_path`).
+A disc run can write every tap below. A [carrier-diagnostic](../user-manual/carrier-diagnostic.md) run stops after `recording_signal_combiner`, so only the first eleven can be tapped there. The `audio_input`, `audio_compressor` and `audio_subcarrier_modulator` taps need analogue audio (`input.audio_pair`), and the `efm_input` and `efm_signal_shaper` taps need EFM (`input.efm_path`).
 
 Each tap writes two files next to its base `path`: a data file and a YAML descriptor, `<path>.tap.yaml`. All binary data is little-endian.
 
@@ -16,6 +16,7 @@ Each tap writes two files next to its base `path`: a data file and a YAML descri
 | `video_pre_emphasis` | D2 | sampled | Video after pre-emphasis |
 | `fm_phase_modulator` | D3 | sampled | Carrier phase φ in radians (one sample per modelling-rate period) |
 | `audio_input` | DA1 | sampled, 2 channels | The WAV samples the run reads, channels I and II as fractions of full scale (unit `full scale = 1`), at 48 kHz. Sample *n* is WAV sample *n* of the file |
+| `audio_compressor` | DA1 | sampled, 2 channels | The programme as recorded: the `audio_input` samples after CX compression (IEC 60857 Appendix B), on the same sample index. With `audio_compressor.enabled: false` it equals the `audio_input` tap |
 | `audio_subcarrier_modulator` | DA2 | sampled, 2 channels | The frequency deviation of each subcarrier from its centre frequency, σ·k_d·y, in Hz, at the modelling rate |
 | `efm_input` | DE1 | runs | The EFM runs the run reads: each t-value as a run at ±1 and each gap between stretches as a run at 0, on the channel-bit clock |
 | `efm_signal_shaper` | DE2 | sampled | The filtered EFM signal *e* (unit `e`), at the modelling rate: the NRZ through the Figure 23 low-pass and the Figure 24 high-pass and shelf, before the EFM gain |
@@ -40,7 +41,7 @@ Data file `<path>.f64`: one IEEE 754 binary64 (`float64`) per sample, no header.
 | `format` | `ld-creator-tap` |
 | `format_version` | `1` |
 | `stage` | The stage module name |
-| `representation` | `D1` … `D9`, `D9 filtered` for `rf_capture`, `DA1` for `audio_input`, `DA2` for `audio_subcarrier_modulator` and `DE2` for `efm_signal_shaper` |
+| `representation` | `D1` … `D9`, `D9 filtered` for `rf_capture`, `DA1` for `audio_input` and `audio_compressor`, `DA2` for `audio_subcarrier_modulator` and `DE2` for `efm_signal_shaper` |
 | `kind` | `sampled` |
 | `data_file` | The data file's name |
 | `unit` | Unit of the samples |

@@ -146,6 +146,10 @@ std::string EmitResolvedProject(const ProjectConfig& config,
   // they are errors, and the resolved project of a video-only run is
   // unchanged.
   if (config.HasAnalogueAudio()) {
+    yaml.Block("audio_compressor");
+    yaml.Key("enabled", Bool(config.audio_compressor.enabled));
+    yaml.Key("mode", ToString(config.audio_compressor.mode));
+    yaml.Line("");
     yaml.Block("audio_pre_emphasis");
     yaml.Key("t1_us", FormatDouble(config.audio_pre_emphasis.t1_us));
     yaml.Line("");

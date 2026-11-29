@@ -29,8 +29,10 @@ fm_phase_modulator:
   deviation_hz: 1700000
   initial_phase_rad: 0.0
 
-# Reserved for CX compression: empty until it is modelled.
-audio_compressor: {}
+# CX compression (IEC 60857 §8.4, Appendix B): off by default.
+audio_compressor:
+  enabled: false
+  mode: stereo
 
 audio_pre_emphasis:
   t1_us: 75

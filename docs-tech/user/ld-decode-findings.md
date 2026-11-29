@@ -638,7 +638,8 @@ The audio and EFM round trip (audio and EFM plan, Phase 6; results in the
 metrics document, "Audio and EFM baselines"). ld-decode recovers the
 analogue level within 0.004 dB and the EFM within the §13.1.6 BLER on
 every disc, and decode-orc's PCM from its `.efm` is identical to the
-truth's. Three discrepancies remain. The video's change with audio and EFM
+truth's. The CX discs (Phase 7) add none: ld-decode does not expand CX,
+as predicted. Three discrepancies remain. The video's change with audio and EFM
 is a disc effect, classified in the metrics document, not here.
 
 ### A1: Analogue audio response above 10 kHz
@@ -679,6 +680,18 @@ subcarrier band"). A candidate is A1's decimation: the low-pass is only
 Not settled: no real capture with a known audio test signal has been
 measured (real-disc plan, and audio and EFM plan Task 8.3).
 
+The CX round trip (Phase 7) adds two observations, each with the A2-off
+(uncompressed) programme, which is recorded 20–30 dB quieter than
+Phase 6's:
+- THD+N on −30 dBFS tones is −43.8 to −48.7 dB, against −46.8 to −55.1 dB
+  from the reference demodulator.
+- ld-decode's response in the sweep's 20 Hz and 50 Hz bands departs by up
+  to 1.7 dB, where the reference is flat to 0.01 dB. The error grows as
+  the level falls (−0.16 dB at 20 Hz at −20 dBFS, −1.41 dB at −40 dBFS),
+  so it is additive content in ld-decode's output, not a gain error. On
+  silence ld-decode shows field-rate harmonics (59.94, 119.9, 179.8 Hz…)
+  at about −123 dB of 100 %, too small to explain it alone.
+
 ### E1: Relock after the data gap
 
 **Class: lead-in shortfall, at the restart.** On every data disc the EFM
@@ -694,12 +707,31 @@ one frame, and a decoder must first find the bit clock and the frame
 sync. The remedy, as for a lead-in, is in the project: a run-in of EFM
 after a restart before the first scored sector.
 
+### CX
+
+**No discrepancy.** IEC 60857 Appendix B's CX encoder is optional, and a
+decoding player expands it. The plan asked whether ld-decode applies any
+expansion: it does not. On the CX discs its audio follows the recorded
+(compressed) programme within 0.004 dB. Its level against the uncompressed
+programme is the compressor's own gain (CX1, metrics document "CX").
+
+ld-decode does ship an expander: `lddecode/cx.py` at the pinned
+revision, applied by its `scripts/pcm_to_wav.py --cx` to the `.pcm` it
+writes. That file's notes say it was written from Appendix B and
+US 4 376 916, with two variants (`cx14`, the default for LaserDisc, and
+`cx20`). Its stereo combination, slow-block thresholds and attack
+compensator are options. The round trip does not exercise it. Running it
+on the CX discs' output and comparing with the uncompressed programme
+would measure its tracking against A2. Both are readings of the same
+sources, so a difference would need a real CX disc to settle which is
+right (Task 8.3).
+
 ## Reproducing
 
 ```bash
 nix develop "git+file://$PWD" --command cmake --build build
 nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py
-# the audio and EFM discs (A1, A2, E1)
+# the audio and EFM discs (A1, A2, E1), and the CX discs
 nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py --baselines --audio
 ```
 
