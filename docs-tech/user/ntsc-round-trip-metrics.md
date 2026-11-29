@@ -310,6 +310,134 @@ decode's.
 | CX1 | No expansion | The ToneI/II level of ld-decode's output against the uncompressed WAV, minus A2's own gain there (the tap against the WAV) | 0 dB: ld-decode applies no CX expansion, so its output follows the recorded programme. Together with AU1 against the recorded programme | ±0.1 dB (AU1's) | Plan Task 7.2: any expansion ld-decode applies is a finding |
 | AV1 | Video with A2 on | L1–P1 of the A2-on disc as an A/B against the A2-off disc | no change beyond each threshold | each video threshold | A2 changes only the subcarriers' modulation |
 
+### Impairments and tolerances with audio and EFM
+
+The method of the audio and EFM plan's Tasks 8.1 and 8.2
+(`scripts/round_trip.py --audio-impairments --audio-tolerance`). Every run
+records the audio programme (analogue audio at −30 dB with EFM audio at
+−27 dB, unless named) and is an A/B against the same programme without the
+one change, so ld-decode's own offsets on the ideal disc (findings A1, A2)
+cancel:
+
+- **AU1** is judged by its change (±0.1 dB) and **AU2** by its change at
+  each point to 15 kHz (±0.5 dB);
+- **AU3–AU5** are reported, before and after. For AU4 the noise **added**
+  is the power difference;
+- **EF2** is judged absolutely, against the recommended 3 × 10⁻² of
+  Amendment 2 §13.1.6, and compared with its 8 × 10⁻² limit; **EF3** and
+  **EF5** as on the baselines;
+- the **video** A/B is reported, not judged: the video plan judges the
+  impairments' effect on the video (Phases 8–10).
+
+**Impairments (Task 8.1)**, at the settings of the video plan's sweep
+points, on the inner CAV disc unless named:
+
+| Run | Setting | Against | Prediction |
+|-----|---------|---------|------------|
+| `audio_efm_cav_inner_noise` | surface noise 54.8 dB CNR, the §12.2.2 limit of the video SNR at 55 mm | the ideal disc | AU4 added −57.4 dB on I and II (below). BLER reported |
+| `audio_efm_clv_noise` | CLV 10.1 m/s, surface noise 55.4 dB CNR (its §12.2.2 limit) | the ideal CLV disc | AU4 added −57.9 dB on I and II |
+| `audio_efm_cav_inner_time_base_30hz` | time-base error 9.9 µs p-p at 30 Hz (the §4.19.1 limit, video plan Task 8.1) | the ideal disc | A decoder on the nominal clock: a 30 Hz tone of fa·π·f·(p-p) = 2147 Hz (I) and 2624 Hz (II) of deviation, AU4 −33.4 and −31.6 dB. A decoder that follows the time base: no change |
+| `audio_efm_cav_inner_time_base_120hz` | 0.62 µs p-p at 120 Hz | the ideal disc | As above: 538 and 657 Hz, AU4 −45.4 and −43.6 dB, or no change |
+| `audio_efm_cav_inner_pits` | 0.8 µm pits, 45° walls, linear readout | the ideal disc | No change in the audio beyond the thresholds: the subcarriers are FM, and the pit geometry changes only their read level |
+| `audio_efm_cav_inner_crosstalk` | as `_pits`, adjacent tracks recorded | `_pits` | No change: the neighbours carry the same programme one frame earlier and later, so on silence and on the tones their subcarriers sit at the same frequencies as the followed track's |
+| `audio_efm_cav_inner_phase_pit_0p8` | 0.8 µm pits, phase-pit readout | `_pits` | The phase-pit readout's replica of the video below the carrier ([U8](ld-decode-findings.md#u8-chroma-level-with-phase-pits-plan-task-101)) falls in the subcarrier and EFM bands: AU4 and BLER may rise; reported |
+| `audio_efm_cav_inner_phase_pit_0p4` | 0.4 µm production pits, phase-pit readout | the ideal disc | As above |
+
+The noise prediction is `rf_analysis.predicted_audio_noise_db`: the
+subcarrier's amplitude in the read RF, (2/π)·10^(L/20)·H(fa/v) with L the
+recorded level and H the reference readout (as the video SNR prediction
+reads the carrier); the surface noise's density at fa ± f
+(`surface_noise_density`); the frequency noise f²·[S(fa + f) + S(fa − f)]/A²
+de-emphasised by 1/|1 + jωt₁|² and integrated over 20 Hz–20 kHz; against a
+100 % sine's rms, (100 kHz)/√2. It holds while the subcarrier's CNR in its
+±150 kHz band is above the FM threshold (about 15 dB here). The disc speed
+is the speed in the middle of the Silence section. The reference
+demodulator, which has no floor of its own at this level, should read the
+prediction; ld-decode should read it too where its own floor is well below.
+
+**Tolerance sweep (Task 8.2)**, each key at both edges of its IEC
+tolerance on the inner CAV disc, against the nominal settings:
+
+| Key | Edges | Prediction |
+|-----|-------|------------|
+| `recording_signal_combiner.analogue_level_db`, with EFM (§13.4) | −31, −29 | AU1, AU2 unchanged (FM). Where the AU4 floor is additive interference at the subcarrier, it moves by minus the level change: +1 dB at −31 |
+| `recording_signal_combiner.analogue_level_db`, without EFM (§7.2.2) | −27, −25 | As above, against the analogue-only disc |
+| `recording_signal_combiner.efm_level_db` (§13.1.5) | −28, −26 | Audio: AU4 follows the EFM where EFM sets the floor (S6 note). BLER within 3 × 10⁻²; EF3 identical |
+| `audio_pre_emphasis.t1_us` (§8.3, PAL Figure 5's ±1.5 µs) | 73.5, 76.5 | ld-decode de-emphasises at 75 µs, so AU1 moves by −0.031 / +0.032 dB and AU2 (re 1 kHz) by −0.141 / +0.137 dB at 15 kHz and −0.142 / +0.138 dB at 20 kHz |
+| `efm_signal_shaper.high_pass_t1_us` (Figure 24) | 70, 80 | Audio unchanged. BLER within 3 × 10⁻²; EF3 identical |
+| `efm_signal_shaper.pre_emphasis_t2_us` (Figure 24) | 4.9, 5.1 | As above |
+| `efm_signal_shaper.pre_emphasis_t3_ns` (Figure 24) | 312, 324 | As above |
+| `efm_signal_shaper.low_pass_cutoff_mhz` (§13.1.2, derived) | 1.743, 1.757 | As above. At the edges 1.75 MHz reads −3.48 and −2.55 dB; the passband, the 2 MHz point and every delay point stay within §13.1.2 (E2 note) |
+
+S6 sets the EFM gain from the reference digital silence through the
+nominal filters, so a Figure 24 or cutoff edge also moves the recorded EFM
+level slightly; that is part of the edge.
+
+### Audio and EFM levels on real captures
+
+The method of the audio and EFM plan's Task 8.3, under the real-disc
+plan's rule that the prediction comes first. `scripts/audio_efm_levels.py`
+measures any 40 MSPS RF the same way: the carrier's envelope at blanking,
+line-locked as `vits_measure.py rf` does; each subcarrier's power within
+±150 kHz, less the background between them, relative to it; the EFM's
+density over 400–500 kHz in 30 kHz (Figure 25); the background between the
+subcarriers; and the two products of the subcarriers that do not move with
+the video carrier, 2f_I − f_II (1.789 MHz) and 2f_II − f_I (3.324 MHz). The
+levels are of the RF as read, so they include the readout's and the
+player's transfer at the subcarrier against the carrier.
+
+**Captures** (catalogue labels; 40 frames each, cut with `ld-cut`, paths in
+the untracked `build/captures/manifest.yaml`):
+
+| Excerpt | Player | File frames | Radius | Carries | SHA-256 (first 12) |
+|---------|--------|-------------|--------|---------|--------------------|
+| GGV1069 side 1, 2019, inner | LD-V4300D unit 1 | 300–339 | 55 mm | analogue audio, no EFM | `f9393e52a427` |
+| GGV1069 side 1, 2019, middle | LD-V4300D unit 1 | 12000–12039 | 74.6 mm | as above | `435b4c8e8383` |
+| GGV1069 side 1, 2019, outer | LD-V4300D unit 1 | 25000–25039 | 96.3 mm | as above | `d6b8257a2083` |
+| GGV1069 side 1, 2019, inner | LD-V4400 | 300–339 | 55 mm | as above | `8f6b74775c4f` |
+| Checking Dolby Surround side 1 (CAV) | LD-V4300D unit 1 | 1000–1039 | about 56.7 mm | analogue audio and EFM | `bb3eb65e4e6a` |
+| Bambi side 1 (CLV) | LD-V4300D unit 1 | 1000–1039 | about 56.6 mm | analogue audio and EFM | `142ec5bac9e9` |
+| Cinderella side 1 (CLV) | LD-V4300D unit 1 | 1000–1039 | about 56.6 mm | analogue audio and EFM | `d7ff8cec5e24` |
+
+Whether each carries EFM was confirmed from the spectrum before anything
+was measured: on GGV1069 the 0.3–1.2 MHz band is within 5 dB of the gap
+between the subcarriers, on the other three 25 dB above it. So GGV1069
+records its subcarriers at −26 dB (§7.2.2) and the other three at −30 dB
+with EFM at −27 dB (§13.4, §13.1.5). The radii of the last three assume a
+programme area starting near 55 mm, one track of 1.6667 µm per frame (CAV)
+and 10.1 m/s (CLV).
+
+**Prediction.** ld-creator's RF of the audio programme's Silence section
+(frames 62–101) at each excerpt's radius and format, through the IEC
+reference readout and front end and the Domesday Duplicator profile
+(`build/audio_levels_model/`), measured by the same script:
+
+| Quantity | CAV 55 mm, −26 dB | CAV 74.6 mm, −26 dB | CAV 96.3 mm, −26 dB | CAV 56.7 mm, with EFM | CLV 56.6 mm, with EFM |
+|---|---|---|---|---|---|
+| Subcarrier I re carrier | −14.38 dB | −19.55 dB | −21.82 dB | −19.09 dB | −17.72 dB |
+| Subcarrier II re carrier | −15.20 dB | −20.17 dB | −22.34 dB | −19.89 dB | −18.57 dB |
+| EFM, 400–500 kHz in 30 kHz, re carrier | — | — | — | −17.73 dB | −16.25 dB |
+| Product 2f_I − f_II re carrier | −70.7 dB | −76.0 dB | −78.4 dB | under the EFM | under the EFM |
+| Product 2f_II − f_I re carrier | below −69 dB | below −74 dB | below −76 dB | −59.1 dB | −57.9 dB |
+
+The read level is the recorded level plus the readout's transfer ratio
+H(fa/v)/H(8.1 MHz/v) (+11.24 dB for I at 55 mm, +6.06 dB at 74.6 mm,
++3.78 dB at 96.3 mm, `rf_analysis.readout_transfer_spatial`) plus 0.4 dB
+from the Domesday Duplicator's response at 2.3 MHz against 8.1 MHz, the
+same at every radius. With EFM the 2f_II − f_I line is EFM's own product
+with the subcarriers.
+
+**What a difference can come from.** The recorded levels have a ±1 dB
+tolerance. The real player's readout differs from the reference optics:
+through the IEC chain GGV1069 matched 0.5–0.6 µm phase pits within about
+0.3 dB ([findings](ld-decode-findings.md#through-the-iec-chain-without-compensation)).
+A radius error of 1 mm moves the I prediction by about 0.25 dB near 55 mm.
+A difference within ±1.5 dB is therefore within the standard; a larger one
+needs an explanation or a `calibrated` register row naming the excerpt and
+the fit. The products and the background are recorded as data (the
+background on a real disc is its noise, which the model's ideal disc does
+not carry).
+
 ## Results
 
 For each baseline (carrier diagnostic; CAV at 55 mm; CAV at 145 mm; CLV), the
@@ -1333,6 +1461,196 @@ all four discs, and the same AU3 as the recorded programme with A2 on.
   pattern's intermodulation products move and single frames change.
   Their size is that of Phase 6's 55 mm analogue A/B (C3p +1.43°). On the
   carrier diagnostic, which has no pit pattern, the A/B holds.
+
+### Impairments with audio and EFM (audio and EFM plan Task 8.1)
+
+The method and the predictions are above ("Impairments and tolerances with
+audio and EFM"). ld-creator built from `dfe5305` with the Phase 8 changes
+uncommitted; the pins are as for the audio and EFM baselines. The runs
+were split over seven runners (`--reuse`, one output directory each),
+which changes nothing in the RF. Before → after against each run's
+reference; AU4 "added" is the power difference.
+
+| Run | AU1, AU2 change | AU4 added: ld-decode / reference / predicted | AU3 | EF2 (BLER, worst 10 s) | EF3, EF5 | Verdict |
+|-----|-----------------|----------------------------------------------|-----|------------------------|----------|---------|
+| Noise 54.8 dB CNR, CAV 55 mm | 0.000; ≤ 0.013 dB | −52.8, −51.5 / −57.0, −56.9 / −57.4, −57.4 dB | −53 → −42 dB | **7.0 × 10⁻²**, within the 8 × 10⁻² limit | identical PCM; Q refuted | refuted (EF2 > 3 × 10⁻²) |
+| Noise 55.4 dB CNR, CLV | 0.000; ≤ 0.014 dB | −53.2, −52.0 / −57.5, −57.5 / −57.9, −57.9 dB | −53 → −43 dB | **4.75 × 10⁻²**, within the limit | identical PCM; Q refuted | refuted (EF2) |
+| Time-base error 9.9 µs p-p, 30 Hz | −0.005; ≤ 0.060 dB | −66.5, −64.8 / −33.4, −31.6 / −33.4, −31.6 dB (nominal clock) | −53 → −51 dB | 1.4 × 10⁻⁵ | confirmed | confirmed |
+| Time-base error 0.62 µs p-p, 120 Hz | −0.005; ≤ 0.014 dB | −66.5, −64.8 / −45.4, −43.7 / −45.4, −43.6 dB (nominal clock) | −53 → −52 dB | 2.7 × 10⁻⁵ | confirmed | confirmed |
+| 0.8 µm pits, linear | 0.000; ≤ 0.003 dB | −72.6, −70.8 / none, −98 dB | unchanged | 4.1 × 10⁻⁵ | confirmed | confirmed |
+| Crosstalk (against 0.8 µm pits) | 0.000; ≤ 0.002 dB | −82.0, −82.1 / −96, −99 dB | unchanged | 4.1 × 10⁻⁵ (unchanged) | confirmed | confirmed |
+| 0.8 µm phase pits (against the same pits, linear) | −0.001; **+0.72, −2.49 dB** | −59.8, −51.7 / −39.4, −44.2 dB | −53 → −43 dB | **0.71**, beyond the limit | PCM differs; Q refuted | refuted |
+| 0.4 µm phase pits | 0.000; ≤ 0.004 dB | −71.5, −70.6 / −78, −84 dB | −53 → −52 dB | 8.5 × 10⁻³ | identical PCM; Q refuted | refuted (EF5) |
+
+AU5 (crosstalk between the channels) stays at −94 dB or below on every run
+except the 0.8 µm phase pits, where channel II leaks into I at −70.9 dB.
+
+**Against the predictions.**
+
+- **Noise: confirmed.** The reference demodulator's added noise is
+  −57.0 dB at 55 mm and −57.5 dB on CLV, against −57.4 and −57.9 dB from
+  the noise model: within 0.4 dB, on both channels. ld-decode adds 4.2 and
+  5.4 dB more (−52.8 / −51.5 dB): it is that much noisier than an IEC FM
+  demodulator on the same RF, which joins finding A2. At the video's
+  §12.2.2 limit the audio's SNR is 57 dB through the reference and 52 dB
+  through ld-decode, both below the system's 60 dB (Isailović §1.9.1). The **EFM** is the more
+  sensitive channel: BLER passes the recommended 3 × 10⁻² of §13.1.6 at
+  both noise limits (7.0 and 4.75 × 10⁻²) but stays within its
+  8 × 10⁻² limit, and C2 still corrects every error (decode-orc's PCM is
+  identical). The subcode loses sections to CRC failures (EF5), as it must
+  at that BLER. A disc at the video SNR limit is therefore at the edge of
+  the EFM limit; typical discs (58–63 dB CNR) are well inside.
+- **Time-base error: the decoder follows the time base.** The reference
+  demodulator, which demodulates on the RF's nominal clock, shows exactly
+  the predicted tones: fa·π·f·(p-p) of deviation, −33.4 and −31.6 dB at
+  30 Hz, −45.4 and −43.7 dB at 120 Hz. ld-decode adds only −66.5 dB
+  however large the error: it corrects the audio by its own measured time
+  base, as the plan allowed. EFM is unaffected (a clock-recovering
+  decoder).
+- **Pits and crosstalk: no change**, as predicted.
+- **Phase pits.** At 0.4 µm (the production width) the audio is unchanged
+  and BLER rises to 8.5 × 10⁻³, inside §13.1.6; the subcode loses a few
+  sections. At 0.8 µm the replica of the video below the carrier (U8)
+  overwhelms the EFM (BLER 0.71, decode-orc's PCM differs) and adds
+  −39 to −44 dB of noise to the audio in the reference demodulator, and a
+  response error of up to 2.5 dB in ld-decode. 0.8 µm phase pits are
+  wider than the production discs' (0.4–0.6 µm) and their readout is the
+  model's least certain (S11 note), so this is recorded as the model's
+  prediction for wide pits, not as a decoder finding. It is the first
+  measurement of the replica in the audio and EFM bands; the real
+  captures' low band (Task 8.3, below) is consistent with it at 0.5–0.6 µm.
+
+### Tolerance sweep with audio and EFM (audio and EFM plan Task 8.2)
+
+Each key at both edges of its IEC tolerance on the inner CAV disc, as an
+A/B against the nominal settings:
+
+| Key | Edge | AU1 change | AU2 change at 15 / 20 kHz | AU4 (ld-decode; reference) | EF2 | Verdict |
+|-----|------|------------|---------------------------|----------------------------|-----|---------|
+| `analogue_level_db`, with EFM | −31 | 0.000 dB | −0.002 / 0.00 dB | −65.0 → −65.5; −71.6 → −71.5 dB | 1.4 × 10⁻⁵ | confirmed |
+| | −29 | — | — | — | — | **not recordable** (slice limit) |
+| `analogue_level_db`, without EFM | −27 | 0.000 dB | +0.001 / 0.00 dB | −76.5 → −76.5; −88.9 → −88.6 dB | — | confirmed |
+| | −25 | 0.000 dB | −0.000 / 0.00 dB | −76.5 → −76.2; −88.9 → −88.9 dB | — | confirmed |
+| `efm_level_db` | −28 | 0.000 dB | −0.002 / 0.00 dB | −65.0 → −66.2; −71.6 → −73.5 dB | 1.2 × 10⁻⁴ | confirmed |
+| | −26 | — | — | — | — | **not recordable** (slice limit) |
+| `audio_pre_emphasis.t1_us` | 73.5 | −0.031 dB | −0.140 / −0.14 dB | unchanged | 1.4 × 10⁻⁵ | confirmed |
+| | 76.5 | +0.032 dB | +0.136 / +0.14 dB | unchanged | 1.4 × 10⁻⁵ | confirmed |
+| `high_pass_t1_us` | 70 | 0.000 dB | −0.001 / 0.00 dB | unchanged | 1.4 × 10⁻⁵ | confirmed |
+| | 80 | — | — | — | — | **not recordable** (slice limit) |
+| `pre_emphasis_t2_us` | 4.9 | — | — | — | — | **not recordable** (slice limit) |
+| | 5.1 | 0.000 dB | −0.002 / 0.00 dB | −65.0 → −65.2; −71.6 → −71.9 dB | 1.4 × 10⁻⁵ | confirmed |
+| `pre_emphasis_t3_ns` | 312 | 0.000 dB | −0.003 / 0.00 dB | unchanged | 0 | confirmed |
+| | 324 | — | — | — | — | **not recordable** (slice limit) |
+| `low_pass_cutoff_mhz` | 1.743 | 0.000 dB | −0.001 / 0.00 dB | unchanged | 0 | confirmed |
+| | 1.757 | — | — | — | — | **not recordable** (slice limit) |
+
+EF3 and EF5 are confirmed on every recorded edge, and the video A/B
+(reported) changes no more than the AV1 disc effect.
+
+- **t₁: confirmed to 0.001 dB.** AU1 moves by −0.031 / +0.032 dB and AU2
+  at 15 kHz by −0.140 / +0.136 dB, against −0.031 / +0.032 and −0.141 /
+  +0.137 dB predicted: ld-decode de-emphasises at 75 µs whatever the disc
+  used, so a disc at the edge of the PAL tolerance reads 0.14 dB off at
+  high frequencies.
+- **Levels.** The audio is unchanged, as predicted for FM. The prediction
+  that the AU4 floor follows the subcarrier level is refuted: at −31 dB it
+  does not rise. The floor with EFM is the EFM's own intermodulation with
+  the subcarriers (S6 note, open items), which scales with them, so their
+  ratio does not change. Lowering the EFM by 1 dB lowers it by 1.2 dB in
+  ld-decode and 1.9 dB in the reference, as predicted.
+- **EFM filters and cutoff.** No change in the audio, and BLER at its
+  baseline value or below, as predicted.
+- **Six edges are not recordable.** Each raises the EFM's peaks (more
+  level, more of the shelf's high band, a wider low-pass, or relatively
+  more subcarrier), and on the programme EFM the slice level then passes
+  ld-creator's 0.999 limit, 0.9996–1.023, where a pit or a land would
+  vanish. At the nominal settings it already reaches 0.988. The validator
+  judges each pair of levels on digital silence, where |s| stays below
+  0.78, so it passes these projects. This is a limitation of the model
+  (S6 note, open items), not of the decoder: an in-tolerance disc can be
+  unrecordable for a loud EFM programme.
+
+### Audio and EFM levels on real captures (audio and EFM plan Task 8.3)
+
+The method and the predictions are above ("Audio and EFM levels on real
+captures"), written before the captures were measured.
+`scripts/audio_efm_levels.py` on the seven excerpts:
+
+| Quantity | GGV1069 55 mm | 74.6 mm | 96.3 mm | GGV1069 55 mm, LD-V4400 | Checking Dolby Surround (CAV) | Bambi (CLV) | Cinderella (CLV) |
+|---|---|---|---|---|---|---|---|
+| Subcarrier I re carrier | −17.89 dB | −21.29 dB | −23.01 dB | −18.50 dB | −21.52 dB | −20.23 dB | −20.85 dB |
+| Subcarrier II re carrier | −18.92 dB | −22.15 dB | −23.78 dB | −19.52 dB | −22.29 dB | −21.22 dB | −21.69 dB |
+| EFM, 400–500 kHz in 30 kHz, re carrier | (−50.09 dB, no EFM) | (−54.60 dB) | (−56.91 dB) | (−49.13 dB) | −22.06 dB | −22.39 dB | −22.96 dB |
+| Background 2.45–2.66 MHz in 30 kHz | −53.35 dB | −57.78 dB | −61.87 dB | −54.02 dB | −52.17 dB | −53.20 dB | −53.04 dB |
+| Product 2f_I − f_II | below −57.9 dB | below −63.0 dB | below −66.2 dB | below −58.4 dB | below −50.9 dB | below −51.6 dB | below −51.6 dB |
+| Product 2f_II − f_I | below −59.8 dB | below −59.6 dB | below −64.9 dB | below −60.1 dB | below −58.9 dB | below −59.6 dB | below −59.4 dB |
+
+**Against the prediction** (capture minus model):
+
+| | GGV1069 55 mm | 74.6 mm | 96.3 mm | LD-V4400 55 mm | Dolby (CAV) | Bambi (CLV) | Cinderella (CLV) |
+|---|---|---|---|---|---|---|---|
+| Subcarrier I | **−3.51 dB** | **−1.74 dB** | −1.19 dB | **−4.12 dB** | **−2.43 dB** | **−2.51 dB** | **−3.13 dB** |
+| Subcarrier II | **−3.72 dB** | **−1.98 dB** | −1.44 dB | **−4.32 dB** | **−2.40 dB** | **−2.65 dB** | **−3.12 dB** |
+| EFM | — | — | — | — | **−4.33 dB** | **−6.14 dB** | **−6.71 dB** |
+
+(bold: beyond the ±1.5 dB that the IEC tolerance and the readout allow.)
+
+- **The subcarriers read 2.4–4.3 dB low near 55 mm, 1.2–2.0 dB low at
+  74.6 and 96.3 mm.** On all four discs and both players. The difference
+  shrinks with radius, as the readout's own transfer ratio
+  H(fa/v)/H(8.1 MHz/v) does, so it is the readout of the subcarriers
+  against the carrier rather than the recorded level (which would be the
+  same at every radius). The model was then varied, one setting at a time,
+  at 55 mm (and 96.3 mm where noted); the levels are I, II re carrier
+  against the capture's −17.89 / −18.92 dB, and the chroma through the IEC
+  chain against GGV1069's burst 48.8 IRE and multiburst 3.58 MHz
+  +2.40 dB:
+
+  | Model at 55 mm | Subcarriers | Burst, IRE | Multiburst 3.58 MHz |
+  |----------------|-------------|------------|---------------------|
+  | Ideal disc (the prediction) | −14.38 / −15.20 dB | 51.0 | +2.68 dB |
+  | 0.5 µm phase pits | −14.90 / −15.66 dB | 49.2 | +2.48 dB |
+  | 0.6 µm phase pits | −15.38 / −16.13 dB | — | — |
+  | 0.5 µm, pit depth 80 or 130 nm | −14.94 / −15.70, −14.82 / −15.59 dB | 49.1, 49.5 | +2.45, +2.54 dB |
+  | 0.5 µm, cutting exposure model | −13.53 / −14.42 dB | — | — |
+  | 0.5 µm, uniform pupil (rim intensity 1) | −16.98 / −17.72 dB | 40.9 | +0.74 dB |
+  | Ideal disc, NA 0.48 | −17.92 / −18.60 dB (96.3 mm: −22.85 / −23.31) | 40.4 | +0.42 dB |
+
+  Only a flatter readout transfer, a larger NA or a uniform pupil,
+  reaches the capture's subcarrier levels. An effective NA of 0.48 fits
+  all six GGV1069 levels within 0.5 dB, with the recorded level at
+  −26 dB. But the same change takes the chroma in the FM band 8 IRE and
+  2 dB away from GGV1069's, which 0.5–0.6 µm phase pits at NA 0.40 match
+  within 0.3 dB (plan Task 10.1). No single readout in the model matches
+  both, so no `calibrated` row is added. The difference is **unexplained**.
+  It is held for the real-disc plan's Task 3.5, which measures the audio
+  levels on more discs. It does not touch ld-decode, which demodulates the
+  subcarriers' frequency, not their level.
+- **The EFM reads 4.3–6.7 dB low** on the three discs with EFM, 1.9–3.6 dB
+  more than their subcarriers. Its 400–500 kHz band is read with almost no
+  loss (H at 0.045 cycles/µm), so the readout cannot explain the extra.
+  Either these discs record EFM below the −27 ± 1 dB of §13.1.5, or the
+  player's RF output falls by 2–4 dB from 2.3 MHz down to 0.45 MHz. The
+  captures cannot tell which. **Unexplained**, recorded as data.
+- **The products are not seen.** No 2f_I − f_II or 2f_II − f_I line rises
+  3 dB above its background on any excerpt. The model's lines (−70.7 to
+  −78.4 dB without EFM) lie below the captures' backgrounds, so the
+  captures are consistent with them. With EFM, the model's 2f_II − f_I
+  line (−59.1, −57.9 dB) is at the captures' bound (below −58.9 to −59.6
+  dB).
+- **The low band of a disc without EFM.** GGV1069 has no EFM, yet its
+  400–500 kHz band reads −50.1, −54.6 and −56.9 dB at the three radii,
+  against −74.0, −79.1 and −81.1 dB on the ideal disc. The phase-pit
+  readout puts its replica of the video there (finding U8): −49.9, −54.4
+  and −58.6 dB with 0.5 µm pits, −47.5, −51.8 and −56.0 dB with 0.6 µm.
+  The background between the subcarriers agrees as well: −53.4, −57.8
+  and −61.9 dB, against −54.2, −59.1 and −61.6 dB with 0.5 µm pits. On
+  the capture, the band carries lines at the harmonics of the line rate,
+  +1.5 dB above the spectrum between them at 55 mm and +8.2 dB at
+  96.3 mm, where the model's replica has +11.2 dB. So part of it is
+  correlated with the video, as the replica is, and the rest is the disc's
+  noise. The levels are consistent with the phase-pit replica, but they do
+  not prove it.
 
 ## Triage classes
 

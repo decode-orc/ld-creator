@@ -10,6 +10,11 @@ nothing from ld-creator.
         13.1.2 table, with and without the bridged-T C8/R1-R3/L4; the
         all-pass sections' f0 and Q; the high-frequency asymptote
         (E2 note).
+    python3 -E -B scripts/audio_efm_derivations.py lowpass-cutoff
+        The tolerance of efm_signal_shaper.low_pass_cutoff_mhz: the
+        frequency scales of the whole netlist that keep 1.75 MHz at
+        -3 +- 0.5 dB (13.1.2), and every other 13.1.2 limit at those two
+        edges (E2 note, "Cutoff tolerance").
     python3 -E -B scripts/audio_efm_derivations.py levels
         The analogue subcarrier level a_A: closed form against an exact
         numerical spectrum of a synthetic PWM pit train (S6 note, plan
@@ -240,6 +245,56 @@ def cmd_lowpass():
     print('High-frequency asymptote of the whole shaper: g = %.4g 1/s' % g)
 
 
+def cutoff_drop(cutoff_hz):
+    """The 13.1.2 level at 1.75 MHz (re 0.5 MHz) of the netlist scaled so that
+    the frequency the nominal network puts at -3 dB (Fc) falls at cutoff_hz."""
+    unit = normalisation_for(ALL_SECTIONS) * cutoff_hz / F_C
+    h = network_response(netlist(set(ALL_SECTIONS)), np.array([0.5e6, F_C]) / unit)
+    return 20 * np.log10(abs(h[1]) / abs(h[0]))
+
+
+def cmd_lowpass_cutoff():
+    edges = []
+    for target in (-3.5, -2.5):
+        # A higher cutoff raises the response at 1.75 MHz.
+        lo, hi = 0.9 * F_C, 1.1 * F_C
+        for _ in range(60):
+            mid = (lo + hi) / 2
+            if cutoff_drop(mid) < target:
+                lo = mid
+            else:
+                hi = mid
+        edges.append((lo + hi) / 2)
+        print('1.75 MHz at %+.1f dB: cutoff %.4f MHz (%+.3f %%)'
+              % (target, edges[-1] / 1e6, 100 * (edges[-1] / F_C - 1)))
+    el = netlist(set(ALL_SECTIONS))
+    fn = normalisation_for(ALL_SECTIONS)
+    for cutoff in (edges[0], F_C, edges[1]):
+        unit = fn * cutoff / F_C
+
+        def h(f):
+            return network_response(el, np.asarray(f, float) / unit)
+
+        ref = abs(h([0.5e6])[0])
+
+        def db(f):
+            return 20 * np.log10(np.abs(h(f)) / ref)
+
+        def delay(f, df=0.1):
+            p1, p0 = np.angle(h([f + df])[0]), np.angle(h([f - df])[0])
+            return -np.angle(np.exp(1j * (p1 - p0))) / (2 * np.pi * 2 * df)
+
+        fp = np.linspace(0.01e6, 1.6e6, 1600)
+        mp = db(fp)
+        fs = np.linspace(2.3e6, 40e6, 20000)
+        gd0 = delay(0.5e6)
+        print('cutoff %.4f MHz: passband %+.3f..%+.3f dB; 1.75 MHz %+.2f dB; 2 MHz %+.2f dB; '
+              'above 2.3 MHz %+.2f dB; delay 0.1/0.8/1.0/1.2/1.4 MHz %s ns'
+              % (cutoff / 1e6, mp.min(), mp.max(), db([1.75e6])[0], db([2.0e6])[0],
+                 db(fs).max(), ' / '.join('%+.1f' % ((delay(f) - gd0) * 1e9)
+                                          for f in (0.1e6, 0.8e6, 1.0e6, 1.2e6, 1.4e6))))
+
+
 def cmd_levels():
     fc, f1, f2 = 514.8 * FH, 146.25 * FH, 178.75 * FH
     period = 20.0 / FH  # a common period of all three
@@ -385,6 +440,8 @@ def cmd_efm_statistics(path):
 def main(argv):
     if len(argv) >= 2 and argv[1] == 'lowpass':
         cmd_lowpass()
+    elif len(argv) >= 2 and argv[1] == 'lowpass-cutoff':
+        cmd_lowpass_cutoff()
     elif len(argv) >= 2 and argv[1] == 'levels':
         cmd_levels()
     elif len(argv) >= 3 and argv[1] == 'efm-level':

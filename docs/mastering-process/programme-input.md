@@ -1,6 +1,6 @@
 # Programme Input
 
-Step 1 of 14 · Programme · [Mastering flow](mastering-flow.md) · next: [Rate conversion](rate-conversion.md)
+Step 1 of 20 · Programme · [Mastering flow](mastering-flow.md) · next: [Rate conversion](rate-conversion.md)
 
 ## In real mastering
 

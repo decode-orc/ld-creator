@@ -337,6 +337,16 @@ tolerance (Task 7.1 acceptance):
 `tests/unit/test_run_setup.cpp` checks that the §8.1 scan judges the
 compressed programme.
 
+`scripts/cx_model.py` is a second model, written in Python from this note
+alone and sharing no code with ld-creator. It finds a tone's steady state
+directly: it holds C, lets the fast states settle into their periodic
+state, and solves for the C at which C′ averages zero over a cycle. Its
+k is 1/0.786201, and at 1 kHz it gives −0.002, −5.006, −10.020, −15.066,
+−20.234, −22.371 (the knee), −28.062 and −38.062 dB for the inputs of
+"What the model gives", and −3.483 dB for −20 dB at 100 Hz: the same as
+A2's output after 12 s, to 0.001 dB. It draws the published site's CX
+figure (`scripts/doc_diagrams.py`).
+
 The round trip compares ld-decode's output with A2's output, the recorded
 signal (plan Task 7.2).
 

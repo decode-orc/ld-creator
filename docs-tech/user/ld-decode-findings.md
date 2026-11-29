@@ -692,6 +692,19 @@ Phase 6's:
   silence ld-decode shows field-rate harmonics (59.94, 119.9, 179.8 Hz…)
   at about −123 dB of 100 %, too small to explain it alone.
 
+The audio and EFM plan's Phase 8 adds a third, with disc noise: at the
+§12.2.2 limit of the video SNR, the reference demodulator's added noise
+on silence matches the noise model's prediction within 0.4 dB (−57.0 dB
+at 55 mm, −57.5 dB on CLV), and ld-decode's is 4.2–5.4 dB higher
+(−52.8 to −51.5 dB). So on noise too ld-decode's audio path is noisier
+than an IEC FM demodulator on the same RF, by less than on the ideal
+disc's floor (metrics document, "Impairments with audio and EFM").
+
+Phase 8 also shows what ld-decode does well: with a time-base error of
+9.9 µs p-p at 30 Hz, an IEC demodulator on the nominal clock carries a
+30 Hz tone of −33.4 dB, and ld-decode only −66.5 dB of added noise. It
+corrects the audio by its own measured time base.
+
 ### E1: Relock after the data gap
 
 **Class: lead-in shortfall, at the restart.** On every data disc the EFM
@@ -733,6 +746,9 @@ nix develop "git+file://$PWD" --command cmake --build build
 nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py
 # the audio and EFM discs (A1, A2, E1), and the CX discs
 nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py --baselines --audio
+# the audio and EFM impairments and tolerance edges (A2, Phase 8)
+nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py --baselines \
+    --audio-impairments --audio-tolerance
 ```
 
 `results.md` holds, for each baseline, the ld-decode table and the reference

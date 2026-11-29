@@ -456,5 +456,18 @@ and in a carrier-diagnostic run.
   timing on every disc. Both follow from the spectrum above at the
   standard's levels; whether real discs show them is for the real-disc
   plan's Task 3.5 and the audio and EFM plan's Task 8.3.
+- **Programme EFM at in-tolerance settings can pass the slice limit
+  (audio and EFM plan Task 8.2).** The levels are solved on digital
+  silence, where |s| stays below 0.78, and the validator checks that pair
+  there. Programme EFM is not silence: on the audio round-trip programme
+  |s| reaches 0.988 at the nominal settings, and six of the sixteen
+  tolerance edges stop the run at the 0.999 limit (|s| 0.9996–1.023):
+  `analogue_level_db` −29 with EFM, `efm_level_db` −26,
+  `high_pass_t1_us` 80, `pre_emphasis_t2_us` 4.9, `pre_emphasis_t3_ns` 324
+  and `low_pass_cutoff_mhz` 1.757. Each raises the EFM's peaks. A real
+  recorder would cut through such a peak (a carrier crossing vanishes, and
+  a pit and a land merge); ld-creator refuses it, so a disc inside every
+  IEC tolerance can be unrecordable for some programmes. Open: model the
+  vanished crossing in S7, or check the programme's |s| at `--validate`.
 - The analyser detector behind Figure 25 is not stated. rms power is
   declared, for the reason above.

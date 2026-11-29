@@ -222,6 +222,7 @@ TEST(ProjectParserTest, ReadsTheAudioAndEfmKeys) {
                                           "  high_pass_t1_us: 72\n"
                                           "  pre_emphasis_t2_us: 5.05\n"
                                           "  pre_emphasis_t3_ns: 320\n"
+                                          "  low_pass_cutoff_mhz: 1.745\n"
                                           "recording_signal_combiner:\n"
                                           "  analogue_level_db: -29.5\n"
                                           "  efm_level_db: -27.25\n");
@@ -238,6 +239,7 @@ TEST(ProjectParserTest, ReadsTheAudioAndEfmKeys) {
   EXPECT_EQ(config.efm_signal_shaper.high_pass_t1_us, 72.0);
   EXPECT_EQ(config.efm_signal_shaper.pre_emphasis_t2_us, 5.05);
   EXPECT_EQ(config.efm_signal_shaper.pre_emphasis_t3_ns, 320.0);
+  EXPECT_EQ(config.efm_signal_shaper.low_pass_cutoff_mhz, 1.745);
   EXPECT_EQ(config.recording_signal_combiner.analogue_level_db, -29.5);
   EXPECT_EQ(config.recording_signal_combiner.efm_level_db, -27.25);
 }
@@ -256,6 +258,7 @@ TEST(ProjectParserTest, AudioAndEfmKeysDefaultToTheStandard) {
   EXPECT_EQ(config.efm_signal_shaper.high_pass_t1_us, 75.0);
   EXPECT_EQ(config.efm_signal_shaper.pre_emphasis_t2_us, 5.0);
   EXPECT_EQ(config.efm_signal_shaper.pre_emphasis_t3_ns, 318.0);
+  EXPECT_EQ(config.efm_signal_shaper.low_pass_cutoff_mhz, 1.75);
   // Filled by validation, from whether the run has EFM.
   EXPECT_FALSE(config.recording_signal_combiner.analogue_level_db);
   EXPECT_EQ(config.recording_signal_combiner.efm_level_db, -27.0);

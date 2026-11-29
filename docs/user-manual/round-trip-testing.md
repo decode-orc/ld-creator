@@ -105,10 +105,26 @@ Four more runs record a CX programme, `ntsc_cx_round_trip_videosynth.yaml`. It h
 
 | Run | Disc |
 |-----|------|
-| `cx_off_<baseline>` | The CX programme with [CX compression](../mastering-process/signal-combination.md#cx-compression) off: the reference for the next |
+| `cx_off_<baseline>` | The CX programme with [CX compression](../mastering-process/cx-compression.md) off: the reference for the next |
 | `cx_<baseline>` | With `audio_compressor.enabled: true` |
 
 ld-decode does not expand CX, so its audio is compared with what was recorded: the compressor's output, which each run writes as an `audio_compressor` [tap](../reference/diagnostic-taps.md). The CX section of each disc also checks that the decode's level against the uncompressed programme equals the compressor's own gain, so no expansion has been applied. It reports the programme status code and whether it agrees with the run. On the A2-off runs it disagrees by design. `--audio cx_carrier cx_cav_inner` runs the four.
+
+### Audio and EFM on impaired discs, and at their tolerances
+
+Two more options record the audio programme, with analogue audio at −30 dB and EFM audio at −27 dB, on discs that differ from an ideal one in a single way:
+
+```bash
+nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py --baselines \
+    --audio-impairments --audio-tolerance
+```
+
+| Option | Runs |
+|--------|------|
+| `--audio-impairments` | The inner CAV disc with [surface noise](../mastering-process/replication.md#surface-noise) at the IEC 60857 §12.2.2 limit (and the CLV disc with its own limit), a [time-base error](../mastering-process/playback-mechanics.md#eccentricity-and-time-base-error) of 9.9 µs at 30 Hz and of 0.62 µs at 120 Hz, 0.8 µm pits with and without [crosstalk](../mastering-process/optical-readout.md#crosstalk), and 0.4 and 0.8 µm [phase pits](../mastering-process/optical-readout.md#phase-pits) |
+| `--audio-tolerance` | The inner CAV disc with each audio and EFM setting at each edge of its IEC tolerance: the subcarrier and EFM levels (±1 dB), the audio pre-emphasis t₁ (±1.5 µs), the three EFM time constants and the EFM low-pass cutoff |
+
+Each run is compared with the same programme on the disc without that one change, so ld-decode's own departures cancel. The audio's level and frequency response must not change beyond 0.1 dB and 0.5 dB; the distortion, the noise on silence and the crosstalk are reported before and after, and for a noise run against the noise the disc model predicts. The EFM's block error rate must stay within IEC 60857 Amendment 2 §13.1.6's recommended 3 × 10⁻², and it is reported against the 8 × 10⁻² limit; decode-orc's PCM and the subcode must be intact. The video is compared too, but reported rather than judged, since the video round trip judges the impairments' effect on the video. Name runs after either option to run only those; each run's reference runs first. All of them take several hours.
 
 ## Viewing a round trip
 

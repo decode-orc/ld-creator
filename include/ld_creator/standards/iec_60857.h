@@ -102,5 +102,8 @@ inline constexpr double kEfmLevelDb = -27.0;
 inline constexpr double kEfmHighPassT1Us = 75.0;
 inline constexpr double kEfmPreEmphasisT2Us = 5.0;
 inline constexpr double kEfmPreEmphasisT3Ns = 318.0;
+// IEC 60857-1986 Amendment 2 13.1.2: the EFM low-pass is −3 dB at
+// F_c = 1.75 MHz (register E2.lp_cutoff).
+inline constexpr double kEfmLowPassCutoffMhz = 1.75;
 
 }  // namespace ld_creator::iec60857

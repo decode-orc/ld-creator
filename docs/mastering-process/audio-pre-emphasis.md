@@ -1,0 +1,62 @@
+# Audio Pre-emphasis
+
+Step 8 of 20 · Analogue audio · previous: [CX compression](cx-compression.md) · next: [Audio FM modulation](audio-fm-modulation.md)
+
+## In real mastering
+
+As with the video, FM demodulation adds more noise at high audio frequencies than at low ones. So each sound channel is boosted above about 2 kHz before it modulates its subcarrier, and the player cuts it back after demodulation (IEC 60857 §8.3, Figure 5).
+
+## What ld-creator does
+
+Each channel is pre-emphasised by IEC 60857 Figure 5, \(A = 1 + j\omega t_1\). A full-scale tone at frequency \(f\) therefore deviates its subcarrier by \(100\ \text{kHz}\cdot\sqrt{1 + (2\pi f t_1)^2}\): 110.5 kHz at 1 kHz, and the §8.1 limit of 150 kHz at 2.37 kHz.
+
+![Audio pre-emphasis gain against frequency](images/audio-pre-emphasis.svg)
+
+The [audio FM modulator](audio-fm-modulation.md) needs the phase, the integral of the pre-emphasised signal, which has a closed form, so no derivative is ever taken numerically. The samples are joined by a band-limited interpolation, as a mastering chain's reconstruction filter would join them.
+
+### The equations
+
+The pre-emphasised signal is the programme plus \(t_1\) times its rate of change; the programme between samples is the interpolation of the samples by the kernel \(\kappa\):
+
+\[
+y(t) = x(t) + t_1\,x'(t), \qquad x(t) = \sum_m x_m\,\kappa(u - m), \qquad u = 48\,000\ \text{Hz}\cdot\Bigl(t - \tfrac{57/90}{4f_{sc}}\Bigr) + \tfrac{8008\,F}{5}
+\]
+
+Its integral, which the modulator uses, follows exactly:
+
+\[
+\int_0^t y\,d\tau = X(t) + t_1\,x(t) - t_1\,x(0), \qquad X(t) = \frac{1}{48\,000\ \text{Hz}}\sum_m x_m\,K(u - m), \qquad K(v) = \int_{-\infty}^{v} \kappa
+\]
+
+| Symbol | Meaning | Value | Source |
+|--------|---------|-------|--------|
+| \(x_m\) | WAV sample \(m\) as a fraction of full scale (compressed with CX on) | — | [Audio input](audio-input.md), [CX compression](cx-compression.md) |
+| \(t_1\) | Pre-emphasis time constant | 75 µs ± 1.5 µs | IEC 60857 §8.3 Figure 5; t₁ from Isailović §1.9.1, the tolerance from IEC 60856 Figure 5 |
+| \(\kappa\) | Interpolation kernel: a Kaiser-windowed sinc cut off at 24 kHz, normalised so \(\sum_m \kappa(v - m) = 1\) | half-width 20 samples, β = 10.4 | Kaiser (1974) |
+| \(u\) | The instant's position in WAV samples | exact: an integer over 590 625 | [Audio input](audio-input.md)'s sample times |
+
+The NTSC Figure 5 gives the 1 + jωt₁ curve without the value of t₁; 75 µs is from the literature, and the tolerance is the PAL figure's (IEC 60856 Figure 5).
+
+### Numerical settings
+
+| Setting | Value | Why |
+|---------|-------|-----|
+| Kernel | Half-width 20 samples, β = 10.4 | Meets both design targets on the normalised kernel: within \(7.8 \times 10^{-6}\) of flat to 20 kHz, images at most −102.8 dB from 28 kHz. Kaiser's formula for 100 dB gives β = 10.06, which leaves the response \(1.23 \times 10^{-5}\) from flat at 20 kHz |
+| Kernel table | One polynomial of degree 13 per sample interval, through the kernel at the interval's 14 Chebyshev nodes; \(K\) and \(\kappa'\) are its exact integral and derivative | Within \(7 \times 10^{-15}\) of the kernel. Normalising at every node makes the 40 polynomials sum to 1 exactly, so a constant input gives \(y = x\) |
+| Evaluation | Per 48 kHz interval, the 40 samples around it are combined into one polynomial for the phase and one for \(y\); each modelling-rate instant costs one Horner evaluation of each | 1790 modelling-rate samples share each interval |
+| Integral | \(X\) is an exact 64-bit prefix sum of the integer codes plus 40 kernel terms | No rounding accumulates over a run of any length |
+| Images in \(y\) | The kernel's images, raised by the pre-emphasis \(\lvert 1 + j\omega t_1\rvert\), reach −80.4 dB of full scale at 28 kHz | They lie above the audio band, and the player's de-emphasis returns them to −103 dB before its low-pass |
+
+## Settings
+
+| Block | Keys |
+|-------|------|
+| [`audio_pre_emphasis`](../reference/project-file.md#audio_pre_emphasis) | `t1_us` (73.5–76.5 in tolerance) |
+
+## Checking it
+
+This step has no tap of its own: the `audio_subcarrier_modulator` [diagnostic tap](../reference/diagnostic-taps.md) writes each subcarrier's deviation, which is \(k_d\,y\), the pre-emphasised programme in hertz.
+
+## Technical detail
+
+[A3 developer note](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/a03-audio-pre-emphasis.md){target="_blank"}: the kernel's design, the closed-form integral and their accuracy.

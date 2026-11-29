@@ -84,7 +84,7 @@ The run checks the deviation at every modelling-rate sample, more finely than th
 
 ### `"recording_signal_combiner: the slice level reaches …"` / `"recording_limiter: the slice level changes too fast for the carrier …"`
 
-The slice level has left the range in which every pit edge is cut once. With the analogue subcarriers alone neither should occur. With EFM at the IEC levels, programme EFM takes the slice level to about 0.99 at its rare peaks, just inside the 0.999 limit; louder EFM (`efm_level_db` above its −27 dB default) can reach it. Lower `efm_level_db`, or report it with the project (see [Issue reporting](issue-reporting.md)).
+The slice level has left the range in which every pit edge is cut once. With the analogue subcarriers alone neither should occur. With EFM at the IEC levels, programme EFM takes the slice level to about 0.99 at its rare peaks, just inside the 0.999 limit. A setting that raises the EFM's peaks can reach it even inside its IEC tolerance: `efm_level_db` −26, `analogue_level_db` −29 with EFM, `efm_signal_shaper.high_pass_t1_us` 80, `pre_emphasis_t2_us` 4.9, `pre_emphasis_t3_ns` 324 or `low_pass_cutoff_mhz` 1.757 all stop the round-trip programme. `--validate` checks the levels on digital silence only, so it does not catch this. Move the setting back towards its default, or lower `efm_level_db`; ld-creator does not yet model a recorder cutting through such a peak.
 
 ### `diagnostics.taps[…].stage = 'audio_input' needs input.audio_pair` (or `'audio_subcarrier_modulator'`)
 

@@ -417,9 +417,9 @@ void ParseAudioSubcarrierModulator(const YAML::Node& node, NodeReader* reader,
 void ParseEfmSignalShaper(const YAML::Node& node, NodeReader* reader,
                           EfmSignalShaperConfig* config) {
   const std::string path = "efm_signal_shaper";
-  if (!reader->CheckMap(
-          node, path,
-          {"high_pass_t1_us", "pre_emphasis_t2_us", "pre_emphasis_t3_ns"}) ||
+  if (!reader->CheckMap(node, path,
+                        {"high_pass_t1_us", "pre_emphasis_t2_us",
+                         "pre_emphasis_t3_ns", "low_pass_cutoff_mhz"}) ||
       node.IsNull()) {
     return;
   }
@@ -428,6 +428,8 @@ void ParseEfmSignalShaper(const YAML::Node& node, NodeReader* reader,
                      &config->pre_emphasis_t2_us);
   reader->ReadDouble(node, path, "pre_emphasis_t3_ns",
                      &config->pre_emphasis_t3_ns);
+  reader->ReadDouble(node, path, "low_pass_cutoff_mhz",
+                     &config->low_pass_cutoff_mhz);
 }
 
 void ParseRecordingSignalCombiner(const YAML::Node& node, NodeReader* reader,

@@ -1,6 +1,6 @@
 # RF File
 
-Step 14 of 14 · Capture · previous: [RF capture](rf-capture.md) · back to the [Mastering flow](mastering-flow.md)
+Step 20 of 20 · Capture · previous: [RF capture](rf-capture.md) · back to the [Mastering flow](mastering-flow.md)
 
 ## In real capture
 

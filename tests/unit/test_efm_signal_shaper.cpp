@@ -330,6 +330,35 @@ TEST(EfmShaperResponseTest, PartialFractionsReproduceTheFilters) {
   EXPECT_NEAR(response.SlowestTimeConstantS(), 75e-6, 1e-15);
 }
 
+// low_pass_cutoff_mhz scales the low-pass in frequency and nothing else.
+TEST(EfmShaperResponseTest, CutoffScalesTheLowPassInFrequency) {
+  EfmSignalShaperConfig scaled;
+  scaled.low_pass_cutoff_mhz = 1.757;
+  const EfmShaperResponse nominal(NominalShaper());
+  const EfmShaperResponse moved(scaled);
+  const double ratio = 1.757 / 1.75;
+  const auto low_pass = [](const EfmShaperResponse& r, double f) {
+    // H_E with the Figure 24 factors divided out at frequency f.
+    const Complex s{0.0, 2.0 * kPi * f};
+    const double t1 = 75e-6;
+    const double t2 = 5e-6;
+    const double t3 = 318e-9;
+    return ToStd(r.AtFrequency(f)) / ((s * t1 / (1.0 + (s * t1))) *
+                                      ((1.0 + (s * t3)) / (1.0 + (s * t2))));
+  };
+  for (const double f : {3e5, 1.2e6, 1.75e6, 2.2e6}) {
+    EXPECT_LT(std::abs(low_pass(moved, f * ratio) - low_pass(nominal, f)),
+              1e-12)
+        << f;
+  }
+  // 1.75 MHz then reads −2.553 dB re 0.5 MHz, inside the 13.1.2 tolerance's
+  // −2.5 dB edge at 1.7579 MHz (scripts/audio_efm_derivations.py
+  // lowpass-cutoff).
+  const double level = 20.0 * std::log10(std::abs(low_pass(moved, 1.75e6)) /
+                                         std::abs(low_pass(moved, 0.5e6)));
+  EXPECT_NEAR(level, -2.553, 0.001);
+}
+
 TEST(EfmShaperResponseTest, RejectsCoincidentTimeConstants) {
   EfmSignalShaperConfig config;
   config.high_pass_t1_us = 5.0;

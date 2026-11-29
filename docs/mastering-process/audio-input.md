@@ -1,0 +1,65 @@
+# Audio Input
+
+Step 6 of 20 · Analogue audio · previous: [FM modulation](fm-modulation.md) · next: [CX compression](cx-compression.md)
+
+## In real mastering
+
+The programme's sound arrives with its picture, as two channels: stereo left and right, or two separate languages (IEC 60857 §7.1). The sound is locked to the picture, so each video frame has its own stretch of audio.
+
+## What ld-creator does
+
+Off unless `input.audio_pair` names a channel pair. The pair's WAV, written by videosynth beside the `.cvbs` (`<name>_audio_<pair>.wav`, 48 kHz, 24-bit), is read in step with the video: channel I is the WAV's first channel and channel II its second (§7.1 a). Each sample becomes a fraction of full scale, and each gets the exact time at which it plays against the video.
+
+The audio stages run inside [Signal combination](signal-combination.md), in step with the video: each block of the carrier pulls the subcarrier phases for its own samples, which pulls the WAV samples those need.
+
+```mermaid
+flowchart LR
+    W[WAV channel pair] --> A1[Audio input<br/>48 kHz samples]
+    A1 --> A2[CX compression<br/>optional]
+    A2 --> A3[Audio pre-emphasis]
+    A3 --> A4[Audio FM modulation<br/>θ_I, θ_II]
+    A4 --> S6[Signal combination]
+```
+
+### The equations
+
+WAV sample \(m\) of the channel pair plays at the time
+
+\[
+t_m = \frac{57/90}{4f_{sc}} + \frac{m - 8008\,F/5}{48\,000\ \text{Hz}}, \qquad x_m = \frac{c_m}{2^{23}}
+\]
+
+on a run that starts at frame \(F\). That is the CVBS rule that the first audio sample is synchronous with the first stored video sample, and the 8008 samples per 5 frames of 48 kHz audio at 29.97 Hz.
+
+| Symbol | Meaning | Value | Source |
+|--------|---------|-------|--------|
+| \(c_m\) | The 24-bit code of sample \(m\) | −2²³ to 2²³ − 1 | CVBS spec, audio data |
+| \(x_m\) | The sample as a fraction of full scale, ±1 | — | — |
+| \(f_{sc}\) | NTSC colour subcarrier | 315/88 MHz | SMPTE 170M |
+| \(\frac{57/90}{4f_{sc}}\) | The first stored video sample's time | 44.2 ns | CVBS spec ([Programme input](programme-input.md)) |
+| \(F\) | The run's first frame, `input.first_frame` | 0 by default | the project |
+
+A frame starts between two audio samples unless \(F\) is a multiple of 5; the exact time is kept.
+
+### Numerical settings
+
+| Setting | Value | Why |
+|---------|-------|-----|
+| Context | 21 samples on each side of the run, taken from the file | The [audio pre-emphasis](audio-pre-emphasis.md) interpolates over 20 samples either way, so a run that starts or ends mid-programme sees the programme continue rather than a step to silence. Only samples beyond the end of the file are 0 |
+| With CX on | The whole programme from WAV sample 0 | [CX compression](cx-compression.md) runs from the start of the WAV, so a run that starts mid-programme records what a longer run would |
+
+## Settings
+
+| Block | Keys |
+|-------|------|
+| [`input`](../reference/project-file.md#input) | `audio_pair`: which `_audio_<pair>.wav` to record |
+
+The WAV's layout and checks are in [Input files](../reference/input-files.md).
+
+## Checking it
+
+The `audio_input` [diagnostic tap](../reference/diagnostic-taps.md) writes the samples the run reads.
+
+## Technical detail
+
+[A1 developer note](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/a01-audio-input.md){target="_blank"}: the sample timing, the file checks and the context.

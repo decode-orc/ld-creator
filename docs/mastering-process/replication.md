@@ -1,6 +1,6 @@
 # Replication
 
-Step 9 of 14 · Factory · previous: [Disc cutting](disc-cutting.md) · next: [Playback mechanics](playback-mechanics.md)
+Step 15 of 20 · Factory · previous: [Disc cutting](disc-cutting.md) · next: [Playback mechanics](playback-mechanics.md)
 
 ## In real mastering
 

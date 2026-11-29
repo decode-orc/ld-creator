@@ -881,6 +881,30 @@ def predicted_video_snr_db(carrier_hz: float, carrier_amplitude: float, noise_de
     return 20 * math.log10(deviation_hz * 100 / 140 / math.sqrt(variance))
 
 
+AUDIO_BAND_HZ = (20.0, 20e3)  # the metrics document's AU4 band, unweighted
+AUDIO_T1_S = 75e-6  # IEC 60857 §8.3 Figure 5 (A3 note)
+AUDIO_FULL_SCALE_HZ = 100e3  # IEC 60857 §8.1: ±100 kHz at 100 % modulation
+
+
+def predicted_audio_noise_db(subcarrier_hz: float, subcarrier_amplitude: float, noise_density,
+                             t1_s: float = AUDIO_T1_S,
+                             full_scale_hz: float = AUDIO_FULL_SCALE_HZ) -> float:
+    """AU4 of an audio subcarrier with additive noise (high CNR): the noise's
+    rms after de-emphasis, 20 Hz–20 kHz, relative to a 100 % sine's rms.
+
+    As predicted_video_snr_db: frequency noise density
+    f²·[S(fa + f) + S(fa − f)]/A² at audio frequency f, de-emphasised by
+    1/|1 + jωt₁|², integrated over the band; the reference is a sine of
+    full_scale_hz peak deviation, rms full_scale_hz/√2.
+    """
+    f = np.linspace(*AUDIO_BAND_HZ, 4001)
+    w1 = 2 * np.pi * f * t1_s
+    density = f * f * (noise_density(subcarrier_hz + f) + noise_density(subcarrier_hz - f)) / (
+        subcarrier_amplitude ** 2 * (1 + w1 * w1))
+    variance = integrate.simpson(density, x=f)
+    return 20 * math.log10(math.sqrt(variance) / (full_scale_hz / math.sqrt(2)))
+
+
 # BBC RD 1986/01 Fig. 8, fitted (S12 note, "Player profiles";
 # scripts/fit_vlp830_response.py).
 VLP830_REAL_POLE_HZ = 13.17e6

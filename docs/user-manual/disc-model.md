@@ -23,12 +23,12 @@ input:
   audio_pair: 0
 ```
 
-Each channel is pre-emphasised (75 µs, §8.3), frequency-modulates its subcarrier at ±100 kHz for full scale (§8.1), and the two subcarriers move the pit edges by pulse-width modulation at −26 dB below the carrier (§7.2). See [Signal combination](../mastering-process/signal-combination.md) for the model and its settings.
+Each channel is pre-emphasised (75 µs, §8.3), frequency-modulates its subcarrier at ±100 kHz for full scale (§8.1), and the two subcarriers move the pit edges by pulse-width modulation at −26 dB below the carrier (§7.2). The steps from [Audio input](../mastering-process/audio-input.md) to [Audio FM modulation](../mastering-process/audio-fm-modulation.md), and [Signal combination](../mastering-process/signal-combination.md), give the model and its settings.
 
 - **Checks.** `--validate` checks the WAV against the video, scans the run's pre-emphasised programme and reports its peak deviation. A programme that reaches the §8.1 limit of ±150 kHz is an error naming its first frame, unless it is allowed in `allow_out_of_tolerance`. Nothing is ever clipped.
 - **Runs within the programme.** A run that starts or ends inside the programme reads the WAV a little beyond the run's ends, so it records the programme as it continues, with no click.
 - **Without audio.** A project without `input.audio_pair` records video only, and its RF is the same, byte for byte, as before the audio stages existed.
-- **CX.** `audio_compressor: {enabled: true}` compresses the programme with the CX noise-reduction system before pre-emphasis (§8.4, Appendix B), as a programme maker's CX encoder would; `mode: bilingual` gives each channel its own control path. The disc's programme status code, which videosynth writes, should then say CX on. See [CX compression](../mastering-process/signal-combination.md#cx-compression).
+- **CX.** `audio_compressor: {enabled: true}` compresses the programme with the CX noise-reduction system before pre-emphasis (§8.4, Appendix B), as a programme maker's CX encoder would; `mode: bilingual` gives each channel its own control path. The disc's programme status code, which videosynth writes, should then say CX on. See [CX compression](../mastering-process/cx-compression.md).
 - **Taps.** The `audio_input`, `audio_compressor`, `audio_subcarrier_modulator` and `recording_signal_combiner` [diagnostic taps](../reference/diagnostic-taps.md) write the audio as read, the audio as recorded (after CX), each subcarrier's deviation, and the slice level.
 
 - **EFM.** With `input.efm_path`, the EFM t-values are recorded by pulse-width modulation too, at −27 dB during digital silence (Amendment 2 §13.1.5), and the analogue subcarriers drop to −30 dB (§13.4). EFM digital audio and EFM data are recorded the same way. The `efm_input` and `efm_signal_shaper` taps write the runs and the filtered EFM signal.

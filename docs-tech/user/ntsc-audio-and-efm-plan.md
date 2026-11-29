@@ -641,6 +641,16 @@ is reserved.
 - Report the audio SNR and BLER against each.
 - **Acceptance:** results and triage are recorded. BLER is compared with
   §13.1.6.
+*Revised:* run as A/B pairs on the audio programme
+(`round_trip.py --audio-impairments`): noise at the §12.2.2 limit at 55 mm
+and on CLV, the two time-base errors, 0.8 µm pits with and without
+crosstalk, and 0.4 and 0.8 µm phase pits. The noise model predicts the
+reference demodulator's added audio noise within 0.4 dB; BLER at the noise
+limit (4.75–7.0 × 10⁻²) is beyond §13.1.6's recommended value but within
+its limit. ld-decode follows the time base in its audio. 0.8 µm phase pits
+break the EFM (BLER 0.71). The tolerance sweep found six in-tolerance edges
+that the model cannot record: programme EFM drives the slice level past
+its limit (S6 note, open items).
 
 ### Task 8.2 — Tolerance sweep
 - Sweep each new toleranced parameter to both edges, as an A/B on the ideal
@@ -650,6 +660,12 @@ is reserved.
   - the Figure 24 time constants;
   - the §13.1.2 filter limits.
 - **Acceptance:** a results table is in the metrics document.
+*Revised:* Figure 23 gives no component tolerances, so the §13.1.2 limits
+are swept by a new key, `efm_signal_shaper.low_pass_cutoff_mhz`, which
+scales the whole network in frequency (decided with the user); its
+tolerance, 1.743–1.757 MHz, keeps 1.75 MHz at −3 ± 0.5 dB (E2 note). Each
+edge is an A/B on the inner CAV disc against the nominal settings
+(`round_trip.py --audio-tolerance`).
 
 ### Task 8.3 — Real captures
 - Using the catalogue of the
@@ -658,6 +674,16 @@ is reserved.
   captured discs that carry them.
 - **Acceptance:** each difference is explained, or a `calibrated` register
   row names the dataset and the fit.
+*Revised:* not met. `scripts/audio_efm_levels.py` measured GGV1069 (no
+EFM) at three radii on two players, and three discs with EFM, against
+ld-creator's RF at the same radii (the prediction, recorded first). The
+subcarriers read 2.4–4.3 dB below the prediction near 55 mm and 1.2–2.0 dB
+below at 74.6 and 96.3 mm. Only a flatter readout (an effective NA of 0.48)
+matches that, and it breaks the FM-band chroma that NA 0.40 with
+0.5–0.6 µm phase pits matches, so no `calibrated` row is added. The EFM
+reads a further 1.9–3.6 dB low. Both are recorded as unexplained in the
+metrics document and handed to the real-disc plan's Task 3.5. No product
+line is seen above the captures' backgrounds, as the model predicts.
 
 ### Task 8.4 — Documentation close-out
 - Mark the A and E stages *implemented* in the HLD.
@@ -676,3 +702,9 @@ is reserved.
   - `doc_diagrams.py --check` passes;
   - `mkdocs build --strict` passes;
   - the documentation matches the code (AGENTS.md §9).
+*Revised:* the audio and EFM steps are pages 6–11 of 20 (Audio input, CX
+compression, Audio pre-emphasis, Audio FM modulation, EFM input, EFM
+signal shaping), with Signal combination keeping the slice level and the
+levels. Six figures were added; the CX curve is drawn by
+`scripts/cx_model.py`, a second model of A2 written from its note, which
+agrees with A2 to 0.001 dB.

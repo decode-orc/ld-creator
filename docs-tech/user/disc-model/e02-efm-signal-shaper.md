@@ -166,6 +166,26 @@ NRZ.
   transition, about 0.9 million per second of disc). The step of one Fm
   interval is computed once.
 
+**Cutoff tolerance (audio and EFM plan Task 8.2, decided with the user).**
+Figure 23 gives no component tolerances, so the network's shape has none.
+For the tolerance sweep, `low_pass_cutoff_mhz` = F_c scales the whole
+network in frequency: ω = 1 moves to 1.7302 MHz × F_c/1.75 MHz, and so the
+point the nominal network puts at −3 dB (1.75 MHz) moves to F_c. The
+tolerance is the range of F_c that keeps §13.1.2's one point on the corner,
+1.75 MHz at −3 ± 0.5 dB relative to 0.5 MHz, found by bisection on the
+netlist (`scripts/audio_efm_derivations.py lowpass-cutoff`): 1.7428–1.7579
+MHz, rounded inwards to **1.743–1.757 MHz**. At the two edges:
+
+| F_c | Passband to 1.6 MHz | 1.75 MHz | 2 MHz | Above 2.3 MHz | Delay at 0.1 / 0.8 / 1.0 / 1.2 / 1.4 MHz |
+|-----|---------------------|----------|-------|---------------|------------------------------------------|
+| 1.743 MHz | −0.215 … +0.508 dB | −3.48 dB | −28.9 dB | −49.6 dB | +16.8 / −40.3 / −89.3 / −177.7 / −354.3 ns |
+| 1.75 MHz | −0.214 … +0.509 dB | −3.00 dB | −28.0 dB | −49.6 dB | +16.5 / −39.8 / −87.7 / −174.0 / −345.6 ns |
+| 1.757 MHz | −0.212 … +0.511 dB | −2.55 dB | −26.9 dB | −49.6 dB | +16.1 / −39.2 / −85.9 / −170.2 / −336.6 ns |
+
+Every other §13.1.2 point stays inside the table at both edges, with the
+network's own two marginal departures unchanged. At the default F_c the
+scale factor is exactly 1, so the RF is unchanged.
+
 **Before the run (decided with the user).** The 75 µs high-pass remembers
 the EFM for milliseconds, so a run that starts mid-disc needs the stream
 before its first frame, as A1 reads the WAV around the run. E2 starts at rest
@@ -194,6 +214,7 @@ at run time instead of relying on a bound.
 | Register row | Value |
 |--------------|-------|
 | `E2.lowpass` | Figure 23 netlist as drawn, 1 Ω terminations, k = 1, ω = 1 at 1.7302 MHz (whole filter −3 dB at F_c = 1.75 MHz) |
+| `E2.lp_cutoff` | 1.75 MHz, tolerance 1.743–1.757 MHz (derived above) |
 | `E2.hp_t1` | 75 µs ± 5 µs |
 | `E2.pe_t2` | 5 µs ± 0.1 µs |
 | `E2.pe_t3` | 318 ns ± 6 ns |
@@ -228,9 +249,14 @@ at run time instead of relying on a bound.
 | `high_pass_t1_us` | float | 75 | 1–1000 | 70–80 |
 | `pre_emphasis_t2_us` | float | 5 | 0.1–100 | 4.9–5.1 |
 | `pre_emphasis_t3_ns` | float | 318 | 10–5000 | 312–324 |
+| `low_pass_cutoff_mhz` | float | 1.75 | 1.0–3.0 | 1.743–1.757 |
 
 `pre_emphasis_t2_us` × 1000 must be greater than `pre_emphasis_t3_ns`.
-The low-pass has no keys: it is the Figure 23 network.
+The low-pass is the Figure 23 network, scaled in frequency by
+`low_pass_cutoff_mhz`/1.75 MHz (above, "Cutoff tolerance"). S6 solves a_E
+from the reference stream through the nominal filters, so a filter key away
+from its default changes the recorded EFM level slightly; that is part of
+the edge.
 
 ## Ideal setting
 
@@ -253,6 +279,8 @@ DE1 from E1 and is pulled by S6 for each D3 block.
     exactly), at 0.1–6 MHz: within 7 × 10⁻⁵ as drawn, 10⁻¹² with exact
     duals;
   - ω = 1 at 1.7302 MHz, and −3 dB at 1.75 MHz to 10⁻⁹ dB;
+  - `low_pass_cutoff_mhz` = 1.757 scales the low-pass alone in frequency
+    (to 10⁻¹²), and puts 1.75 MHz at −2.553 dB, as the script finds;
   - the §13.1.2 table, with the two departures at their recorded values;
   - the partial fractions against the nodal analysis with Figure 24, to
     10⁻¹², and g against lim s·H_E(s);
@@ -314,8 +342,9 @@ grid.
 - The netlist's two marginal departures from §13.1.2: the passband at
   +0.509 dB, and the stop band at −49.9 dB (3.0 MHz) and −49.6 dB
   (7.8 MHz). They are kept, not corrected.
-- The component tolerances of Figure 23 are not given, so no tolerance
-  sweep of the low-pass is defined.
+- The component tolerances of Figure 23 are not given. The tolerance sweep
+  moves the whole network in frequency (`low_pass_cutoff_mhz`), which
+  covers §13.1.2's corner point but not a change of the network's shape.
 - The video carrier's FM sidebands in the EFM band close an ideal zero
   slicer's eye on 75 % bars: one bit in 568 076 (Verification). Phase 6's
   BLER (§13.1.6) measured whether that matters to a decoder: ld-decode

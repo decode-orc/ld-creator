@@ -195,7 +195,8 @@ TEST(ResolvedProjectTest, WritesTheAudioAndEfmKeysWithTheEffectiveLevel) {
         std::string("audio_pre_emphasis:\n  t1_us: 75\n"),
         std::string("  deviation_khz_at_full_scale: 97.5\n  polarity: "
                     "positive\n"),
-        std::string("  pre_emphasis_t3_ns: 320.5\n"),
+        std::string("  pre_emphasis_t3_ns: 320.5\n  low_pass_cutoff_mhz: "
+                    "1.75\n"),
         std::string("recording_signal_combiner:\n  analogue_level_db: -30\n"
                     "  efm_level_db: -27\n"),
         "  audio_sha256: \"" + std::string(64, '4') + "\"\n",

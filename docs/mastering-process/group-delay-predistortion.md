@@ -1,6 +1,6 @@
 # Group-delay Pre-distortion
 
-Step 3 of 14 · Mastering signal processing · previous: [Rate conversion](rate-conversion.md) · next: [Pre-emphasis](pre-emphasis.md)
+Step 3 of 20 · Mastering signal processing · previous: [Rate conversion](rate-conversion.md) · next: [Pre-emphasis](pre-emphasis.md)
 
 ## In real mastering
 

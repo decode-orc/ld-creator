@@ -85,6 +85,7 @@ register row.
 | `efm_signal_shaper.high_pass_t1_us` | float | 75 | 1–1000 | 70–80 | [E2](e02-efm-signal-shaper.md) |
 | `efm_signal_shaper.pre_emphasis_t2_us` | float | 5 | 0.1–100 | 4.9–5.1 | [E2](e02-efm-signal-shaper.md) |
 | `efm_signal_shaper.pre_emphasis_t3_ns` | float | 318 | 10–5000 | 312–324 | [E2](e02-efm-signal-shaper.md) |
+| `efm_signal_shaper.low_pass_cutoff_mhz` | float | 1.75 | 1.0–3.0 | 1.743–1.757 | [E2](e02-efm-signal-shaper.md) |
 | `recording_signal_combiner.analogue_level_db` | float | −26, or −30 if the run has EFM | −60 to −10 | default ± 1 | [S6](s06-recording-signal-combiner.md), decision 4 |
 | `recording_signal_combiner.efm_level_db` | float | −27 | −60 to −10 | −28 to −26 | [S6](s06-recording-signal-combiner.md) |
 

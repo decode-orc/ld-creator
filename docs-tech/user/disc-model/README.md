@@ -169,3 +169,9 @@ the A2 note for review:
 | Is the attack compensator's 0.52 V_CR on its input or after its 30 ms high-pass? | After the high-pass (the patent's diode follows its RC) | [A2](a02-audio-compressor.md#open-items) |
 | Where does the compressor start? | At rest at WAV sample 0, so a run's recorded programme does not depend on its first frame | [A2](a02-audio-compressor.md#start) |
 | How is the round trip judged with CX? | Against A2's output (its `audio_compressor` tap), since ld-decode does not expand CX | [metrics](../ntsc-round-trip-metrics.md) |
+
+Decisions taken with the user in plan Phase 8 (audio and EFM):
+
+| Question | Decision | Recorded in |
+|----------|----------|-------------|
+| How is the §13.1.2 low-pass swept, when Figure 23 gives no component tolerances? | A key `efm_signal_shaper.low_pass_cutoff_mhz` (default 1.75) scales the whole network in frequency; its tolerance, 1.743–1.757 MHz, is the range that keeps 1.75 MHz at −3 ± 0.5 dB | [E2](e02-efm-signal-shaper.md) |

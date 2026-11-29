@@ -94,6 +94,9 @@ struct EfmSignalShaperConfig {
   double pre_emphasis_t2_us = iec60857::kEfmPreEmphasisT2Us;
   // Register E2.pe_t3.
   double pre_emphasis_t3_ns = iec60857::kEfmPreEmphasisT3Ns;
+  // Register E2.lp_cutoff: the Figure 23 network scaled in frequency so that
+  // the point the nominal network puts at −3 dB (1.75 MHz) falls here.
+  double low_pass_cutoff_mhz = iec60857::kEfmLowPassCutoffMhz;
 };
 
 // `recording_signal_combiner` block (S6).

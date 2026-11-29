@@ -1,6 +1,6 @@
 # Disc Cutting
 
-Step 8 of 14 · Laser beam recorder · previous: [Recording limiter](recording-limiter.md) · next: [Replication](replication.md)
+Step 14 of 20 · Laser beam recorder · previous: [Recording limiter](recording-limiter.md) · next: [Replication](replication.md)
 
 ## In real mastering
 

@@ -1,6 +1,6 @@
 # Recording Limiter
 
-Step 7 of 14 · Laser beam recorder · previous: [Signal combination](signal-combination.md) · next: [Disc cutting](disc-cutting.md)
+Step 13 of 20 · Laser beam recorder · previous: [Signal combination](signal-combination.md) · next: [Disc cutting](disc-cutting.md)
 
 ## In real mastering
 

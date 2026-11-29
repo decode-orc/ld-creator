@@ -1,6 +1,6 @@
 # Rate Conversion
 
-Step 2 of 14 · Programme · previous: [Programme input](programme-input.md) · next: [Group-delay pre-distortion](group-delay-predistortion.md)
+Step 2 of 20 · Programme · previous: [Programme input](programme-input.md) · next: [Group-delay pre-distortion](group-delay-predistortion.md)
 
 ## In real mastering
 

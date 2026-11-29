@@ -34,7 +34,7 @@ The disc impairments change the RF but not its length or format. Eccentricity an
 
 ## Carrier-diagnostic RF
 
-With `output.mode: carrier_diagnostic`, *u* = `level_fraction` × cos φ(*t*), where φ is the FM modulator's carrier phase. The carrier's peak-to-peak amplitude is therefore `level_fraction` of full scale (75 % by default: codes 128–896 with the Domesday Duplicator profile). No disc stage is applied: there is no readout loss, noise or capture filter. The file is **not a disc**.
+With `output.mode: carrier_diagnostic`, *u* = `level_fraction` × (cos φ(*t*) − *s*(*t*)) / (1 + *b*), the sum before the recording limiter: φ is the FM modulator's carrier phase and *s* the slice level of [signal combination](../mastering-process/signal-combination.md), 0 for video alone. *b* bounds |*s*|: 0 for video alone, twice the subcarrier amplitude with analogue audio only, and the slice limit 0.999 with EFM. The peak-to-peak amplitude is therefore at most `level_fraction` of full scale (for video alone exactly: 75 % by default, codes 128–896 with the Domesday Duplicator profile). No disc stage is applied: there is no readout loss, noise or capture filter. The file is **not a disc**.
 
 ## Modulation parameters
 
@@ -49,3 +49,6 @@ The RF follows the LaserVision standards:
 | Audio deviation | ±100 kHz at 100 % (§8.1) | ±100 kHz at 100 % (§8.1) |
 | Audio subcarrier level | −26 dB re main carrier (§7.2.2) | −26 dB re main carrier (§7.2.2) |
 | EFM low-pass | −3 dB at 1.75 MHz (Amendment 2 §13.1.2) | −3 dB at 1.75 MHz (Amendment 2 §13.1.2) |
+| Audio subcarrier level with EFM | planned | −30 dB re main carrier (Amendment 2 §13.4) |
+| EFM level | planned | −27 dB re main carrier, in Figure 25's 30 kHz measurement (Amendment 2 §13.1.5) |
+| EFM channel bit rate | planned | 4 321 800 bit/s, \( \tfrac{343\,343}{1250} f_H \) (Amendment 2 §13.2) |

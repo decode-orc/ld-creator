@@ -255,6 +255,14 @@ the CX compressor on and off. ld-decode does not expand CX, so their audio
 is scored against the compressor's output, read from its `audio_compressor`
 tap.
 
+With `--audio-impairments` and `--audio-tolerance` it records the audio
+programme with analogue audio and EFM on the video plan's impaired discs
+and at each new toleranced audio and EFM key's edges. Each run is an A/B
+against the same programme without the change: the audio's level and
+response are judged by their change, BLER against Amendment 2 §13.1.6.
+`scripts/audio_efm_levels.py` measures the subcarrier and EFM levels on
+ld-creator's RF and on real captures the same way.
+
 Disc impairments, noise and crosstalk, the phase-pit readout and the IEC
 tolerance edges of the video parameters are tested by A/B round trips
 (`--variants`, `--sweep`). An impaired project differs from its baseline

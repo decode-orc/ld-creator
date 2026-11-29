@@ -1,6 +1,6 @@
 # Player Front End
 
-Step 12 of 14 · Player · previous: [Optical readout](optical-readout.md) · next: [RF capture](rf-capture.md)
+Step 18 of 20 · Player · previous: [Optical readout](optical-readout.md) · next: [RF capture](rf-capture.md)
 
 ## In real playback
 

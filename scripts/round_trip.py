@@ -24,6 +24,12 @@ discs, each against the same disc without audio and EFM (or, for CX, with
 the compressor A2 off) as its video A/B. A CX run's audio truth is A2's
 output, from its audio_compressor tap.
 
+Audio and EFM impairments and tolerances (audio and EFM plan, Tasks 8.1 and
+8.2): `--audio-impairments` runs the audio programme with analogue audio and
+EFM on impaired discs, and `--audio-tolerance` each new toleranced key at
+both edges. Each is judged against the same programme without the change:
+AU1 and AU2 by their change, BLER against Amendment 2 §13.1.6.
+
 Exit status: 0 when every judged prediction is confirmed, 1 when one is
 refuted, 2 when a tool fails or the comparator's own check fails.
 """
@@ -37,7 +43,7 @@ import math
 import subprocess
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -336,8 +342,15 @@ class AudioRun:
     analogue: bool = False
     efm: bool = False
     compressor: bool = False  # A2, audio_compressor.enabled (Task 7.2)
-    # The same disc without audio or EFM, for the AV1 A/B (Task 6.4).
+    # The same disc without audio or EFM, for the AV1 A/B (Task 6.4); for a
+    # Phase 8 run, the same programme without the impairment or setting.
     reference: str = ""
+    # Audio and EFM plan Phase 8: blocks added to the project, the key paths
+    # they take outside their IEC tolerance, and "impairment" (Task 8.1) or
+    # "tolerance" (Task 8.2).
+    blocks: dict = field(default_factory=dict)
+    allow: tuple = ()
+    group: str = ""
 
 
 def _audio_runs() -> dict:
@@ -369,7 +382,70 @@ def _audio_runs() -> dict:
             AudioRun(f"cx_{g}", f"{title}, CX programme, A2 on (−26 dB)", g, "cx",
                      analogue=True, compressor=True, reference=f"cx_off_{g}"),
         ]
+    runs += phase8_runs()
     return {r.name: r for r in runs}
+
+
+# Audio and EFM plan Task 8.1: the video plan's Phase 8–10 impairments on the
+# audio programme with analogue audio and EFM, each against the same
+# programme without it. The noise is at the §12.2.2 limit of the video SNR
+# (the video plan's sweep points); the time-base errors are those of
+# sweep_time_base_*; crosstalk and the phase-pit readout as their video runs.
+NOISE_LIMIT_CNR_DB = {"cav_inner": 54.8, "clv": 55.4}
+IMPAIRMENTS = (
+    ("noise", "cav_inner", f"surface noise {NOISE_LIMIT_CNR_DB['cav_inner']:g} dB CNR "
+     "(§12.2.2 limit)", {"disc_replicator": {"noise_cnr_db": NOISE_LIMIT_CNR_DB["cav_inner"]}},
+     "audio_efm_cav_inner"),
+    ("noise", "clv", f"surface noise {NOISE_LIMIT_CNR_DB['clv']:g} dB CNR (§12.2.2 limit)",
+     {"disc_replicator": {"noise_cnr_db": NOISE_LIMIT_CNR_DB["clv"]}}, "audio_efm_clv"),
+    ("time_base_30hz", "cav_inner", "time-base error 9.9 µs p-p at 30 Hz",
+     {"playback_mechanics": {"time_base_error_us_pp": 9.9}}, "audio_efm_cav_inner"),
+    ("time_base_120hz", "cav_inner", "time-base error 0.62 µs p-p at 120 Hz",
+     {"playback_mechanics": {"time_base_error_us_pp": 0.62, "time_base_error_hz": 120}},
+     "audio_efm_cav_inner"),
+    ("pits", "cav_inner", "0.8 µm pits, 45° walls, linear readout",
+     {"disc_replicator": dict(PITS), "optical_readout": dict(LINEAR)}, "audio_efm_cav_inner"),
+    ("crosstalk", "cav_inner", "0.8 µm pits, linear readout, adjacent tracks recorded",
+     {"disc_replicator": dict(PITS),
+      "optical_readout": {**LINEAR, "adjacent_tracks": "recorded"}},
+     "audio_efm_cav_inner_pits"),
+    ("phase_pit_0p8", "cav_inner", "0.8 µm pits, 45° walls, phase-pit readout",
+     {"disc_replicator": dict(PITS)}, "audio_efm_cav_inner_pits"),
+    ("phase_pit_0p4", "cav_inner", "0.4 µm pits, 45° walls, phase-pit readout",
+     {"disc_replicator": dict(PRODUCTION_PITS)}, "audio_efm_cav_inner"),
+)
+
+# Audio and EFM plan Task 8.2: each new toleranced key at both edges of its
+# tolerance, on the ideal disc at 55 mm, against the same programme at the
+# nominal settings. (block, key, edges, programme run it changes)
+TOLERANCES = (
+    ("recording_signal_combiner", "analogue_level_db", (-31, -29), "audio_efm"),
+    ("recording_signal_combiner", "analogue_level_db", (-27, -25), "audio"),
+    ("recording_signal_combiner", "efm_level_db", (-28, -26), "audio_efm"),
+    ("audio_pre_emphasis", "t1_us", (73.5, 76.5), "audio_efm"),
+    ("efm_signal_shaper", "high_pass_t1_us", (70, 80), "audio_efm"),
+    ("efm_signal_shaper", "pre_emphasis_t2_us", (4.9, 5.1), "audio_efm"),
+    ("efm_signal_shaper", "pre_emphasis_t3_ns", (312, 324), "audio_efm"),
+    ("efm_signal_shaper", "low_pass_cutoff_mhz", (1.743, 1.757), "audio_efm"),
+)
+
+
+def phase8_runs() -> list:
+    runs = []
+    for tag, g, what, blocks, reference in IMPAIRMENTS:
+        runs.append(AudioRun(f"audio_efm_{g}_{tag}", f"{BASELINES[g].title}, analogue audio "
+                             f"and EFM, {what}", g, "audio", analogue=True, efm=True,
+                             reference=reference, blocks=blocks, group="impairment"))
+    for block, key, edges, base in TOLERANCES:
+        for value in edges:
+            efm = base == "audio_efm"
+            runs.append(AudioRun(
+                f"{base}_cav_inner_tolerance_{key}_{_tag(value)}",
+                f"{BASELINES['cav_inner'].title}, analogue audio{' and EFM' if efm else ''}, "
+                f"{block}.{key} = {value:g}", "cav_inner", "audio", analogue=True, efm=efm,
+                reference=f"{base}_cav_inner", blocks={block: {key: value}},
+                group="tolerance"))
+    return runs
 
 
 # The committed ld-creator projects of plan Task 5.1 are these two runs.
@@ -414,6 +490,10 @@ def audio_run_project(run: AudioRun, rf_path: str) -> dict:
         project["input"]["efm_path"] = f"{{output}}/{truth}.efm"
     if run.geometry == "carrier":
         project["output"]["mode"] = "carrier_diagnostic"
+    for block, keys in run.blocks.items():
+        project.setdefault(block, {}).update(keys)
+    if run.allow:
+        project["allow_out_of_tolerance"] = list(run.allow)
     return project
 
 
@@ -617,6 +697,132 @@ def run_audio(run: AudioRun, out: Path, ld_creator: Path, args, log, truths: dic
     return result
 
 
+# IEC 60857 §8: the subcarriers at 146.25 fH and 178.75 fH.
+SUBCARRIERS_HZ = (146.25 * 4.5e6 / 286, 178.75 * 4.5e6 / 286)
+# IEC 60857 Amendment 2 §13.1.6: BLER recommended ≤ 3 × 10⁻², limit 8 × 10⁻².
+BLER_LIMIT = 8e-2
+
+
+def predicted_noise_db(run: AudioRun) -> list | None:
+    """AU4 added by the surface noise of a noise run, per channel.
+
+    rf_analysis.predicted_audio_noise_db with the subcarrier's amplitude in
+    the read RF, (2/π)·10^(L/20)·H(fa/v) (the recorded level L read through
+    the reference optics, as the video prediction reads the carrier), at the
+    disc speed in the middle of the Silence section.
+    """
+    cnr = run.blocks.get("disc_replicator", {}).get("noise_cnr_db")
+    if cnr is None:
+        return None
+    cutter = audio_cutter(run.geometry, run.programme)
+    disc = ra.DiscGeometry(cutter["format"], cutter["start_radius_mm"] / 1000,
+                           cutter["track_pitch_um"] / 1e6, cutter.get("linear_velocity_m_s", 0.0))
+    lo, hi = ac.section_window("Silence")
+    v = float(disc.speed(0.5 * (lo + hi) / ac.AUDIO_RATE_HZ))
+    level = run.blocks.get("recording_signal_combiner", {}).get(
+        "analogue_level_db", -30.0 if run.efm else -26.0)
+    roughness = ra.RoughnessTable()
+    out = []
+    for fa in SUBCARRIERS_HZ:
+        amplitude = 2 / math.pi * 10 ** (level / 20) * ra.readout_transfer_spatial(fa / v)
+        out.append(ra.predicted_audio_noise_db(
+            fa, amplitude, lambda f: ra.surface_noise_density(f, v, cnr, roughness)))
+    return out
+
+
+def added_db(before: float, after: float) -> float | None:
+    """The power added between two levels in dB, or None if none was."""
+    extra = 10 ** (after / 10) - 10 ** (before / 10)
+    return 10 * math.log10(extra) if extra > 0 else None
+
+
+def audio_ab(run: AudioRun, r: dict, ref: dict) -> dict:
+    """Plan Tasks 8.1 and 8.2: the audio and EFM of a run against its reference.
+
+    AU1 and AU2 are judged by their change (AU1's ±0.1 dB, AU2's ±0.5 dB to
+    15 kHz), so ld-decode's own offsets (finding A1) cancel; AU3–AU5 are
+    reported. EF2 is judged absolutely against Amendment 2 §13.1.6, with EF3
+    and EF5 as on the baselines.
+    """
+    a, b = ref["audio"], r["audio"]
+    level = [y["db"] - x["db"] for x, y in zip(a["level"], b["level"])]
+    response = [{"channel": y["channel"], "hz": y["hz"], "db": y["db"] - x["db"],
+                 "judged": y["judged"]} for x, y in zip(a["response"], b["response"])]
+    out = {"against": run.reference, "au1_change_db": level,
+           "au1": "confirmed" if all(abs(x) <= ac.AU1_TOLERANCE_DB for x in level)
+           else "refuted",
+           "au2_worst_change_db": {c: max((x["db"] for x in response
+                                           if x["channel"] == c and x["judged"]), key=abs)
+                                   for c in ac.CHANNELS},
+           "au2_change_20k_db": {x["channel"]: x["db"] for x in response if x["hz"] == 20000},
+           "au2": "confirmed" if all(abs(x["db"]) <= ac.AU2_TOLERANCE_DB
+                                     for x in response if x["judged"]) else "refuted"}
+    for key, name in (("thd_n", "au3"), ("noise", "au4"), ("crosstalk", "au5")):
+        out[name] = [(x["db"], y["db"]) for x, y in zip(a[key], b[key])]
+    out["au4_added_db"] = [added_db(x, y) for x, y in out["au4"]]
+    if "reference_audio" in r and "reference_audio" in ref:
+        pairs = [(x["db"], y["db"]) for x, y in zip(ref["reference_audio"]["noise"],
+                                                    r["reference_audio"]["noise"])]
+        out["reference_au4"] = pairs
+        out["reference_au4_added_db"] = [added_db(x, y) for x, y in pairs]
+    out["au4_predicted_db"] = predicted_noise_db(run)
+    judged = [out["au1"], out["au2"]]
+    if "efm" in r:
+        e, f = ref["efm"], r["efm"]
+        worst = f["ef2"]["worst_10s"]
+        out["ef2"] = {"before": e["ef2"]["bler"], "after": f["ef2"]["bler"],
+                      "worst_10s": worst, "erroneous": f["ef2"]["erroneous"],
+                      "blocks": f["ef2"]["blocks"], "verdict": f["ef2"]["verdict"],
+                      "within_limit": worst <= BLER_LIMIT}
+        out["ef3"] = (f.get("ef3") or {}).get("verdict", "skipped")
+        out["ef5"] = f["ef5"]["verdict"]
+        judged += [f["ef2"]["verdict"], f["ef5"]["verdict"]]
+        if out["ef3"] != "skipped":
+            judged.append(out["ef3"])
+    out["verdict"] = "refuted" if any(v != "confirmed" for v in judged) else "confirmed"
+    return out
+
+
+def audio_ab_markdown(x: dict) -> list:
+    def pair(rows):
+        return ", ".join(f"{c} {p:.1f} → {q:.1f} dB" for c, (p, q) in zip(ac.CHANNELS, rows))
+
+    def added(rows):
+        return ", ".join(f"{c} " + ("none" if v is None else f"{v:.1f} dB")
+                         for c, v in zip(ac.CHANNELS, rows))
+
+    out = [f"A/B verdict (audio and EFM): **{x['verdict']}**.", "",
+           "| # | Against the reference | Result | Verdict |", "|---|---|---|---|",
+           "| AU1 | Change in level | " + ", ".join(
+               f"{c} {v:+.3f} dB" for c, v in zip(ac.CHANNELS, x["au1_change_db"]))
+           + f" | {x['au1']} |",
+           "| AU2 | Change in response, worst to 15 kHz; at 20 kHz | " + ", ".join(
+               f"{c} {x['au2_worst_change_db'][c]:+.3f} dB" for c in ac.CHANNELS) + "; "
+           + ", ".join(f"{c} {x['au2_change_20k_db'][c]:+.2f} dB" for c in ac.CHANNELS)
+           + f" | {x['au2']} |",
+           f"| AU3 | THD+N | {pair(x['au3'])} | reported |",
+           f"| AU4 | Noise on silence (ld-decode) | {pair(x['au4'])}; added "
+           f"{added(x['au4_added_db'])} | reported |"]
+    if "reference_au4" in x:
+        out.append(f"| AU4 | Noise on silence (reference demodulator) | "
+                   f"{pair(x['reference_au4'])}; added {added(x['reference_au4_added_db'])} "
+                   f"| reported |")
+    if x["au4_predicted_db"]:
+        out.append("| AU4 | Noise added, predicted from the noise model | " + ", ".join(
+            f"{c} {v:.1f} dB" for c, v in zip(ac.CHANNELS, x["au4_predicted_db"]))
+                   + " | reported |")
+    out.append(f"| AU5 | Crosstalk | {pair(x['au5'])} | reported |")
+    if "ef2" in x:
+        e = x["ef2"]
+        out += [f"| EF2 | BLER | {e['before']:.2e} → {e['after']:.2e} ({e['erroneous']} of "
+                f"{e['blocks']}); worst 10 s {e['worst_10s']:.2e}, "
+                + ("within" if e["within_limit"] else "beyond")
+                + f" the §13.1.6 limit 8 × 10⁻² | {e['verdict']} |",
+                f"| EF3 | Digital audio (decode-orc) | — | {x['ef3']} |",
+                f"| EF5 | Subcode Q | — | {x['ef5']} |"]
+    return out
+
+
 def audio_report(name: str, r: dict) -> list:
     out = [f"## Audio and EFM: {r['title']}", "",
            f"Project `{r['project']}`; RF SHA-256 `{r['rf_sha256']}`. ld-decode command: "
@@ -634,9 +840,15 @@ def audio_report(name: str, r: dict) -> list:
         out += ac.markdown(r["reference_audio"]) + [""]
     if "efm" in r:
         out += [f"### {r['title']}: EFM", ""] + ec.markdown(r["efm"]) + [""]
+    if "audio_ab" in r:
+        out += [f"### {r['title']}: audio and EFM against `{r['audio_ab']['against']}`", ""]
+        out += audio_ab_markdown(r["audio_ab"]) + [""]
     if "ab" in r:
-        out += [f"### {r['title']}: video against `{r['ab']['against']}` (AV1)", "",
-                f"A/B verdict: **{r['ab']['verdict']}**.", "", ab_table(r["ab"]["rows"]), ""]
+        label = "video" if "audio_ab" in r else "AV1"
+        judged = "" if "audio_ab" not in r else " (reported; the run is judged on its audio and EFM)"
+        out += [f"### {r['title']}: video against `{r['ab']['against']}` ({label})", "",
+                f"A/B verdict: **{r['ab']['verdict']}**{judged}.", "",
+                ab_table(r["ab"]["rows"]), ""]
     out += [f"### {r['title']}: video", "", r["video_table"], ""]
     return out
 
@@ -823,8 +1035,20 @@ def main(argv=None) -> int:
                         help="ld-creator threads (0: its default); output does not depend on it")
     parser.add_argument("--audio", nargs="*", choices=sorted(AUDIO_RUNS),
                         help="audio and EFM discs to run (audio and EFM plan, Phases 6 and 7, "
-                             "the cx_ runs being the CX round trip; none named: all); each "
-                             "one's A/B reference is run too")
+                             "the cx_ runs being the CX round trip; none named: all of "
+                             "those); each one's A/B reference is run too")
+    parser.add_argument("--audio-impairments", nargs="*",
+                        choices=sorted(n for n, r in AUDIO_RUNS.items()
+                                       if r.group == "impairment"),
+                        help="the disc impairments with audio and EFM (audio and EFM plan "
+                             "Task 8.1; none named: all), each against the same programme "
+                             "without it")
+    parser.add_argument("--audio-tolerance", nargs="*",
+                        choices=sorted(n for n, r in AUDIO_RUNS.items()
+                                       if r.group == "tolerance"),
+                        help="the audio and EFM tolerance sweep (audio and EFM plan "
+                             "Task 8.2; none named: all), each edge against the nominal "
+                             "settings")
     args = parser.parse_args(argv)
 
     variants = []
@@ -848,11 +1072,20 @@ def main(argv=None) -> int:
         place(v)
     variants = ordered
     audio_runs = []
-    for name in ([] if args.audio is None else (args.audio or list(AUDIO_RUNS))):
-        run = AUDIO_RUNS[name]
-        for r in ([AUDIO_RUNS[run.reference]] if run.reference else []) + [run]:
-            if r not in audio_runs:
-                audio_runs.append(r)
+
+    def place_audio(run):
+        if run in audio_runs:
+            return
+        if run.reference:
+            place_audio(AUDIO_RUNS[run.reference])
+        audio_runs.append(run)
+
+    for names, group in ((args.audio, ""), (args.audio_impairments, "impairment"),
+                         (args.audio_tolerance, "tolerance")):
+        if names is None:
+            continue
+        for name in names or [n for n, r in AUDIO_RUNS.items() if r.group == group]:
+            place_audio(AUDIO_RUNS[name])
     baselines = list(args.baselines)
     for v in variants:
         if v.baseline not in baselines:
@@ -967,7 +1200,13 @@ def main(argv=None) -> int:
                     r["ab"] = {"against": run.reference, "rows": rows,
                                "verdict": "refuted" if ("refuted" in judged or "no data" in judged)
                                else "confirmed"}
-                    if r["ab"]["verdict"] != "confirmed":
+                    if run.group:
+                        # Plan Phase 8: judged on the audio and EFM A/B; the
+                        # video A/B is reported (the video plan judges the
+                        # impairments' effect on the video).
+                        r["audio_ab"] = audio_ab(run, r, audio[run.reference])
+                        r["verdict"] = r["audio_ab"]["verdict"]
+                    elif r["ab"]["verdict"] != "confirmed":
                         r["verdict"] = "refuted"
                 audio[run.name] = r
                 print(f"{run.title}: {r['verdict']} (video {r['video']['verdict']}"

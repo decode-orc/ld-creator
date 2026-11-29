@@ -4,8 +4,9 @@
 
 The figures are SVG, written directly (no plotting library), so the output
 is plain text that reviews well and does not change between runs. Curves
-are computed from the stage notes' equations, the readout ones with the
-independent functions in rf_analysis.py.
+are computed from the stage notes' equations: the readout ones with the
+independent functions in rf_analysis.py, the EFM filters with
+audio_efm_derivations.py and the CX curve with cx_model.py.
 
     nix develop "git+file://$PWD" --command python3 -E -B scripts/doc_diagrams.py
     nix develop "git+file://$PWD" --command python3 -E -B scripts/doc_diagrams.py --check
@@ -26,6 +27,8 @@ import numpy as np
 from scipy import integrate, interpolate, special
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import audio_efm_derivations  # noqa: E402
+import cx_model  # noqa: E402
 import rf_analysis  # noqa: E402
 
 OUTPUT_DIR = Path(__file__).resolve().parent.parent / "docs" / "mastering-process" / "images"
@@ -979,6 +982,200 @@ def vlp830_response() -> str:
     return svg.write()
 
 
+# ---------------------------------------------------------------------------
+# Audio and EFM (A2–A4, E2, S6)
+# ---------------------------------------------------------------------------
+
+def minus(t) -> str:
+    return f"{t:g}".replace("-", "−")
+
+
+def cx_static_curve() -> str:
+    """A2: the model's steady output against IEC 60857 Figure B1."""
+    svg = Svg(720, 380, "CX compression: the static curve against IEC 60857 Figure B1")
+    plot = Plot(svg, 80, 30, 600, 250, (-70, 0), (-50, 0))
+    plot.axes(range(-70, 1, 10), range(-50, 1, 10), "Input level (dB re 100 % modulation)",
+              "Output level (dB)", xfmt=minus, yfmt=minus)
+    knee_out = 20 * math.log10(cx_model.V_K)  # −21.94 dB: output at the knee
+    knee_in = 2 * knee_out  # 2:1 above it
+    plot.curve([-70, knee_in, 0], [-70 - knee_in + knee_out, knee_out, 0], stroke=MUTED,
+               width=1.5, dash="6 4")
+    k = cx_model.rectifier_scale()
+    levels = sorted({-70.0, -60.0, knee_in, *np.arange(-55.0, 0.1, 2.5)})
+    for f, colour in ((1e3, BLUE), (100.0, ORANGE)):
+        plot.curve(levels, [cx_model.steady_output_db(v, f, k) for v in levels],
+                   stroke=colour, width=2.5)
+    legend(svg, plot.x(-36), plot.y(-34), [("1 kHz, the model", BLUE, None),
+                                           ("100 Hz, the model", ORANGE, None),
+                                           ("Figure B1: 2:1 above the knee, linear below",
+                                            MUTED, "6 4")])
+    svg.circle(plot.x(knee_in), plot.y(knee_out), 4, fill=MUTED, stroke=PANEL)
+    svg.text(plot.x(knee_in) + 8, plot.y(knee_out) + 18, f"knee: {minus(round(knee_in, 2))} dB "
+             f"in, {minus(round(knee_out, 2))} dB out", size=12, fill=MUTED)
+    svg.text(80, 340, "Steady state of each tone. Below the knee the gain is +21.94 dB; "
+             "above it the output rises 1 dB per 2 dB.", size=12)
+    svg.text(80, 358, "The 500 Hz high-pass hides low notes from the control path, so they "
+             "are compressed less.", size=12, fill=MUTED)
+    return svg.write()
+
+
+def audio_pre_emphasis() -> str:
+    """A3: IEC 60857 Figure 5, 1 + jωt₁, and the §8.1 limit for a full-scale tone."""
+    svg = Svg(720, 360, "Audio pre-emphasis: IEC 60857 Figure 5")
+    plot = Plot(svg, 80, 30, 600, 230, (20, 20e3), (0, 20), xlog=True)
+    plot.axes([20, 50, 100, 200, 500, 1e3, 2e3, 5e3, 10e3, 20e3], range(0, 21, 4),
+              "Audio frequency (Hz, logarithmic)", "Gain (dB)",
+              xfmt=lambda t: f"{t / 1e3:g}k" if t >= 1e3 else f"{t:g}")
+    fs = np.logspace(math.log10(20), math.log10(20e3), 240)
+
+    def gain(t1):
+        return 20 * np.log10(np.abs(1 + 2j * np.pi * fs * t1))
+
+    for t1 in (73.5e-6, 76.5e-6):
+        plot.curve(fs, gain(t1), stroke=ORANGE, width=1, dash="3 3")
+    plot.curve(fs, gain(75e-6), stroke=ORANGE, width=2.5)
+    limit = 20 * math.log10(1.5)
+    plot.curve([20, 20e3], [limit, limit], stroke=RED, width=1.2, dash="6 4")
+    f_limit = math.sqrt(1.5 ** 2 - 1) / (2 * math.pi * 75e-6)
+    svg.circle(plot.x(f_limit), plot.y(limit), 4, fill=RED, stroke=PANEL)
+    svg.text(plot.x(25), plot.y(limit) - 8, "a full-scale tone reaches ±150 kHz (§8.1)",
+             size=12, fill=RED)
+    svg.text(plot.x(f_limit) + 8, plot.y(limit) + 18, f"{f_limit / 1e3:.2f} kHz", size=12,
+             fill=RED)
+    f0 = 1 / (2 * math.pi * 75e-6)
+    svg.line(plot.x(f0), plot.y(0), plot.x(f0), plot.y(20), stroke=MUTED, dash="2 3")
+    svg.text(plot.x(f0) + 4, plot.y(17), f"zero {f0 / 1e3:.2f} kHz", size=12, fill=MUTED)
+    svg.text(80, 320, "t₁ = 75 µs (solid) and the ±1.5 µs tolerance (dashed). Full scale "
+             "deviates ±100 kHz at low frequencies,", size=12)
+    svg.text(80, 338, "so the gain above 3.52 dB is where a full-scale tone would break "
+             "the §8.1 limit.", size=12, fill=MUTED)
+    return svg.write()
+
+
+def low_band() -> str:
+    """A4, E2, S6: where the subcarriers and the EFM sit below the video carrier."""
+    svg = Svg(720, 340, "The low band: EFM, the audio subcarriers and the video carrier")
+    plot = Plot(svg, 80, 40, 600, 200, (0, 10), (-60, 30))
+    plot.axes(range(0, 11, 1), range(-60, 31, 15), "Frequency (MHz)",
+              "EFM filters (dB re 0.5 MHz)", yfmt=minus)
+    fs = np.linspace(0.02e6, 3.5e6, 350)
+    h = np.abs(audio_efm_derivations.efm_shaper(fs))
+    ref = abs(audio_efm_derivations.efm_shaper(np.array([0.5e6]))[0])
+    plot.curve(fs / 1e6, np.maximum(20 * np.log10(h / ref), -60), stroke=GREEN, width=2.5)
+    svg.text(plot.x(0.25), plot.y(22), "EFM, filtered (E2)", size=12, fill=GREEN)
+    fh = 4.5e6 / 286
+    for name, fa in (("I", 146.25 * fh), ("II", 178.75 * fh)):
+        a, b = (fa - 150e3) / 1e6, (fa + 150e3) / 1e6
+        svg.rect(plot.x(a), plot.y0, plot.x(b) - plot.x(a), plot.h, fill=BLUE, opacity=0.15)
+        svg.line(plot.x(fa / 1e6), plot.y0, plot.x(fa / 1e6), plot.y0 + plot.h, stroke=BLUE,
+                 width=2)
+        svg.text(plot.x(fa / 1e6) + (-4 if name == "I" else 4), plot.y0 - 6,
+                 f"{name} {fa / 1e6:.3f}", anchor="end" if name == "I" else "start", size=12,
+                 fill=BLUE)
+    a, b = 7.614, 9.314
+    svg.rect(plot.x(a), plot.y0, plot.x(b) - plot.x(a), plot.h, fill=ORANGE, opacity=0.15)
+    svg.text(plot.x((a + b) / 2), plot.y0 - 6, "video carrier 7.6–9.3", anchor="middle",
+             size=12, fill=ORANGE)
+    svg.text(80, 300, "Subcarriers: ±150 kHz, the §8.1 peak deviation (shaded). EFM: the "
+             "Figure 23 low-pass, the Figure 24 high-pass", size=12)
+    svg.text(80, 318, "and shelf. The carrier's FM sidebands, not drawn, extend about 4 MHz "
+             "either side.", size=12, fill=MUTED)
+    return svg.write()
+
+
+def efm_low_pass() -> str:
+    """E2: the Figure 23 low-pass against the §13.1.2 table, magnitude and delay."""
+    svg = Svg(720, 380, "EFM low-pass: IEC 60857 Amendment 2 Figure 23 against §13.1.2")
+    mag = Plot(svg, 70, 30, 270, 260, (0, 3), (-60, 5))
+    mag.axes([0, 0.5, 1, 1.5, 2, 2.5, 3], range(-60, 1, 10), "Frequency (MHz)",
+             "Magnitude (dB re 0.5 MHz)", xfmt=lambda t: f"{t:g}", yfmt=minus)
+    fs = np.linspace(0.01e6, 3e6, 300)
+    ref = abs(audio_efm_derivations.lowpass([0.5e6])[0])
+    db = 20 * np.log10(np.abs(audio_efm_derivations.lowpass(fs)) / ref)
+    svg.rect(mag.x(0.0), mag.y(0.5), mag.x(1.6) - mag.x(0.0), mag.y(-0.5) - mag.y(0.5),
+             fill=GREEN, opacity=0.35)
+    svg.rect(mag.x(2.3), mag.y(-50), mag.x(3.0) - mag.x(2.3), mag.y(-60) - mag.y(-50),
+             fill=RED, opacity=0.18)
+    for f, lo, hi in ((1.75, -3.5, -2.5), (2.0, -28, -24)):
+        svg.line(mag.x(f), mag.y(lo), mag.x(f), mag.y(hi), stroke=GREEN, width=6)
+    mag.curve(fs / 1e6, np.maximum(db, -60), stroke=BLUE, width=2.2)
+    svg.text(mag.x(2.35), mag.y(-55), "< −50 dB", size=11, fill=RED)
+    gd = Plot(svg, 430, 30, 260, 260, (0, 1.6), (-450, 50))
+    gd.axes([0, 0.4, 0.8, 1.2, 1.6], range(-450, 51, 100), "Frequency (MHz)",
+            "Delay re 0.5 MHz (ns)", xfmt=lambda t: f"{t:g}", yfmt=minus)
+    fg = np.linspace(0.05e6, 1.5e6, 150)
+    tau0 = audio_efm_derivations.group_delay(np.array([0.5e6]), audio_efm_derivations.ALL_SECTIONS)[0]
+    tau = (audio_efm_derivations.group_delay(fg, audio_efm_derivations.ALL_SECTIONS) - tau0) * 1e9
+    for f, nominal, tol in ((0.1, 0, 20), (0.8, -50, 20), (1.0, -100, 50), (1.2, -180, 50),
+                            (1.4, -350, 75)):
+        svg.line(gd.x(f), gd.y(nominal - tol), gd.x(f), gd.y(nominal + tol), stroke=GREEN,
+                 width=6)
+    gd.curve(fg / 1e6, tau, stroke=BLUE, width=2.2)
+    svg.text(70, 340, "Green: the §13.1.2 limits (passband, −3 dB at 1.75 MHz, −26 dB at "
+             "2 MHz, delay points); red: the stop band.", size=12)
+    svg.text(70, 358, "The delay falls with frequency: a pre-distortion for the player's own "
+             "low-pass.", size=12, fill=MUTED)
+    return svg.write()
+
+
+def efm_shaping() -> str:
+    """E2: the whole EFM chain, the low-pass with Figure 24's high-pass and shelf."""
+    svg = Svg(720, 340, "EFM filters: IEC 60857 Amendment 2 Figures 23 and 24")
+    plot = Plot(svg, 80, 30, 600, 210, (1e3, 4e6), (-50, 5), xlog=True)
+    plot.axes([1e3, 1e4, 1e5, 1e6, 4e6], range(-50, 1, 10), "Frequency (Hz, logarithmic)",
+              "Gain (dB)", xfmt=lambda t: {1e3: "1k", 1e4: "10k", 1e5: "100k", 1e6: "1M",
+                                           4e6: "4M"}[t], yfmt=minus)
+    fs = np.logspace(3, math.log10(4e6), 300)
+    db = 20 * np.log10(np.abs(audio_efm_derivations.efm_shaper(fs)))
+    plot.curve(fs, np.maximum(db, -50), stroke=GREEN, width=2.5)
+    for t, label in ((75e-6, "high-pass 2.1 kHz"), (5e-6, "shelf pole 31.8 kHz"),
+                     (318e-9, "shelf zero 500 kHz")):
+        f = 1 / (2 * math.pi * t)
+        svg.line(plot.x(f), plot.y(-50), plot.x(f), plot.y(5), stroke=MUTED, dash="2 3")
+        svg.text(plot.x(f) + 4, plot.y(-44), label, size=12, fill=MUTED)
+    svg.text(80, 300, "The shelf falls 23.9 dB (t₂/t₃ = 15.7) between 31.8 kHz and 500 kHz; "
+             "the low-pass cuts off at 1.75 MHz.", size=12)
+    svg.text(80, 318, "The level on the disc is set in Signal combination, not here.", size=12,
+             fill=MUTED)
+    return svg.write()
+
+
+def pulse_width_modulation() -> str:
+    """S6, S7: a slice level s moves both edges of each pit, d = arccos(s)/π."""
+    svg = Svg(720, 320, "Pulse-width modulation: the slice level moves both pit edges")
+    x0, x1 = 90, 690
+    n = 2400
+    u = np.linspace(0, 1, n)
+    phase = 2 * np.pi * 14 * u
+    wave = np.cos(phase)
+    s = -0.55 * np.sin(2 * np.pi * 1.0 * u)  # exaggerated: the real |s| is about 0.1
+    mid = 90
+    svg.line(x0, mid, x1, mid, stroke=GRID)
+    svg.text(x0 - 10, mid + 4, "cos φ", anchor="end")
+    svg.polyline(x0 + u * (x1 - x0), mid - 50 * wave, stroke=BLUE, width=1.8)
+    svg.polyline(x0 + u * (x1 - x0), mid - 50 * s, stroke=ORANGE, width=2.2, dash="6 3")
+    svg.text(x1 + 4, mid - 50 * s[-1] + 4, "s", size=13, fill=ORANGE)
+    pit = wave > s
+    track = 200
+    svg.text(x0 - 10, track + 4, "track", anchor="end")
+    svg.rect(x0, track - 12, x1 - x0, 24, fill=LAND)
+    start = None
+    for i in range(n):
+        if pit[i] and start is None:
+            start = i
+        if (not pit[i] or i == n - 1) and start is not None:
+            a, b = x0 + u[start] * (x1 - x0), x0 + u[i] * (x1 - x0)
+            svg.rect(a, track - 9, b - a, 18, fill=PIT, rx=3)
+            start = None
+    svg.text(x0, 250, "A pit is cut while cos φ > s: long pits where s is low, short where it "
+             "is high.", size=12)
+    svg.text(x0, 268, "The pit centres stay on the carrier's cycles, so the video is "
+             "unchanged; the duty cycle d = arccos(s)/π", size=12)
+    svg.text(x0, 286, "carries the audio and EFM. (s exaggerated about five times, cycles "
+             "drawn far fewer.)", size=12, fill=MUTED)
+    return svg.write()
+
+
 FIGURES = {
     "group-delay.svg": group_delay,
     "pre-emphasis.svg": pre_emphasis,
@@ -998,6 +1195,12 @@ FIGURES = {
     "surface-noise.svg": surface_noise,
     "crosstalk.svg": crosstalk,
     "vlp830-response.svg": vlp830_response,
+    "cx-static-curve.svg": cx_static_curve,
+    "audio-pre-emphasis.svg": audio_pre_emphasis,
+    "low-band.svg": low_band,
+    "efm-low-pass.svg": efm_low_pass,
+    "efm-shaping.svg": efm_shaping,
+    "pulse-width-modulation.svg": pulse_width_modulation,
 }
 
 

@@ -169,6 +169,8 @@ std::string EmitResolvedProject(const ProjectConfig& config,
              FormatDouble(config.efm_signal_shaper.pre_emphasis_t2_us));
     yaml.Key("pre_emphasis_t3_ns",
              FormatDouble(config.efm_signal_shaper.pre_emphasis_t3_ns));
+    yaml.Key("low_pass_cutoff_mhz",
+             FormatDouble(config.efm_signal_shaper.low_pass_cutoff_mhz));
     yaml.Line("");
   }
   if (config.HasAnalogueAudio() || config.HasEfm()) {

@@ -45,6 +45,7 @@ efm_signal_shaper:
   high_pass_t1_us: 75
   pre_emphasis_t2_us: 5
   pre_emphasis_t3_ns: 318
+  low_pass_cutoff_mhz: 1.75
 
 # analogue_level_db defaults to -30 because the run has EFM (-26 without).
 recording_signal_combiner:

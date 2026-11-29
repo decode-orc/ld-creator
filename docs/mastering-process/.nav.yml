@@ -5,6 +5,12 @@ nav:
   - group-delay-predistortion.md
   - pre-emphasis.md
   - fm-modulation.md
+  - audio-input.md
+  - cx-compression.md
+  - audio-pre-emphasis.md
+  - audio-fm-modulation.md
+  - efm-input.md
+  - efm-signal-shaping.md
   - signal-combination.md
   - recording-limiter.md
   - disc-cutting.md

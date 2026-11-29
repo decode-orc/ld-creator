@@ -1,6 +1,6 @@
 # Playback Mechanics
 
-Step 10 of 14 · Player · previous: [Replication](replication.md) · next: [Optical readout](optical-readout.md)
+Step 16 of 20 · Player · previous: [Replication](replication.md) · next: [Optical readout](optical-readout.md)
 
 ## In real playback
 

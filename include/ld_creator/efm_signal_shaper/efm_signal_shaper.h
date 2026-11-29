@@ -45,11 +45,12 @@ struct EfmShaperMode {
 // IEC 60857-1986 Amendment 2 13.1.1–13.1.4, Figures 23 and 24: the EFM
 // signal processing before the modulator (E2 note):
 //   H_E(s) = H_LP(s) · s·t₁/(1 + s·t₁) · (1 + s·t₃)/(1 + s·t₂),
-// the Figure 23 low-pass (efm_low_pass.h) with the Figure 24 high-pass and
-// shelf. H_E has 23 simple poles and relative degree 1, so it is exactly
-// Σ r_i/(s − p_i). Each residue is found by the trapezoidal rule on a circle
-// about its pole, a quarter of the way to the nearest other pole, which is
-// exact for the pole's own term and converges geometrically for the rest.
+// the Figure 23 low-pass (efm_low_pass.h), scaled in frequency by
+// low_pass_cutoff_mhz / 1.75 MHz, with the Figure 24 high-pass and shelf. H_E
+// has 23 simple poles and relative degree 1, so it is exactly Σ r_i/(s − p_i).
+// Each residue is found by the trapezoidal rule on a circle about its pole, a
+// quarter of the way to the nearest other pole, which is exact for the pole's
+// own term and converges geometrically for the rest.
 //
 // Throws std::invalid_argument if two poles coincide closely enough that the
 // partial fractions lose accuracy (the keys put t₁ or t₂ on another time
@@ -75,6 +76,8 @@ class EfmShaperResponse {
   double t1_s_;
   double t2_s_;
   double t3_s_;
+  // 2π times the frequency of the Figure 23 table's ω = 1.
+  double unit_rad_per_s_;
   std::vector<EfmShaperMode> modes_;
   double gain_per_s_ = 0.0;
   double slowest_s_ = 0.0;

@@ -1,6 +1,6 @@
 # Optical Readout
 
-Step 11 of 14 · Player · previous: [Playback mechanics](playback-mechanics.md) · next: [Player front end](player-front-end.md)
+Step 17 of 20 · Player · previous: [Playback mechanics](playback-mechanics.md) · next: [Player front end](player-front-end.md)
 
 ## In real playback
 

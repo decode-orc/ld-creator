@@ -14,7 +14,7 @@ keeps Python's bytecode cache out of the source tree.
 
 | File | Contents |
 |------|----------|
-| `rf_analysis.py` | The tools: tap reader, `.s16` reader, analytic-signal instantaneous frequency, phase-slope frequency over a window, sinusoid and harmonic fits, sub-sample level and phase crossings, Welch spectra, transfer functions and group delay, occupied band, the readout transfer H(ν), the aberrated readout transfer (focus and tilt), the pit transfer at a cross-track offset (crosstalk, tracking offset), the surface-noise spectrum and calibration, the detector-noise density, the predicted video signal-to-noise ratio, the `bbc_vlp830` response, the S8 disc geometry, the line amplitudes and cell averages of the recorded pulse train integrated exactly from D4 edges, and the phase-pit photocurrent of a pit train, by pupil integration (`phase_pit_train`) and by a brute-force field simulation of the exact pit (`phase_pit_train_brute`) |
+| `rf_analysis.py` | The tools: tap reader, `.s16` reader, analytic-signal instantaneous frequency, phase-slope frequency over a window, sinusoid and harmonic fits, sub-sample level and phase crossings, Welch spectra, transfer functions and group delay, occupied band, the readout transfer H(ν), the aberrated readout transfer (focus and tilt), the pit transfer at a cross-track offset (crosstalk, tracking offset), the surface-noise spectrum and calibration, the detector-noise density, the predicted video signal-to-noise ratio and audio noise (AU4) of an FM subcarrier with additive noise, the `bbc_vlp830` response, the S8 disc geometry, the line amplitudes and cell averages of the recorded pulse train integrated exactly from D4 edges, and the phase-pit photocurrent of a pit train, by pupil integration (`phase_pit_train`) and by a brute-force field simulation of the exact pit (`phase_pit_train_brute`) |
 | `test_rf_analysis.py` | Self-tests on synthetic signals (plan Task 6.1), including the exact pulse-train transforms of a D4 tap |
 | `verify_stages.py` | Stage-by-stage checks and the RF occupancy survey (plan Tasks 6.2 and 6.3), the disc-impairment checks (plan Phase 8), the phase-pit readout check (plan Task 10.1), the noise, crosstalk and player checks (plan Phase 9), and the audio and EFM checks of `audio_efm_checks.py` |
 | `projects/` | The videosynth projects `verify_stages.py` runs; `projects/end_to_end/` holds the programme and disc projects `end_to_end.py` runs |
@@ -24,7 +24,7 @@ keeps Python's bytecode cache out of the source tree.
 | `test_efm_measure.py` | Self-tests of its truth placement: the NTSC 44.1 kHz sequence, frame spans and a gap |
 | `cvbs_compare.py` | The round-trip comparator: CVBS reader, IEC 60857 §10 VBI decoders, frame alignment and the measurements of `docs-tech/user/ntsc-round-trip-metrics.md` |
 | `test_cvbs_compare.py` | Self-tests of the comparator on synthetic lines |
-| `round_trip.py` | The round-trip runner: videosynth, ld-creator, ld-decode, the reference demodulator and the comparator (plan Tasks 7.2 and 7.4), and the A/B runs and sweeps of the disc impairments, noise and crosstalk, the phase-pit readout and the IEC tolerance edges (plan Tasks 8.5, 9.4, 10.1 and 10.3); with `--audio`, the audio and EFM discs scored by `audio_compare.py`, `efm_compare.py` and decode-orc, and the CX discs (audio and EFM plan, Phases 6 and 7) |
+| `round_trip.py` | The round-trip runner: videosynth, ld-creator, ld-decode, the reference demodulator and the comparator (plan Tasks 7.2 and 7.4), and the A/B runs and sweeps of the disc impairments, noise and crosstalk, the phase-pit readout and the IEC tolerance edges (plan Tasks 8.5, 9.4, 10.1 and 10.3); with `--audio`, the audio and EFM discs scored by `audio_compare.py`, `efm_compare.py` and decode-orc, and the CX discs (audio and EFM plan, Phases 6 and 7); with `--audio-impairments` and `--audio-tolerance`, the audio programme on impaired discs and at each new key's tolerance edges (audio and EFM plan, Tasks 8.1 and 8.2) |
 | `audio_compare.py` | The analogue audio comparator (audio and EFM plan Task 6.1): the decoded WAV aligned to the truth by cross-correlation and the multitone's phase slope, and measurements AU1–AU7 of the metrics document. `audio_efm_checks.py` scores the reference demodulator's audio with the same measurements |
 | `test_audio_compare.py` | Self-tests on synthetic audio: the truth against itself, +0.5 dB, ld-decode's scale, sign and delay, a lost treble and crosstalk |
 | `efm_compare.py` | The EFM comparator (audio and EFM plan Task 6.1): t-values aligned by a unique 1000-run window and a banded edit distance (EF1); BLER from an independent 14-to-8 demodulation and C1 syndrome check written from IEC 60908 (EF2); subcode Q with its CRC (EF5); and decode-orc's PCM and sectors from the truth's and the decode's `.efm` (EF3, EF4) |
@@ -43,8 +43,10 @@ keeps Python's bytecode cache out of the source tree.
 | `compare_bouwhuis.py` | Checks the book's analytic results (eqs. 2.14, 2.21, 2.25, 2.47, 2.48, 2.51–2.53, 2.56, 2.60, 2.61, 3.20), implemented independently, and the readout model at each figure's parameters against those CSVs; reports residuals against each figure's reading error and marks presumed parameters (validation plan Task 2.4) |
 | `readout_probe.cpp` | Development probe for `compare_bouwhuis.py`, which compiles it against `build/libld_creator_core.a`: the linear readout transfer, the pupil aberration, and a phase-pit train of any duty cycle on any tracks through the model's `PhasePitPupilField` (checked against `PhasePitPeriodicResponse` at 50 %). Not part of the build |
 | `pit_sensitivity.py` | Sweeps the unsourced pit geometry (top width 0.48–0.58 µm from Legierse & Pasman's replica SEM, walls 0–65°, depth λ/(4n) to 0.12 µm) through the phase-pit readout via `readout_probe.cpp`, and reports the change in carrier level, HFMI, mean and second harmonic, to rank the unknowns (S9 note, open items). Optional argument: a Markdown output path |
-| `audio_efm_derivations.py` | The derivations behind the audio and EFM stage notes (audio and EFM plan, Phase 1): the Figure 23 EFM low-pass by nodal analysis against the Amendment 2 §13.1.2 table (`lowpass`); the analogue subcarrier level in closed form against an exact pit-train spectrum (`levels`); the EFM level from a digital-silence `.efm`, as Figure 25 measures it (`efm-level`); and the reference statistics S6 calibrates its levels on, P_RBW and the distribution of \|e\| (`efm-statistics`). Both run on the output of `tests/functional/projects/ntsc_efm_digital_silence_videosynth.yaml`, the reference digital-silence stream, whose EFM and WAV are both silent |
-| `doc_diagrams.py` | Draws the SVG figures of the published site's Mastering Process pages (`docs/mastering-process/images/`) from the stage notes' equations and the readout functions in `rf_analysis.py`; `--check` fails if a committed figure is stale. The one script that writes into the source tree: its output is documentation, not generated media |
+| `audio_efm_levels.py` | The analogue subcarrier and EFM levels and the subcarriers' video-independent products (2f_I − f_II, 2f_II − f_I) in any 40 MSPS RF, against the carrier's envelope at blanking, measured the same way on ld-creator's RF and on a capture (audio and EFM plan Task 8.3) |
+| `cx_model.py` | A second model of the CX compressor (A2), written from the A2 note alone: the steady state of a tone, for the static curve. It draws the CX figure and checks A2 (A2 note, Verification) |
+| `audio_efm_derivations.py` | The derivations behind the audio and EFM stage notes (audio and EFM plan, Phase 1): the Figure 23 EFM low-pass by nodal analysis against the Amendment 2 §13.1.2 table (`lowpass`); the analogue subcarrier level in closed form against an exact pit-train spectrum (`levels`); the EFM level from a digital-silence `.efm`, as Figure 25 measures it (`efm-level`); the tolerance of `efm_signal_shaper.low_pass_cutoff_mhz` and the §13.1.2 table at its edges (`lowpass-cutoff`); and the reference statistics S6 calibrates its levels on, P_RBW and the distribution of \|e\| (`efm-statistics`). Both run on the output of `tests/functional/projects/ntsc_efm_digital_silence_videosynth.yaml`, the reference digital-silence stream, whose EFM and WAV are both silent |
+| `doc_diagrams.py` | Draws the SVG figures of the published site's Mastering Process pages (`docs/mastering-process/images/`) from the stage notes' equations, the readout functions in `rf_analysis.py`, the EFM filters of `audio_efm_derivations.py` and the CX model of `cx_model.py`; `--check` fails if a committed figure is stale. The one script that writes into the source tree: its output is documentation, not generated media |
 
 ## Independence
 
@@ -205,8 +207,13 @@ Options:
   project into `<output>/sweep/` and run there; all of them when none is
   named.
 - `--audio [<name>…]`: the audio and EFM discs of `AUDIO_RUNS` (below); all
-  of them when none is named. Each one's video-only reference is run too.
-  `--baselines --audio` runs them without the video baselines.
+  of the Phase 6 and 7 discs when none is named. Each one's video-only
+  reference is run too. `--baselines --audio` runs them without the video
+  baselines.
+- `--audio-impairments [<name>…]`, `--audio-tolerance [<name>…]`: the audio
+  programme on the impaired discs, and at each new toleranced key's edges
+  (below); all of them when none is named. Each run's reference, and its
+  references in turn, are run first.
 
 A/B runs also run the baselines they compare with. A run whose effect needs
 a setting the baseline lacks (crosstalk and tracking offset need the pit
@@ -296,7 +303,19 @@ status code (CX0) and checks that the decode's level against the
 uncompressed WAV is A2's own gain (CX1).
 
 A disc's verdict is confirmed when AU1 and AU2 (analogue), EF2, EF5 and EF3
-or EF4 (EFM), CX1 (with A2 on), and its AV1 A/B are. Both comparators also run on their own:
+or EF4 (EFM), CX1 (with A2 on), and its AV1 A/B are.
+
+With `--audio-impairments`, the audio programme with analogue audio and EFM
+is recorded on the impaired discs of `IMPAIRMENTS` (surface noise at the
+§12.2.2 limit at 55 mm and on CLV, the two time-base errors, 0.8 µm pits
+with and without crosstalk, and 0.4 and 0.8 µm phase pits); with
+`--audio-tolerance`, at both edges of each key in `TOLERANCES`. Each is an
+A/B against the same programme without the change: AU1 and AU2 are judged
+by their change, AU3–AU5 reported before and after (AU4 also as the noise
+added, and for a noise run against `rf_analysis.predicted_audio_noise_db`),
+BLER against the recommended 3 × 10⁻² of Amendment 2 §13.1.6, and EF3 and
+EF5 as on the baselines. The video A/B is reported, not judged. Both
+comparators also run on their own:
 
 ```bash
 python3 -E -B scripts/audio_compare.py <truth_audio_0.wav> <decoded_audio_0.wav> \
@@ -376,6 +395,16 @@ Running the same measurements on ld-creator RF at an excerpt's radius
 shows where ld-creator's RF and the real disc differ, independently of
 ld-decode. The recorded comparison is in
 `docs-tech/user/ld-decode-findings.md` ("The real capture").
+
+The analogue subcarrier and EFM levels of a capture are measured the same
+way on ld-creator's RF at the excerpt's radius, which is the prediction:
+
+```bash
+python3 -E -B scripts/audio_efm_levels.py "<label>=<rf.s16>" ... [--json out.json]
+```
+
+The recorded comparison is in `docs-tech/user/ntsc-round-trip-metrics.md`
+("Audio and EFM levels on real captures").
 
 To compare several captures at once:
 

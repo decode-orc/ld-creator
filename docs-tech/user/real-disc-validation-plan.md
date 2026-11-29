@@ -388,6 +388,12 @@ and reports agreement, or a finding.
     calibrated from it;
   - the audio levels and products are recorded as data for the future
     audio stages (S6), with the list of frequencies the comparisons mask.
+- The audio and EFM plan's Task 8.3 has measured the subcarrier and EFM
+  levels and the subcarriers' products on seven excerpts
+  ([metrics](ntsc-round-trip-metrics.md#audio-and-efm-levels-on-real-captures-audio-and-efm-plan-task-83)).
+  Two differences from the model are left unexplained for this task: the
+  subcarriers read 2.4–4.3 dB below the model near 55 mm and 1.2–2.0 dB
+  below further out, and the EFM a further 1.9–3.6 dB low.
 
 ### Task 3.6 — Timebase (S10)
 

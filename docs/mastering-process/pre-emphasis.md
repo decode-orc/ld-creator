@@ -1,6 +1,6 @@
 # Pre-emphasis
 
-Step 4 of 14 · Mastering signal processing · previous: [Group-delay pre-distortion](group-delay-predistortion.md) · next: [FM modulation](fm-modulation.md)
+Step 4 of 20 · Mastering signal processing · previous: [Group-delay pre-distortion](group-delay-predistortion.md) · next: [FM modulation](fm-modulation.md)
 
 ## In real mastering
 

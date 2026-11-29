@@ -207,6 +207,15 @@ class NoiseTest(unittest.TestCase):
         sigma = math.sqrt(2 * n0 * ra.VIDEO_BAND_HZ ** 3 / (3 * amplitude ** 2))
         self.assertAlmostEqual(snr, 20 * math.log10(1.7e6 * 100 / 140 / sigma), places=6)
 
+    def test_white_noise_audio_noise_has_the_textbook_form(self):
+        # Without de-emphasis: σ_f² = 2·N₀·(f₂³ − f₁³)/(3·A²) for white N₀.
+        n0, amplitude = 1e-14, 0.01
+        db = ra.predicted_audio_noise_db(2.3e6, amplitude, lambda f: np.full_like(f, n0),
+                                         t1_s=0.0)
+        f1, f2 = ra.AUDIO_BAND_HZ
+        sigma = math.sqrt(2 * n0 * (f2 ** 3 - f1 ** 3) / (3 * amplitude ** 2))
+        self.assertAlmostEqual(db, 20 * math.log10(sigma / (100e3 / math.sqrt(2))), places=6)
+
     def test_roughness_density_gives_the_cnr(self):
         table = ra.RoughnessTable(points=61)
         rho = ra.roughness_density(60.0, table)

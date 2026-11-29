@@ -1,6 +1,6 @@
 # Mastering Flow
 
-A LaserDisc is made in a chain of physical steps. The programme's video is processed and frequency-modulated. A laser beam recorder then cuts it as pits into a glass master, and the master is copied into the stampers that press the discs. A player reads a disc with a laser spot, and a capture device digitises the player's RF signal.
+A LaserDisc is made in a chain of physical steps. The programme's video is processed and frequency-modulated. Its sound, on two analogue channels and on later discs as EFM digital audio, is processed in branches of its own and joined to the video carrier before the cut. A laser beam recorder then cuts it as pits into a glass master, and the master is copied into the stampers that press the discs. A player reads a disc with a laser spot, and a capture device digitises the player's RF signal.
 
 ld-creator models that chain as a sequence of **processes**, in the same order. Each one takes the previous one's output and hands its own to the next. This page lists them; each process has a page of its own that explains what it does, which part of mastering or playback it stands for, and which effects it can simulate.
 
@@ -14,30 +14,47 @@ flowchart TB
     end
     subgraph sig [Mastering signal processing]
         direction LR
-        S3[3 Group-delay pre-distortion] --> S4[4 Pre-emphasis] --> S5[5 FM modulation] --> S6[6 Signal combination]
+        S3[3 Group-delay pre-distortion] --> S4[4 Pre-emphasis] --> S5[5 FM modulation] --> S6[12 Signal combination]
+    end
+    subgraph audio [Analogue audio]
+        direction LR
+        A1[6 Audio input] --> A2[7 CX compression] --> A3[8 Audio pre-emphasis] --> A4[9 Audio FM modulation]
+    end
+    subgraph efm [EFM]
+        direction LR
+        E1[10 EFM input] --> E2[11 EFM signal shaping]
     end
     subgraph cut [Laser beam recorder]
         direction LR
-        S7[7 Recording limiter] --> S8[8 Disc cutting]
+        S7[13 Recording limiter] --> S8[14 Disc cutting]
     end
     subgraph fab [Factory]
         direction LR
-        S9[9 Replication]
+        S9[15 Replication]
     end
     subgraph play [Player]
         direction LR
-        S10[10 Playback mechanics] --> S11[11 Optical readout] --> S12[12 Player front end]
+        S10[16 Playback mechanics] --> S11[17 Optical readout] --> S12[18 Player front end]
     end
     subgraph cap [Capture]
         direction LR
-        S13[13 RF capture] --> S14[14 RF file]
+        S13[19 RF capture] --> S14[20 RF file]
     end
-    prep --> sig --> cut --> fab --> play --> cap
+    prep --> sig
+    A4 --> S6
+    E2 --> S6
+    sig --> cut --> fab --> play --> cap
     click S1 "../programme-input/"
     click S2 "../rate-conversion/"
     click S3 "../group-delay-predistortion/"
     click S4 "../pre-emphasis/"
     click S5 "../fm-modulation/"
+    click A1 "../audio-input/"
+    click A2 "../cx-compression/"
+    click A3 "../audio-pre-emphasis/"
+    click A4 "../audio-fm-modulation/"
+    click E1 "../efm-input/"
+    click E2 "../efm-signal-shaping/"
     click S6 "../signal-combination/"
     click S7 "../recording-limiter/"
     click S8 "../disc-cutting/"
@@ -48,7 +65,6 @@ flowchart TB
     click S13 "../rf-capture/"
     click S14 "../rf-file/"
 ```
-
 ## The processes
 
 | # | Process | What it does | Real-world counterpart | Project block |
@@ -58,15 +74,21 @@ flowchart TB
 | 3 | [Group-delay pre-distortion](group-delay-predistortion.md) | Advances the high video frequencies (IEC 60857 §9.1.7) | The mastering equaliser that pre-compensates a player's video low-pass filter | `group_delay_predistorter` |
 | 4 | [Pre-emphasis](pre-emphasis.md) | Boosts the high video frequencies (§9.2.4) | The pre-emphasis network before the FM modulator | `video_pre_emphasis` |
 | 5 | [FM modulation](fm-modulation.md) | Frequency-modulates the main carrier: 8.1 MHz at blanking, 1.7 MHz deviation (§9.2) | The video FM modulator | `fm_phase_modulator` |
-| 6 | [Signal combination](signal-combination.md) | Adds the two analogue audio subcarriers and the filtered EFM by pulse-width modulation, after the optional CX compression, pre-emphasis, FM and filters (§7.2, §8; Amendment 2 §13.1); passes video alone through unchanged | The CX encoder, the audio FM oscillators, the EFM filters and the combiner that mixes sound into the carrier | `audio_compressor`, `audio_pre_emphasis`, `audio_subcarrier_modulator`, `efm_signal_shaper`, `recording_signal_combiner` |
-| 7 | [Recording limiter](recording-limiter.md) | Turns the carrier into on/off laser switching times, one where it crosses the slice level | The limiter that drives the recorder's laser modulator | — |
-| 8 | [Disc cutting](disc-cutting.md) | Places each edge on the spiral track at the CAV or CLV speed; can model the cutting spot's exposure | The laser beam recorder exposing photoresist on a rotating glass master | `disc_cutter` |
-| 9 | [Replication](replication.md) | Copies the master's pit map to the pressed disc; can give the pits a width, depth and wall slope, and the disc surface noise | Electroforming the stampers and pressing the discs | `disc_replicator` |
-| 10 | [Playback mechanics](playback-mechanics.md) | Moves the reading spot along the track; can add eccentricity, time-base error, focus error, tilt and a tracking offset | The player's spindle, tracking and focus servos, and the disc's mechanical faults | `playback_mechanics` |
-| 11 | [Optical readout](optical-readout.md) | Reads the pits through the IEC reference optics into a photodiode signal, by scalar diffraction from phase pits when the pit width is set; can read the neighbouring tracks (crosstalk) | The player's laser pickup | `optical_readout` |
-| 12 | [Player front end](player-front-end.md) | Amplifies the photodiode signal to the RF a capture is taken from; can use a measured player's response and add detector noise | The photodiode preamplifier and the RF test point | `player_front_end` |
-| 13 | [RF capture](rf-capture.md) | Filters, levels and digitises the RF at 40 MHz | The Domesday Duplicator capture device | `rf_capture` |
-| 14 | [RF file](rf-file.md) | Writes the samples as `.s16`, with a resolved project beside them | The capture file that ld-decode reads | `output` |
+| 6 | [Audio input](audio-input.md) | Reads the programme's two sound channels from a WAV pair, in step with the video | The programme's sound, delivered with its picture | `input` (`audio_pair`) |
+| 7 | [CX compression](cx-compression.md) | Optionally compresses the sound 2:1 above a knee by the CX system (§8.4, Appendix B); off by default | The programme maker's CX encoder | `audio_compressor` |
+| 8 | [Audio pre-emphasis](audio-pre-emphasis.md) | Boosts the high audio frequencies, 1 + jωt₁ with t₁ = 75 µs (§8.3) | The audio pre-emphasis network | `audio_pre_emphasis` |
+| 9 | [Audio FM modulation](audio-fm-modulation.md) | Frequency-modulates the subcarriers at 2.30 and 2.81 MHz, ±100 kHz at full scale; checks the §8.1 ±150 kHz limit (§8) | The audio FM oscillators | `audio_subcarrier_modulator` |
+| 10 | [EFM input](efm-input.md) | Reads the EFM t-values and places them on the 4.3218 Mbit/s channel-bit clock (Amendment 2 §13.2) | The EFM encoder's channel bits | `input` (`efm_path`) |
+| 11 | [EFM signal shaping](efm-signal-shaping.md) | Low-passes the EFM with a group-delay pre-distortion, then high-passes and shelves it (Amendment 2 §13.1, Figures 23 and 24) | The recorder's EFM filters | `efm_signal_shaper` |
+| 12 | [Signal combination](signal-combination.md) | Adds the subcarriers and the EFM to the carrier by pulse-width modulation, at their IEC levels (§7.2; Amendment 2 §13.1.5, §13.4); passes video alone through unchanged | The combiner before the recorder's limiter | `recording_signal_combiner` |
+| 13 | [Recording limiter](recording-limiter.md) | Turns the carrier into on/off laser switching times, one where it crosses the slice level | The limiter that drives the recorder's laser modulator | — |
+| 14 | [Disc cutting](disc-cutting.md) | Places each edge on the spiral track at the CAV or CLV speed; can model the cutting spot's exposure | The laser beam recorder exposing photoresist on a rotating glass master | `disc_cutter` |
+| 15 | [Replication](replication.md) | Copies the master's pit map to the pressed disc; can give the pits a width, depth and wall slope, and the disc surface noise | Electroforming the stampers and pressing the discs | `disc_replicator` |
+| 16 | [Playback mechanics](playback-mechanics.md) | Moves the reading spot along the track; can add eccentricity, time-base error, focus error, tilt and a tracking offset | The player's spindle, tracking and focus servos, and the disc's mechanical faults | `playback_mechanics` |
+| 17 | [Optical readout](optical-readout.md) | Reads the pits through the IEC reference optics into a photodiode signal, by scalar diffraction from phase pits when the pit width is set; can read the neighbouring tracks (crosstalk) | The player's laser pickup | `optical_readout` |
+| 18 | [Player front end](player-front-end.md) | Amplifies the photodiode signal to the RF a capture is taken from; can use a measured player's response and add detector noise | The photodiode preamplifier and the RF test point | `player_front_end` |
+| 19 | [RF capture](rf-capture.md) | Filters, levels and digitises the RF at 40 MHz | The Domesday Duplicator capture device | `rf_capture` |
+| 20 | [RF file](rf-file.md) | Writes the samples as `.s16`, with a resolved project beside them | The capture file that ld-decode reads | `output` |
 
 The project blocks are described key by key in the [project file reference](../reference/project-file.md).
 
@@ -76,7 +98,7 @@ By default every process runs at its **ideal setting**: a disc nominal in every 
 
 | Effect | Process |
 |--------|---------|
-| CX noise reduction of the analogue audio (a programme maker's option, IEC 60857 §8.4) | [Signal combination](signal-combination.md#cx-compression) |
+| CX noise reduction of the analogue audio (a programme maker's option, IEC 60857 §8.4) | [CX compression](cx-compression.md) |
 | Cutting-spot exposure and resist threshold | [Disc cutting](disc-cutting.md#cutting-exposure) |
 | Pit width, depth and wall slope | [Replication](replication.md#pit-geometry), read as [phase pits](optical-readout.md#phase-pits) |
 | Disc surface noise | [Replication](replication.md#surface-noise) |
@@ -94,6 +116,6 @@ Every value is checked against its IEC 60857 tolerance where the standard sets o
 
 ## Looking inside the flow
 
-- A [carrier diagnostic](../user-manual/carrier-diagnostic.md) run stops after signal combination and writes the sum before the limiter, to tell a fault in the video and audio processing from one in the disc processes.
+- A [carrier diagnostic](../user-manual/carrier-diagnostic.md) run stops after signal combination (with the audio and EFM steps when their inputs are named) and writes the sum before the limiter, to tell a fault in the video and audio processing from one in the disc processes.
 - [Diagnostic taps](../reference/diagnostic-taps.md) write the output of any process to a file.
 - Each process page links to its developer note on GitHub, which derives every equation and cites the source of every value.

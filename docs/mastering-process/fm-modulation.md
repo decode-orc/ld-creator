@@ -1,6 +1,6 @@
 # FM Modulation
 
-Step 5 of 14 · Mastering signal processing · previous: [Pre-emphasis](pre-emphasis.md) · next: [Signal combination](signal-combination.md)
+Step 5 of 20 · Mastering signal processing · previous: [Pre-emphasis](pre-emphasis.md) · next: [Audio input](audio-input.md)
 
 ## In real mastering
 

@@ -85,6 +85,7 @@ constexpr Interval kAudioDeviationRangeKhz{1.0, 150.0};
 constexpr Interval kEfmHighPassT1RangeUs{1.0, 1000.0};
 constexpr Interval kEfmPreEmphasisT2RangeUs{0.1, 100.0};
 constexpr Interval kEfmPreEmphasisT3RangeNs{10.0, 5000.0};
+constexpr Interval kEfmLowPassCutoffRangeMhz{1.0, 3.0};
 constexpr Interval kSignalLevelRangeDb{-60.0, -10.0};
 constexpr double kNsPerUs = 1000.0;
 
@@ -113,6 +114,11 @@ constexpr Interval kAudioPreEmphasisT1ToleranceUs{73.5, 76.5};
 constexpr Interval kEfmHighPassT1ToleranceUs{70.0, 80.0};
 constexpr Interval kEfmPreEmphasisT2ToleranceUs{4.9, 5.1};
 constexpr Interval kEfmPreEmphasisT3ToleranceNs{312.0, 324.0};
+// IEC 60857-1986 Amendment 2 13.1.2: 1.75 MHz at −3 ± 0.5 dB relative to
+// 0.5 MHz. The whole netlist scaled in frequency meets it for cutoffs of
+// 1.7428–1.7579 MHz (E2 note, "Cutoff tolerance";
+// scripts/audio_efm_derivations.py lowpass-cutoff), rounded inwards.
+constexpr Interval kEfmLowPassCutoffToleranceMhz{1.743, 1.757};
 // IEC 60857-1986 Amendment 2 13.1.5: −27 ± 1 dB.
 constexpr Interval kEfmLevelToleranceDb{-28.0, -26.0};
 // IEC 60857-1986 4.12: the programme area ends at or before 145 mm.
@@ -302,6 +308,13 @@ void ValidateEfmSettings(const EfmSignalShaperConfig& config,
   if (t3_ok) {
     checker->NumericTolerance(t3, config.pre_emphasis_t3_ns,
                               kEfmPreEmphasisT3ToleranceNs, clause);
+  }
+  const std::string cutoff = "efm_signal_shaper.low_pass_cutoff_mhz";
+  if (checker->Range(cutoff, config.low_pass_cutoff_mhz,
+                     kEfmLowPassCutoffRangeMhz)) {
+    checker->NumericTolerance(cutoff, config.low_pass_cutoff_mhz,
+                              kEfmLowPassCutoffToleranceMhz,
+                              "IEC 60857 Amendment 2 §13.1.2");
   }
   // Figure 24 boosts between 1/t2 and 1/t3, so the pole is the lower
   // frequency.
@@ -807,6 +820,7 @@ const std::vector<std::string>& ToleranceKeyPaths() {
       "efm_signal_shaper.high_pass_t1_us",
       "efm_signal_shaper.pre_emphasis_t2_us",
       "efm_signal_shaper.pre_emphasis_t3_ns",
+      "efm_signal_shaper.low_pass_cutoff_mhz",
       "recording_signal_combiner.analogue_level_db",
       "recording_signal_combiner.efm_level_db",
       "disc_cutter.start_radius_mm",

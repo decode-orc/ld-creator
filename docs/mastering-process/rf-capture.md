@@ -1,6 +1,6 @@
 # RF Capture
 
-Step 13 of 14 · Capture · previous: [Player front end](player-front-end.md) · next: [RF file](rf-file.md)
+Step 19 of 20 · Capture · previous: [Player front end](player-front-end.md) · next: [RF file](rf-file.md)
 
 ## In real capture
 

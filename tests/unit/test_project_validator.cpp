@@ -805,6 +805,18 @@ TEST(ProjectValidatorTest, ChecksTheEfmLevelAndFigure24TimeConstants) {
   EXPECT_TRUE(Contains(diagnostics.errors, "pre_emphasis_t3_ns = 300"));
 }
 
+TEST(ProjectValidatorTest, ChecksTheLowPassCutoff) {
+  ProjectConfig config = WithAudio(true);
+  config.efm_signal_shaper.low_pass_cutoff_mhz = 1.743;
+  EXPECT_TRUE(Validate(config).errors.empty());
+  config.efm_signal_shaper.low_pass_cutoff_mhz = 1.76;
+  EXPECT_TRUE(Contains(Validate(config).errors,
+                       "low_pass_cutoff_mhz = 1.76 is outside the IEC 60857 "
+                       "Amendment 2 §13.1.2 tolerance 1.743–1.757"));
+  config.efm_signal_shaper.low_pass_cutoff_mhz = 3.5;
+  EXPECT_TRUE(Contains(Validate(config).errors, "low_pass_cutoff_mhz"));
+}
+
 TEST(ProjectValidatorTest, RequiresTheFigure24PoleBelowItsZero) {
   ProjectConfig config = WithAudio(true);
   config.efm_signal_shaper.pre_emphasis_t2_us = 0.2;

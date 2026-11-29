@@ -22,6 +22,7 @@
 
 #include "ld_creator/dsp/portable_math.h"
 #include "ld_creator/efm_signal_shaper/efm_low_pass.h"
+#include "ld_creator/standards/iec_60857.h"
 #include "ld_creator/standards/ntsc_timing.h"
 #include "ld_creator/video_rate_converter/video_rate_converter.h"
 
@@ -129,11 +130,13 @@ std::int64_t EfmGridPosition(std::int64_t bit, std::int64_t first_frame) {
 EfmShaperResponse::EfmShaperResponse(const EfmSignalShaperConfig& config)
     : t1_s_(config.high_pass_t1_us / kMicrosecondsPerSecond),
       t2_s_(config.pre_emphasis_t2_us / kMicrosecondsPerSecond),
-      t3_s_(config.pre_emphasis_t3_ns / kNanosecondsPerSecond) {
-  const double unit_rad_per_s = kTwoPi * EfmLowPassUnitFrequencyHz();
+      t3_s_(config.pre_emphasis_t3_ns / kNanosecondsPerSecond),
+      unit_rad_per_s_(
+          kTwoPi * EfmLowPassUnitFrequencyHz() *
+          (config.low_pass_cutoff_mhz / iec60857::kEfmLowPassCutoffMhz)) {
   std::vector<EfmShaperMode> modes;
   for (const ComplexValue pole : EfmLowPassNormalisedPoles()) {
-    modes.push_back({.pole_per_s = unit_rad_per_s * pole,
+    modes.push_back({.pole_per_s = unit_rad_per_s_ * pole,
                      .residue_per_s = {},
                      .paired = pole.im != 0.0});
   }
@@ -211,9 +214,8 @@ EfmShaperResponse::EfmShaperResponse(const EfmSignalShaperConfig& config)
 
 ComplexValue EfmShaperResponse::At(ComplexValue s) const {
   const ComplexValue one{.re = 1.0, .im = 0.0};
-  const double unit_rad_per_s = kTwoPi * EfmLowPassUnitFrequencyHz();
   const ComplexValue low_pass =
-      EfmLowPassNormalisedResponse((1.0 / unit_rad_per_s) * s);
+      EfmLowPassNormalisedResponse((1.0 / unit_rad_per_s_) * s);
   // IEC 60857-1986 Amendment 2 Figure 24: the high-pass jωt₁/(1 + jωt₁) and
   // the shelf (1 + jωt₃)/(1 + jωt₂).
   const ComplexValue high_pass = (t1_s_ * s) / (one + (t1_s_ * s));

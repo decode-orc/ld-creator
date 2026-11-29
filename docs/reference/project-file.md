@@ -134,7 +134,7 @@ Only with `input.audio_pair`; without it, the block is an error.
 | `enabled` | bool | `false` | — | Optional (IEC 60857 §8.4) |
 | `mode` | string | `stereo` | `stereo`, `bilingual` | — |
 
-With `enabled: true` the two channels are compressed by the CX system of IEC 60857 Appendix B before pre-emphasis, as a programme maker's CX encoder would (see [Signal combination](../mastering-process/signal-combination.md#cx-compression)). `stereo` is Figure B2, one control path for both channels; `bilingual` is Figure B3, one per channel. The Appendix B time constants and levels are fixed.
+With `enabled: true` the two channels are compressed by the CX system of IEC 60857 Appendix B before pre-emphasis, as a programme maker's CX encoder would (see [Signal combination](../mastering-process/cx-compression.md)). `stereo` is Figure B2, one control path for both channels; `bilingual` is Figure B3, one per channel. The Appendix B time constants and levels are fixed.
 
 The compressor starts at rest at the start of the WAV and runs over everything before the run, so the recorded programme does not depend on the run's first frame. The IEC 60857 §8.1 scan (below) judges the compressed programme: CX raises quiet passages by up to 21.94 dB, and a sudden loud start overshoots before the compressor reacts, so a programme within ±150 kHz uncompressed can exceed it compressed.
 
@@ -172,8 +172,9 @@ Only with `input.efm_path`; without it, the block is an error.
 | `high_pass_t1_us` | float | 75 | 1–1000 | 70–80 (IEC 60857 Amendment 2 Figure 24) |
 | `pre_emphasis_t2_us` | float | 5 | 0.1–100, and `pre_emphasis_t2_us` × 1000 greater than `pre_emphasis_t3_ns` | 4.9–5.1 (Figure 24) |
 | `pre_emphasis_t3_ns` | float | 318 | 10–5000 | 312–324 (Figure 24) |
+| `low_pass_cutoff_mhz` | float | 1.75 | 1.0–3.0 | 1.743–1.757 (IEC 60857 Amendment 2 §13.1.2: 1.75 MHz at −3 ± 0.5 dB) |
 
-The low-pass has no keys: it is the Figure 23 network (see [Signal combination](../mastering-process/signal-combination.md#the-efm-signal)). A time constant that falls within 0.1 % of another pole of the EFM filters is refused, since the filters' realisation would lose accuracy there.
+The low-pass is the Figure 23 network (see [EFM signal shaping](../mastering-process/efm-signal-shaping.md)), whose component tolerances the standard does not give. `low_pass_cutoff_mhz` scales the whole network in frequency, moving the point the nominal network puts at −3 dB (1.75 MHz) to its value; the tolerance is the range that keeps 1.75 MHz at −3 ± 0.5 dB relative to 0.5 MHz. The EFM's recorded level is solved from a reference stream through the nominal filters, so a filter key away from its default also changes the recorded EFM level slightly. A time constant that falls within 0.1 % of another pole of the EFM filters is refused, since the filters' realisation would lose accuracy there.
 
 ## `recording_signal_combiner`
 

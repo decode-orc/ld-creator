@@ -163,6 +163,7 @@ amendment to it.
 |----|------|-------|-----------|------|--------|--------|-------------|
 | E2.lowpass | Low-pass and group-delay pre-distortion | Figure 23 netlist as drawn, 1 Ω, k = 1 | §13.1.2 table (meets it within +0.009 dB passband and 0.4 dB stop band) | — | Amd 2 §13.1.2, Figure 23; [E2](e02-efm-signal-shaper.md) | sourced | fixed |
 | E2.lowpass_normalisation | Frequency of the table's ω = 1 | 1.7302 (whole filter −3 dB at F_c = 1.75 MHz) | — | MHz | Amd 2 §13.1.2, Figure 23; [E2](e02-efm-signal-shaper.md) | derived | fixed |
+| E2.lp_cutoff | Low-pass cutoff: the frequency the nominal network's −3 dB point moves to when the network is scaled | 1.75 | 1.743–1.757 (1.75 MHz at −3 ± 0.5 dB re 0.5 MHz) | MHz | Amd 2 §13.1.2; the tolerance derived in [E2](e02-efm-signal-shaper.md), "Cutoff tolerance" | sourced (tolerance derived) | `efm_signal_shaper.low_pass_cutoff_mhz` |
 | E2.hp_t1 | High-pass time constant | 75 | ±5 | µs | Amd 2 Figure 24 | sourced | `efm_signal_shaper.high_pass_t1_us` |
 | E2.pe_t2 | Pre-emphasis pole | 5 | ±0.1 | µs | Amd 2 Figure 24 | sourced | `efm_signal_shaper.pre_emphasis_t2_us` |
 | E2.pe_t3 | Pre-emphasis zero | 318 | ±6 | ns | Amd 2 Figure 24 | sourced | `efm_signal_shaper.pre_emphasis_t3_ns` |

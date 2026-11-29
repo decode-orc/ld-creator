@@ -97,7 +97,7 @@ S6's amplitudes for the levels.
   outside an IEC tolerance are errors unless their key path is listed in
   `allow_out_of_tolerance`.
 
-### 2.2 Inputs — *implemented for NTSC composite video; audio and EFM read and checked*
+### 2.2 Inputs — *implemented for NTSC composite video, analogue audio and EFM*
 
 All inputs follow the CVBS file format specification
 (`docs-tech/cvbs-file-format-specification/docs/index.md`).
@@ -113,8 +113,8 @@ All inputs follow the CVBS file format specification
   standard implemented: `src/cvbs_input/` reads the `.meta`
   (`cvbs_metadata.cpp`) and the samples (`cvbs_video_input.cpp`, S1), and
   accepts only NTSC composite at 4fsc with a time-base-stable signal state.
-- The audio and EFM inputs are read and checked (A1, E1), but not yet
-  recorded. `src/audio_input/` reads the WAV pair (RIFF or RF64) and checks
+- The audio and EFM inputs are read, checked and recorded (A1, E1; §3.3,
+  §3.4). `src/audio_input/` reads the WAV pair (RIFF or RF64) and checks
   it holds offset(N) samples for the video's N frames. `src/efm_input/`
   reads the `.efm.meta` index (`efm_index.cpp`), checks that it references
   the video's `cvbs_file_id` and frame count, and places the stream on the
@@ -189,12 +189,13 @@ directly.
 the output. User reference: `docs/reference/cli-options.md`.
 
 A run loads and checks the project and its input; with `--validate` it then
-exits successfully. Without it, a carrier-diagnostic project is run; a disc
-project is reported as not yet runnable, with a failure status.
+exits successfully. Without it, the project is run: a disc project through
+every stage to the RF file, a carrier-diagnostic project to the sum before
+the limiter (§2.3).
 
 ---
 
-## 3. Signal model — *implemented for NTSC video on the ideal disc, with disc impairments, noise and crosstalk*
+## 3. Signal model — *implemented for NTSC video, analogue audio and EFM on the ideal disc, with disc impairments, noise and crosstalk*
 
 ### 3.1 Pipeline
 
@@ -315,7 +316,7 @@ The carrier diagnostic (`src/carrier_diagnostic/`) renders `cos φ` at the
 capture rate from that interpolant, quantised by S13's rule. It is not a
 disc, and exists to place a fault before or after S7.
 
-### 3.3 Analogue audio path
+### 3.3 Analogue audio path — *implemented (NTSC)*
 
 ```
 WAV (48 kHz) → A1 → A2 CX (optional, Appendix B) → A3 pre-emphasis (§8.3) → A4 FM subcarriers at Fm → PWM in S6
@@ -622,7 +623,19 @@ the four baseline geometries, with and without their audio and EFM.
   off (Phase 7). ld-decode does not expand CX, so its audio is compared
   with A2's output, taken from the `audio_compressor` tap.
 
-Results are in the metrics document, "Audio and EFM baselines" and "CX".
+With `--audio-impairments` and `--audio-tolerance` (Phase 8) it runs the
+audio programme with analogue audio and EFM on the video plan's impaired
+discs (noise at the §12.2.2 limit, time-base error, crosstalk, pit
+geometry and the phase-pit readout) and with each new toleranced key at
+both edges. Each is judged against the same programme without the change:
+the audio's level and response by their change, BLER against Amendment 2
+§13.1.6. `scripts/audio_efm_levels.py` measures the subcarrier and EFM
+levels and the subcarriers' products on any RF the same way, so that the
+model's RF predicts a real capture's.
+
+Results are in the metrics document, "Audio and EFM baselines", "CX",
+"Impairments and tolerances with audio and EFM" and "Audio and EFM levels
+on real captures".
 
 ---
 
