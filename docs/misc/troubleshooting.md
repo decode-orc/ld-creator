@@ -58,9 +58,9 @@ The key is not part of the [project file](../reference/project-file.md) at that 
 
 IEC 60857 Amendment 2 §13.5 fixes the polarity of the analogue subcarriers on a disc that also carries EFM. Use `positive`, or list the key in `allow_out_of_tolerance`.
 
-### `recording_signal_combiner: the levels (analogue_level_db, efm_level_db) need a slice level beyond the S6 limit of 0.999`
+### `recording_signal_combiner: the levels (analogue_level_db, efm_level_db) need a slice level of 0.999 or more on digital silence, beyond the level calibration (register S6.slice_limit)`
 
-On a disc with EFM, the analogue and EFM levels together would drive the slice level past its limit on digital silence, where a pit or land could vanish. Lower `efm_level_db` or `analogue_level_db`; the IEC tolerances (−26 dB EFM, −29 dB analogue at most) are well within the limit.
+On a disc with EFM, the analogue and EFM levels together would drive the slice level to the carrier's peak on digital silence. The level equations assume no pit or land vanishes there, so ld-creator cannot set those levels. Lower `efm_level_db` or `analogue_level_db`; the IEC tolerances (−26 dB EFM, −29 dB analogue at most) are well within the limit.
 
 ### `efm_signal_shaper: a time constant coincides with another pole of the EFM filters`
 
@@ -82,9 +82,13 @@ A run that starts mid-programme sees the WAV continue on both sides of it, so it
 
 The run checks the deviation at every modelling-rate sample, more finely than the `--validate` scan. A peak that falls between the scan's points can stop the run here. The remedies are the same as for the scan's error above.
 
-### `"recording_signal_combiner: the slice level reaches …"` / `"recording_limiter: the slice level changes too fast for the carrier …"`
+### `Slice level past the carrier's peak: … pits and … lands vanished, merging … edges`
 
-The slice level has left the range in which every pit edge is cut once. With the analogue subcarriers alone neither should occur. With EFM at the IEC levels, programme EFM takes the slice level to about 0.99 at its rare peaks, just inside the 0.999 limit. A setting that raises the EFM's peaks can reach it even inside its IEC tolerance: `efm_level_db` −26, `analogue_level_db` −29 with EFM, `efm_signal_shaper.high_pass_t1_us` 80, `pre_emphasis_t2_us` 4.9, `pre_emphasis_t3_ns` 324 or `low_pass_cutoff_mhz` 1.757 all stop the round-trip programme. `--validate` checks the levels on digital silence only, so it does not catch this. Move the setting back towards its default, or lower `efm_level_db`; ld-creator does not yet model a recorder cutting through such a peak.
+Not an error. The slice level reached the carrier's peak at some points of the programme, so a few pits (or lands) were not cut and their neighbours merged, as a real recorder would cut them ([Recording limiter](../mastering-process/recording-limiter.md#past-the-carriers-peak)). With EFM at the IEC levels the round-trip programme comes close (0.988) without reaching it. A setting that raises the EFM's peaks can reach it even inside its IEC tolerance: on the round-trip programme `efm_level_db` −26, `analogue_level_db` −29 with EFM and `efm_signal_shaper.pre_emphasis_t2_us` 4.9 all do. The vanished pits and lands were already far shorter than a carrier period, and the round trip measures no change in the audio or the EFM. `--validate` checks the levels on digital silence only, so it does not report this. To avoid it, move the setting back towards its default, or lower `efm_level_db`.
+
+### `"recording_limiter: the slice level changes too fast for the carrier …"`
+
+The slice level changed about as fast as the carrier itself, so ld-creator cannot show that each pit edge is cut once. The audio subcarriers and EFM at any setting the project file accepts stay far below this; report it as a bug with the project file.
 
 ### `diagnostics.taps[…].stage = 'audio_input' needs input.audio_pair` (or `'audio_subcarrier_modulator'`)
 

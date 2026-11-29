@@ -436,8 +436,13 @@ Their realisations, from the S6–S8 notes:
   Where *s* or *s′* is non-zero, edge k is φ = kπ + arccos(±s), solved on
   the Hermite interpolants of φ and *s* in the same way; an interval that
   holds a slice break interpolates *s* in two pieces. The stage checks
-  that the interpolant is monotone in every interval, and, with a slice
-  level, that |s′|/√(1 − s²) stays below φ′ on it.
+  that the interpolant is monotone in every interval. Where it cannot show
+  |s′|/√(1 − s²) < φ′ on an interval, near the carrier's peak, it cuts that
+  interval from the sign of cos φ − s, split at that function's turns:
+  there a pit or land may vanish where |s| passes 1, and its neighbours
+  merge, as a real recorder cuts them (decided with the user). S6 does not
+  limit *s* at run time; the run summary counts the vanished pits and
+  lands.
 - S8: closed-form CAV and CLV spirals (`CuttingTrajectory`), which the
   project validator also uses for the §4.12 end-radius check. With
   `exposure_model: gaussian_spot`, each pit edge is the crossing of a
@@ -481,7 +486,7 @@ The stages after the cut, from the S9–S14 notes:
 
 ## 4. Module layout
 
-Implemented modules are marked ✔; the rest are planned.
+Every module is implemented (✔).
 
 | Module | Directory | Responsibility |
 |--------|-----------|----------------|
@@ -501,8 +506,8 @@ Implemented modules are marked ✔; the rest are planned.
 | ✔ video_pre_emphasis | `src/video_pre_emphasis/` | S4 |
 | ✔ fm_phase_modulator | `src/fm_phase_modulator/` | S5 |
 | ✔ carrier_diagnostic | `src/carrier_diagnostic/` | `output.mode: carrier_diagnostic`: `cos φ − s` at 40 MHz |
-| ✔ recording_signal_combiner | `src/recording_signal_combiner/` | S6: video-only pass-through, the analogue audio slice level, and the exact a_A solve (EFM later) |
-| ✔ recording_limiter | `src/recording_limiter/` | S7, with the slice level |
+| ✔ recording_signal_combiner | `src/recording_signal_combiner/` | S6: video-only pass-through, the analogue audio and EFM slice level, and the exact a_A and a_E solve |
+| ✔ recording_limiter | `src/recording_limiter/` | S7, with the slice level, including vanished pits and lands past the carrier's peak |
 | ✔ disc_cutter | `src/disc_cutter/` | S8: cutting trajectory and cutter, Gaussian-spot exposure |
 | ✔ disc_replicator | `src/disc_replicator/` | S9: exact copy |
 | ✔ playback_mechanics | `src/playback_mechanics/` | S10: spot trajectories (locked; eccentricity and time-base error) |
@@ -511,7 +516,7 @@ Implemented modules are marked ✔; the rest are planned.
 | ✔ rf_capture | `src/rf_capture/` | S13: capture filters, level, decimation, quantisers |
 | ✔ rf_sample_writer | `src/rf_sample_writer/` | S14 |
 | ✔ diagnostics | `src/diagnostics/` | Byte sinks and diagnostic tap writers (single- and multi-channel sampled taps, edge taps) |
-| ✔ pipeline | `src/pipeline/`, `include/ld_creator/pipeline/` | D1–D10 types, stage interfaces, block chain and threading (✔); run setup against the input (✔); the carrier-diagnostic and disc runs with taps and resolved project (✔); the analogue audio chain behind S6 (✔) |
+| ✔ pipeline | `src/pipeline/`, `include/ld_creator/pipeline/` | D1–D10 types, stage interfaces, block chain and threading (✔); run setup against the input (✔); the carrier-diagnostic and disc runs with taps and resolved project (✔); the analogue audio and EFM chains behind S6 (✔) |
 
 All modules are built into the `ld_creator_core` library; `src/main.cpp` is
 the only source outside it. Modules depend on interfaces (`I`-prefixed) and

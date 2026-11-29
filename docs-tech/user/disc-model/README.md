@@ -174,4 +174,4 @@ Decisions taken with the user in plan Phase 8 (audio and EFM):
 
 | Question | Decision | Recorded in |
 |----------|----------|-------------|
-| How is the §13.1.2 low-pass swept, when Figure 23 gives no component tolerances? | A key `efm_signal_shaper.low_pass_cutoff_mhz` (default 1.75) scales the whole network in frequency; its tolerance, 1.743–1.757 MHz, is the range that keeps 1.75 MHz at −3 ± 0.5 dB | [E2](e02-efm-signal-shaper.md) |
+| How is the §13.1.2 low-pass swept, when Figure 23 gives no component tolerances? | A key `efm_signal_shaper.low_pass_cutoff_mhz` (default 1.75) scales the whole network in frequency; its tolerance, 1.7497–1.7578 MHz, is the range that keeps every §13.1.2 point the nominal network meets inside its limit | [E2](e02-efm-signal-shaper.md) |

@@ -206,7 +206,7 @@ addresses 152–489, each sector holding its own address in bytes 0–3:
 | LeadIn | 0–69 | table of contents, then Mode 0 sectors from address 0 | — |
 | DataA | 70–129 | image sectors 152–301 | EF1, EF2, EF4 |
 | DataGap | 130–144 | none (the stream stops and restarts) | the gap's sectors are listed, not scored |
-| DataB | 145–204 | image sectors 340–489 (302–339 fall in the gap) | EF1, EF2, EF4 |
+| DataB | 145–204 | image sectors 340–489 (302–339 fall in the gap). Its first video frame of EFM (246 EFM frames) is the run-in after the restart, as the lead-in is for the start: EF2 counts its blocks apart, and EF5 and EF4 leave out its sections and its first three sectors, 340–342 | EF1, EF2, EF4 |
 | LeadOut | 205–234 | lead-out | — |
 
 ### Alignment
@@ -254,10 +254,10 @@ decision 1).
 | AU6 | Polarity | Sign of the AU1 fit | Positive (§8.2, decision 3). ld-decode negates its output in `_downscale_audio_to_output` | reported | Polarity is a convention; a sign error is reported, not failed |
 | AU7 | Delay | Cross-correlation | — | reported | The truth is synchronous; ld-decode places audio by its line timing |
 | EF1 | t-value error rate | (substitutions + insertions + deletions) / truth runs, over the aligned stream | 0 on the ideal disc | reported; judged through EF2 | The standard specifies BLER, not a run error rate |
-| EF2 | BLER | `scripts/efm_compare.py`: the channel bits split into frames at the 24-bit sync (§14, two T11 runs), the 33 symbols 14-to-8 demodulated by the Figure 7 table, and an independent C1 (32, 28) syndrome check written from IEC 60908 §16 (each codeword the odd bytes of one frame and the even bytes of the next, ECMA-130 Figure C.4; parity un-inverted). A block is erroneous when its frame is missing, a symbol is not an EFM code, or a syndrome is not zero (§11.1.1). Erroneous blocks / blocks, in every 10 s (73 500 blocks) and over the run. The stream is split where video frames carry no t-values, and a run of more than 196 consecutive erroneous blocks (two sections) is reported as a span without EFM, not counted | 0 on the ideal disc | ≤ 3 × 10⁻² (recommended); ≤ 8 × 10⁻² (limit) | Amendment 2 §13.1.6 |
+| EF2 | BLER | `scripts/efm_compare.py`: the channel bits split into frames at the 24-bit sync (§14, two T11 runs), the 33 symbols 14-to-8 demodulated by the Figure 7 table, and an independent C1 (32, 28) syndrome check written from IEC 60908 §16 (each codeword the odd bytes of one frame and the even bytes of the next, ECMA-130 Figure C.4; parity un-inverted). A block is erroneous when its frame is missing, a symbol is not an EFM code, or a syndrome is not zero (§11.1.1). Erroneous blocks / blocks, in every 10 s (73 500 blocks) and over the run. The stream is split where video frames carry no t-values, and a run of more than 196 consecutive erroneous blocks (two sections) is reported as a span without EFM, not counted. The 246 frames after a restart (the truth's new stretch, or the decode's regained sync) are the run-in, counted apart (`RESTART_RUN_IN_FRAMES`: one video frame, about twice the worst relock, 21 frames, plus CIRC's 109) | 0 on the ideal disc | ≤ 3 × 10⁻² (recommended); ≤ 8 × 10⁻² (limit) | Amendment 2 §13.1.6 |
 | EF3 | Digital audio | decode-orc on the decoded `.efm` against decode-orc on the truth `.efm`; every PCM sample, aligned by Q time (above) | identical | identical (every sample) | C2 corrects all errors at a BLER within §13.1.6. Both sides go through the same decoder, so a difference comes from the disc and ld-decode, not decode-orc |
-| EF4 | Data sectors | As EF3, by sector address; each sector's user data against the image. A sector that decode-orc does not recover from the truth `.efm` either is listed, not scored: those the gap cuts, and the last one before it (sector 301), whose CIRC de-interleave the stream's stop leaves 108 frames short | identical | identical | as EF3 |
-| EF5 | Subcode | Each decoded section's Q block (bit Q of symbols 2–97, CRC x¹⁶ + x¹² + x⁵ + 1 checked, §17.5) against the truth's, in order: none may fail its CRC, differ, or be missing between the first and last matched | identical | 100 % | Codes are digital |
+| EF4 | Data sectors | As EF3, by sector address; each sector's user data against the image. A sector that decode-orc does not recover from the truth `.efm` either is listed, not scored: those the gap cuts, and the last one before it (sector 301), whose CIRC de-interleave the stream's stop leaves 108 frames short. So are the run-in's three sectors, the first the truth recovers after the gap | identical | identical | as EF3 |
+| EF5 | Subcode | Each decoded section's Q block (bit Q of symbols 2–97, CRC x¹⁶ + x¹² + x⁵ + 1 checked, §17.5) against the truth's, in order: none may fail its CRC, differ, or be missing between the first and last matched. The run-in's sections (the truth's Q blocks there), and a decoded CRC failure just before them, are left out | identical | 100 % | Codes are digital |
 | AV1 | Video with audio and EFM | L1–P1 as an A/B against the same disc without audio and EFM | no change beyond each measurement's threshold | each video threshold | The subcarriers and EFM move the carrier's edges symmetrically (S6), which an FM demodulator ignores to first order |
 
 A decode-orc failure (EF3, EF4) is triaged separately from ld-decode's
@@ -1191,8 +1191,11 @@ discs"):
 | C2, C3a, C3p (single frames) | every run | Unattributed (U4) | As Task 8.5: frame-by-frame scatter, larger with the replica |
 
 No A/B discrepancy is a model finding: the phase-pit stage matches its note
-by the unit tests and the independent check. None is a decoder finding: no
-real capture's spectrum has yet shown how strong a real disc's replica is.
+by the unit tests and the independent check. None is a decoder finding:
+the one real spectrum compared so far, GGV1069's 400–500 kHz band (audio
+and EFM plan Task 8.3, "The low band of a disc without EFM" below), is
+consistent with a 0.5–0.6 µm phase-pit replica but does not prove its
+strength.
 
 ### Tolerance sweep (plan Task 10.3)
 
@@ -1307,6 +1310,27 @@ demodulator's AU1 and AU2 are confirmed on every disc (within 0.001 dB to
 Sectors 301–339 are not recovered from the truth either (the gap, and the
 last sector before it) and are not scored.
 
+**With the run-in after the restart (outliers plan Task 1.4).** The same
+decodes, scored again with the run-in (the first 246 EFM frames after the
+restart) left out of EF2, EF4 and EF5:
+
+| Disc | EF2 BLER (run-in apart) | EF5 | EF4 |
+|------|-------------------------|-----|-----|
+| Carrier, EFM data | 6 of 46 354 (1.3 × 10⁻⁴); run-in 15 of 246 | 472 equal, 0 CRC failures; run-in 4 sections, 1 CRC failure | 296 of 296; run-in 340–342 |
+| CAV 55 mm, EFM data | 13 of 46 355 (2.8 × 10⁻⁴); run-in 15 of 246 | 472 equal, 0 CRC failures; run-in 3 sections, 1 CRC failure | 296 of 296 |
+| CAV 145 mm, EFM data | 28 of 46 354 (6.0 × 10⁻⁴); run-in 12 of 246 | 472 equal, 0 CRC failures; run-in 4 sections, 1 CRC failure | 296 of 296 |
+| CLV, EFM data | 11 of 46 355 (2.4 × 10⁻⁴); run-in 1 of 246 | 472 equal, 0 CRC failures; run-in 4 sections, 1 CRC failure | 296 of 296 |
+
+EF4 and EF5 are confirmed on all four: every CRC failure and every lost
+sector lies in the run-in, and the relock (396–2641 runs, at most 21 EFM
+frames) ends well inside it. Of the blocks left in EF2, 6 or 7 on each
+disc are the last frame slots before the stream stops at the gap: the
+decode's frame slots run on a few frames into the gap as missing frames,
+where the truth's stretch simply ends. The rest, 0, 6, 22 and 4 blocks
+(carrier, CAV 55 mm, CAV 145 mm, CLV), share slots across the three
+discs (17 488, 18 623, 23 128 and 31 192 on each), which fits the video's sidebands in the EFM band (E2 note, open item 3; outliers
+plan P2).
+
 **Video with audio and EFM (AV1)**, the largest single-frame change of each
 refuted measurement, and the mean change in P1:
 
@@ -1332,8 +1356,8 @@ rest less), except where ld-decode's calibration moves (below).
 | AU7 | reported | +28.3 µs on every disc | — |
 | EF2 | BLER ≤ 3 × 10⁻² | **confirmed** on all 8 (worst 8.6 × 10⁻⁴) | The few errors on disc RF are the video's sidebands in the EFM band (E2 note, open item); the carrier diagnostic has none |
 | EF3 | identical PCM | **confirmed** on all 4 | — |
-| EF5 | 100 % | confirmed on the 4 audio discs; **refuted** on the 4 data discs (1 section each) | Lead-in shortfall at the data gap's restart ([findings](ld-decode-findings.md#e1-relock-after-the-data-gap)) |
-| EF4 | identical sectors | confirmed at 145 mm and on CLV; **refuted** on the carrier and at 55 mm (sector 340, the first after the gap) | as EF5 |
+| EF5 | 100 % | confirmed on the 4 audio discs; **refuted** on the 4 data discs (1 section each); confirmed on all 4 with the run-in after the restart (below) | Lead-in shortfall at the data gap's restart ([findings](ld-decode-findings.md#e1-relock-after-the-data-gap)), settled by the run-in |
+| EF4 | identical sectors | confirmed at 145 mm and on CLV; **refuted** on the carrier and at 55 mm (sector 340, the first after the gap); confirmed on all 4 with the run-in | as EF5 |
 | AV1 | no change beyond each threshold | confirmed on the carrier diagnostic; **refuted** on every disc | Disc effect (below) |
 
 **AV1 triage (Task 6.4).** Each refuted disc was decoded again with
@@ -1528,24 +1552,31 @@ A/B against the nominal settings:
 | Key | Edge | AU1 change | AU2 change at 15 / 20 kHz | AU4 (ld-decode; reference) | EF2 | Verdict |
 |-----|------|------------|---------------------------|----------------------------|-----|---------|
 | `analogue_level_db`, with EFM | −31 | 0.000 dB | −0.002 / 0.00 dB | −65.0 → −65.5; −71.6 → −71.5 dB | 1.4 × 10⁻⁵ | confirmed |
-| | −29 | — | — | — | — | **not recordable** (slice limit) |
+| | −29 | 0.000 dB | −0.002 / 0.00 dB | −65.0 → −64.4; −71.6 → −71.6 dB | 1.4 × 10⁻⁵ | confirmed; 2 pits and 1 land vanished |
 | `analogue_level_db`, without EFM | −27 | 0.000 dB | +0.001 / 0.00 dB | −76.5 → −76.5; −88.9 → −88.6 dB | — | confirmed |
 | | −25 | 0.000 dB | −0.000 / 0.00 dB | −76.5 → −76.2; −88.9 → −88.9 dB | — | confirmed |
 | `efm_level_db` | −28 | 0.000 dB | −0.002 / 0.00 dB | −65.0 → −66.2; −71.6 → −73.5 dB | 1.2 × 10⁻⁴ | confirmed |
-| | −26 | — | — | — | — | **not recordable** (slice limit) |
+| | −26 | 0.000 dB | −0.002 / 0.00 dB | −65.0 → −63.6; −71.6 → −69.6 dB | 0 | confirmed; 67 pits and 64 lands vanished |
 | `audio_pre_emphasis.t1_us` | 73.5 | −0.031 dB | −0.140 / −0.14 dB | unchanged | 1.4 × 10⁻⁵ | confirmed |
 | | 76.5 | +0.032 dB | +0.136 / +0.14 dB | unchanged | 1.4 × 10⁻⁵ | confirmed |
 | `high_pass_t1_us` | 70 | 0.000 dB | −0.001 / 0.00 dB | unchanged | 1.4 × 10⁻⁵ | confirmed |
-| | 80 | — | — | — | — | **not recordable** (slice limit) |
-| `pre_emphasis_t2_us` | 4.9 | — | — | — | — | **not recordable** (slice limit) |
+| | 80 | 0.000 dB | −0.002 / 0.00 dB | unchanged | 1.4 × 10⁻⁵ | confirmed; none vanished |
+| `pre_emphasis_t2_us` | 4.9 | 0.000 dB | −0.001 / 0.00 dB | −65.0 → −64.8; −71.6 → −71.3 dB | 1.4 × 10⁻⁵ | confirmed; 1 pit vanished |
 | | 5.1 | 0.000 dB | −0.002 / 0.00 dB | −65.0 → −65.2; −71.6 → −71.9 dB | 1.4 × 10⁻⁵ | confirmed |
 | `pre_emphasis_t3_ns` | 312 | 0.000 dB | −0.003 / 0.00 dB | unchanged | 0 | confirmed |
-| | 324 | — | — | — | — | **not recordable** (slice limit) |
-| `low_pass_cutoff_mhz` | 1.743 | 0.000 dB | −0.001 / 0.00 dB | unchanged | 0 | confirmed |
-| | 1.757 | — | — | — | — | **not recordable** (slice limit) |
+| | 324 | 0.000 dB | −0.001 / 0.00 dB | −65.0 → −64.9; −71.6 → −71.5 dB | 1.4 × 10⁻⁵ | confirmed; none vanished |
+| `low_pass_cutoff_mhz` | 1.7497 | 0.000 dB | −0.001 / 0.00 dB | unchanged | 1.4 × 10⁻⁵ | confirmed |
+| | 1.7578 | 0.000 dB | −0.002 / 0.00 dB | unchanged | 2.7 × 10⁻⁵ | confirmed; none vanished |
+| | 1.743 (out of tolerance, below) | 0.000 dB | −0.001 / 0.00 dB | unchanged | 0 | confirmed |
 
-EF3 and EF5 are confirmed on every recorded edge, and the video A/B
-(reported) changes no more than the AV1 disc effect.
+EF3 and EF5 are confirmed on every edge, and the video A/B (reported)
+changes no more than the AV1 disc effect. The six edges past 0.999 and the
+cutoff's corrected edges were run after outliers plan Tasks 1.1 and 1.2;
+the vanished pits and lands are from the run summary. The 1.743 MHz run
+was made with the first derivation of the cutoff tolerance, from the
+1.75 MHz point alone; at 1.743 MHz the 2 MHz point reads −28.93 dB,
+outside §13.1.2, so that run tested an out-of-tolerance setting (E2 note,
+"Cutoff tolerance"). It is kept for the record.
 
 - **t₁: confirmed to 0.001 dB.** AU1 moves by −0.031 / +0.032 dB and AU2
   at 15 kHz by −0.140 / +0.136 dB, against −0.031 / +0.032 and −0.141 /
@@ -1560,15 +1591,21 @@ EF3 and EF5 are confirmed on every recorded edge, and the video A/B
   ld-decode and 1.9 dB in the reference, as predicted.
 - **EFM filters and cutoff.** No change in the audio, and BLER at its
   baseline value or below, as predicted.
-- **Six edges are not recordable.** Each raises the EFM's peaks (more
+- **Past the carrier's peak.** Six edges raise the EFM's peaks (more
   level, more of the shelf's high band, a wider low-pass, or relatively
   more subcarrier), and on the programme EFM the slice level then passes
-  ld-creator's 0.999 limit, 0.9996–1.023, where a pit or a land would
-  vanish. At the nominal settings it already reaches 0.988. The validator
-  judges each pair of levels on digital silence, where |s| stays below
-  0.78, so it passes these projects. This is a limitation of the model
-  (S6 note, open items), not of the decoder: an in-tolerance disc can be
-  unrecordable for a loud EFM programme.
+  0.999, reaching 0.9996–1.023 (at the nominal settings it reaches 0.988).
+  These were first refused at a 0.999 limit; S7 now cuts them as a
+  recorder would (outliers plan Task 1.2). Three of them vanish features:
+  `efm_level_db` −26 (67 pits and 64 lands, 262 edges merged in 11 s),
+  `analogue_level_db` −29 (2 pits, 1 land) and `pre_emphasis_t2_us` 4.9
+  (1 pit). At the other three |s| passes 0.999 but never reaches the
+  vanishing threshold √(1 − r²) at a turn (S7 note). Even the 262 merged
+  edges change nothing measurable: the audio is unchanged, AU4 rises by
+  the EFM's level as at the other EFM edges, and BLER is 0. That is as
+  expected: a pit or land shrinks continuously as |s| approaches the
+  peak, so the one that vanishes was already far shorter than a carrier
+  period, and removing it changes the pit pattern by little.
 
 ### Audio and EFM levels on real captures (audio and EFM plan Task 8.3)
 

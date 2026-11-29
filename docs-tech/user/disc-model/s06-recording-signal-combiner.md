@@ -230,8 +230,9 @@ statistics of a reference digital-silence stream (decided with the user):
 - **The solve.** a_A by false position on L_A with a_E held, then a_E on
   L_E with a_A held, in turn until neither moves by 10⁻¹³ (three or four
   rounds, about 0.1 s). The brackets keep 2a_A + a_E·max|e| below the
-  |s| < 0.999 limit on the bins, and a level that needs more is a validation
-  error. Run setup solves once, so `--validate` reports it.
+  calibration's |s| < 0.999 limit on the bins (`S6.slice_limit`, "Bound on
+  |s|" below), and a level that needs more is a validation error. Run
+  setup solves once, so `--validate` reports it.
 
 | Levels | a_A | a_E |
 |--------|-----|-----|
@@ -281,14 +282,24 @@ effect as analogue noise with EFM on.
   reaches **0.988**: above 0.95 in 31 excursions, above 0.9 in 370, never
   at 1. The worst case over all NRZ sequences (a_E·‖h_E‖₁ ≈ 3) is not
   reachable under the EFM rules, so no static bound is useful.
-- S6 checks |s| < 0.999 at every Fm sample and EFM transition, and stops
-  with an error naming the time when the check fails (declared limit,
-  decided with the user). At |s| ≥ 1, cos φ = s has no solution, and a pit
-  or land would vanish (over-modulation), which S7 does not model. The
-  limit was first 0.95, which left a margin that the programme above
-  crosses, so it sits just below 1. Below 0.999, 1/√(1 − s²) ≤ 22.4
-  bounds how much an error in s moves an edge, which keeps S7 within its
-  budget (S7 note, "Edge-time error added by s").
+- S6 does not limit s at run time (decided with the user, outliers plan
+  Task 1.2). Where |s| reaches the carrier's peak, cos φ = s has no
+  solution about that peak: the pit (s near +1) or the land (s near −1)
+  there vanishes and its two neighbours merge, as a real recorder would
+  cut them. S7 cuts that (S7 note, "Past the carrier's peak") and the run
+  summary counts the vanished pits and lands. Programme EFM at the IEC
+  levels reaches 0.988 and does not merge. Six tolerance edges pass 0.999
+  and three of them vanish features: `efm_level_db` −26 (131 in 11 s),
+  `analogue_level_db` −29 (3) and `pre_emphasis_t2_us` 4.9 (1), with no
+  measurable change in the audio or the EFM (metrics, "Tolerance sweep
+  with audio and EFM").
+- The one limit left is the level calibration's (`S6.slice_limit`,
+  declared): the closed forms above hold only while no pit or land
+  vanishes, so the amplitudes are solved where |s| stays below 0.999 on the
+  reference statistics, 2a_A + a_E·max|e| over the 64 bins. A level pair
+  that needs more is refused by validation. A programme whose |s| passes 1
+  while its digital silence does not is recorded, and its levels are still
+  those of its silence.
 
 ### Solving a_A for a level
 
@@ -296,7 +307,7 @@ The level the key asks for is solved exactly for a_A, not taken to first
 order: L(a) above is increasing in a, so a is found by false position with
 the Illinois modification on (0, a_max], to a bracket of 10⁻¹⁴·a.
 a_max = 0.4995 is the largest amplitude for which 2a stays below the
-|s| < 0.999 limit, and L(a_max) = −9.25 dB is therefore the highest level
+calibration's |s| < 0.999 limit, and L(a_max) = −9.25 dB is therefore the highest level
 S6 can record without EFM: above the key's range, which ends at −10 dB, so
 every level the key accepts can be recorded. By symmetry, cos θ_j = cos θ_{512−j}, so the
 512 × 512 rule needs only 257 × 257 points, weighted 1 at j = 0 and 256 and
@@ -339,7 +350,7 @@ amplitudes once (`PreparedRun::amplitudes`).
 | `S6.efm_reference` | P_RBW = 1.052320 × 10⁻³ and 64 bins of \|e\| from the reference digital silence, derived |
 | `S6.level_reference` | line ratio on D4, carrier in the same spectrum (declared, decision 5) |
 | `S6.efm_detector` | 30 kHz Gaussian RBW, rms power, peak over 400–500 kHz (declared) |
-| `S6.slice_limit` | \|s\| < 0.999 (declared) |
+| `S6.slice_limit` | \|s\| < 0.999 on the reference statistics, for the level calibration only (declared) |
 
 ## Assumptions and approximations
 
@@ -383,7 +394,7 @@ their IEC nominal values.
   - s and s′ for given θ against the formulas, with the EFM term and its
     breaks (the subcarrier term at a break from its Hermite interpolant);
   - s ≡ 0 with neither input (identity on D3);
-  - the |s| limit error;
+  - s past the peak (−1.2) passed through unchanged, for S7 to cut;
   - the a_A solve against the table above (to 5 × 10⁻⁷), the level it
     gives back (to 10⁻⁹ dB), the first-order −25.923 dB, and the refusal
     above −9.25 dB, with −10 dB accepted;
@@ -456,19 +467,5 @@ and in a carrier-diagnostic run.
   timing on every disc. Both follow from the spectrum above at the
   standard's levels; whether real discs show them is for the real-disc
   plan's Task 3.5 and the audio and EFM plan's Task 8.3.
-- **Programme EFM at in-tolerance settings can pass the slice limit
-  (audio and EFM plan Task 8.2).** The levels are solved on digital
-  silence, where |s| stays below 0.78, and the validator checks that pair
-  there. Programme EFM is not silence: on the audio round-trip programme
-  |s| reaches 0.988 at the nominal settings, and six of the sixteen
-  tolerance edges stop the run at the 0.999 limit (|s| 0.9996–1.023):
-  `analogue_level_db` −29 with EFM, `efm_level_db` −26,
-  `high_pass_t1_us` 80, `pre_emphasis_t2_us` 4.9, `pre_emphasis_t3_ns` 324
-  and `low_pass_cutoff_mhz` 1.757. Each raises the EFM's peaks. A real
-  recorder would cut through such a peak (a carrier crossing vanishes, and
-  a pit and a land merge); ld-creator refuses it, so a disc inside every
-  IEC tolerance can be unrecordable for some programmes. Decided with the
-  user: model the vanished crossing in S7
-  ([outliers plan](../ntsc-model-outliers-plan.md), Task 1.2).
 - The analyser detector behind Figure 25 is not stated. rms power is
   declared, for the reason above.

@@ -163,7 +163,7 @@ amendment to it.
 |----|------|-------|-----------|------|--------|--------|-------------|
 | E2.lowpass | Low-pass and group-delay pre-distortion | Figure 23 netlist as drawn, 1 Ω, k = 1 | §13.1.2 table (meets it within +0.009 dB passband and 0.4 dB stop band) | — | Amd 2 §13.1.2, Figure 23; [E2](e02-efm-signal-shaper.md) | sourced | fixed |
 | E2.lowpass_normalisation | Frequency of the table's ω = 1 | 1.7302 (whole filter −3 dB at F_c = 1.75 MHz) | — | MHz | Amd 2 §13.1.2, Figure 23; [E2](e02-efm-signal-shaper.md) | derived | fixed |
-| E2.lp_cutoff | Low-pass cutoff: the frequency the nominal network's −3 dB point moves to when the network is scaled | 1.75 | 1.743–1.757 (1.75 MHz at −3 ± 0.5 dB re 0.5 MHz) | MHz | Amd 2 §13.1.2; the tolerance derived in [E2](e02-efm-signal-shaper.md), "Cutoff tolerance" | sourced (tolerance derived) | `efm_signal_shaper.low_pass_cutoff_mhz` |
+| E2.lp_cutoff | Low-pass cutoff: the frequency the nominal network's −3 dB point moves to when the network is scaled | 1.75 | 1.7497–1.7578 (every §13.1.2 point the nominal network meets: 2 MHz at −26 ± 2 dB sets the lower edge, 1.75 MHz at −3 ± 0.5 dB the upper) | MHz | Amd 2 §13.1.2; the tolerance derived in [E2](e02-efm-signal-shaper.md), "Cutoff tolerance" | sourced (tolerance derived) | `efm_signal_shaper.low_pass_cutoff_mhz` |
 | E2.hp_t1 | High-pass time constant | 75 | ±5 | µs | Amd 2 Figure 24 | sourced | `efm_signal_shaper.high_pass_t1_us` |
 | E2.pe_t2 | Pre-emphasis pole | 5 | ±0.1 | µs | Amd 2 Figure 24 | sourced | `efm_signal_shaper.pre_emphasis_t2_us` |
 | E2.pe_t3 | Pre-emphasis zero | 318 | ±6 | ns | Amd 2 Figure 24 | sourced | `efm_signal_shaper.pre_emphasis_t3_ns` |
@@ -184,7 +184,7 @@ amendment to it.
 | S6.efm_gain_model | EFM gain through arcsin | G = E[x_E·arcsin x]/E[x_E²] (projection) | 0.006 dB against an exact time-domain computation | — | [S6](s06-recording-signal-combiner.md#levels-with-efm) | derived | fixed |
 | S6.level_reference | Where a level is measured | line ratio on D4, carrier in the same spectrum | — | — | Decision 5 | declared | fixed |
 | S6.efm_detector | EFM level reading | 30 kHz Gaussian RBW, rms power, peak over 400–500 kHz | — | — | Amd 2 Figure 25; [S6](s06-recording-signal-combiner.md) | declared | fixed |
-| S6.slice_limit | Largest \|s\| | < 0.999, checked at every Fm sample and EFM transition | — | — | [S6](s06-recording-signal-combiner.md) | declared | fixed |
+| S6.slice_limit | Largest \|s\| the level calibration admits | < 0.999 on the reference statistics (2a_A + a_E·max\|e\|); not a run-time limit, since S7 cuts past the peak | — | — | [S6](s06-recording-signal-combiner.md), "Bound on \|s\|" | declared | fixed |
 
 ## S7 — Recording limiter
 
@@ -195,6 +195,7 @@ amendment to it.
 | S7.root_solver | Edge solver | Newton in the interval bracket, bisection fallback; stops at a step of 2ε in u or 64 iterations | < 10⁻²³ s | — | [S7](s07-recording-limiter.md) | derived | fixed |
 | S7.slice_branches | Edges with a slice level | φ = kπ + arccos(±s); monotone while \|s′\|/√(1 − s²) < φ′, bounded per interval; s Hermite on (s, s′), split at EFM transitions | ≤ 0.1 ps added (0.013 ps measured with the subcarriers) | — | [S7](s07-recording-limiter.md) | derived | fixed |
 | S7.monotone_slope_ratio | Largest end slope of a monotone Hermite segment, relative to its secant | 3 | — | — | Fritsch & Carlson 1980; [S7](s07-recording-limiter.md) | sourced | fixed |
+| S7.vanished_crossing | Cut past the carrier's peak | Where the branch check fails, the cut is the sign of cos φ − s, split at its turns (bounded per piece); a half-cycle whose pit or land never forms is counted as vanished, and its neighbours merge | edge δt ≤ 2δs/(\|F′\| + √(F′² + 2\|F″\|δs)): within 4 ps except at features shorter than 0.33 ns, worst 36 ps | — | [S7](s07-recording-limiter.md), "Past the carrier's peak" | derived (decided with the user) | fixed |
 
 ## S8 — Disc cutter
 

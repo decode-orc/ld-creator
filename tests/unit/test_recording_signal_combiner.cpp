@@ -110,13 +110,18 @@ TEST(RecordingSignalCombinerTest, SliceLevelIsTheNegatedSubcarrierSum) {
   EXPECT_TRUE(output.phase_rad.empty());
 }
 
-TEST(RecordingSignalCombinerTest, StopsWhenTheSliceLevelReachesTheLimit) {
-  // Both subcarriers at phase 0 with a = 0.4996: s = −0.9992.
+// S6 does not limit s at run time: past ±1, S7 cuts the vanished pit or
+// land (outliers plan Task 1.2).
+TEST(RecordingSignalCombinerTest, PassesASliceLevelBeyondThePeak) {
+  // Both subcarriers at phase 0 with a = 0.6: s = −1.2.
   FixedSubcarriers audio(0.0, 0.0);
-  SliceLevelCombiner combiner({.subcarrier = 0.4996, .efm = 0.0}, &audio,
-                              nullptr);
+  SliceLevelCombiner combiner({.subcarrier = 0.6, .efm = 0.0}, &audio, nullptr);
   CarrierPhaseBlock output;
-  EXPECT_THROW(combiner.Process(VideoBlock(0, 3), &output), std::runtime_error);
+  combiner.Process(VideoBlock(0, 3), &output);
+  ASSERT_EQ(output.slice_level.size(), 3U);
+  for (const double s : output.slice_level) {
+    EXPECT_NEAR(s, -1.2, 1e-15);
+  }
 }
 
 // The S6 note's table of the exact a_A, and the level it gives back.
@@ -135,7 +140,8 @@ TEST(RecordingSignalCombinerTest, SolvesTheSubcarrierAmplitudeForALevel) {
 
 TEST(RecordingSignalCombinerTest, RefusesALevelBeyondTheSliceLimit) {
   // a_max = 0.999/2 gives −9.253 dB (S6 note), above the key's −10 dB.
-  const double highest = AnalogueSubcarrierLevelDb(kSliceLevelLimit / 2.0);
+  const double highest =
+      AnalogueSubcarrierLevelDb(kLevelCalibrationSliceLimit / 2.0);
   EXPECT_NEAR(highest, -9.2533, 1e-3);
   EXPECT_FALSE(AnalogueSubcarrierAmplitude(highest + 0.01).has_value());
   EXPECT_TRUE(AnalogueSubcarrierAmplitude(highest - 0.01).has_value());

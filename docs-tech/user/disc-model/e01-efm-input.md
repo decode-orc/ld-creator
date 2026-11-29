@@ -206,7 +206,7 @@ row 6 holds one t-value, rows 7–8 are empty and the stream restarts at
 | `E1.bit_rate` | 4 321 800 bit/s = (343 343/1250) fH (fixed) |
 | `E1.frame_bits` | 588 (fixed) |
 | `E1.frame_samples_44k` | n(j) sequence (fixed) |
-| `E1.datum` | bit 0 at frame 0's first stored sample (declared) |
+| `E1.datum` | bit 0 at frame 0's first stored sample (sourced: the pinned videosynth `.efm` timing contract) |
 | `E1.first_run_level` | +1 (declared) |
 
 ## Assumptions and approximations

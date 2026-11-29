@@ -36,6 +36,10 @@ struct RunOutputServices {
 struct RfRunResult {
   std::int64_t rf_samples = 0;
   std::int64_t clipped_samples = 0;
+  // S7: carrier half-cycles whose pit or land vanished where |s| passed the
+  // carrier's peak, each merging two edges (S7 note).
+  std::int64_t vanished_pits = 0;
+  std::int64_t vanished_lands = 0;
   std::string rf_sha256;
   std::string resolved_path;
 };

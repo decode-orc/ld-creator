@@ -62,8 +62,10 @@ apply unchanged. In addition:
 
 ### What the model does not carry
 
-The model carries no analogue audio, no EFM and no disc defects. Real
-captures carry all three. Every comparison masks:
+The model carries analogue audio and EFM (the
+[audio and EFM plan](ntsc-audio-and-efm-plan.md)) but no disc defects;
+real captures carry all three. A comparison with a model run without audio
+or EFM, as every comparison before that plan was, masks:
 
 - the analogue audio carriers (2.3 and 2.8 MHz, §8) ± 150 kHz, and their
   intermodulation products listed by Task 3.5;

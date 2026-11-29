@@ -425,6 +425,312 @@ TEST(RecordingLimiterTest, SlicedEdgesDoNotDependOnTheBlockSplit) {
   }
 }
 
+// The cut of F(t) = cos φ(t) − s(t) on [begin, end], found independently
+// of the limiter, in long double on the exact functions: the turns of F
+// (sign changes of F′ on a grid of `grid` seconds, refined by bisection,
+// which also finds a kink where s′ jumps), then the root of F by bisection
+// between each pair of turns where F changes sign. A carrier half-cycle
+// (φ within π/2 of mπ) that the run passes whole and in which the cut is
+// never in its feature (a pit for even m, a land for odd m) is a pit or
+// land that vanished.
+struct ReferenceCut {
+  std::vector<long double> times;
+  std::vector<EdgePolarity> polarities;
+  std::int64_t vanished_pits = 0;
+  std::int64_t vanished_lands = 0;
+};
+
+template <typename Phase, typename Difference, typename Slope>
+ReferenceCut ReferenceCutOf(const Phase& phase, const Difference& difference,
+                            const Slope& slope, long double begin,
+                            long double end, long double grid) {
+  constexpr int kBisections = 200;
+  std::vector<long double> points = {begin};
+  const auto steps = static_cast<std::int64_t>((end - begin) / grid);
+  for (std::int64_t i = 0; i < steps; ++i) {
+    long double low = begin + (static_cast<long double>(i) * grid);
+    long double high = std::min(end, low + grid);
+    if ((slope(low) > 0.0L) == (slope(high) > 0.0L)) {
+      continue;
+    }
+    const bool rising = slope(low) > 0.0L;
+    for (int k = 0; k < kBisections; ++k) {
+      const long double mid = 0.5L * (low + high);
+      if ((slope(mid) > 0.0L) == rising) {
+        low = mid;
+      } else {
+        high = mid;
+      }
+    }
+    points.push_back(0.5L * (low + high));
+  }
+  points.push_back(end);
+  ReferenceCut cut;
+  for (std::size_t j = 1; j < points.size(); ++j) {
+    long double low = points[j - 1];
+    long double high = points[j];
+    const bool falling = difference(low) > 0.0L;
+    if (falling == (difference(high) > 0.0L)) {
+      continue;
+    }
+    for (int k = 0; k < kBisections; ++k) {
+      const long double mid = 0.5L * (low + high);
+      if ((difference(mid) > 0.0L) == falling) {
+        low = mid;
+      } else {
+        high = mid;
+      }
+    }
+    cut.times.push_back(0.5L * (low + high));
+    cut.polarities.push_back(falling ? EdgePolarity::kPitEnd
+                                     : EdgePolarity::kPitStart);
+  }
+  const auto zone_of = [&](long double t) {
+    return static_cast<std::int64_t>(
+        std::llround(phase(t) / std::numbers::pi_v<long double>));
+  };
+  bool in_pit = difference(begin) > 0.0L;
+  std::int64_t zone = zone_of(begin);
+  bool seen = true;  // The first half-cycle's feature may precede the run.
+  const auto advance = [&](std::int64_t to) {
+    for (; zone < to; ++zone) {
+      if (!seen) {
+        ++(zone % 2 == 0 ? cut.vanished_pits : cut.vanished_lands);
+      }
+      seen = in_pit == ((zone + 1) % 2 == 0);
+    }
+  };
+  for (const long double t : cut.times) {
+    advance(zone_of(t));
+    in_pit = !in_pit;
+    seen = seen || in_pit == (zone % 2 == 0);
+  }
+  advance(zone_of(end));
+  return cut;
+}
+
+// Runs the limiter as RunLimiter does and returns it, for its counts.
+RecordingLimiter LimiterAfter(const CarrierPhaseBlock& input,
+                              std::vector<RecordedEdge>* edges) {
+  RecordingLimiter limiter;
+  RecordedEdgeBlock out;
+  limiter.Process(input, &out);
+  *edges = out.edges;
+  limiter.Finish(&out);
+  return limiter;
+}
+
+// A triangle-wave s between ±A, whose kinks lie off the sample grid and are
+// given as breaks (as SplitsAnIntervalAtASliceBreak).
+CarrierPhaseBlock TriangleSlicedCarrier(double carrier_hz, double amplitude,
+                                        std::int64_t samples) {
+  const double period = 50.37 / kModellingRateHz;
+  const double offset = 0.123 / kModellingRateHz;
+  const double slope_magnitude = 4.0 * amplitude / period;
+  const auto slice = [=](double t) {
+    const double x = (t - offset) / period;
+    const double phase = x - std::floor(x);
+    return phase < 0.5 ? amplitude * (1.0 - (4.0 * phase))
+                       : amplitude * ((4.0 * phase) - 3.0);
+  };
+  const auto slope_after = [=](double t) {
+    const double x = (t - offset) / period;
+    return x - std::floor(x) < 0.5 ? -slope_magnitude : slope_magnitude;
+  };
+  CarrierPhaseBlock carrier = SampleSlicedCarrier(
+      samples, [=](double t) { return 0.3 + (kTwoPiValue * carrier_hz * t); },
+      [=](double /*t*/) { return carrier_hz; }, slice, slope_after);
+  for (int j = 0;; ++j) {
+    const double t = offset + (0.5 * j * period);
+    const double position = t * kModellingRateHz;
+    const auto interval = static_cast<std::int64_t>(std::ceil(position)) - 1;
+    if (interval + 1 >= samples) {
+      break;
+    }
+    if (interval < 0) {
+      continue;
+    }
+    const double down = j % 2 == 0 ? -slope_magnitude : slope_magnitude;
+    carrier.slice_breaks.push_back(
+        {.interval = interval,
+         .fraction = position - static_cast<double>(interval),
+         .slice_level = j % 2 == 0 ? amplitude : -amplitude,
+         .slope_before_per_s = -down,
+         .slope_after_per_s = down});
+  }
+  return carrier;
+}
+
+// Outliers plan Task 1.2: s passes ±1, so pits vanish at its peaks and
+// lands at its troughs, and their neighbours merge. Each piece of the
+// triangle is linear, which the split Hermite reproduces exactly, so the
+// limiter's cut must be the exact one: the same edges, to 10⁻¹⁵ s, the
+// same polarities, and the same vanished pits and lands.
+TEST(RecordingLimiterTest, MergesEdgesWhereTheSliceLevelPassesThePeak) {
+  constexpr double kCarrier = 8.1e6;
+  constexpr double kAmplitude = 1.3;
+  constexpr std::int64_t kSamples = 20000;
+  const CarrierPhaseBlock carrier =
+      TriangleSlicedCarrier(kCarrier, kAmplitude, kSamples);
+  const long double period = 50.37L / kModellingRateHz;
+  const long double offset = 0.123L / kModellingRateHz;
+  const long double slope_magnitude = 4.0L * kAmplitude / period;
+  const long double pi = std::numbers::pi_v<long double>;
+  const auto difference = [&](long double t) {
+    const long double x = (t - offset) / period;
+    const long double phase = x - std::floor(x);
+    const long double slice = phase < 0.5L
+                                  ? kAmplitude * (1.0L - (4.0L * phase))
+                                  : kAmplitude * ((4.0L * phase) - 3.0L);
+    return std::cos(0.3L + (2.0L * pi * kCarrier * t)) - slice;
+  };
+  const auto slope = [&](long double t) {
+    const long double x = (t - offset) / period;
+    const long double slice_slope =
+        x - std::floor(x) < 0.5L ? -slope_magnitude : slope_magnitude;
+    return (-2.0L * pi * kCarrier *
+            std::sin(0.3L + (2.0L * pi * kCarrier * t))) -
+           slice_slope;
+  };
+  const long double end =
+      static_cast<long double>(kSamples - 1) / kModellingRateHz;
+  const ReferenceCut reference = ReferenceCutOf(
+      [&](long double t) { return 0.3L + (2.0L * pi * kCarrier * t); },
+      difference, slope, 0.0L, end, 1.0L / (64.0L * kCarrier));
+  ASSERT_GT(reference.vanished_pits, 10);
+  ASSERT_GT(reference.vanished_lands, 10);
+  std::vector<RecordedEdge> whole;
+  const RecordingLimiter limiter = LimiterAfter(carrier, &whole);
+  EXPECT_EQ(limiter.VanishedPits(), reference.vanished_pits);
+  EXPECT_EQ(limiter.VanishedLands(), reference.vanished_lands);
+  ASSERT_EQ(whole.size(), reference.times.size());
+  double worst = 0.0;
+  for (std::size_t i = 0; i < whole.size(); ++i) {
+    ASSERT_EQ(whole[i].polarity, reference.polarities[i]) << i;
+    worst = std::max(worst, static_cast<double>(std::abs(reference.times[i] -
+                                                         whole[i].time_s)));
+  }
+  RecordProperty("worst_edge_error_fs", std::to_string(worst * 1e15));
+  RecordProperty("vanished_pits", std::to_string(limiter.VanishedPits()));
+  RecordProperty("vanished_lands", std::to_string(limiter.VanishedLands()));
+  RecordProperty("edges", std::to_string(whole.size()));
+  EXPECT_LT(worst, 1e-15);
+  // The blocks change nothing, across both solvers.
+  for (const std::size_t block : {1U, 7U, 4096U}) {
+    const std::vector<RecordedEdge> split = RunLimiter(carrier, block);
+    ASSERT_EQ(split.size(), whole.size()) << block;
+    for (std::size_t i = 0; i < whole.size(); ++i) {
+      ASSERT_EQ(split[i].time_s, whole[i].time_s) << block << ", " << i;
+      ASSERT_EQ(split[i].polarity, whole[i].polarity) << block << ", " << i;
+    }
+  }
+}
+
+// Outliers plan Task 1.2: the two subcarriers at 0.55 each take |s| to
+// 1.1. The Hermite interpolant of s is no longer exact, so each edge may
+// move by up to the S7 note's bound for an error δs in s,
+//   δt ≤ 2δs / (|F′| + √(F′² + 2|F″|·δs)),
+// with F′ and F″ of the exact F at the edge and δs the Hermite bound
+// h⁴·max|s⁗|/384. Every edge must lie within it, and the cut must agree
+// with the exact one in its edges and its vanished pits and lands.
+TEST(RecordingLimiterTest, EdgesThroughTheSliceLevelPeakStayWithinTheirBound) {
+  constexpr double kCarrier = 8.1e6;
+  constexpr double kFirst = 2301136.0;
+  constexpr double kSecond = 2812500.0;
+  constexpr double kAmplitude = 0.55;
+  constexpr std::int64_t kSamples = 60000;
+  const long double pi = std::numbers::pi_v<long double>;
+  const long double w1 = 2.0L * pi * kFirst;
+  const long double w2 = 2.0L * pi * kSecond;
+  const long double wc = 2.0L * pi * kCarrier;
+  const auto slice = [&](long double t) {
+    return -kAmplitude * (std::sin(w1 * t) + std::sin(w2 * t));
+  };
+  const auto slice_slope = [&](long double t) {
+    return -kAmplitude * ((w1 * std::cos(w1 * t)) + (w2 * std::cos(w2 * t)));
+  };
+  const auto slice_curvature = [&](long double t) {
+    return kAmplitude *
+           ((w1 * w1 * std::sin(w1 * t)) + (w2 * w2 * std::sin(w2 * t)));
+  };
+  const auto phase = [&](long double t) { return 0.3L + (wc * t); };
+  const auto difference = [&](long double t) {
+    return std::cos(phase(t)) - slice(t);
+  };
+  const auto slope = [&](long double t) {
+    return (-wc * std::sin(phase(t))) - slice_slope(t);
+  };
+  const auto curvature = [&](long double t) {
+    return (-wc * wc * std::cos(phase(t))) - slice_curvature(t);
+  };
+  const CarrierPhaseBlock carrier = SampleSlicedCarrier(
+      kSamples, [&](double t) { return static_cast<double>(phase(t)); },
+      [](double /*t*/) { return kCarrier; },
+      [&](double t) { return static_cast<double>(slice(t)); },
+      [&](double t) { return static_cast<double>(slice_slope(t)); });
+  const long double h = 1.0L / kModellingRateHz;
+  const long double slice_error = h * h * h * h * kAmplitude *
+                                  ((w1 * w1 * w1 * w1) + (w2 * w2 * w2 * w2)) /
+                                  384.0L;
+  const long double end =
+      static_cast<long double>(kSamples - 1) / kModellingRateHz;
+  const ReferenceCut reference = ReferenceCutOf(phase, difference, slope, 0.0L,
+                                                end, 1.0L / (64.0L * kCarrier));
+  ASSERT_GT(reference.vanished_pits + reference.vanished_lands, 10);
+  std::vector<RecordedEdge> edges;
+  const RecordingLimiter limiter = LimiterAfter(carrier, &edges);
+  ExpectAlternatingPolarity(edges);
+  EXPECT_EQ(limiter.VanishedPits(), reference.vanished_pits);
+  EXPECT_EQ(limiter.VanishedLands(), reference.vanished_lands);
+  ASSERT_EQ(edges.size(), reference.times.size());
+  double worst = 0.0;
+  double worst_ratio = 0.0;
+  for (std::size_t i = 0; i < edges.size(); ++i) {
+    ASSERT_EQ(edges[i].polarity, reference.polarities[i]) << i;
+    const long double t = reference.times[i];
+    const long double first = std::abs(slope(t));
+    const long double bound =
+        2.0L * slice_error /
+        (first + std::sqrt((first * first) +
+                           (2.0L * std::abs(curvature(t)) * slice_error)));
+    const auto error = static_cast<double>(std::abs(t - edges[i].time_s));
+    worst = std::max(worst, error);
+    // 10⁻¹⁵ s for the solver and rounding on top of the bound.
+    worst_ratio =
+        std::max(worst_ratio, error / static_cast<double>(bound + 1e-15L));
+  }
+  RecordProperty("worst_edge_error_ps", std::to_string(worst * 1e12));
+  RecordProperty("worst_error_over_bound", std::to_string(worst_ratio));
+  RecordProperty("vanished_pits", std::to_string(limiter.VanishedPits()));
+  RecordProperty("vanished_lands", std::to_string(limiter.VanishedLands()));
+  RecordProperty("edges", std::to_string(edges.size()));
+  EXPECT_LE(worst_ratio, 1.0);
+}
+
+// With |s| > 1 throughout, the carrier never crosses s: no edges, and
+// every pit (s > 1) or every land (s < −1) vanishes.
+TEST(RecordingLimiterTest, CutsNoEdgesBeyondThePeak) {
+  constexpr double kCarrier = 8.1e6;
+  constexpr std::int64_t kSamples = 2000;
+  const double duration = static_cast<double>(kSamples - 1) / kModellingRateHz;
+  for (const double s : {1.2, -1.2}) {
+    const CarrierPhaseBlock carrier = SampleSlicedCarrier(
+        kSamples, [](double t) { return 0.3 + (kTwoPiValue * kCarrier * t); },
+        [](double /*t*/) { return kCarrier; }, [s](double /*t*/) { return s; },
+        [](double /*t*/) { return 0.0; });
+    std::vector<RecordedEdge> edges;
+    const RecordingLimiter limiter = LimiterAfter(carrier, &edges);
+    EXPECT_TRUE(edges.empty()) << s;
+    const double extremes = kCarrier * duration;
+    EXPECT_NEAR(static_cast<double>(s > 0.0 ? limiter.VanishedPits()
+                                            : limiter.VanishedLands()),
+                extremes, 1.0)
+        << s;
+    EXPECT_EQ(s > 0.0 ? limiter.VanishedLands() : limiter.VanishedPits(), 0)
+        << s;
+  }
+}
+
 TEST(RecordingLimiterTest, RejectsASliceLevelThatChangesFasterThanTheCarrier) {
   CarrierPhaseBlock carrier = SampleCarrier(
       10, [](double t) { return kTwoPiValue * 8.1e6 * t; },

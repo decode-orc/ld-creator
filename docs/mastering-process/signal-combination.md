@@ -73,7 +73,7 @@ L_A = 20\log_{10}\frac{\beta_1}{2C}, \qquad L_E = 20\log_{10}\frac{a_E\,G\,\sqrt
 | \(P_{RBW}\) | Power of \(e\) in a 30 kHz Gaussian bandwidth, at its peak over 400–500 kHz (446 kHz) | \(1.052320 \times 10^{-3}\) | the reference stream |
 | \(a_A\), \(a_E\) | The amplitudes that give \(L_A\) and \(L_E\) | 0.059260 and 1.836891 at −30 and −27 dB | solved from the equations above |
 
-\(G\) is the EFM's gain through the arcsin, taken as its projection on \(a_E e\). On the cut pits of the reference stream, with silent audio and an unmodulated carrier, the EFM reads −27.016 dB and each subcarrier −30.0006 dB. With digital silence and silent audio \(|s|\) stays below 0.78, a duty cycle between 0.21 and 0.79.
+\(G\) is the EFM's gain through the arcsin, taken as its projection on \(a_E e\). On the cut pits of the reference stream, with silent audio and an unmodulated carrier, the EFM reads −27.016 dB and each subcarrier −30.0006 dB. With digital silence and silent audio \(|s|\) stays below 0.78, a duty cycle between 0.21 and 0.79. Programme EFM peaks higher than silence: on the round-trip programme at the IEC levels \(|s|\) reaches 0.988. Some settings inside their IEC tolerances raise those peaks to the carrier's peak: on that programme `efm_level_db` −26 vanishes 131 pits and lands in 11 s, `analogue_level_db` −29 with EFM three, and `efm_signal_shaper.pre_emphasis_t2_us` 4.9 one, as a real recorder would cut them.
 
 ### Numerical settings
 
@@ -81,7 +81,7 @@ L_A = 20\log_{10}\frac{\beta_1}{2C}, \qquad L_E = 20\log_{10}\frac{a_E\,G\,\sqrt
 |---------|-------|-----|
 | \(a_A\) solver | False position (Illinois) on \(0 < a \le 0.4995\); expectations by the 512 × 512 periodic trapezoidal rule | Exact to rounding for these smooth periodic functions |
 | Levels with EFM | \(a_A\) and \(a_E\) by false position in turn until neither moves; the phases by a 64 × 64 rule, \(|e|\) by 64 equal-probability bins of the reference | Both levels returned to \(10^{-9}\) dB; the bins reproduce \(E[e^2]\) exactly |
-| Slice limit | \(\lvert s\rvert < 0.999\) at every sample and EFM transition, or the run stops | At \(\lvert s\rvert \ge 1\) a pit or land would vanish. Programme EFM at −27 dB reaches 0.988 at its rare peaks, so the limit sits just below 1. Settings that raise the EFM's peaks can reach it inside their IEC tolerances (see [Troubleshooting](../misc/troubleshooting.md)); the run then stops rather than cut through the peak. Without EFM it allows up to −9.25 dB, above the key's range |
+| Calibration limit | The amplitudes are solved where \(\lvert s\rvert\) stays below 0.999 on digital silence | The level equations above hold while no pit or land vanishes. Without EFM this allows up to −9.25 dB, above the key's range. It does not limit the slice level of the programme: where programme EFM reaches the carrier's peak, the [recording limiter](recording-limiter.md#past-the-carriers-peak) cuts the vanished pit or land |
 
 ## Settings
 
@@ -89,7 +89,7 @@ L_A = 20\log_{10}\frac{\beta_1}{2C}, \qquad L_E = 20\log_{10}\frac{a_E\,G\,\sqrt
 |-------|------|
 | [`recording_signal_combiner`](../reference/project-file.md#recording_signal_combiner) | `analogue_level_db` (with audio; −26 ± 1, or −30 ± 1 with EFM), `efm_level_db` (with EFM; −27 ± 1) |
 
-The audio and EFM inputs are named in `input.audio_pair` and `input.efm_path`; their stages have their own pages and blocks, from [Audio input](audio-input.md) to [EFM signal shaping](efm-signal-shaping.md). `--validate` solves the levels; a pair of levels the slice limit cannot reach is an error. Every key is described in the [project file reference](../reference/project-file.md).
+The audio and EFM inputs are named in `input.audio_pair` and `input.efm_path`; their stages have their own pages and blocks, from [Audio input](audio-input.md) to [EFM signal shaping](efm-signal-shaping.md). `--validate` solves the levels; a pair of levels that would need \(|s| \ge 0.999\) on digital silence is an error. Every key is described in the [project file reference](../reference/project-file.md).
 
 ## Checking it
 

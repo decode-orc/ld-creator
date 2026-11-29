@@ -16,12 +16,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <stdexcept>
-#include <string>
 
 #include "ld_creator/dsp/hermite_phase.h"
 #include "ld_creator/dsp/portable_math.h"
-#include "ld_creator/project/number_format.h"
 #include "ld_creator/video_rate_converter/video_rate_converter.h"
 
 namespace ld_creator {
@@ -167,7 +164,7 @@ double AnalogueSubcarrierLevelDb(double amplitude) {
 
 std::optional<double> AnalogueSubcarrierAmplitude(double level_db) {
   return SolveAmplitude(LevelRatio, LevelAsRatio(level_db),
-                        kSliceLevelLimit / 2.0);
+                        kLevelCalibrationSliceLimit / 2.0);
 }
 
 const std::array<double, kReferenceEfmBins>& ReferenceEfmMagnitudes() {
@@ -302,9 +299,10 @@ std::optional<RecordingAmplitudes> RecordingAmplitudesFor(
     if (analogue_level_db) {
       const double efm = amplitudes.efm;
       const double high =
-          0.5 * (kSliceLevelLimit -
-                 (std::min(efm, kSliceLevelLimit / largest_magnitude) *
-                  largest_magnitude));
+          0.5 *
+          (kLevelCalibrationSliceLimit -
+           (std::min(efm, kLevelCalibrationSliceLimit / largest_magnitude) *
+            largest_magnitude));
       if (!(high > 0.0)) {
         return std::nullopt;
       }
@@ -318,7 +316,7 @@ std::optional<RecordingAmplitudes> RecordingAmplitudesFor(
     }
     const double subcarrier = amplitudes.subcarrier;
     const double high =
-        (kSliceLevelLimit - (2.0 * subcarrier)) / largest_magnitude;
+        (kLevelCalibrationSliceLimit - (2.0 * subcarrier)) / largest_magnitude;
     if (!(high > 0.0)) {
       return std::nullopt;
     }
@@ -340,7 +338,8 @@ std::optional<RecordingAmplitudes> RecordingAmplitudesFor(
 }
 
 double SlicePeakBound(const RecordingAmplitudes& amplitudes) {
-  return amplitudes.efm > 0.0 ? kSliceLevelLimit : 2.0 * amplitudes.subcarrier;
+  return amplitudes.efm > 0.0 ? kLevelCalibrationSliceLimit
+                              : 2.0 * amplitudes.subcarrier;
 }
 
 void PassThroughSignalCombiner::Process(const CarrierPhaseBlock& input,
@@ -351,17 +350,6 @@ void PassThroughSignalCombiner::Process(const CarrierPhaseBlock& input,
 void PassThroughSignalCombiner::Finish(CarrierPhaseBlock* output) {
   *output = CarrierPhaseBlock{};
 }
-
-namespace {
-
-[[noreturn]] void ThrowSliceLimit(double slice, double time_s) {
-  throw std::runtime_error(
-      "recording_signal_combiner: the slice level reaches " +
-      FormatDouble(slice) + " at t = " + FormatDouble(time_s) +
-      " s; |s| must stay below 0.999 (register S6.slice_limit)");
-}
-
-}  // namespace
 
 SliceLevelCombiner::SliceLevelCombiner(const RecordingAmplitudes& amplitudes,
                                        IAudioSubcarrierSource* audio,
@@ -438,20 +426,7 @@ void SliceLevelCombiner::Process(const CarrierPhaseBlock& input,
               subcarrier_slope - (a * transition.slope_before_per_s),
           .slope_after_per_s =
               subcarrier_slope - (a * transition.slope_after_per_s)};
-      if (!(std::abs(slice_break.slice_level) < kSliceLevelLimit)) {
-        ThrowSliceLimit(
-            slice_break.slice_level,
-            (static_cast<double>(transition.interval) + u) / kModellingRateHz);
-      }
       output->slice_breaks.push_back(slice_break);
-    }
-  }
-  for (std::size_t index = 0; index < size; ++index) {
-    if (!(std::abs(output->slice_level[index]) < kSliceLevelLimit)) {
-      ThrowSliceLimit(output->slice_level[index],
-                      static_cast<double>(input.first_sample +
-                                          static_cast<std::int64_t>(index)) /
-                          kModellingRateHz);
     }
   }
   have_previous_ = true;

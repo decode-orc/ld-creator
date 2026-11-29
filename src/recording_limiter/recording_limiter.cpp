@@ -10,6 +10,7 @@
 #include "ld_creator/recording_limiter/recording_limiter.h"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <cstddef>
@@ -41,6 +42,11 @@ double TimeAt(std::int64_t index, double u) {
 // way, so a crossing that falls exactly on a sample belongs to one interval.
 double TargetPhase(std::int64_t k) {
   return (static_cast<double>(k) + 0.5) * std::numbers::pi;
+}
+
+// The half-cycle that holds phase φ: the multiple of π nearest it.
+std::int64_t HalfCycleOf(double phase_rad) {
+  return static_cast<std::int64_t>(std::round(phase_rad / std::numbers::pi));
 }
 
 // The angle of edge k past kπ at slice level s (S7 note, "With a slice
@@ -223,11 +229,12 @@ double SolveSlicedCrossing(double phase_step_rad, double frequency0_hz,
   return u;
 }
 
-// Throws unless edge crossings are unique on the interval after D3 sample
-// `index`.
-void CheckSliceSlope(double phase_step_rad, double frequency0_hz,
-                     double frequency1_hz, const SliceInterpolant& slice,
-                     std::int64_t index) {
+// Whether each edge's branch function is increasing on the interval, so
+// that the arccos solver finds each edge exactly once (S7 note, "Monotone
+// branches"). Where it is not, the interval is cut across the carrier's
+// extremes instead (CutAcrossExtremes).
+bool BranchesAreMonotone(double phase_step_rad, double frequency0_hz,
+                         double frequency1_hz, const SliceInterpolant& slice) {
   // G_k(u) = Δφ(u) − kπ − α_k(s(u)) is increasing on the interval, so each
   // edge is crossed once, if
   //   min φ′(u) > max |s′(u)| / √(1 − max s(u)²)    (S7 note).
@@ -260,16 +267,347 @@ void CheckSliceSlope(double phase_step_rad, double frequency0_hz,
   if (slice.split < 1.0) {
     bound_piece(slice.second, 1.0 - slice.split);
   }
-  if (!(largest_slice < 1.0) ||
-      !(largest_slice_slope <
-        phase_slope.lowest *
-            std::sqrt(1.0 - (largest_slice * largest_slice)))) {
-    throw std::runtime_error(
-        "recording_limiter: the slice level changes too fast for the "
-        "carrier after D3 sample " +
-        std::to_string(index) +
-        " (|s′|/√(1 − s²) must stay below φ′; S7 note)");
+  return largest_slice < 1.0 &&
+         largest_slice_slope <
+             phase_slope.lowest *
+                 std::sqrt(1.0 - (largest_slice * largest_slice));
+}
+
+// d²/du² of HermitePhaseIncrement: linear in u.
+double HermitePhaseCurvature(double phase_step_rad, double frequency0_hz,
+                             double frequency1_hz, double u) {
+  const double h01 = 6.0 - (12.0 * u);
+  const double h10 = (6.0 * u) - 4.0;
+  const double h11 = (6.0 * u) - 2.0;
+  return (h01 * phase_step_rad) +
+         (kIntervalS * kTwoPi *
+          ((h10 * frequency0_hz) + (h11 * frequency1_hz)));
+}
+
+// d²y/du² of HermiteValue: linear in u.
+double HermiteValueCurvature(double value0, double value1, double step_slope0,
+                             double step_slope1, double u) {
+  const double h01 = 6.0 - (12.0 * u);
+  const double h10 = (6.0 * u) - 4.0;
+  const double h11 = (6.0 * u) - 2.0;
+  return (h01 * (value1 - value0)) + (h10 * step_slope0) + (h11 * step_slope1);
+}
+
+// The extreme values of a quadratic q(u) = a·u² + b·u + c on [low, high].
+QuadraticRange RangeOnInterval(const QuadraticCoefficients& q, double low,
+                               double high) {
+  const auto at = [&q](double u) { return (((q.a * u) + q.b) * u) + q.c; };
+  QuadraticRange range{.lowest = std::min(at(low), at(high)),
+                       .highest = std::max(at(low), at(high))};
+  if (q.a != 0.0) {
+    const double vertex = -q.b / (2.0 * q.a);
+    if (vertex > low && vertex < high) {
+      range.lowest = std::min(range.lowest, at(vertex));
+      range.highest = std::max(range.highest, at(vertex));
+    }
   }
+  return range;
+}
+
+// The root of an increasing function g on [low, high], g(low) ≤ 0 ≤
+// g(high): Newton's method from the secant estimate, with bisection when a
+// step leaves the bracket, as SolveCrossing.
+template <typename Value, typename Slope>
+double SolveIncreasing(const Value& value, const Slope& slope, double low,
+                       double high) {
+  const double at_low = value(low);
+  const double at_high = value(high);
+  if (!(at_low < 0.0)) {
+    return low;
+  }
+  if (!(at_high > 0.0)) {
+    return high;
+  }
+  double u = low + ((high - low) * (-at_low / (at_high - at_low)));
+  for (int iteration = 0; iteration < kMaximumEdgeIterations; ++iteration) {
+    const double residual = value(u);
+    if (residual == 0.0) {
+      return u;
+    }
+    if (residual < 0.0) {
+      low = u;
+    } else {
+      high = u;
+    }
+    const double gradient = slope(u);
+    double next =
+        gradient > 0.0 ? u - (residual / gradient) : 0.5 * (low + high);
+    if (!(next > low && next < high)) {
+      next = 0.5 * (low + high);
+    }
+    if (std::abs(next - u) <= kConvergedStep) {
+      return next;
+    }
+    u = next;
+  }
+  return u;
+}
+
+// One smooth piece of a sliced interval, on [start, start + length] in u,
+// and the difference F(u) = cos φ(u) − s(u) on it, whose sign is the cut:
+// pit where F > 0 (S7 note, "Past the carrier's peak"). φ is taken as
+// mπ + θ(u), with m the multiple of π nearest the interval's middle, so
+// that cos φ = (−1)^m·cos θ is evaluated on a small angle.
+struct DifferencePiece {
+  double phase_step_rad = 0.0;
+  double frequency0_hz = 0.0;
+  double frequency1_hz = 0.0;
+  double theta0_rad = 0.0;  // φ₀ − mπ
+  double sign = 1.0;        // (−1)^m
+  double start = 0.0;
+  double length = 1.0;
+  SlicePiece slice;
+
+  [[nodiscard]] double Theta(double u) const {
+    return theta0_rad + HermitePhaseIncrement(phase_step_rad, frequency0_hz,
+                                              frequency1_hz, kIntervalS, u);
+  }
+  [[nodiscard]] double Local(double u) const { return (u - start) / length; }
+  [[nodiscard]] double Value(double u) const {
+    const SinCosValue angle = SinCosRadians(Theta(u));
+    return (sign * angle.cos) - HermiteValue(slice.s0, slice.s1, slice.slope0,
+                                             slice.slope1, Local(u));
+  }
+  [[nodiscard]] double Slope(double u) const {
+    const SinCosValue angle = SinCosRadians(Theta(u));
+    return (-sign * angle.sin *
+            HermitePhaseSlope(phase_step_rad, frequency0_hz, frequency1_hz,
+                              u)) -
+           (HermiteValueSlope(slice.s0, slice.s1, slice.slope0, slice.slope1,
+                              Local(u)) /
+            length);
+  }
+  [[nodiscard]] double Curvature(double u) const {
+    const SinCosValue angle = SinCosRadians(Theta(u));
+    const double phase_slope =
+        HermitePhaseSlope(phase_step_rad, frequency0_hz, frequency1_hz, u);
+    return (-sign * angle.cos * phase_slope * phase_slope) -
+           (sign * angle.sin *
+            HermitePhaseCurvature(phase_step_rad, frequency0_hz, frequency1_hz,
+                                  u)) -
+           (HermiteValueCurvature(slice.s0, slice.s1, slice.slope0,
+                                  slice.slope1, Local(u)) /
+            (length * length));
+  }
+};
+
+// How F behaves on a smooth piece.
+enum class PieceShape {
+  kMonotone,    // F′ has no zero: at most one edge
+  kOneExtreme,  // F′ is strictly monotone: at most one zero, one extreme
+  kUnresolved,  // neither can be shown
+};
+
+// The bounds of |sin θ| and |cos θ| for θ in [low, high].
+struct TrigRange {
+  double sin_lowest = 0.0;
+  double sin_highest = 0.0;
+  double cos_lowest = 0.0;
+  double cos_highest = 0.0;
+};
+
+TrigRange TrigRangeOn(double low, double high) {
+  const SinCosValue a = SinCosRadians(low);
+  const SinCosValue b = SinCosRadians(high);
+  const double turns_low = low / std::numbers::pi;
+  const double turns_high = high / std::numbers::pi;
+  // |sin| and |cos| are monotone between the zeros of sin and cos, so their
+  // extremes lie at the ends or at those zeros.
+  const bool sin_zero = std::floor(turns_high) >= std::ceil(turns_low);
+  const bool cos_zero =
+      std::floor(turns_high - 0.5) >= std::ceil(turns_low - 0.5);
+  TrigRange range;
+  range.sin_lowest =
+      sin_zero ? 0.0 : std::min(std::abs(a.sin), std::abs(b.sin));
+  range.sin_highest =
+      cos_zero ? 1.0 : std::max(std::abs(a.sin), std::abs(b.sin));
+  range.cos_lowest =
+      cos_zero ? 0.0 : std::min(std::abs(a.cos), std::abs(b.cos));
+  range.cos_highest =
+      sin_zero ? 1.0 : std::max(std::abs(a.cos), std::abs(b.cos));
+  return range;
+}
+
+// Classifies F on the piece from exact bounds of its terms (S7 note, "Past
+// the carrier's peak"): φ_u is quadratic and φ_uu linear in u, s_u
+// quadratic and s_uu linear on the piece, and θ increases, so
+//   F′ ≠ 0       if  min|sin θ|·min φ_u > max|s_u|,
+//   F″ ≠ 0       if  min|cos θ|·(min φ_u)² > max|sin θ|·max|φ_uu| + max|s_uu|.
+PieceShape ClassifyPiece(const DifferencePiece& piece) {
+  const double low = piece.start;
+  const double high = piece.start + piece.length;
+  const QuadraticRange phase_slope = RangeOnInterval(
+      HermiteValueSlopeCoefficients(0.0, piece.phase_step_rad,
+                                    kIntervalS * kTwoPi * piece.frequency0_hz,
+                                    kIntervalS * kTwoPi * piece.frequency1_hz),
+      low, high);
+  const double phase_curvature = std::max(
+      std::abs(HermitePhaseCurvature(piece.phase_step_rad, piece.frequency0_hz,
+                                     piece.frequency1_hz, low)),
+      std::abs(HermitePhaseCurvature(piece.phase_step_rad, piece.frequency0_hz,
+                                     piece.frequency1_hz, high)));
+  const SlicePiece& s = piece.slice;
+  const QuadraticRange slice_slope = RangeOnInterval(
+      HermiteValueSlopeCoefficients(s.s0, s.s1, s.slope0, s.slope1), 0.0, 1.0);
+  const double largest_slice_slope =
+      std::max(std::abs(slice_slope.lowest), std::abs(slice_slope.highest)) /
+      piece.length;
+  const double largest_slice_curvature =
+      std::max(
+          std::abs(HermiteValueCurvature(s.s0, s.s1, s.slope0, s.slope1, 0.0)),
+          std::abs(
+              HermiteValueCurvature(s.s0, s.s1, s.slope0, s.slope1, 1.0))) /
+      (piece.length * piece.length);
+  const TrigRange trig = TrigRangeOn(piece.Theta(low), piece.Theta(high));
+  if (trig.sin_lowest * phase_slope.lowest > largest_slice_slope) {
+    return PieceShape::kMonotone;
+  }
+  if (trig.cos_lowest * phase_slope.lowest * phase_slope.lowest >
+      (trig.sin_highest * phase_curvature) + largest_slice_curvature) {
+    return PieceShape::kOneExtreme;
+  }
+  return PieceShape::kUnresolved;
+}
+
+int SignOf(double x) { return (x > 0.0) - (x < 0.0); }
+
+// Whether the cut's state is the feature of half-cycle `zone`: a pit for an
+// even zone (about a carrier maximum), a land for an odd one.
+bool InFeatureOf(const ExtremeCutState& cut, std::int64_t zone) {
+  return cut.in_pit == (zone % 2 == 0);
+}
+
+// Moves the cut's half-cycle on to `zone`, counting each half-cycle it
+// leaves whose feature never formed. The state does not change on the way,
+// so a half-cycle passed whole has its feature only if the state is it.
+void AdvanceZone(ExtremeCutState* cut, std::int64_t zone) {
+  while (cut->zone < zone) {
+    if (!cut->zone_seen) {
+      if (cut->zone % 2 == 0) {
+        ++cut->vanished_pits;
+      } else {
+        ++cut->vanished_lands;
+      }
+    }
+    ++cut->zone;
+    cut->zone_seen = InFeatureOf(*cut, cut->zone);
+  }
+}
+
+// Cuts the interval after D3 sample `index` (phase φ₀) by the sign of
+// F = cos φ − s (S7 note, "Past the carrier's peak"): each smooth piece of
+// s is split at the zero of F′, if it holds one, into parts on which F is
+// monotone, and each part holds an edge where the cut's state changes
+// across it. Each carrier half-cycle (φ within π/2 of mπ) whose pit or land
+// the cut never enters is counted as vanished. Throws if a piece cannot be
+// shown to be of one of the two shapes ClassifyPiece accepts.
+void CutAcrossExtremes(double phase0, double phase_step_rad,
+                       double frequency0_hz, double frequency1_hz,
+                       const SliceInterpolant& slice, std::int64_t index,
+                       ExtremeCutState* cut, RecordedEdgeBlock* output) {
+  const double turns =
+      std::round((phase0 + (0.5 * phase_step_rad)) / std::numbers::pi);
+  DifferencePiece piece{
+      .phase_step_rad = phase_step_rad,
+      .frequency0_hz = frequency0_hz,
+      .frequency1_hz = frequency1_hz,
+      .theta0_rad = phase0 - (turns * std::numbers::pi),
+      .sign = std::fmod(turns, 2.0) == 0.0 ? 1.0 : -1.0,
+  };
+  // The half-cycle that holds φ(u): the multiple of π nearest it.
+  const auto zone_at = [&](double u) {
+    return static_cast<std::int64_t>(turns) +
+           static_cast<std::int64_t>(
+               std::round(piece.Theta(u) / std::numbers::pi));
+  };
+  struct Span {
+    double start;
+    double length;
+    const SlicePiece* slice;
+  };
+  const std::array<Span, 2> spans = {
+      Span{.start = 0.0, .length = slice.split, .slice = &slice.first},
+      Span{.start = slice.split,
+           .length = 1.0 - slice.split,
+           .slice = &slice.second}};
+  for (const Span& span : spans) {
+    if (!(span.length > 0.0)) {
+      continue;
+    }
+    piece.start = span.start;
+    piece.length = span.length;
+    piece.slice = *span.slice;
+    const double end = span.start + span.length;
+    // Split the piece at the zero of F′, if it holds one, into parts on
+    // which F is monotone.
+    std::array<double, 3> bounds = {span.start, end, end};
+    std::size_t parts = 1;
+    switch (ClassifyPiece(piece)) {
+      case PieceShape::kMonotone:
+        break;
+      case PieceShape::kOneExtreme: {
+        const int at_start = SignOf(piece.Slope(span.start));
+        const int at_end = SignOf(piece.Slope(end));
+        if (at_start != 0 && at_end != 0 && at_start != at_end) {
+          // F′ is strictly monotone, increasing if it ends positive.
+          const double orientation = at_end > 0 ? 1.0 : -1.0;
+          bounds[1] = SolveIncreasing(
+              [&](double u) { return orientation * piece.Slope(u); },
+              [&](double u) { return orientation * piece.Curvature(u); },
+              span.start, end);
+          parts = 2;
+        }
+        break;
+      }
+      case PieceShape::kUnresolved:
+        throw std::runtime_error(
+            "recording_limiter: the slice level changes too fast for the "
+            "carrier after D3 sample " +
+            std::to_string(index) + " (S7 note, \"Past the carrier's peak\")");
+    }
+    for (std::size_t part = 0; part < parts; ++part) {
+      const double low = bounds[part];
+      const double high = bounds[part + 1];
+      if (!(high > low)) {
+        continue;
+      }
+      int direction = SignOf(piece.Slope(0.5 * (low + high)));
+      if (direction == 0) {
+        direction = SignOf(piece.Value(high) - piece.Value(low));
+      }
+      if (direction == 0) {
+        continue;
+      }
+      // An edge exactly at `high` belongs to this part: the state there is
+      // the one after it.
+      const double at_high = piece.Value(high);
+      const bool in_pit_after =
+          at_high > 0.0 || (at_high == 0.0 && direction > 0);
+      if (in_pit_after == cut->in_pit) {
+        continue;
+      }
+      const double orientation = static_cast<double>(direction);
+      const double u = SolveIncreasing(
+          [&](double v) { return orientation * piece.Value(v); },
+          [&](double v) { return orientation * piece.Slope(v); }, low, high);
+      output->edges.push_back(
+          RecordedEdge{.time_s = TimeAt(index, u),
+                       .polarity = cut->in_pit ? EdgePolarity::kPitEnd
+                                               : EdgePolarity::kPitStart});
+      const std::int64_t zone = zone_at(u);
+      AdvanceZone(cut, zone);
+      cut->in_pit = in_pit_after;
+      if (InFeatureOf(*cut, zone)) {
+        cut->zone_seen = true;
+      }
+    }
+  }
+  AdvanceZone(cut, zone_at(1.0));
 }
 
 }  // namespace
@@ -295,6 +633,24 @@ void RecordingLimiter::Process(const CarrierPhaseBlock& input,
       while (TargetPhaseAt(next_k_ - 1, slice) > phase) {
         --next_k_;
       }
+      // The rule above numbers the edges correctly where the sample lies on
+      // its edge's branch; otherwise the first interval that takes the
+      // arccos solver renumbers them (CutInterval).
+      const double phase_slope = kTwoPi * input.frequency_hz[i];
+      const double slope = input.slice_slope_per_s[i];
+      edge_index_valid_ =
+          std::abs(slice) < 1.0 &&
+          std::abs(slope) < phase_slope * std::sqrt(1.0 - (slice * slice));
+      const SinCosValue angle =
+          SinCosRadians(phase - (std::floor(phase / kTwoPi) * kTwoPi));
+      const double difference = angle.cos - slice;
+      const double difference_slope = (-angle.sin * phase_slope) - slope;
+      cut_.in_pit =
+          difference > 0.0 || (difference == 0.0 && difference_slope > 0.0);
+      // The feature of the first half-cycle may lie before the run, so it
+      // is not counted.
+      cut_.zone = HalfCycleOf(phase);
+      cut_.zone_seen = true;
       started_ = true;
     } else {
       assert(index == previous_index_ + 1);
@@ -346,6 +702,7 @@ void RecordingLimiter::CutInterval(double phase1_rad, double frequency1_hz,
                       previous_slice_slope_per_s_ != 0.0 ||
                       slice_slope1_per_s != 0.0 || slice_break != nullptr;
   if (!sliced) {
+    RenumberEdges(phase0, 0.0);
     // s ≡ 0 on the interval: the video-only crossings φ = (k + ½)π.
     while (TargetPhase(next_k_) <= phase1_rad) {
       const double u = SolveCrossing(step, frequency0, frequency1_hz,
@@ -383,7 +740,21 @@ void RecordingLimiter::CutInterval(double phase1_rad, double frequency1_hz,
                       .slope1 = slice_slope1_per_s * after};
     }
   }
-  CheckSliceSlope(step, frequency0, frequency1_hz, slice, previous_index_);
+  if (!BranchesAreMonotone(step, frequency0, frequency1_hz, slice)) {
+    if (edge_index_valid_) {
+      // An even next edge is a pit end, so the cut is in a pit. The
+      // half-cycle about mπ has had its feature once its opening edge, m − 1,
+      // is cut.
+      cut_.in_pit = next_k_ % 2 == 0;
+      cut_.zone = HalfCycleOf(phase0);
+      cut_.zone_seen = next_k_ >= cut_.zone;
+      edge_index_valid_ = false;
+    }
+    CutAcrossExtremes(phase0, step, frequency0, frequency1_hz, slice,
+                      previous_index_, &cut_, output);
+    return;
+  }
+  RenumberEdges(phase0, previous_slice_);
   while (TargetPhaseAt(next_k_, slice1) <= phase1_rad) {
     const double base =
         (static_cast<double>(next_k_) * std::numbers::pi) - phase0;
@@ -396,6 +767,39 @@ void RecordingLimiter::CutInterval(double phase1_rad, double frequency1_hz,
                                          .polarity = polarity});
     ++next_k_;
   }
+}
+
+void RecordingLimiter::RenumberEdges(double phase0_rad, double slice0) {
+  if (edge_index_valid_) {
+    return;
+  }
+  // The interval's start lies on its edge's branch (the caller has checked
+  // the interval), so the startup rule numbers the next edge.
+  next_k_ =
+      static_cast<std::int64_t>(std::floor(phase0_rad / std::numbers::pi));
+  while (TargetPhaseAt(next_k_, slice0) <= phase0_rad) {
+    ++next_k_;
+  }
+  while (TargetPhaseAt(next_k_ - 1, slice0) > phase0_rad) {
+    --next_k_;
+  }
+  // An even next edge is a pit end, so the cut is in a pit.
+  if ((next_k_ % 2 == 0) != cut_.in_pit) {
+    throw std::runtime_error(
+        "recording_limiter: the edges after D3 sample " +
+        std::to_string(previous_index_) +
+        " do not continue the pits and lands cut before it (S7 note)");
+  }
+  // The half-cycle in progress: its feature vanished if the cut never
+  // entered it and its closing edge is behind.
+  if (!cut_.zone_seen && next_k_ > cut_.zone) {
+    if (cut_.zone % 2 == 0) {
+      ++cut_.vanished_pits;
+    } else {
+      ++cut_.vanished_lands;
+    }
+  }
+  edge_index_valid_ = true;
 }
 
 }  // namespace ld_creator

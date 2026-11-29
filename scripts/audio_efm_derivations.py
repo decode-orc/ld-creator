@@ -12,9 +12,10 @@ nothing from ld-creator.
         (E2 note).
     python3 -E -B scripts/audio_efm_derivations.py lowpass-cutoff
         The tolerance of efm_signal_shaper.low_pass_cutoff_mhz: the
-        frequency scales of the whole netlist that keep 1.75 MHz at
-        -3 +- 0.5 dB (13.1.2), and every other 13.1.2 limit at those two
-        edges (E2 note, "Cutoff tolerance").
+        frequency scales of the whole netlist that keep every 13.1.2
+        point the nominal network meets inside its limit (the 1.75 and
+        2 MHz levels and the five delay points), and every 13.1.2 limit
+        at the two edges (E2 note, "Cutoff tolerance").
     python3 -E -B scripts/audio_efm_derivations.py levels
         The analogue subcarrier level a_A: closed form against an exact
         numerical spectrum of a synthetic PWM pit train (S6 note, plan
@@ -245,54 +246,98 @@ def cmd_lowpass():
     print('High-frequency asymptote of the whole shaper: g = %.4g 1/s' % g)
 
 
-def cutoff_drop(cutoff_hz):
-    """The 13.1.2 level at 1.75 MHz (re 0.5 MHz) of the netlist scaled so that
-    the frequency the nominal network puts at -3 dB (Fc) falls at cutoff_hz."""
+def scaled_lowpass(cutoff_hz):
+    """The netlist scaled in frequency so that the frequency the nominal
+    network puts at -3 dB (Fc) falls at cutoff_hz."""
+    el = netlist(set(ALL_SECTIONS))
     unit = normalisation_for(ALL_SECTIONS) * cutoff_hz / F_C
-    h = network_response(netlist(set(ALL_SECTIONS)), np.array([0.5e6, F_C]) / unit)
-    return 20 * np.log10(abs(h[1]) / abs(h[0]))
+
+    def h(f):
+        return network_response(el, np.asarray(f, float) / unit)
+
+    return h
+
+
+def scaled_points(cutoff_hz):
+    """The 13.1.2 magnitude points (dB re 0.5 MHz) and delay points (ns re
+    0.5 MHz) of the scaled network, in the order of CUTOFF_POINTS."""
+    h = scaled_lowpass(cutoff_hz)
+    ref = abs(h([0.5e6])[0])
+
+    def delay(f, df=0.1):
+        p1, p0 = np.angle(h([f + df])[0]), np.angle(h([f - df])[0])
+        return -np.angle(np.exp(1j * (p1 - p0))) / (2 * np.pi * 2 * df)
+
+    gd0 = delay(0.5e6)
+    out = []
+    for kind, f, _, _ in CUTOFF_POINTS:
+        if kind == 'dB':
+            out.append(20 * np.log10(abs(h([f])[0]) / ref))
+        else:
+            out.append((delay(f) - gd0) * 1e9)
+    return out
+
+
+# The 13.1.2 points the nominal network meets, as (unit, frequency,
+# nominal, tolerance). The two it misses as drawn, the passband peak and the
+# stop band, are accepted departures (E2 note) and take no part.
+CUTOFF_POINTS = [('dB', 1.75e6, -3.0, 0.5), ('dB', 2.0e6, -26.0, 2.0),
+                 ('ns', 0.1e6, 0, 20), ('ns', 0.8e6, -50, 20), ('ns', 1.0e6, -100, 50),
+                 ('ns', 1.2e6, -180, 50), ('ns', 1.4e6, -350, 75)]
 
 
 def cmd_lowpass_cutoff():
-    edges = []
-    for target in (-3.5, -2.5):
-        # A higher cutoff raises the response at 1.75 MHz.
-        lo, hi = 0.9 * F_C, 1.1 * F_C
-        for _ in range(60):
-            mid = (lo + hi) / 2
-            if cutoff_drop(mid) < target:
-                lo = mid
-            else:
-                hi = mid
-        edges.append((lo + hi) / 2)
-        print('1.75 MHz at %+.1f dB: cutoff %.4f MHz (%+.3f %%)'
-              % (target, edges[-1] / 1e6, 100 * (edges[-1] / F_C - 1)))
-    el = netlist(set(ALL_SECTIONS))
-    fn = normalisation_for(ALL_SECTIONS)
-    for cutoff in (edges[0], F_C, edges[1]):
-        unit = fn * cutoff / F_C
+    def inside(cutoff, i):
+        _, _, nom, tol = CUTOFF_POINTS[i]
+        return abs(scaled_points(cutoff)[i] - nom) <= tol
 
-        def h(f):
-            return network_response(el, np.asarray(f, float) / unit)
-
+    # For each point, the edge of the range of cutoffs around Fc that keeps
+    # it inside its limit, on each side, by bisection; each point's value is
+    # monotonic in the cutoff over the 10 % searched.
+    limits = []
+    print('Range of cutoffs that keeps each 13.1.2 point inside its limit:')
+    for i, (unit, f, nom, tol) in enumerate(CUTOFF_POINTS):
+        assert inside(F_C, i), 'the nominal network misses %s' % (CUTOFF_POINTS[i],)
+        side = []
+        for far in (0.9 * F_C, 1.1 * F_C):
+            if inside(far, i):
+                side.append(far)
+                continue
+            near = F_C
+            for _ in range(60):
+                mid = (near + far) / 2
+                if inside(mid, i):
+                    near = mid
+                else:
+                    far = mid
+            side.append(near)
+        limits.append(side)
+        print('  %4.2f MHz %s (%+g +- %g): %.5f .. %.5f MHz%s'
+              % (f / 1e6, 'level' if unit == 'dB' else 'delay', nom, tol, side[0] / 1e6, side[1] / 1e6,
+                 '  (search bound)' if side[0] == 0.9 * F_C or side[1] == 1.1 * F_C else ''))
+    lower = max(s[0] for s in limits)
+    upper = min(s[1] for s in limits)
+    print('Intersection: %.5f .. %.5f MHz (%+.3f %% / %+.3f %%), set by %s and %s'
+          % (lower / 1e6, upper / 1e6, 100 * (lower / F_C - 1), 100 * (upper / F_C - 1),
+             '%.2f MHz' % (CUTOFF_POINTS[[s[0] for s in limits].index(lower)][1] / 1e6),
+             '%.2f MHz' % (CUTOFF_POINTS[[s[1] for s in limits].index(upper)][1] / 1e6)))
+    # 0.1 kHz: the lower edge is only 0.32 kHz below Fc, since the nominal
+    # network's 2 MHz point is 0.04 dB inside its limit.
+    rounded = (np.ceil(lower / 1e2) * 1e2, np.floor(upper / 1e2) * 1e2)
+    print('Rounded inwards to 0.1 kHz: %.4f .. %.4f MHz' % (rounded[0] / 1e6, rounded[1] / 1e6))
+    for cutoff in (rounded[0], F_C, rounded[1]):
+        h = scaled_lowpass(cutoff)
         ref = abs(h([0.5e6])[0])
-
-        def db(f):
-            return 20 * np.log10(np.abs(h(f)) / ref)
-
-        def delay(f, df=0.1):
-            p1, p0 = np.angle(h([f + df])[0]), np.angle(h([f - df])[0])
-            return -np.angle(np.exp(1j * (p1 - p0))) / (2 * np.pi * 2 * df)
-
         fp = np.linspace(0.01e6, 1.6e6, 1600)
-        mp = db(fp)
+        mp = 20 * np.log10(np.abs(h(fp)) / ref)
         fs = np.linspace(2.3e6, 40e6, 20000)
-        gd0 = delay(0.5e6)
+        ms = 20 * np.log10(np.abs(h(fs)) / ref)
+        v = scaled_points(cutoff)
+        ok = all(abs(v[i] - p[2]) <= p[3] for i, p in enumerate(CUTOFF_POINTS))
         print('cutoff %.4f MHz: passband %+.3f..%+.3f dB; 1.75 MHz %+.2f dB; 2 MHz %+.2f dB; '
-              'above 2.3 MHz %+.2f dB; delay 0.1/0.8/1.0/1.2/1.4 MHz %s ns'
-              % (cutoff / 1e6, mp.min(), mp.max(), db([1.75e6])[0], db([2.0e6])[0],
-                 db(fs).max(), ' / '.join('%+.1f' % ((delay(f) - gd0) * 1e9)
-                                          for f in (0.1e6, 0.8e6, 1.0e6, 1.2e6, 1.4e6))))
+              'above 2.3 MHz %+.2f dB; delay 0.1/0.8/1.0/1.2/1.4 MHz %s ns; every included point %s'
+              % (cutoff / 1e6, mp.min(), mp.max(), v[0], v[1], ms.max(),
+                 ' / '.join('%+.1f' % x for x in v[2:]), 'inside' if ok else 'OUTSIDE'))
 
 
 def cmd_levels():

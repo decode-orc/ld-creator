@@ -807,12 +807,19 @@ TEST(ProjectValidatorTest, ChecksTheEfmLevelAndFigure24TimeConstants) {
 
 TEST(ProjectValidatorTest, ChecksTheLowPassCutoff) {
   ProjectConfig config = WithAudio(true);
-  config.efm_signal_shaper.low_pass_cutoff_mhz = 1.743;
+  // The 2 MHz point sets the lower edge, the 1.75 MHz point the upper.
+  config.efm_signal_shaper.low_pass_cutoff_mhz = 1.7497;
   EXPECT_TRUE(Validate(config).errors.empty());
-  config.efm_signal_shaper.low_pass_cutoff_mhz = 1.76;
+  config.efm_signal_shaper.low_pass_cutoff_mhz = 1.7578;
+  EXPECT_TRUE(Validate(config).errors.empty());
+  config.efm_signal_shaper.low_pass_cutoff_mhz = 1.7496;
   EXPECT_TRUE(Contains(Validate(config).errors,
-                       "low_pass_cutoff_mhz = 1.76 is outside the IEC 60857 "
-                       "Amendment 2 §13.1.2 tolerance 1.743–1.757"));
+                       "low_pass_cutoff_mhz = 1.7496 is outside the IEC 60857 "
+                       "Amendment 2 §13.1.2 tolerance 1.7497–1.7578"));
+  config.efm_signal_shaper.low_pass_cutoff_mhz = 1.7579;
+  EXPECT_TRUE(Contains(Validate(config).errors,
+                       "low_pass_cutoff_mhz = 1.7579 is outside the IEC 60857 "
+                       "Amendment 2 §13.1.2 tolerance 1.7497–1.7578"));
   config.efm_signal_shaper.low_pass_cutoff_mhz = 3.5;
   EXPECT_TRUE(Contains(Validate(config).errors, "low_pass_cutoff_mhz"));
 }

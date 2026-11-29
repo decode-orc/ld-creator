@@ -114,11 +114,13 @@ constexpr Interval kAudioPreEmphasisT1ToleranceUs{73.5, 76.5};
 constexpr Interval kEfmHighPassT1ToleranceUs{70.0, 80.0};
 constexpr Interval kEfmPreEmphasisT2ToleranceUs{4.9, 5.1};
 constexpr Interval kEfmPreEmphasisT3ToleranceNs{312.0, 324.0};
-// IEC 60857-1986 Amendment 2 13.1.2: 1.75 MHz at −3 ± 0.5 dB relative to
-// 0.5 MHz. The whole netlist scaled in frequency meets it for cutoffs of
-// 1.7428–1.7579 MHz (E2 note, "Cutoff tolerance";
-// scripts/audio_efm_derivations.py lowpass-cutoff), rounded inwards.
-constexpr Interval kEfmLowPassCutoffToleranceMhz{1.743, 1.757};
+// IEC 60857-1986 Amendment 2 13.1.2: 1.75 MHz at −3 ± 0.5 dB and 2 MHz at
+// −26 ± 2 dB relative to 0.5 MHz, and the five group-delay points. The whole
+// netlist scaled in frequency meets every one of them for cutoffs of
+// 1.74968–1.75788 MHz: the 2 MHz point sets the lower edge, 1.75 MHz the
+// upper (E2 note, "Cutoff tolerance"; scripts/audio_efm_derivations.py
+// lowpass-cutoff), rounded inwards to 0.1 kHz.
+constexpr Interval kEfmLowPassCutoffToleranceMhz{1.7497, 1.7578};
 // IEC 60857-1986 Amendment 2 13.1.5: −27 ± 1 dB.
 constexpr Interval kEfmLevelToleranceDb{-28.0, -26.0};
 // IEC 60857-1986 4.12: the programme area ends at or before 145 mm.

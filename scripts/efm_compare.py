@@ -34,6 +34,12 @@ decode-orc, which it runs only as a program.
   (ECMA-130 §19.1); bit Q of symbols 2-97 gives 96 bits, whose CRC
   (x¹⁶ + x¹² + x⁵ + 1, parity inverted on the disc) must check. The decoded
   sections' Q blocks must equal the truth's, in order.
+- **The run-in after a restart.** Where the stream restarts after a data
+  gap, the first RESTART_RUN_IN_FRAMES (one video frame) are a run-in, as
+  a lead-in is: EF2 counts their blocks apart, EF5 leaves out the
+  sections there (the truth's Q blocks, and a decoded CRC failure just
+  before them), and EF4 leaves out the first RESTART_RUN_IN_SECTORS
+  sectors the truth recovers after the gap. Each is reported.
 - **EF3 and EF4, decode-orc.** `orc-cli` runs a two-stage project (CVBS
   source, EFM decoder sink) on each `.efm`, in audio or data mode, and the
   outputs are compared byte for byte: PCM aligned by the Q absolute time
@@ -141,6 +147,16 @@ PARITY_BYTES = (12, 13, 14, 15, 28, 29, 30, 31)  # §16.2: Q and P, recorded inv
 GAP_FRAMES = 2 * SECTION_FRAMES
 
 ANCHOR_RUNS = 1000  # metrics document: a window of 1000 run lengths
+# The run-in after a restart of the stream (a data gap's end), not scored
+# by EF2, EF4 or EF5, as a lead-in is not (outliers plan Task 1.4; finding
+# E1): one video frame of EFM, 7350 × 1001/30 000 = 245.2 frames, rounded
+# up. ld-decode's largest relock measured after the gap is 2641 runs, 21
+# frames, and CIRC spreads a block over 109 frames, so a decoder that has
+# relocked delivers its first whole block about 130 frames after the
+# restart; the run-in is about twice that.
+RESTART_RUN_IN_FRAMES = 246
+# The same run-in in data sectors of 98 frames, rounded up: 294 frames.
+RESTART_RUN_IN_SECTORS = -(-RESTART_RUN_IN_FRAMES // SECTION_FRAMES)
 HASH_RUNS = 16  # 16 × 4 bits fills a 64-bit hash
 LOCAL_RUNS, LOCAL_BAND, RESYNC_RUNS = 64, 8, 32
 
@@ -337,17 +353,42 @@ def block_errors(frames: Frames) -> np.ndarray:
     return ~(present & symbols_ok & syndromes_ok)[counted]
 
 
-def bler(frames_list: list) -> dict:
+def run_in_slots(frames: Frames, after_restart: bool) -> np.ndarray:
+    """The slots within RESTART_RUN_IN_FRAMES of a restart of the stream.
+
+    A restart is the first slot after a segment's end (frame sync regained
+    after a gap, as a decode shows a data gap) and, when `after_restart`,
+    the stretch's first slot (as the truth shows one).
+    """
+    n = frames.starts.size
+    restarts = list(np.flatnonzero(frames.segment_end[:-1]) + 1)
+    if after_restart:
+        restarts.insert(0, 0)
+    mask = np.zeros(n, dtype=bool)
+    for r in restarts:
+        mask[r:r + RESTART_RUN_IN_FRAMES] = True
+    return mask
+
+
+def bler(frames_list: list, run_in: bool = False) -> dict:
     """BLER over the stretches' blocks (one Frames per stretch).
 
     A run of more than GAP_FRAMES consecutive erroneous blocks is a span
     without EFM (a decoder out of lock, or noise where a data gap is), so it
     is listed as a gap and not counted; the judged result also requires the
-    gaps to match the truth's.
+    gaps to match the truth's. With `run_in`, the blocks of the run-in after
+    each restart are counted apart, not in the BLER.
     """
     errors, gaps = [], []
+    run_in_blocks, run_in_erroneous = 0, 0
     for k, frames in enumerate(frames_list):
         e = block_errors(frames)
+        if run_in:
+            counted = ~frames.segment_end[:-1]
+            masked = run_in_slots(frames, k > 0)[:-1][counted]
+            run_in_blocks += int(np.count_nonzero(masked))
+            run_in_erroneous += int(np.count_nonzero(e[masked]))
+            e = e[~masked]
         if k:
             gaps.append({"kind": "stream restarts", "after_block": int(sum(x.size for x in errors))})
         bad = np.concatenate([[False], e, [False]])
@@ -369,6 +410,7 @@ def bler(frames_list: list) -> dict:
     rate = float(errors.mean()) if n else 0.0
     return {"blocks": int(n), "erroneous": int(errors.sum()), "bler": rate,
             "worst_10s": worst, "window_blocks": int(window), "gaps": gaps,
+            "run_in_blocks": run_in_blocks, "run_in_erroneous": run_in_erroneous,
             "verdict": verdict_bler(worst, n)}
 
 
@@ -402,6 +444,15 @@ def q_blocks(frames_list: list) -> list:
     return out
 
 
+def run_in_q(frames_list: list) -> set:
+    """The truth's Q blocks whose sections start in the run-in after a restart."""
+    out = set()
+    for k, frames in enumerate(frames_list):
+        mask = run_in_slots(frames, k > 0)
+        out |= {q for slot, q in q_blocks_of(frames) if q is not None and mask[slot]}
+    return out
+
+
 def q_blocks_of(frames: Frames) -> list:
     sym0 = frames.symbols[:, 0]
     out = []
@@ -429,8 +480,28 @@ def describe_q(q: bytes) -> str:
     return f"control {control:04b}, ADR {adr}"
 
 
-def compare_subcode(truth: list, decoded: list) -> dict:
-    """EF5: each decoded section's Q against the truth's, in order."""
+def compare_subcode(truth: list, decoded: list, run_in: set = frozenset()) -> dict:
+    """EF5: each decoded section's Q against the truth's, in order.
+
+    Sections of the run-in after a restart (`run_in`, the truth's Q blocks
+    there) are not scored on either side, nor is a decoded section whose CRC
+    fails just before one, where the decoder is still relocking.
+    """
+    excluded, excluded_failed = 0, 0
+    kept = []
+    for i, (slot, q) in enumerate(decoded):
+        if q is None:
+            following = next((x for _, x in decoded[i + 1:] if x is not None), None)
+            if following in run_in:
+                excluded += 1
+                excluded_failed += 1
+                continue
+        elif q in run_in:
+            excluded += 1
+            continue
+        kept.append((slot, q))
+    decoded = kept
+    truth = [(slot, q) for slot, q in truth if q not in run_in]
     truth_q = [q for _, q in truth if q is not None]
     position = {}
     for k, q in enumerate(truth_q):
@@ -454,6 +525,7 @@ def compare_subcode(truth: list, decoded: list) -> dict:
     covered = (last - first + 1) if first is not None else 0
     ok = failed == 0 and unmatched == 0 and out_of_order == 0 and matched == covered > 0
     return {"truth_sections": len(truth_q), "decoded_sections": len(decoded),
+            "run_in_sections": excluded, "run_in_crc_failed": excluded_failed,
             "crc_failed": failed, "matched": matched, "unmatched": unmatched,
             "out_of_order": out_of_order, "missing": covered - matched,
             "first": describe_q(truth_q[first]) if first is not None else "",
@@ -784,18 +856,28 @@ def compare_sectors(image: bytes, first_address: int, truth: dict, decoded: dict
     A sector that decode-orc does not recover from the truth `.efm` either
     (those the data gap cuts, and the last before it, whose CIRC
     de-interleave the stream's stop leaves short) is listed, not scored.
-    Every other one must come back from the decoded `.efm` equal to the
-    image, as it does from the truth.
+    So are the RESTART_RUN_IN_SECTORS the truth recovers first after such a
+    gap, the run-in after the restart. Every other one must come back from
+    the decoded `.efm` equal to the image, as it does from the truth.
     """
     count = len(image) // SECTOR_USER_BYTES
     rows = {"sectors": count, "identical": 0, "differing": [], "missing": [],
-            "truth_unrecovered": [], "truth_differing": []}
+            "truth_unrecovered": [], "truth_differing": [], "run_in": []}
+    recovered = [truth.get(first_address + k) is not None for k in range(count)]
+    # A gap: unrecovered sectors with recovered ones before them.
+    run_in = set()
+    for k in range(1, count):
+        if recovered[k] and not recovered[k - 1] and any(recovered[:k - 1]):
+            run_in |= set(range(k, min(count, k + RESTART_RUN_IN_SECTORS)))
     for k in range(count):
         address = first_address + k
         want = image[k * SECTOR_USER_BYTES:(k + 1) * SECTOR_USER_BYTES]
         reference = truth.get(address)
         if reference is None:
             rows["truth_unrecovered"].append(address)
+            continue
+        if k in run_in:
+            rows["run_in"].append(address)
             continue
         if reference != want:
             rows["truth_differing"].append(address)
@@ -810,9 +892,10 @@ def compare_sectors(image: bytes, first_address: int, truth: dict, decoded: dict
     ok = (not rows["differing"] and not rows["missing"] and not rows["truth_differing"]
           and rows["identical"] > 0)
     rows["verdict"] = "confirmed" if ok else "refuted"
-    rows["scored"] = count - len(rows["truth_unrecovered"]) - len(rows["truth_differing"])
+    rows["scored"] = (count - len(rows["truth_unrecovered"]) - len(rows["truth_differing"])
+                      - len(rows["run_in"]))
     rows["truth_unrecovered"] = spans(rows["truth_unrecovered"])
-    for key in ("differing", "missing", "truth_differing"):
+    for key in ("differing", "missing", "truth_differing", "run_in"):
         rows[key] = spans(rows[key])
     return rows
 
@@ -894,8 +977,9 @@ def compare(truth: EfmFile, decoded: EfmFile) -> dict:
         ef1["first_frame"] = truth.frame_of(ef1["first_truth_run"]) if truth.frames else None
         ef1["last_frame"] = truth.frame_of(max(ef1["last_truth_run"] - 1, 0)) \
             if truth.frames else None
-    return {"ef1": ef1, "ef2": bler(d_frames), "ef2_truth": bler(t_frames),
-            "ef5": compare_subcode(q_blocks(t_frames), q_blocks(d_frames)),
+    return {"ef1": ef1, "ef2": bler(d_frames, run_in=True),
+            "ef2_truth": bler(t_frames, run_in=True),
+            "ef5": compare_subcode(q_blocks(t_frames), q_blocks(d_frames), run_in_q(t_frames)),
             "doubted_runs": int(np.count_nonzero(decoded.doubt))}
 
 
@@ -914,11 +998,16 @@ def markdown(result: dict) -> list:
            + " | reported |",
            f"| EF2 | BLER | {ef2['erroneous']} of {ef2['blocks']} blocks ({ef2['bler']:.2e}); "
            f"worst {ef2['window_blocks']}-block window {ef2['worst_10s']:.2e}; truth "
-           f"{result['ef2_truth']['erroneous']} of {result['ef2_truth']['blocks']} "
-           f"| {ef2['verdict']} |",
+           f"{result['ef2_truth']['erroneous']} of {result['ef2_truth']['blocks']}"
+           + (f"; run-in after the restart, not scored: {ef2['run_in_erroneous']} of "
+              f"{ef2['run_in_blocks']}" if ef2.get("run_in_blocks") else "")
+           + f" | {ef2['verdict']} |",
            f"| EF5 | Subcode Q | {ef5['matched']} sections equal the truth's, "
            f"{ef5['crc_failed']} CRC failures, {ef5['unmatched']} unmatched, "
-           f"{ef5['missing']} missing ({ef5['first']} to {ef5['last']}) | {ef5['verdict']} |"]
+           f"{ef5['missing']} missing ({ef5['first']} to {ef5['last']})"
+           + (f"; run-in after the restart, not scored: {ef5['run_in_sections']} sections, "
+              f"{ef5['run_in_crc_failed']} CRC failures" if ef5.get("run_in_sections") else "")
+           + f" | {ef5['verdict']} |"]
     for key, title in (("ef3", "EF3 | Digital audio (decode-orc)"),
                        ("ef4", "EF4 | Data sectors (decode-orc)")):
         r = result.get(key)
@@ -932,7 +1021,8 @@ def markdown(result: dict) -> list:
         else:
             out.append(f"| {title} | {r['identical']} of {r['scored']} sectors identical; "
                        f"differing {r['differing']}; missing {r['missing']}; not recovered "
-                       f"from the truth either (listed): {r['truth_unrecovered']} "
+                       f"from the truth either (listed): {r['truth_unrecovered']}; "
+                       f"run-in after the restart (listed): {r.get('run_in', 'none')} "
                        f"| {r['verdict']} |")
     return out
 

@@ -86,6 +86,8 @@ struct ChainResult {
   std::int64_t clipped = 0;
   double lowest = 0.0;
   double highest = 0.0;
+  std::int64_t vanished_pits = 0;
+  std::int64_t vanished_lands = 0;
 };
 
 // The measuring pass's S14: discards the codes.
@@ -283,7 +285,9 @@ ChainResult RunDiscChain(
   signal_stages.Finish();
   return {.clipped = capture.ClippedSamples(),
           .lowest = capture.LowestSampled(),
-          .highest = capture.HighestSampled()};
+          .highest = capture.HighestSampled(),
+          .vanished_pits = limiter.VanishedPits(),
+          .vanished_lands = limiter.VanishedLands()};
 }
 
 }  // namespace
@@ -335,6 +339,8 @@ RfRunResult RunDisc(const PreparedRun& run,
   RfRunResult result;
   result.rf_samples = writer.SamplesWritten();
   result.clipped_samples = written.clipped;
+  result.vanished_pits = written.vanished_pits;
+  result.vanished_lands = written.vanished_lands;
   record.capture_peak_to_peak = level.peak_to_peak;
   record.capture_scale = level.scale;
   result.rf_sha256 = rf_hash->HexDigest();

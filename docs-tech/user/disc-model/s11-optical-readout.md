@@ -49,9 +49,13 @@ photodiode, whose current follows the pit pattern blurred by the spot.
   diffracted orders weighted by the overlap of displaced pupils, which is
   the bilinear form below. PTR 33 p. 186: the signal is the interference of
   pit and land light, largest when they are in antiphase.
+- Bouwhuis et al. 1985, chapter 2 (read-out), read
+  through controlled lending
+  ([secondary sources](secondary-sources.md#bouwhuis-et-al-principles-of-optical-disc-systems-1985)):
+  its figures are compared with the model below.
 - To confirm (not yet read; [secondary sources](secondary-sources.md)): H.H.
-  Hopkins, JOSA 69 (1979) 4–24; Bouwhuis et al. 1985, chapter "Read-out of
-  optical discs"; Velzel, *Appl. Opt.* 17 (1978) 2029 (crosstalk).
+  Hopkins, JOSA 69 (1979) 4–24; Velzel, *Appl. Opt.* 17 (1978) 2029
+  (crosstalk).
 
 ## Model and equations
 
@@ -1105,7 +1109,7 @@ the player".
 - The modes kept decrease, all above 1e-4·λ₁, 8–24 of them.
 - Rendered pit trains match `PhasePitPeriodicResponse` (harmonics within
   1e-4, mean within 2e-4), and with both neighbours the crosstalk within
-  2 % and the mean within 4e-4 ("Phase-pit readout", accuracy).
+  1.3 % and the mean within 3 × 10⁻⁴ ("Phase-pit readout", accuracy).
 - Plan Task 10.1 acceptance: the small-signal limit; the departure halves
   with the width.
 - The predicted HFMI lies inside Figure 18 for 0.4–0.8 µm.

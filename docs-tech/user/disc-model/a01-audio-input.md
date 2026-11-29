@@ -122,7 +122,7 @@ the blocks as the video advances, so A1 streams in step with S1.
 | `A1.sample_rate` | 48 000 Hz, synchronous (fixed) |
 | `A1.full_scale` | ±2²³ codes = ±1.0 (declared, decision 1) |
 | `A1.time_origin` | t_m above (derived) |
-| `A1.outside_run` | 0 (declared) |
+| `A1.outside_run` | the file's own samples, 21 on each side (`kAudioContextSamples`); 0 beyond the end of the file (declared) |
 
 ## Assumptions and approximations
 

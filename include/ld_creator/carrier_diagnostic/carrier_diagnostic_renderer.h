@@ -36,11 +36,13 @@ CaptureToModellingRatio CaptureToModellingRate();
 // the ADC input is
 //   u = level_fraction · (cos φ(τ_n) − s(τ_n)) / (1 + slice_peak),
 // where slice_peak bounds |s| (0 for video only, 2a_A with analogue audio
-// only, and the S6 limit 0.999 with EFM, which S6 checks at run time),
-// so the peak-to-peak amplitude is at most level_fraction of full scale:
-// the S13 level rule applied to the pre-limiter sum. With s ≡ 0 this is
-// level_fraction · cos φ. u is quantised by the S13 profile's Q. Samples are
-// produced for every τ_n before the end of the run (the last D3 sample).
+// only, and the level calibration's 0.999 with EFM), so the peak-to-peak
+// amplitude is at most level_fraction of full scale: the S13 level rule
+// applied to the pre-limiter sum. Programme EFM can take |s| past 0.999 at
+// some in-tolerance settings; such samples clip and are counted. With s ≡ 0
+// this is level_fraction · cos φ. u is quantised by the S13 profile's Q.
+// Samples are produced for every τ_n before the end of the run (the last D3
+// sample).
 //
 // O(1) per output sample. Block-size independent. Thread safety: one thread
 // at a time.

@@ -426,7 +426,7 @@ TOLERANCES = (
     ("efm_signal_shaper", "high_pass_t1_us", (70, 80), "audio_efm"),
     ("efm_signal_shaper", "pre_emphasis_t2_us", (4.9, 5.1), "audio_efm"),
     ("efm_signal_shaper", "pre_emphasis_t3_ns", (312, 324), "audio_efm"),
-    ("efm_signal_shaper", "low_pass_cutoff_mhz", (1.743, 1.757), "audio_efm"),
+    ("efm_signal_shaper", "low_pass_cutoff_mhz", (1.7497, 1.7578), "audio_efm"),
 )
 
 

@@ -21,7 +21,7 @@ Against the §13.1.2 table the network meets every group-delay point, −3 dB at
 
 ### The low-pass cutoff
 
-Figure 23 gives no component tolerances, so the network's shape is fixed. `low_pass_cutoff_mhz` scales it in frequency: the point the nominal network puts at −3 dB, 1.75 MHz, moves to the key's value, and every other frequency of the network moves with it. Its IEC tolerance is the range that keeps 1.75 MHz at −3 ± 0.5 dB relative to 0.5 MHz (§13.1.2): 1.743–1.757 MHz. At those edges 1.75 MHz reads −3.48 and −2.55 dB, and the passband, the 2 MHz point and every group-delay point stay within the table. The default, 1.75 MHz, is the nominal network.
+Figure 23 gives no component tolerances, so the network's shape is fixed. `low_pass_cutoff_mhz` scales it in frequency: the point the nominal network puts at −3 dB, 1.75 MHz, moves to the key's value, and every other frequency of the network moves with it. Its IEC tolerance is the range that keeps every §13.1.2 point the nominal network meets inside its limit: 1.7497–1.7578 MHz. The 2 MHz point sets the lower edge, where it reads −28.00 dB relative to 0.5 MHz; the nominal network reads −27.96 dB there, so the tolerance below 1.75 MHz is only 0.3 kHz. The 1.75 MHz point sets the upper edge, where it reads −2.50 dB. Every group-delay point stays within the table at both edges. The default, 1.75 MHz, is the nominal network.
 
 ### The equations
 
@@ -34,7 +34,7 @@ H_E(s) = H_{LP}\!\left(s\cdot\frac{1.75\ \text{MHz}}{F_c}\right)\cdot\frac{s\,t_
 | Symbol | Meaning | Value | Source |
 |--------|---------|-------|--------|
 | \(H_{LP}\) | The Figure 23 network, \(\omega = 1\) at 1.7302 MHz | 0 dB in its passband | Amendment 2 Figure 23, §13.1.2 |
-| \(F_c\) | Low-pass cutoff (`low_pass_cutoff_mhz`) | 1.75 MHz (1.743–1.757 in tolerance) | §13.1.2; the tolerance derived above |
+| \(F_c\) | Low-pass cutoff (`low_pass_cutoff_mhz`) | 1.75 MHz (1.7497–1.7578 in tolerance) | §13.1.2; the tolerance derived above |
 | \(t_1\) | High-pass time constant | 75 µs ± 5 µs | Amendment 2 Figure 24 |
 | \(t_2\), \(t_3\) | Shelf pole and zero | 5 µs ± 0.1 µs, 318 ns ± 6 ns | Figure 24 |
 
@@ -64,7 +64,7 @@ so \(e\) is continuous and its slope jumps by \(g\,\Delta u\) at each transition
 
 | Block | Keys |
 |-------|------|
-| [`efm_signal_shaper`](../reference/project-file.md#efm_signal_shaper) | `high_pass_t1_us` (70–80 in tolerance), `pre_emphasis_t2_us` (4.9–5.1), `pre_emphasis_t3_ns` (312–324), `low_pass_cutoff_mhz` (1.743–1.757) |
+| [`efm_signal_shaper`](../reference/project-file.md#efm_signal_shaper) | `high_pass_t1_us` (70–80 in tolerance), `pre_emphasis_t2_us` (4.9–5.1), `pre_emphasis_t3_ns` (312–324), `low_pass_cutoff_mhz` (1.7497–1.7578) |
 
 The EFM's level on the disc is set by [Signal combination](signal-combination.md#the-levels-with-efm), from a reference stream through the nominal filters; a filter key changed from its default also changes the recorded EFM level slightly.
 

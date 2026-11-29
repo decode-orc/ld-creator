@@ -91,7 +91,7 @@ class TappedEfmRunSource final : public IEfmRunSource {
 class RecordingSignalStages {
  public:
   // Throws std::runtime_error if an input cannot be opened or the levels
-  // are beyond the S6 limit (validation rejects both first).
+  // are beyond the level calibration (validation rejects both first).
   RecordingSignalStages(const PreparedRun& run, IByteSourceFactory* sources,
                         IByteSinkFactory* sinks);
 

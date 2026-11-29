@@ -160,7 +160,8 @@ RecordingSignalStages::RecordingSignalStages(const PreparedRun& run,
           "recording_signal_combiner: analogue_level_db = " +
           FormatDouble(analogue_db) +
           " and efm_level_db = " + FormatDouble(combiner.efm_level_db) +
-          " need a slice level beyond the S6 limit");
+          " need a slice level beyond the level calibration "
+          "(register S6.slice_limit)");
     }
     amplitudes = *solved;
   }

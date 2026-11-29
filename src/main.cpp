@@ -166,6 +166,13 @@ int RunProject(const ld_creator::CommandLineOptions& options) {
     spdlog::warn("{} RF samples clipped at the converter's range",
                  result.clipped_samples);
   }
+  if (result.vanished_pits + result.vanished_lands > 0) {
+    spdlog::info(
+        "Slice level past the carrier's peak: {} pits and {} lands vanished, "
+        "merging {} edges",
+        result.vanished_pits, result.vanished_lands,
+        2 * (result.vanished_pits + result.vanished_lands));
+  }
   spdlog::debug("RF SHA-256: {}", result.rf_sha256);
   spdlog::info("Resolved project: {}", result.resolved_path);
   return EXIT_SUCCESS;

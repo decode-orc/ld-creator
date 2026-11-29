@@ -20,12 +20,14 @@
 
 namespace ld_creator {
 
-// The largest |s| S6 lets through (register S6.slice_limit, declared): at
-// |s| ≥ 1, cos φ = s has no solution and a pit or land would vanish. Below
-// 0.999, 1/√(1 − s²) ≤ 22.4 bounds how far an error in s moves an edge
-// (S7). Programme EFM at −27 dB reaches |s| = 0.988 (S6 note, "Bound on
-// |s|"), so the limit sits just below 1 rather than leaving a margin.
-inline constexpr double kSliceLevelLimit = 0.999;
+// The largest |s| the level calibration admits (register S6.slice_limit,
+// declared). The levels' closed forms (decision 5) hold while no pit or
+// land vanishes, so the amplitudes are solved only where |s| stays below
+// this on the reference statistics: 2a_A for the subcarriers alone, and
+// 2a_A + a_E·max|e| over the 64 bins with EFM. It does not limit s at run
+// time: where programme EFM takes |s| past 1, S7 cuts the vanished pit or
+// land (S7 note, "Past the carrier's peak").
+inline constexpr double kLevelCalibrationSliceLimit = 0.999;
 
 // The level of each subcarrier line against the carrier line in the
 // spectrum of the cut pit pattern (S6 note, "Analogue level: closed form";
@@ -40,9 +42,9 @@ double AnalogueSubcarrierLevelDb(double amplitude);
 
 // The amplitude a_A whose level is `level_db` (register S6.a_A): 0.099367
 // at −26 dB and 0.063025 at −30 dB. Solved by false position on (0, a_max],
-// a_max = kSliceLevelLimit/2, the most for which |s| stays within the S6
-// limit (−9.25 dB, above the key's −10 dB range). Returns nothing if the
-// level needs more. Pure function.
+// a_max = kLevelCalibrationSliceLimit/2, the most for which |s| stays
+// within the calibration's limit (−9.25 dB, above the key's −10 dB range).
+// Returns nothing if the level needs more. Pure function.
 std::optional<double> AnalogueSubcarrierAmplitude(double level_db);
 
 // S6 recording_signal_combiner, video only: D3 → D3 unchanged. The slice
@@ -104,14 +106,16 @@ struct RecordingAmplitudes {
 // EFM this is AnalogueSubcarrierAmplitude(). With EFM, a_A and a_E are
 // solved together from LevelsWithEfmDb(), each by false position with the
 // other held, in turn, until neither moves (register S6.a_A, S6.a_E).
-// Returns nothing if the levels need |s| beyond the S6 limit on the
-// reference bins. Pure function; the EFM solve takes about 0.1 s.
+// Returns nothing if the levels need |s| beyond
+// kLevelCalibrationSliceLimit on the reference bins. Pure function; the EFM
+// solve takes about 0.1 s.
 std::optional<RecordingAmplitudes> RecordingAmplitudesFor(
     std::optional<double> analogue_level_db,
     std::optional<double> efm_level_db);
 
-// A bound on |s| for the amplitudes: 2·a_A without EFM, and the S6 limit
-// with EFM, whose peak S6 checks at run time.
+// A bound on |s| for the amplitudes, for scaling the carrier diagnostic:
+// 2·a_A without EFM, and kLevelCalibrationSliceLimit with EFM, which
+// programme EFM can pass at some in-tolerance settings.
 double SlicePeakBound(const RecordingAmplitudes& amplitudes);
 
 // S6 recording_signal_combiner with analogue audio, EFM or both: D3 + DA2
@@ -125,8 +129,7 @@ double SlicePeakBound(const RecordingAmplitudes& amplitudes);
 // from its cubic Hermite interpolant between the samples (error ≤ 5 × 10⁻⁷,
 // S7 note), and the one-sided slopes.
 //
-// Throws std::runtime_error, naming the time, if |s| reaches
-// kSliceLevelLimit at a sample or a break.
+// s is not limited: where it passes ±1, S7 cuts the vanished pit or land.
 //
 // O(1) per sample plus A4's and E2's cost. Block-size independent. Thread
 // safety: one thread at a time. Ownership: borrows `audio` and `efm`, either

@@ -663,9 +663,9 @@ its limit (S6 note, open items).
 *Revised:* Figure 23 gives no component tolerances, so the §13.1.2 limits
 are swept by a new key, `efm_signal_shaper.low_pass_cutoff_mhz`, which
 scales the whole network in frequency (decided with the user); its
-tolerance, 1.743–1.757 MHz, keeps 1.75 MHz at −3 ± 0.5 dB (E2 note). Each
-edge is an A/B on the inner CAV disc against the nominal settings
-(`round_trip.py --audio-tolerance`).
+tolerance, 1.7497–1.7578 MHz, keeps every §13.1.2 point the nominal
+network meets inside its limit (E2 note). Each edge is an A/B on the inner
+CAV disc against the nominal settings (`round_trip.py --audio-tolerance`).
 
 ### Task 8.3 — Real captures
 - Using the catalogue of the

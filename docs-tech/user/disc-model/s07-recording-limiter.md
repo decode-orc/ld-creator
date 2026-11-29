@@ -106,8 +106,8 @@ video-only solver. Any other interval takes the slice-level solver below.
 
 ### With a slice level
 
-**Edges.** With |s| < 1 (S6 guarantees |s| < 0.999), the solutions of
-cos φ = s on carrier cycle k are
+**Edges.** With |s| < 1, the solutions of cos φ = s on carrier cycle k
+are
 
 ```
 pit end:   φ(t) = 2πk + arccos s(t)
@@ -137,9 +137,10 @@ interval is accepted when
 max |s′(u)| / √(1 − max s(u)²)  <  min φ′(u)
 ```
 
-If it is not, the stage stops with an error naming the D3 sample. With digital
-silence at |s| ≤ 0.83 (S6), |s′| is about 10⁷ s⁻¹, so the left side is
-about 1.8 × 10⁷ s⁻¹ against φ′ ≥ 4.8 × 10⁷ s⁻¹ at the 7.6 MHz sync tip.
+If it is not, the interval is cut by the sign of cos φ − s instead ("Past
+the carrier's peak", below). With digital silence at |s| ≤ 0.78 (S6),
+|s′| is about 10⁷ s⁻¹, so the left side is about 1.6 × 10⁷ s⁻¹ against
+φ′ ≥ 4.8 × 10⁷ s⁻¹ at the 7.6 MHz sync tip.
 
 **s between samples.** D3 carries s and s′ at Fm, and the cubic Hermite
 interpolant on them gives s between samples, as φ is given. The subcarrier
@@ -157,11 +158,12 @@ s, and Newton's method on g± with bisection fallback.
 
 **Edge-time error added by s.** An error δs in s moves an edge by
 δt = δs/(φ′·√(1 − s²)). At the 7.6 MHz sync tip (φ′ = 4.8 × 10⁷ s⁻¹),
-for |s| ≤ 0.83 (digital silence; 1/√(1 − s²) ≤ 1.8) and at the S6 limit
-|s| < 0.999 (1/√(1 − s²) ≤ 22.4), which programme EFM approaches only at
-its rare peaks (S6 note, "Bound on |s|"):
+for |s| ≤ 0.78 (digital silence; 1/√(1 − s²) ≤ 1.6) and at
+|s| < 0.999 (1/√(1 − s²) ≤ 22.4), which programme EFM at the IEC levels
+approaches only at its rare peaks (S6 note, "Bound on |s|"); beyond that,
+see "Past the carrier's peak":
 
-| Source | δs | δt, \|s\| ≤ 0.83 | δt, \|s\| < 0.999 |
+| Source | δs | δt, \|s\| ≤ 0.78 | δt, \|s\| < 0.999 |
 |--------|----|----|----|
 | s interpolation, subcarriers | 5 × 10⁻⁷ | 0.02 ps | 0.23 ps |
 | s interpolation, EFM (split at transitions) | 1.5 × 10⁻⁶ | 0.06 ps | 0.70 ps |
@@ -181,7 +183,8 @@ the recorded signal itself, as S6 defines it.
 `TargetPhaseAt` (kπ + α_k(s), which is exactly (k + ½)π at s = 0, so a
 sample with s = 0 brackets edges as the video-only rule does),
 `SolveSlicedCrossing` (Newton on G = Δφ(u) − (kπ − φ₀) − α_k(s(u)) in the
-bracket, bisection fallback) and `CheckSliceSlope`. The Hermite interpolant
+bracket, bisection fallback) and `BranchesAreMonotone`, which hands an
+interval it cannot accept to `CutAcrossExtremes` (below). The Hermite interpolant
 of s is `HermiteValue` in `dsp/hermite_phase.h`, shared with the carrier
 diagnostic. An interval that holds a `SliceBreak` (an EFM transition) is
 split there: `SliceInterpolant` holds one Hermite piece on [0, u_b] and one
@@ -191,6 +194,113 @@ whole interval, computed exactly as before, so audio-only edges are
 unchanged (checked against the previous build's RF). The carrier diagnostic
 interpolates s in the same two pieces.
 
+### Past the carrier's peak
+
+The cut is defined for every s: a pit while F = cos φ − s > 0. The
+arccos branches above are one way to find F's zeros, valid while each
+branch is increasing; they fail before |s| reaches 1, since
+1/√(1 − s²) grows without bound, and they cannot express a pit or land
+that vanishes. An interval where the branch check fails is cut from F
+directly. The decision to model the vanished crossing, rather than refuse
+the run, is the user's (outliers plan Task 1.2).
+
+**Where crossings vanish and reappear.** Take φ as the variable, with
+S(φ) = s(t(φ)) and r = dS/dφ = s′/φ′. Then dF/dφ = −sin φ − r, which is
+0 where sin φ = −r. While |r| < 1, F turns once near each carrier
+extremum mπ, at an angle arcsin|r| from it, with the value
+
+```
+F_turn = (−1)^m·√(1 − r²) − s(t_turn)
+```
+
+A pit lies about each carrier maximum (m even) and a land about each
+minimum (m odd). The pit about a maximum exists only if F_turn > 0, that
+is s(t_turn) < √(1 − r²); the land about a minimum only if
+s(t_turn) > −√(1 − r²). When one vanishes, both its edges (m − 1 and m)
+go: edges vanish in pairs, polarity still alternates, and the pit and land
+on either side merge. They reappear when F_turn returns across 0. The
+branch condition, arcsin|r| < arccos|s|, says that every edge is farther
+from its extremum than F's turn is, which is why the arccos solver never
+meets a vanishing feature. With r ≈ 0.2 (|s′| ≈ 10⁷ s⁻¹ at the sync tip),
+a pit can vanish once s exceeds about 0.98, and the shift of the turn
+matters: a feature can vanish with |s(mπ)| below 1, or survive with it
+above.
+
+**The solver.** On an interval cut this way, F is examined on each smooth
+piece of s (the interval, or the two parts either side of an EFM break),
+with φ written as mπ + θ, m the multiple of π nearest the interval's
+middle, so that cos φ = (−1)^m·cos θ is formed on a small angle. In u,
+φ_u is a quadratic and φ_uu linear (S5 Hermite), s_u a quadratic and s_uu
+linear on the piece, and θ increases, so exact bounds on each term follow
+from the ends and vertices, and bounds on |sin θ| and |cos θ| from the
+range of θ. With F_u = −(−1)^m sin θ·φ_u − s_u and
+F_uu = −(−1)^m (cos θ·φ_u² + sin θ·φ_uu) − s_uu, a piece is accepted when
+
+```
+F_u ≠ 0 on it:          min|sin θ|·min φ_u  >  max|s_u|                     (monotone)
+F_uu ≠ 0 on it:         min|cos θ|·(min φ_u)²  >  max|sin θ|·max|φ_uu| + max|s_uu|   (one turn)
+```
+
+and the stage stops with an error naming the D3 sample if neither holds.
+A piece of the second kind whose F_u changes sign between its ends is split
+at that zero, found by Newton's method on F_u (slope F_uu) with bisection
+in the bracket. Each part is then monotone and holds at most one edge: one
+exactly when the cut's state, pit or land, differs at its two ends. That
+edge is found by Newton's method on F in the part, with bisection
+fallback, stopping at a step of 2ε in u, as the other solvers. An edge
+exactly at a part's end belongs to that part (the state there is the one
+after it), which is the bracket rule above, so the two solvers agree at a
+sample where they meet.
+
+The acceptance is far from binding. An interval spans at most about 0.9
+rad of carrier phase, so a piece that holds a turn has |cos θ| ≥ 0.45; the
+second condition then needs |s″| below about 0.45·φ′² ≈ 10¹⁵ s⁻² at the
+sync tip, against about 10¹¹–10¹² s⁻² for the EFM between transitions
+(a_E·g times the low-pass's corner) and 4 × 10¹³ s⁻² for the subcarriers
+at a_A. A piece away from a turn meets the first condition while |s′| is
+below φ′·|sin θ|.
+
+**Joining the two solvers.** An interval that passes the branch check is
+cut by the arccos solver, computed exactly as before, so a run in which
+every interval passes is unchanged bit for bit (checked against the
+previous build's RF on the Task 8.2 edge at 1.7497 MHz). After intervals
+cut from F, the next one cut on the branches numbers its next edge from its
+own start by the startup rule (the first k with kπ + α_k(s₀) > φ₀). That
+rule is right at a sample on its edge's branch, which the branch check
+guarantees for the interval's start, and the stage checks that the
+number's parity matches the cut's state there (an even next edge is a pit
+end, so the cut is in a pit).
+
+**Counting.** The half-cycle about mπ (φ within π/2 of it) holds the pit
+(m even) or land (m odd) of that extremum. A half-cycle the run passes
+whole, cut from F, in which the cut is never in that feature, counts as
+one vanished pit or land, merging two edges. The counts are in the run
+summary (`Slice level past the carrier's peak: … pits and … lands
+vanished`). A half-cycle cut by the arccos solver always has its feature.
+
+**Edge-time error past the peak.** An error δs in s moves a root of F by
+δt with F′δt + ½F″δt² = δs to second order, so
+
+```
+δt ≤ 2δs / ( |F′| + √(F′² + 2|F″|·δs) )
+```
+
+with F′ and F″ in time at the edge. Away from a vanishing feature
+|F′| = φ′·√(1 − s²) + O(s′), and this is the bound above. At a feature on
+the point of vanishing, F′ → 0 at its edges and δt ≤ √(2δs/|F″|), with
+|F″| ≈ φ′²: for the EFM's δs = 1.5 × 10⁻⁶ at the 7.6 MHz sync tip, 36 ps
+(23 ps at 12.15 MHz). A feature whose turn lies within δs of 0 may be cut
+or not, and is at most 2√(2δs/|F″|) = 72 ps long. The 4 ps per-edge budget
+holds for an edge with |F′| ≥ δs/4 ps = 3.8 × 10⁵ s⁻¹, which, with
+|F′| = √(2|F_turn|·|F″|) at the edges of a feature with turn value F_turn,
+is every feature longer than 2√(2|F_turn|/|F″|) = 0.33 ns at the sync tip.
+So the budget is exceeded only at the edges of pits and lands shorter
+than a third of a nanosecond, a quarter of a percent of a carrier period,
+which the readout's spot (S11) does not resolve: their effect on the
+readout is that of their length, ≤ 72 ps. The solver itself adds below
+10⁻²³ s, as above; rounding in F is 10⁻¹⁶, which at a double root moves
+an edge by √(2·10⁻¹⁶/φ′²) ≈ 3 × 10⁻¹⁶ s.
+
 ## Parameters
 
 | Register row | Value |
@@ -199,12 +309,17 @@ interpolates s in the same two pieces.
 | `S7.pit_polarity` | pit where cos φ > s (declared) |
 | `S7.root_solver` | Newton in the bracket, bisection fallback; 2ε step, 64 iterations |
 | `S7.monotone_slope_ratio` | 3 (Fritsch & Carlson 1980) |
+| `S7.vanished_crossing` | a pit or land vanishes where cos φ − s keeps one sign over its half-cycle; its neighbours merge (decided with the user) |
 
 ## Assumptions and approximations
 
 - An ideal limiter: zero rise time and no hysteresis. The physical rise time
   of the cut appears as the cutting-spot exposure profile in S8, where it
   belongs, not here.
+- Past the carrier's peak, the ideal limiter cuts whatever cos φ − s gives,
+  including pits and lands far shorter than the cutting spot. S8's ideal
+  setting copies them; its Gaussian spot does not resolve them, and a
+  feature its exposure misses drops both its edges there.
 
 ## Input/output contract
 
@@ -236,13 +351,28 @@ Unit tests (`tests/unit/test_recording_limiter.cpp`, plan Task 4.2):
 - With a slice level: for constant s, the pit and land fractions are
   arccos(s)/π and arccos(−s)/π to 10⁻¹²; for the two subcarriers, every
   edge is within 0.1 ps of the analytic root (0.013 ps measured); edges are
-  identical for blocks of 1, 7, 4096 and the whole run; a slice level that
-  changes faster than the carrier is rejected.
+  identical for blocks of 1, 7, 4096 and the whole run.
 - With slice breaks: a triangle-wave s (±0.3, slope ±2 × 10⁶ s⁻¹), whose
   kinks lie off the sample grid and are given as breaks. Each piece is
   linear, which the split Hermite reproduces exactly, so every edge is the
   analytic root to 10⁻¹⁶ s, for blocks of 1, 7 and 4096. Without the
   breaks the same s errs by more than 1 ps.
+- Past the carrier's peak (outliers plan Task 1.2), against an independent
+  cut written in the test: the turns of the exact F in `long double`
+  (sign changes of F′ on a grid of 1/64 of a carrier period, refined by
+  bisection), the roots by bisection between them, and the vanished
+  half-cycles counted from those edges:
+  - a triangle-wave s of ±1.3 with its breaks, so that both solvers and
+    their joins are exercised: all 2940 edges and polarities equal, the
+    worst edge 8 × 10⁻²⁰ s from the exact root, the same 210 vanished pits
+    and 205 lands, and identical edges for blocks of 1, 7 and 4096;
+  - the two subcarriers at 0.55 each (|s| to 1.1), where the Hermite
+    interpolant of s errs by up to δs = h⁴·max|s⁗|/384: all 10 774 edges
+    and polarities equal, the same 135 vanished pits and 135 lands, and
+    every edge within the bound above for that δs (the worst 0.44 ps, at
+    0.91 of its bound);
+  - s = ±1.2 throughout: no edges, and every pit (or land) vanished.
+- A slice level that changes faster than the carrier is rejected.
 
 **Independent check.** `scripts/verify_stages.py` (plan Task 6.2) checks the taps of real runs with tools written independently of the implementation ([scripts/README.md](../../../scripts/README.md)). The reference edges are the roots of
 φ(t) = (k + ½)π found from the D3 tap alone, on the degree-5 Lagrange

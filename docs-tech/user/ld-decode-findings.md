@@ -430,9 +430,6 @@ The 12.5T chroma − luma delay in ld-decode's decode of GGV1069 is
 the IEC chain, GGV1069's RF and ld-creator's differ by 2.4 ns and 0.3 ns
 at 74.6 and 96.3 mm (13 ns at 55 mm, within GGV1069's ±7 ns spread).
 
-- **Points towards the decoder:** the residual on the carrier diagnostic is
-  outside §9.1.7's tolerance, and S3 is shown correct. On GGV1069, whose RF
-  timing matches ld-creator's, ld-decode shows the same delay.
 Across the six discs ([Other discs](#other-discs)) the RF timing through
 the IEC chain is not one value. Five discs read −8 to −15 ns and two read
 −40 to −43 ns. ld-decode's decode shifts every disc, and ld-creator's RF,
@@ -442,8 +439,9 @@ treats real discs. The first group decodes at +22 to +33 ns, outside the
 −24.9 ns, lies between them.
 
 - **Points towards the decoder:** the residual on the carrier diagnostic is
-  outside §9.1.7's tolerance, and S3 is shown correct. ld-decode shifts
-  ld-creator's RF by the same amount as every real disc.
+  outside §9.1.7's tolerance, and S3 is shown correct. On GGV1069, whose RF
+  timing matches ld-creator's, ld-decode shows the same delay, and it
+  shifts ld-creator's RF by the same amount as every real disc.
 - **Points away from it:** the discs' own 12.5T timing is unknown (reason
   4). The two groups differ by about 30 ns, so discs do not agree on a
   timing that ld-decode could be checked against.
@@ -670,10 +668,12 @@ standard. The ±0.5 dB threshold assumed a flat decoder.
 ### A2: Analogue audio distortion and noise
 
 **Class: unattributed.** THD+N at 1 kHz, −10 dBFS (AU3) is −56 to −57 dB
-on analogue-only discs and −50 to −53 dB with EFM, flagged above −60 dB.
-The reference demodulator reads −67 to −73 dB, and −61 to −64 dB with
-EFM, from the same RF; the noise on silence (AU4) differs likewise, by
-about 9 to 13 dB. So ld-decode adds about 10 dB. With EFM both rise, which
+on analogue-only discs and −50 to −53 dB on the discs with EFM, flagged
+above −60 dB. The reference demodulator reads −67 to −73 dB, and −60.9 dB
+on the discs with EFM, from the same RF (metrics document, "Audio and EFM
+baselines"). The noise on silence (AU4) differs likewise: by 11.6 to
+16.3 dB without EFM, and by 6.6 to 10.9 dB with it (6.6 to 8.9 dB on
+channel I of the discs). So ld-decode adds about 10 dB. With EFM both rise, which
 is the EFM's own spectrum beside the subcarriers (S6 note, "EFM in the
 subcarrier band"). A candidate is A1's decimation: the low-pass is only
 9 dB down at 24 kHz, and a boxcar average aliases what lies above it.
@@ -719,6 +719,13 @@ the pit pattern and from the captured RF. The truth's stream restarts in
 one frame, and a decoder must first find the bit clock and the frame
 sync. The remedy, as for a lead-in, is in the project: a run-in of EFM
 after a restart before the first scored sector.
+
+**Settled by the run-in (outliers plan Task 1.4).** The round trip now
+treats the first video frame of EFM after a restart (246 EFM frames) as a
+run-in and does not score it (metrics document, "With the run-in after the
+restart"). Scored so, EF4 and EF5 are confirmed on all four data discs:
+each disc's one CRC failure and the lost sector 340 lie in the run-in,
+and the longest relock, 21 EFM frames, ends well inside it.
 
 ### CX
 

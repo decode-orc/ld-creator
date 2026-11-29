@@ -1,7 +1,7 @@
 # Quick Start
 
-!!! warning "Partly implemented"
-    ld-creator writes the RF of an ideal NTSC video disc. The comparison of ld-decode's output with the original is not implemented yet, so this page stops at the RF file.
+!!! note "NTSC"
+    ld-creator writes the RF of an NTSC disc, with its video, analogue audio and EFM. This page stops at the RF file; comparing ld-decode's output with the original is described in [Round-trip testing](../user-manual/round-trip-testing.md).
 
 ## What works today
 

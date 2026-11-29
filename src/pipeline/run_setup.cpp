@@ -247,7 +247,8 @@ RunSetupResult PrepareRun(const std::string& project_path,
     if (!amplitudes) {
       return fail(
           "recording_signal_combiner: the levels (analogue_level_db, "
-          "efm_level_db) need a slice level beyond the S6 limit of 0.999");
+          "efm_level_db) need a slice level of 0.999 or more on digital "
+          "silence, beyond the level calibration (register S6.slice_limit)");
     }
     run.amplitudes = *amplitudes;
   }

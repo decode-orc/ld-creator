@@ -82,8 +82,9 @@ def no_false_sync(frame: str, next_sync_at: int | None = None) -> bool:
     return k < 0 or k == next_sync_at
 
 
-def encode(sections: int, seed: int = 908) -> np.ndarray:
-    """t-values of `sections` subcode sections of a synthetic EFM stream."""
+def encode(sections: int, seed: int = 908, first_section: int = 0) -> np.ndarray:
+    """t-values of `sections` subcode sections of a synthetic EFM stream,
+    whose Q absolute times start at section `first_section`."""
     rng = np.random.default_rng(seed)
     n = sections * ec.SECTION_FRAMES + 1
     words = np.zeros((n + 1, 32), dtype=np.int64)
@@ -103,7 +104,7 @@ def encode(sections: int, seed: int = 908) -> np.ndarray:
         elif slot == 1:
             sub = ec.SUBCODE_SYNC[1]
         else:
-            q = q_block(k // ec.SECTION_FRAMES)[slot - 2]
+            q = q_block(first_section + k // ec.SECTION_FRAMES)[slot - 2]
             sub = ec.EFM_CODES[int(q) << 6]
         symbols = [sub] + [ec.EFM_CODES[int(b)] for b in f2[k]]
         frame = ec.SYNC_HEADER
@@ -186,6 +187,65 @@ class BlerTest(unittest.TestCase):
         self.assertGreater(frames.starts.size, 0)
 
 
+class RestartRunInTest(unittest.TestCase):
+    """The run-in after a restart (outliers plan Task 1.4): two stretches,
+    the second restarting at section 3, which is longer than the run-in."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.first = encode(3)
+        cls.second = encode(5, seed=1, first_section=3)
+
+    def frames(self):
+        return [ec.read_frames(self.first), ec.read_frames(self.second)]
+
+    def test_run_in_covers_the_sections_starting_in_its_frames(self):
+        run_in = ec.run_in_q(self.frames())
+        # Sections 3, 4 and 5 start at slots 0, 98 and 196 < 246.
+        self.assertEqual(len(run_in), 3)
+
+    def test_crc_failure_in_the_run_in_is_not_scored(self):
+        truth = self.frames()
+        decoded = self.frames()
+        decoded[1].symbols[10, 0] ^= 0x40  # one Q bit of section 3
+        run_in = ec.run_in_q(truth)
+        r = ec.compare_subcode(ec.q_blocks(truth), ec.q_blocks(decoded), run_in)
+        self.assertEqual((r["crc_failed"], r["run_in_crc_failed"], r["run_in_sections"]),
+                         (0, 1, 3))
+        self.assertEqual(r["verdict"], "confirmed")
+        self.assertEqual(
+            ec.compare_subcode(ec.q_blocks(truth), ec.q_blocks(decoded))["verdict"], "refuted")
+
+    def test_crc_failure_after_the_run_in_is_scored(self):
+        truth = self.frames()
+        decoded = self.frames()
+        decoded[1].symbols[3 * ec.SECTION_FRAMES + 10, 0] ^= 0x40  # section 6
+        r = ec.compare_subcode(ec.q_blocks(truth), ec.q_blocks(decoded), ec.run_in_q(truth))
+        self.assertEqual(r["crc_failed"], 1)
+        self.assertEqual(r["verdict"], "refuted")
+
+    def test_block_errors_in_the_run_in_are_counted_apart(self):
+        frames = self.frames()
+        frames[1].symbols[40, 5] ^= 0x01
+        r = ec.bler(frames, run_in=True)
+        self.assertEqual((r["erroneous"], r["run_in_erroneous"]), (0, 1))
+        self.assertEqual(r["run_in_blocks"], ec.RESTART_RUN_IN_FRAMES)
+        frames[1].symbols[300, 5] ^= 0x01
+        self.assertEqual(ec.bler(frames, run_in=True)["erroneous"], 1)
+        self.assertEqual(ec.bler(frames)["erroneous"], 2)
+
+    def test_a_decoded_restart_after_lost_sync_starts_a_run_in(self):
+        # As a decode shows a data gap: one stretch, its segment ending at
+        # the gap.
+        frames = ec.read_frames(self.first)
+        mask = ec.run_in_slots(frames, after_restart=False)
+        self.assertFalse(mask.any())
+        frames.segment_end[100] = True
+        mask = ec.run_in_slots(frames, after_restart=False)
+        self.assertTrue(mask[101:101 + ec.RESTART_RUN_IN_FRAMES].all())
+        self.assertFalse(mask[:101].any())
+
+
 class AlignmentTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -217,8 +277,11 @@ class DecodeOrcComparisonTest(unittest.TestCase):
         truth = {10: image[:2048], 11: image[2048:4096], 13: image[6144:]}
         decoded = dict(truth)
         r = ec.compare_sectors(image, 10, truth, decoded)
-        self.assertEqual((r["identical"], r["truth_unrecovered"], r["verdict"]),
-                         (3, "12", "confirmed"))
+        # 13 follows the gap at 12, so it is the run-in, not scored.
+        self.assertEqual((r["identical"], r["truth_unrecovered"], r["run_in"], r["verdict"]),
+                         (2, "12", "13", "confirmed"))
+        del decoded[13]
+        self.assertEqual(ec.compare_sectors(image, 10, truth, decoded)["verdict"], "confirmed")
         decoded[11] = bytes(2048)
         self.assertEqual(ec.compare_sectors(image, 10, truth, decoded)["verdict"], "refuted")
 

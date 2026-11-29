@@ -352,11 +352,39 @@ TEST(EfmShaperResponseTest, CutoffScalesTheLowPassInFrequency) {
         << f;
   }
   // 1.75 MHz then reads −2.553 dB re 0.5 MHz, inside the 13.1.2 tolerance's
-  // −2.5 dB edge at 1.7579 MHz (scripts/audio_efm_derivations.py
+  // −2.5 dB edge at 1.75788 MHz (scripts/audio_efm_derivations.py
   // lowpass-cutoff).
   const double level = 20.0 * std::log10(std::abs(low_pass(moved, 1.75e6)) /
                                          std::abs(low_pass(moved, 0.5e6)));
   EXPECT_NEAR(level, -2.553, 0.001);
+}
+
+// At the edges of the cutoff tolerance, the 13.1.2 point that sets each edge
+// is just inside its limit: 2 MHz at −28 dB at the lower edge, 1.75 MHz at
+// −2.5 dB at the upper (scripts/audio_efm_derivations.py lowpass-cutoff).
+TEST(EfmShaperResponseTest, CutoffToleranceEdgesKeepTheirLimitingPoints) {
+  const auto level_db = [](double cutoff_mhz, double f) {
+    EfmSignalShaperConfig config;
+    config.low_pass_cutoff_mhz = cutoff_mhz;
+    const EfmShaperResponse r(config);
+    // The low-pass alone: the Figure 24 factors divided out, as above.
+    const auto low_pass = [&r](double freq) {
+      const Complex s{0.0, 2.0 * kPi * freq};
+      const double t1 = 75e-6;
+      const double t2 = 5e-6;
+      const double t3 = 318e-9;
+      return ToStd(r.AtFrequency(freq)) /
+             ((s * t1 / (1.0 + (s * t1))) *
+              ((1.0 + (s * t3)) / (1.0 + (s * t2))));
+    };
+    return 20.0 * std::log10(std::abs(low_pass(f)) / std::abs(low_pass(0.5e6)));
+  };
+  EXPECT_NEAR(level_db(1.7497, 2.0e6), -27.9973, 0.001);
+  EXPECT_NEAR(level_db(1.7496, 2.0e6), -28.0106, 0.001);
+  EXPECT_NEAR(level_db(1.7578, 1.75e6), -2.5046, 0.001);
+  EXPECT_NEAR(level_db(1.7579, 1.75e6), -2.4985, 0.001);
+  // The nominal network's 2 MHz point is only 0.04 dB inside its limit.
+  EXPECT_NEAR(level_db(1.75, 2.0e6), -27.957, 0.001);
 }
 
 TEST(EfmShaperResponseTest, RejectsCoincidentTimeConstants) {

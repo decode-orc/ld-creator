@@ -101,8 +101,9 @@ change the model.
 ## Phase 9 (noise, crosstalk, timing)
 
 Phase 9 implements items 7 and 8 with the figures below: crosstalk from the
-linear readout of the neighbouring tracks, checked against the scaled
-Kondo and Satoh levels (S11 note, "Adjacent tracks"), and surface noise
+readout of the neighbouring tracks (the linear model, and since Task 10.1
+the phase-pit model too), checked against the scaled Kondo and Satoh
+levels (S11 note, "Adjacent tracks"), and surface noise
 shaped by the readout model with its level from Badger & Allen (S9 note,
 "Surface noise"). Both levels are keys, so the sources below would confirm
 the model's shapes and narrow the typical values, not change the model.
@@ -145,9 +146,11 @@ Phase 8.
 
 ### 10. PWM spectrum for a sinusoidal carrier (S6, audio)
 
-- **Now:** the triangle-carrier form (Sun 2012).
-- **Missing:** the LaserVision case, a limited sine whose zero crossings
-  the audio carriers shift. To be derived; no source needed.
+- **Now:** derived exactly for the LaserVision case, a limited sine whose
+  crossings the slice level shifts (S6 note, "The recorded waveform,
+  exactly"), and checked against a numerical spectrum of a pit train to
+  10⁻⁴ dB. The triangle-carrier form (Sun 2012) is the analogue.
+- **Missing:** nothing.
 
 ### 11. DE0-Nano oscillator (S13)
 
