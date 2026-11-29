@@ -467,7 +467,8 @@ and in a carrier-diagnostic run.
   and `low_pass_cutoff_mhz` 1.757. Each raises the EFM's peaks. A real
   recorder would cut through such a peak (a carrier crossing vanishes, and
   a pit and a land merge); ld-creator refuses it, so a disc inside every
-  IEC tolerance can be unrecordable for some programmes. Open: model the
-  vanished crossing in S7, or check the programme's |s| at `--validate`.
+  IEC tolerance can be unrecordable for some programmes. Decided with the
+  user: model the vanished crossing in S7
+  ([outliers plan](../ntsc-model-outliers-plan.md), Task 1.2).
 - The analyser detector behind Figure 25 is not stated. rms power is
   declared, for the reason above.
