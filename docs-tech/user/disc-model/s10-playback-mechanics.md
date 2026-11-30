@@ -319,9 +319,11 @@ error there. Frames are selected by playback time.
   harmonic 0.07–0.72 µs p-p, the 3rd–10th ≤ 0.52 µs, and the servo wander
   24–710 ns rms in 0.5–30 Hz. One LD-V1000 capture is already time-base
   corrected. 8 of 25 excerpts exceed the weighted §4.19.1 limit (worst
-  15.51 µs against 10.0 µs), beyond the round trip's tested range, and on
-  CLV the once-around error rises with radius, which no fixed eccentricity
-  gives (outliers plan R9, R10). The sinusoidal key can place one component
+  15.51 µs against 10.0 µs), with eccentric parts to 88 µm; the round
+  trip decodes 90 µm at 55 and 145 mm unchanged but for U4's single-frame
+  scatter ([metrics](../ntsc-round-trip-metrics.md#rerun-outliers-plan-task-63)).
+  On CLV the once-around error rises with radius, which no fixed
+  eccentricity gives (outliers plan R9). The sinusoidal key can place one component
   at any frequency within the §4.19.1 envelope. Approximate shape
   ([approximate figures](secondary-sources.md#approximate-figures-from-the-final-search)):
   - residuals of about 80 ns from sync and 5 ns from burst after an

@@ -618,7 +618,7 @@ and in a carrier-diagnostic run.
   "virtually zero"). Philips' own form adds the first-order lower sideband
   before the symmetrical limiter (E. de Boer, US 4,223,282). No depth in dB
   is stated. IEC 60857 does not mention it, and the model leaves it out by the user's
-  decision (outliers plan, accepted deviations; P2): what it would remove
+  decision (outliers plan, accepted deviations): what it would remove
   on the ideal disc is below every capture's error rate.
 - Real discs' recorded subcarrier level, read from the carrier's AM
   (outliers plan Task 3.1): within 0.1–1.1 dB of −30 dB on Bambi,

@@ -646,13 +646,27 @@ on real captures".
 
 ## 7. Open questions
 
+- NTSC model outliers. Every NTSC result that disagrees with its
+  prediction, the standard, a source or a real disc is in the
+  [outliers register](../user/ntsc-model-outliers-plan.md#register), with its
+  evidence and what would settle it; the items below that concern the NTSC
+  model are rows there. Dropouts and a time-base error with real players'
+  harmonics are planned
+  ([dropouts](../user/ntsc-disc-dropouts-plan.md),
+  [time base](../user/ntsc-time-base-plan.md)). The capture is a declared
+  ideal (no ADC, amplifier or clock non-idealities).
+- The IEC reference demodulator, the round trip's judge, reads chroma
+  26 % low at the 8.15 MHz edge of the §9.2.2 blanking-carrier tolerance,
+  where ld-decode does not; every other tolerance edge reads as predicted.
+  The cause is open (outliers P12).
 - PAL analogue/digital audio coexistence on the low band (§3.4).
 - The EFM level detector behind Amendment 2 Figure 25 is not stated; rms
   power is declared ([S6 note](../user/disc-model/s06-recording-signal-combiner.md)).
 - The DomesdayDuplicator filter is fitted to one board's measurement,
   because the nominal components are 0.5–2.9 dB off it from 6.8 to 12.1 MHz
   ([S13 note](../user/disc-model/s13-rf-capture.md)). The physical cause,
-  and whether other boards match, are open.
+  and whether other boards match, are open: no second board has been
+  measured (outliers R6).
 - A disc run takes about a second per frame with eight threads; S11's edge
   sum and S13's FIR dominate. Not yet profiled (AGENTS.md §5).
 - Whether ld-creator should accept videosynth's `RAW_S16_*` high-rate presets
@@ -664,7 +678,14 @@ on real captures".
   (0.4 µm), and other discs at −16 to −48 dB/MHz
   ([metrics](../user/ntsc-round-trip-metrics.md#readout-outliers-on-real-discs-outliers-plan-phase-4)). The pit shape that would bring the model to
   that level (walls, depth transfer, a vector readout) is open
-  ([S11 note](../user/disc-model/s11-optical-readout.md)).
+  ([S11 note](../user/disc-model/s11-optical-readout.md); outliers P8).
+- Cutting exposure away from the ideal changes the decoded chroma
+  relative to the burst by +4 to +5 %, and the recorder aperture corrector
+  of US 4,616,356 does not remove it; no source says which recorders used
+  the corrector (outliers P4, G6).
+- The EFM on real discs is 1.7–4.2 dB below the model against the
+  subcarriers recorded with it, and the readout that would explain the
+  subcarrier levels is not separated from the player (outliers R1, R2, G3).
 - The §4.19.1 time-base limit and the §11.3.2 depth of focus are stated at
   two radii only. Between them, ld-creator interpolates linearly, which is
   a modelling choice ([S10 note](../user/disc-model/s10-playback-mechanics.md)).

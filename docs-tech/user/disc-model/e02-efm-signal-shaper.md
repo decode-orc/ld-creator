@@ -377,5 +377,11 @@ grid.
   46 600 to 73 572 (BLER at most 8.6 × 10⁻⁴, inside the recommended
   3 × 10⁻²), and the carrier diagnostic, which has no pits, with none
   (metrics document, "Audio and EFM baselines"). C2 corrects them all:
-  decode-orc's PCM is identical to the truth's. Open only as to whether
-  real discs show the same.
+  decode-orc's PCM is identical to the truth's. With the run-in after a
+  restart and the run-out before a stop counted apart (outliers plan
+  Tasks 1.4 and 6.1), the data discs keep 0, 6, 22 and 4 such blocks in
+  46 348 (carrier, CAV 55 mm, CAV 145 mm, CLV), the video sidebands' and
+  nothing else. A CLV capture cannot show them: the best reads
+  3.1 × 10⁻⁴ (Cinderella), above the model's 8.6 × 10⁻⁵ on CLV. The recorder's J2
+  compensation that would remove part of them is left out by the user's
+  decision (S6 note).

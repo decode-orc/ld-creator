@@ -27,8 +27,8 @@ keeps Python's bytecode cache out of the source tree.
 | `round_trip.py` | The round-trip runner: videosynth, ld-creator, ld-decode, the reference demodulator and the comparator (plan Tasks 7.2 and 7.4), and the A/B runs and sweeps of the disc impairments, noise and crosstalk, the phase-pit readout and the IEC tolerance edges (plan Tasks 8.5, 9.4, 10.1 and 10.3); with `--audio`, the audio and EFM discs scored by `audio_compare.py`, `efm_compare.py` and decode-orc, and the CX discs (audio and EFM plan, Phases 6 and 7); with `--audio-impairments` and `--audio-tolerance`, the audio programme on impaired discs and at each new key's tolerance edges (audio and EFM plan, Tasks 8.1 and 8.2) |
 | `audio_compare.py` | The analogue audio comparator (audio and EFM plan Task 6.1): the decoded WAV aligned to the truth by cross-correlation and the multitone's phase slope, and measurements AU1–AU7 of the metrics document. `audio_efm_checks.py` scores the reference demodulator's audio with the same measurements |
 | `test_audio_compare.py` | Self-tests on synthetic audio: the truth against itself, +0.5 dB, ld-decode's scale, sign and delay, a lost treble and crosstalk |
-| `efm_compare.py` | The EFM comparator (audio and EFM plan Task 6.1): t-values aligned by a unique 1000-run window and a banded edit distance (EF1); BLER from an independent 14-to-8 demodulation and C1 syndrome check written from IEC 60908 (EF2); subcode Q with its CRC (EF5); and decode-orc's PCM and sectors from the truth's and the decode's `.efm` (EF3, EF4) |
-| `test_efm_compare.py` | Self-tests on a synthetic EFM stream from an encoder written in the test (C1 parity, interleave, inversion, subcode, merging bits): no block errors, a wrong byte, one t-value in 10³, the Q CRC, slips, the settling run, the sector and PCM comparisons; and the EFM table against the IEC 60908 transcription |
+| `efm_compare.py` | The EFM comparator (audio and EFM plan Task 6.1): t-values aligned by a unique 1000-run window and a banded edit distance (EF1); BLER from an independent 14-to-8 demodulation and C1 syndrome check written from IEC 60908 (EF2), with the run-in after a restart and the run-out before a stop counted apart; subcode Q with its CRC (EF5); and decode-orc's PCM and sectors from the truth's and the decode's `.efm` (EF3, EF4) |
+| `test_efm_compare.py` | Self-tests on a synthetic EFM stream from an encoder written in the test (C1 parity, interleave, inversion, subcode, merging bits): no block errors, a wrong byte, one t-value in 10³, the Q CRC, the run-in after a restart and the run-out before a stop, slips, the settling run, the sector and PCM comparisons; and the EFM table against the IEC 60908 transcription |
 | `end_to_end.py` | Runs a programme of stills and moving clips through videosynth, ld-creator and ld-decode on five discs, for viewing: leaves the original and decoded CVBS side by side for decode-orc, with the comparator's measurements of each |
 | `reference_demod.py` | A reference NTSC demodulator written from IEC 60857 alone: FM demodulation, de-emphasis, the §9.1.7 playback equaliser and the inverse readout transfer; writes CVBS the comparator scores. Its `audio` mode recovers analogue channels I and II from the RF by §8 alone (audio and EFM plan Task 5.3) and writes a WAV aligned sample for sample with the truth's |
 | `test_reference_demod.py` | Self-tests of the reference demodulator on synthetic FM, video and audio |
@@ -235,7 +235,9 @@ Options:
   named.
 - `--sweep [<name>…]`: the sweep points of `SWEEPS`, each written as a
   project into `<output>/sweep/` and run there; all of them when none is
-  named.
+  named. `sweep_eccentricity_90` and `sweep_eccentricity_90_145mm` go
+  beyond §4.19.1, to the largest eccentric part measured on real discs
+  (outliers plan R10), with `allow_out_of_tolerance`.
 - `--audio [<name>…]`: the audio and EFM discs of `AUDIO_RUNS` (below); all
   of the Phase 6 and 7 discs when none is named. Each one's video-only
   reference is run too. `--baselines --audio` runs them without the video

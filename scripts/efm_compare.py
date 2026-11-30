@@ -40,6 +40,11 @@ decode-orc, which it runs only as a program.
   sections there (the truth's Q blocks, and a decoded CRC failure just
   before them), and EF4 leaves out the first RESTART_RUN_IN_SECTORS
   sectors the truth recovers after the gap. Each is reported.
+- **The run-out before a stop.** Where the stream stops (a data gap, or the
+  end of the stream), a decoder's frame slots run on into the gap as
+  missing frames where the truth's stretch simply ends. The erroneous
+  blocks that run up to a segment's end are that run-out: EF2 counts them
+  apart, as it does the run-in, and reports them.
 - **EF3 and EF4, decode-orc.** `orc-cli` runs a two-stage project (CVBS
   source, EFM decoder sink) on each `.efm`, in audio or data mode, and the
   outputs are compared byte for byte: PCM aligned by the Q absolute time
@@ -370,6 +375,25 @@ def run_in_slots(frames: Frames, after_restart: bool) -> np.ndarray:
     return mask
 
 
+def run_out_blocks(frames: Frames, errors: np.ndarray) -> np.ndarray:
+    """The counted blocks of the run-out before each stop of the stream.
+
+    `errors` is block_errors(frames). The run-out of a segment is the run of
+    erroneous blocks that reaches its last counted block: the decoder's
+    slots past the last frame before a gap or the stream's end.
+    """
+    counted = ~frames.segment_end[:-1]
+    segment = np.cumsum(frames.segment_end)[:-1][counted]
+    mask = np.zeros(errors.size, dtype=bool)
+    last = np.flatnonzero(np.diff(np.append(segment, -1)) != 0)
+    for j in last:
+        k = j
+        while k >= 0 and segment[k] == segment[j] and errors[k]:
+            mask[k] = True
+            k -= 1
+    return mask
+
+
 def bler(frames_list: list, run_in: bool = False) -> dict:
     """BLER over the stretches' blocks (one Frames per stretch).
 
@@ -377,10 +401,11 @@ def bler(frames_list: list, run_in: bool = False) -> dict:
     without EFM (a decoder out of lock, or noise where a data gap is), so it
     is listed as a gap and not counted; the judged result also requires the
     gaps to match the truth's. With `run_in`, the blocks of the run-in after
-    each restart are counted apart, not in the BLER.
+    each restart, and of the run-out before each stop, are counted apart,
+    not in the BLER.
     """
     errors, gaps = [], []
-    run_in_blocks, run_in_erroneous = 0, 0
+    run_in_blocks, run_in_erroneous, run_out_erroneous = 0, 0, 0
     for k, frames in enumerate(frames_list):
         e = block_errors(frames)
         if run_in:
@@ -388,7 +413,9 @@ def bler(frames_list: list, run_in: bool = False) -> dict:
             masked = run_in_slots(frames, k > 0)[:-1][counted]
             run_in_blocks += int(np.count_nonzero(masked))
             run_in_erroneous += int(np.count_nonzero(e[masked]))
-            e = e[~masked]
+            run_out = run_out_blocks(frames, e) & ~masked
+            run_out_erroneous += int(np.count_nonzero(run_out))
+            e = e[~(masked | run_out)]
         if k:
             gaps.append({"kind": "stream restarts", "after_block": int(sum(x.size for x in errors))})
         bad = np.concatenate([[False], e, [False]])
@@ -411,6 +438,7 @@ def bler(frames_list: list, run_in: bool = False) -> dict:
     return {"blocks": int(n), "erroneous": int(errors.sum()), "bler": rate,
             "worst_10s": worst, "window_blocks": int(window), "gaps": gaps,
             "run_in_blocks": run_in_blocks, "run_in_erroneous": run_in_erroneous,
+            "run_out_erroneous": run_out_erroneous,
             "verdict": verdict_bler(worst, n)}
 
 
@@ -1001,6 +1029,8 @@ def markdown(result: dict) -> list:
            f"{result['ef2_truth']['erroneous']} of {result['ef2_truth']['blocks']}"
            + (f"; run-in after the restart, not scored: {ef2['run_in_erroneous']} of "
               f"{ef2['run_in_blocks']}" if ef2.get("run_in_blocks") else "")
+           + (f"; run-out before a stop, not scored: {ef2['run_out_erroneous']} blocks"
+              if ef2.get("run_out_erroneous") else "")
            + f" | {ef2['verdict']} |",
            f"| EF5 | Subcode Q | {ef5['matched']} sections equal the truth's, "
            f"{ef5['crc_failed']} CRC failures, {ef5['unmatched']} unmatched, "

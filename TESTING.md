@@ -250,7 +250,8 @@ With `--audio` it also runs the audio and EFM discs: the committed
 geometry, with analogue audio, EFM audio or EFM data, and each programme's
 video alone. ld-decode's WAV and `.efm` are scored by
 `scripts/audio_compare.py` and `scripts/efm_compare.py` (with a C1 check
-written from IEC 60908), the PCM and sectors by decode-orc against its
+written from IEC 60908; the run-in after a data gap's restart and the
+run-out before a stop are counted apart), the PCM and sectors by decode-orc against its
 decode of the truth `.efm`, and the video by an A/B against the disc
 without audio and EFM. A decode-orc failure is triaged apart from
 ld-decode's. The CX runs (`cx_<g>`, `cx_off_<g>` on the carrier diagnostic

@@ -246,6 +246,31 @@ class RestartRunInTest(unittest.TestCase):
         self.assertFalse(mask[:101].any())
 
 
+class StopRunOutTest(unittest.TestCase):
+    """The run-out before a stop: a decode's slots past the stream's last
+    frame, as a decode shows the start of a data gap."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.t = encode(3)
+
+    def test_errors_reaching_a_segment_end_are_counted_apart(self):
+        frames = ec.read_frames(self.t)
+        frames.segment_end[200] = True
+        frames.starts[197:200] = -1  # the decode's slots run on as missing frames
+        # Each block spans two slots: three missing slots spoil four blocks.
+        self.assertEqual(ec.bler([frames])["erroneous"], 4)
+        r = ec.bler([frames], run_in=True)
+        self.assertEqual((r["erroneous"], r["run_out_erroneous"]), (0, 4))
+
+    def test_an_error_before_a_good_block_is_scored(self):
+        frames = ec.read_frames(self.t)
+        frames.segment_end[200] = True
+        frames.symbols[150, 5] ^= 0x01
+        r = ec.bler([frames], run_in=True)
+        self.assertEqual((r["erroneous"], r["run_out_erroneous"]), (1, 0))
+
+
 class AlignmentTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

@@ -256,7 +256,7 @@ decision 1).
 | AU6 | Polarity | Sign of the AU1 fit | Positive (§8.2, decision 3). ld-decode negates its output in `_downscale_audio_to_output` | reported | Polarity is a convention; a sign error is reported, not failed |
 | AU7 | Delay | Cross-correlation | — | reported | The truth is synchronous; ld-decode places audio by its line timing |
 | EF1 | t-value error rate | (substitutions + insertions + deletions) / truth runs, over the aligned stream | 0 on the ideal disc | reported; judged through EF2 | The standard specifies BLER, not a run error rate |
-| EF2 | BLER | `scripts/efm_compare.py`: the channel bits split into frames at the 24-bit sync (§14, two T11 runs), the 33 symbols 14-to-8 demodulated by the Figure 7 table, and an independent C1 (32, 28) syndrome check written from IEC 60908 §16 (each codeword the odd bytes of one frame and the even bytes of the next, ECMA-130 Figure C.4; parity un-inverted). A block is erroneous when its frame is missing, a symbol is not an EFM code, or a syndrome is not zero (§11.1.1). Erroneous blocks / blocks, in every 10 s (73 500 blocks) and over the run. The stream is split where video frames carry no t-values, and a run of more than 196 consecutive erroneous blocks (two sections) is reported as a span without EFM, not counted. The 246 frames after a restart (the truth's new stretch, or the decode's regained sync) are the run-in, counted apart (`RESTART_RUN_IN_FRAMES`: one video frame, about twice the worst relock, 21 frames, plus CIRC's 109) | 0 on the ideal disc | ≤ 3 × 10⁻² (recommended); ≤ 8 × 10⁻² (limit) | Amendment 2 §13.1.6 |
+| EF2 | BLER | `scripts/efm_compare.py`: the channel bits split into frames at the 24-bit sync (§14, two T11 runs), the 33 symbols 14-to-8 demodulated by the Figure 7 table, and an independent C1 (32, 28) syndrome check written from IEC 60908 §16 (each codeword the odd bytes of one frame and the even bytes of the next, ECMA-130 Figure C.4; parity un-inverted). A block is erroneous when its frame is missing, a symbol is not an EFM code, or a syndrome is not zero (§11.1.1). Erroneous blocks / blocks, in every 10 s (73 500 blocks) and over the run. The stream is split where video frames carry no t-values, and a run of more than 196 consecutive erroneous blocks (two sections) is reported as a span without EFM, not counted. The 246 frames after a restart (the truth's new stretch, or the decode's regained sync) are the run-in, counted apart (`RESTART_RUN_IN_FRAMES`: one video frame, about twice the worst relock, 21 frames, plus CIRC's 109). Before a stop (a data gap, or the stream's end), the erroneous blocks that run up to the decode's last frame slot are the run-out, counted apart: the decoder's slots run on past the truth's last frame (outliers plan Task 6.1) | 0 on the ideal disc | ≤ 3 × 10⁻² (recommended); ≤ 8 × 10⁻² (limit) | Amendment 2 §13.1.6 |
 | EF3 | Digital audio | decode-orc on the decoded `.efm` against decode-orc on the truth `.efm`; every PCM sample, aligned by Q time (above) | identical | identical (every sample) | C2 corrects all errors at a BLER within §13.1.6. Both sides go through the same decoder, so a difference comes from the disc and ld-decode, not decode-orc |
 | EF4 | Data sectors | As EF3, by sector address; each sector's user data against the image. A sector that decode-orc does not recover from the truth `.efm` either is listed, not scored: those the gap cuts, and the last one before it (sector 301), whose CIRC de-interleave the stream's stop leaves 108 frames short. So are the run-in's three sectors, the first the truth recovers after the gap | identical | identical | as EF3 |
 | EF5 | Subcode | Each decoded section's Q block (bit Q of symbols 2–97, CRC x¹⁶ + x¹² + x⁵ + 1 checked, §17.5) against the truth's, in order: none may fail its CRC, differ, or be missing between the first and last matched. The run-in's sections (the truth's Q blocks there), and a decoded CRC failure just before them, are left out | identical | 100 % | Codes are digital |
@@ -891,6 +891,8 @@ unchanged.
 | `sweep_eccentricity_25` | cav_inner | refuted | C3p +0.00 / +1.53 | +0.03 | +0.00 | -0.01 | +0.2 | `7a6adc4798ffbd32` |
 | `sweep_eccentricity_40` | cav_inner | refuted | C3p +0.00 / -1.16 | +0.01 | +0.00 | -0.11 | +0.5 | `463dc75e1e405096` |
 | `sweep_eccentricity_145mm` | cav_outer | confirmed | — | -0.01 | -0.00 | +0.03 | +0.2 | `6ca46a39d5d5955f` |
+| `sweep_eccentricity_90` ¹ | cav_inner | refuted | C3p +0.00 / +1.02 | +0.03 | +0.02 | -0.24 | +0.4 | `ee7b851a11b40819` |
+| `sweep_eccentricity_90_145mm` ¹ | cav_outer | confirmed | — | -0.01 | -0.00 | +0.01 | +0.2 | `6cc1b082fdca0ff5` |
 | `sweep_time_base_30hz` | cav_inner | refuted | C3p +0.04 / +1.44 | +0.00 | +0.01 | -0.13 | +0.4 | `37692a7eeb3f4da8` |
 | `sweep_time_base_120hz` | cav_inner | refuted | C3p +0.05 / +1.29 | +0.10 | -0.00 | +0.09 | -0.0 | `b1e3ff53f6f5754c` |
 | `sweep_exposure_threshold_0p4` | cav_inner | refuted | C1 +8.09 / +8.54; C2 +0.12 / +2.16; C3a +7.48 / +12.97; C3p +0.16 / -4.45; F1 3 +0.60 / +0.73; F1 3.58 +0.62 / +0.73; F3g +9.28 / +11.04 | +8.09 | +0.62 | +9.28 | -2.5 | `2fcf12a5e4f49673` |
@@ -910,6 +912,10 @@ unchanged.
 | `sweep_focus_clv` | clv | refuted | C3a -0.81 / -2.54; C3p +0.03 / -1.63 | -1.35 | -0.07 | -0.92 | +0.5 | `891d7ef6d7d9aa59` |
 | `sweep_radial_tilt_10` | cav_inner | refuted | C3p -0.01 / -1.02 | -0.86 | -0.06 | -0.58 | +0.5 | `c70ff9aca34274cc` |
 | `sweep_tangential_tilt_10` | cav_inner | refuted | C3p +0.04 / -1.16; F3d +29.24 / +35.97 | -0.36 | -0.03 | -0.12 | +29.2 | `67b63415c3ccf451` |
+
+¹ Added by the outliers plan's Task 6.3 (R10), beyond §4.19.1 with
+`allow_out_of_tolerance`; see ["Rerun (outliers plan Task
+6.3)"](#rerun-outliers-plan-task-63).
 
 **Against the predictions.**
 
@@ -1477,8 +1483,15 @@ disc are the last frame slots before the stream stops at the gap: the
 decode's frame slots run on a few frames into the gap as missing frames,
 where the truth's stretch simply ends. The rest, 0, 6, 22 and 4 blocks
 (carrier, CAV 55 mm, CAV 145 mm, CLV), share slots across the three
-discs (17 488, 18 623, 23 128 and 31 192 on each), which fits the video's sidebands in the EFM band (E2 note, open item 3; outliers
-plan P2).
+discs (17 488, 18 623, 23 128 and 31 192 on each), which fits the video's sidebands in the EFM band (E2 note, open item 3).
+
+**With the run-out before a stop (outliers plan Task 6.1).** EF2 now
+counts those last slots apart, as it does the run-in. Scored again from
+the same decodes, the run-out is 6, 7, 6 and 7 blocks, and EF2 reads 0, 6,
+22 and 4 of 46 348 blocks (0, 1.3 × 10⁻⁴, 4.7 × 10⁻⁴ and 8.6 × 10⁻⁵):
+only the blocks the video's sidebands spoil. A recorder's J2 compensation,
+which the model leaves out (outliers plan, accepted deviations), would act
+on those.
 
 **Video with audio and EFM (AV1)**, the largest single-frame change of each
 refuted measurement, and the mean change in P1:
@@ -2541,7 +2554,9 @@ and so inside the round trip's tested range.
   §4.19.1 limit, the worst by 1.55× (CLD-V2800, 15.51 µs against 10.0 µs at
   55.5 mm). The round trip's sweep (["Disc impairments (plan Task
   8.5)"](#disc-impairments-plan-task-85)) went to 51.7 µm (9.98 µs) at
-  55 mm; the worst eccentric part measured is 88 µm.
+  55 mm; the worst eccentric part measured is 88 µm. The outliers plan's
+  Task 6.3 adds 90 µm at 55 and 145 mm (["Rerun (outliers plan Task
+  6.3)"](#rerun-outliers-plan-task-63)).
 
 **U1–U4.** Four catalogued test-signal discs carry NTC-7 composite and
 combination signals and VIRS: GGV1001, Video Essentials, vidtuningfork2
@@ -2637,6 +2652,75 @@ carries −9 and −7 %. The servo did not hold the burst there, and why is
 not established (findings U5). The corrector cut also scatters single
 frames more (C1b largest change +12.7 % against +10.1 % without it,
 reference demodulator).
+
+### Rerun (outliers plan Task 6.3)
+
+**Tools.** ld-creator `ef0a0cd` with the working tree (the run-out before a
+stop in `efm_compare.py`, the two 90 µm sweep points); videosynth
+`2241123`; ld-decode `8.0.0pre1+git.d6055b3`; decode-orc flake pin
+`2004e5c41b2d64a78254b02a5c0bd934c7133ea0`. Regenerated by
+`scripts/round_trip.py` in five groups: `--baselines carrier cav_inner
+cav_outer clv --variants`; `--baselines --sweep` (61 points, in two
+groups);
+`--baselines --audio`; `--baselines --audio-impairments
+--audio-tolerance`.
+
+**RF.** 128 discs. Each of the 126 already recorded reproduces its RF
+SHA-256: the baselines of "Baseline results", every variant and sweep
+point above, the audio and EFM baselines, CX, and the audio and EFM
+impairment and tolerance sets. Phases 1–5 of the outliers plan changed no
+RF that a recorded run depends on. The two new discs are the 90 µm points
+below.
+
+**Verdicts.** No recorded verdict changes. A measurement-by-measurement
+comparison against the earlier `results.json` of each disc finds only rows
+added since those runs: B1 and C1b (reported, outliers plan Task 2.4) and
+the reference demodulator's A/B on the tolerance edges (reported, below).
+EF2 now counts the run-out before a stop apart, as "With the run-out
+before a stop" above gives: 6, 7, 6 and 7 blocks on the EFM data discs and
+none on the audio discs; every EF2 verdict was and stays confirmed.
+
+**Eccentricity beyond §4.19.1 (R10).** The captures' eccentric parts reach
+88 µm, past the sweep's 51.7 µm (["Task 4.4"](#task-44-the-time-base-and-the-decoder-side-items-g9-p11)).
+Two points at 90 µm, 1.74× and 1.65× the §4.19.1 limit's eccentricity at
+55 and 145 mm (17.4 µs p-p at 55 mm), with `allow_out_of_tolerance`. No
+prediction was written before these two runs beyond the 51.7 µm one
+(["Disc impairments"](#disc-impairments-plan-task-85): ld-decode's
+time-base correction removes it, and only C3p's single frames move).
+
+| Run | A/B verdict | Refuted (mean / largest) | Largest level change (IRE) | C1 % | F3g % | F3d ns |
+|---|---|---|---|---|---|---|
+| 90 µm, CAV 55 mm | refuted | C3p +0.00 / +1.02 | 0.12 | +0.03 | −0.24 | +0.4 |
+| 90 µm, CAV 145 mm | confirmed | — | 0.09 | −0.01 | +0.01 | +0.2 |
+
+Every VBI code is unchanged and 97 frames pair at both radii. The 55 mm
+refutation is one frame's C3p, U4's scatter, as at 25 and 40 µm. ld-decode
+decodes the largest measured eccentricity as it does the limit's. R10 is
+closed; what remains of the worst excerpt (15.51 µs weighted) is its
+harmonics and wander, which the [time-base plan](ntsc-time-base-plan.md)
+models (G9).
+
+**The reference demodulator on the tolerance edges.** Not recorded in the
+earlier run of "Tolerance sweep"; reported, not judged. Reading with the
+nominal values, it shows what that section predicts for such a decoder,
+mean change against `cav_inner`:
+
+| Edge | Predicted | Reference demodulator |
+|---|---|---|
+| §9.2.2 blanking 8.05 / 8.15 MHz | every level −4.1 / +4.1 IRE | L4 −4.12 / +4.12 IRE |
+| §9.2.3 deviation 1.665 / 1.735 MHz | white −2.1 / +2.1 IRE | L4 −2.06 / +2.06 IRE |
+| §9.1.7 group delay, early / late | ±15 ns | F3d +18.0 / −15.8 ns |
+| §9.2.4 t₁ 312 / 328 ns | C1 −2.5 / +2.5 % | C1 −1.77 / +2.25 % |
+| §9.2.4 t₂ 118 / 122 ns | C1 ±1.5 % | C1 +1.33 / −0.98 % |
+
+One result is not predicted: at the 8.15 MHz blanking edge the reference
+demodulator's C1 falls by 26.3 % (−50 % against the truth in the first
+frame, drifting to −42 % by frame 60, where the baseline holds −15 to
+−20 %). Neither ld-decode (+0.46 %) nor the 8.05 MHz edge (+0.87 %) shows
+it, and the output does not clip there. ld-decode reads the same RF
+without it, so it arises in the reference demodulator; it is not yet
+explained ([outliers register](ntsc-model-outliers-plan.md#register),
+P12).
 
 ## Triage classes
 

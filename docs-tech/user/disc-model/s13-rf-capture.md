@@ -276,8 +276,10 @@ with no measuring pass. It is not a disc.
 
 ## Assumptions and approximations
 
-- **Noiseless.** The ADC clock interference the guide describes, ADC noise
-  and amplifier noise are not modelled; the noise in a capture comes from
+- **Noiseless** (a declared ideal, the user's decision in outliers plan
+  Task 6.2: with no board to measure, there is nothing to fit). The ADC
+  clock interference the guide describes, ADC noise, DNL and INL, and
+  amplifier noise are not modelled; the noise in a capture comes from
   the disc (S9, S11) and the player (S12). The 10-bit quantisation is
   modelled, and at the 75 % level it is far below them (about 85 dB
   carrier-to-noise in 30 kHz).
@@ -290,7 +292,8 @@ with no measuring pass. It is not a disc.
 - **Fitted components.** The filter's response is fitted to one board's
   measurement. Another board will differ by its component tolerances; the
   nominal model's ±5 % span shows how much (above).
-- **Exact clock.** The DE0-Nano oscillator tolerance is a later impairment.
+- **Exact clock** (declared ideal, as above). The DE0-Nano oscillator's
+  offset and the PLL's jitter are not modelled.
 
 ## Input/output contract
 
@@ -347,7 +350,7 @@ the samples the converter takes.
   it has no per-code transition data, so the declared `Q` stands. The DdD
   ties RSEL high and INT/EXT low (ADC schematic), which the datasheet
   (p. 9) names as the 2 V p-p, internal-reference configuration. Figures for
-  a later non-ideal ADC: straight offset binary, REFB → code 0, REFT →
+  a non-ideal ADC, if one is ever modelled: straight offset binary, REFB → code 0, REFT →
   full scale (Table I, p. 12), matching `Q`; DNL ±0.25 typ / ±1.0 max LSB
   and INL ±0.5 typ / ±2.0 max LSB at 1 MHz; no missing codes "Tested";
   gain error including the internal reference ±1.5 typ / ±3.5 max % FS;
@@ -355,7 +358,8 @@ the samples the converter takes.
   60 dB and SINAD 58 dB typ at 10 MHz; output noise 0.2 LSB rms; aperture
   delay 3 ns, jitter 1.2 ps rms; input bandwidth 300 MHz; latency 5 clocks
   (pp. 2–4). Gain and zero error are specified at 25 °C and 2.5 MHz only.
-- DE0-Nano oscillator tolerance (later clock-error impairment). Terasic's
+- DE0-Nano oscillator tolerance (a declared ideal; recorded for a board
+  measurement). Terasic's
   schematic marks Y1 only "50MHZ", with no part or ppm. The DdD clock is
   exactly 50 MHz × 8/5 ÷ 2 (`fpga/common/IPpllGenerator.v`; ADC clock
   toggled from the 80 MHz PLL output in `DomesdayDuplicator.v`), so the

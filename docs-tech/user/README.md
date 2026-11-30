@@ -16,3 +16,5 @@ Nothing here is published to the user site; user documentation belongs in
 | [ntsc-round-trip-metrics.md](ntsc-round-trip-metrics.md) | Alignment, measurements and thresholds for the NTSC round trip, and the baseline results |
 | [ld-decode-findings.md](ld-decode-findings.md) | Discrepancies the round trip attributes to ld-decode, with their evidence |
 | [ntsc-model-outliers-plan.md](ntsc-model-outliers-plan.md) | Register of every NTSC result that disagrees with its prediction, the standard, a source or a real disc, and the phased plan to settle them |
+| [ntsc-disc-dropouts-plan.md](ntsc-disc-dropouts-plan.md) | Phased plan for physical dropouts (disc defects) as an RF-domain impairment |
+| [ntsc-time-base-plan.md](ntsc-time-base-plan.md) | Phased plan for a time-base error with real players' harmonics and servo wander |
