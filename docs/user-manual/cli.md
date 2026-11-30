@@ -5,7 +5,7 @@ ld-creator is a command-line program. A run is described by a [project file](../
 ```bash
 ld-creator --project disc.yaml                       # run the project
 ld-creator --project disc.yaml --validate            # check it, write nothing
-ld-creator --project disc.yaml --output-root build   # {output} = build/
+ld-creator --project disc.yaml --output-root build   # {output} = build/ beside the project file
 ld-creator --project disc.yaml --threads 1           # single-threaded; same output
 ld-creator --help
 ld-creator --version
@@ -23,7 +23,8 @@ The full list, with defaults and accepted values, is in [Command-line options](.
 - the frame ranges of the input and of each diagnostic tap;
 - the radius at the end of the run against IEC 60857 §4.12 (145 mm);
 - with `input.audio_pair`, the channel pair's WAV against the video, and the run's pre-emphasised programme against the IEC 60857 §8.1 limit of ±150 kHz deviation;
-- with `input.efm_path`, the EFM stream and its frame index;
+- with `input.efm_path`, the EFM stream and its frame index, and the EFM filters' time constants;
+- with analogue audio or EFM, that their levels leave the slice level on digital silence below 0.999 (the level calibration's limit; see [Signal combination](../mastering-process/signal-combination.md));
 - for a resolved project, the input files' hashes.
 
 Every problem is reported, each naming its key path, for example:
@@ -32,11 +33,11 @@ Every problem is reported, each naming its key path, for example:
 Project validation error: video_pre_emphasis.t1_ns = 340 is outside the IEC 60857 §9.2.4 tolerance 312–328 (list video_pre_emphasis.t1_ns in allow_out_of_tolerance to allow it)
 ```
 
-On success ld-creator logs the input, the disc's radius range and the output path, and exits with status 0. With analogue audio it also logs the WAV and the programme's peak deviation.
+On success ld-creator logs the input, the disc's radius range and the output path, then `Project is valid`, and exits with status 0. With analogue audio it also logs the WAV and the programme's peak deviation (and CX, when on); with EFM, the `.efm` and its indexed frames; with either, the slice level's subcarrier amplitude and EFM gain. Every message is explained in [Troubleshooting](../misc/troubleshooting.md).
 
 ## Running a project
 
-Without `--validate`, ld-creator runs the project after the same checks. It writes the RF to `output.rf_path`, every declared diagnostic tap, and the [resolved project](../reference/project-file.md#the-resolved-project) beside the RF, then logs the number of samples written.
+Without `--validate`, ld-creator runs the project after the same checks. It writes the RF to `output.rf_path`, every declared diagnostic tap, and the [resolved project](../reference/project-file.md#the-resolved-project) beside the RF, then logs the number of samples written. A carrier-diagnostic run first warns that its RF is not a disc.
 
 `--threads` sets how many threads the stages share; the RF is byte-identical for any value.
 

@@ -28,7 +28,9 @@ output:
   rf_path: "{output}/ntsc_cav.s16"
 ```
 
-`--validate` reports every problem with the project or its input and exits with status 0 if there are none. Running without `--validate` performs the same checks and then models the disc: it writes the RF to `rf_path` (signed 16-bit samples at 40 MHz, as a Domesday Duplicator capture) and a resolved project beside it. A run takes about a second per frame on a multi-core machine; see [Disc model](../user-manual/disc-model.md).
+IEC 60857 gives ranges rather than nominal values for these, so the project states them. The programme area starts at 55 mm or beyond (§4.10–4.12). The track pitch 1.6667 µm is Derived: the 90 mm programme band (55 to 145 mm) divided by the 54 000 frames of a one-sided NTSC CAV disc, inside §4.15's 1.4–2.0 µm.
+
+`--validate` reports every problem with the project or its input and exits with status 0 if there are none. Running without `--validate` performs the same checks and then models the disc: it writes the RF to `rf_path` (signed 16-bit samples at 40 MHz, as a Domesday Duplicator capture; see [RF output](../reference/rf-output.md)) and a resolved project beside it. A run takes about a second per frame on a multi-core machine; see [Disc model](../user-manual/disc-model.md).
 
 The RF is read by ld-decode as it is, with its defaults:
 

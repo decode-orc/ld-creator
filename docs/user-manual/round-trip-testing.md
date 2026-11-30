@@ -35,7 +35,23 @@ It writes everything into `build/round_trip/`:
 | `runs.log` | Every command run, its output and its run time |
 | `round_trip.cvbs`, `<baseline>.s16`, `<baseline>_decoded.cvbs`, `<baseline>_reference.cvbs` | The truth, the RF, and the video decoded by ld-decode and by the reference demodulator |
 
-The exit status is 0 when every measurement ld-decode is judged on is confirmed, 1 when one is refuted, and 2 when a tool fails.
+The exit status is 0 when every measurement ld-decode is judged on is confirmed, 1 when one is refuted, and 2 when a tool fails or the comparator's own check fails (before any disc, the truth is compared with itself, which must be confirmed, and with itself plus 2 IRE, which must be refuted). The verdicts follow ld-decode's measurements only; the reference demodulator's are reported.
+
+## What is measured
+
+The comparator aligns the decode with the truth by picture number and measures the test signals every frame carries (VIRS, the NTC-7 composite and combination signals) and the VBI codes. Its method, every window and every threshold are defined in the repository's [round-trip metrics](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/ntsc-round-trip-metrics.md){target="_blank"}. The judged thresholds, and where they come from:
+
+| Measurement | Threshold | Source |
+|-------------|-----------|--------|
+| L1–L5: blanking, sync tip, VIRS and NTC-7 levels | ±1 IRE | Model choice: ten times the 0.1 IRE error the model allows itself |
+| C1, C3: chroma amplitude (VIRS; staircase, differential gain) | ±2 % | Model choice |
+| C2, C3: chroma phase (VIRS; staircase, differential phase) | ±1° | Model choice |
+| F1: multiburst, 0.5–3.58 MHz | ±0.5 dB (reported at 4.2 MHz) | Model choice |
+| F3: 12.5T pulse, chroma-to-luma gain and delay | ±2 %; ±15 ns | Gain: as C1. Delay: the IEC 60857 §9.1.7 group-delay tolerance at 3.58 MHz |
+| V1–V3: FM picture number, white flag, 24-bit biphase codes | 100 % correct | Digital codes (IEC 60857 §10): any error is a failure |
+
+The burst amplitude (B1), the chroma relative to the burst (C1b), the 2T pulse (F2), the timing of 0H and the burst (T1, T2) and the picture difference (P1) are reported, not judged: no threshold for them follows from a source.
+
 
 ## Baselines
 
@@ -45,20 +61,22 @@ The repository's `tests/functional/projects/` holds one videosynth project and o
 |----------|--------------------|-------------------|
 | Carrier diagnostic (no disc) | `ntsc_round_trip_carrier.yaml` | `--NTSC -m 0` |
 | Ideal disc, CAV, 55 mm | `ntsc_round_trip_cav_inner.yaml` | `--NTSC` |
-| Ideal disc, CAV, ending at 145 mm | `ntsc_round_trip_cav_outer.yaml` | `--NTSC` |
+| Ideal disc, CAV, 144.83 mm to 145 mm | `ntsc_round_trip_cav_outer.yaml` | `--NTSC` |
 | Ideal disc, CLV, 10.1 m/s | `ntsc_round_trip_clv.yaml` | `--NTSC` |
 
-Run a subset with `--baselines`, for example `--baselines carrier cav_inner`.
+Run a subset with `--baselines`, for example `--baselines carrier cav_inner`. A fifth baseline, `cav_inner_equalised` (`ntsc_round_trip_cav_inner_equalised.yaml`, decoded with `-m 0`), runs only when named: it removes the readout loss with the diagnostic `inverse` equaliser, to tell a fault in the readout model from one in ld-decode's compensation of it (see [Disc model](disc-model.md#decoding)).
+
+The radii and speed are the IEC 60857 limits: the programme area runs from 55 mm to 145 mm (§4.10–4.12), and 10.1 m/s is the slowest CLV speed (§4.7.2). Every project uses a track pitch of 1.6667 µm, the 90 mm programme band divided by the 54 000 frames of a one-sided NTSC CAV disc (Derived), inside §4.15's 1.4–2.0 µm.
 
 ## Disc impairments: A/B runs
 
-An impaired disc is judged against the ideal disc it was made from, not against the truth alone. Its project differs from a baseline's only in the impairment's keys (see [Disc model](disc-model.md#disc-impairments)). Crosstalk and tracking offset need pit geometry, so those runs are judged against the same pits without them instead. The Phase 8 and 9 projects with pit geometry name `optical_readout.model: linear`, which their recorded results use; without it the pits are read as phase pits. The comparator measures both decodes against the truth and reports, for each measurement, how much every frame changed from the baseline's decode. The A/B verdict is **confirmed** when every paired frame changed by no more than the measurement's threshold. Differences the baseline already has (for example the chroma differences the ideal disc shows) cancel.
+An impaired disc is judged against the ideal disc it was made from, not against the truth alone. Its project differs from a baseline's only in the impairment's keys (see [Disc model](disc-model.md#disc-impairments)). Crosstalk and tracking offset need pit geometry, and the aperture corrector needs the cutting exposure, so those runs are judged against the same disc without them instead. The pit-geometry and crosstalk projects that use the linear readout, alone and in the combined runs, name `optical_readout.model: linear`, which their recorded results use; without it the pits are read as phase pits. The comparator measures both decodes against the truth and reports, for each measurement, how much every frame changed from the baseline's decode. The A/B verdict is **confirmed** when every paired frame changed by no more than the measurement's threshold. Differences the baseline already has (for example the chroma differences the ideal disc shows) cancel.
 
 | Option | Runs |
 |--------|------|
-| `--variants` | The committed A/B projects `ntsc_round_trip_cav_inner_<effect>.yaml`: eccentricity, cutting exposure, pit geometry, focus, tilt, and all of them together, each at its IEC limit or sourced default; surface noise, detector noise, the `bbc_vlp830` player, crosstalk, and those together, at typical settings; and the [phase-pit readout](../mastering-process/optical-readout.md#phase-pits): 0.8 µm pits against the same pits read by the linear model, and 0.4 µm production pits with and without crosstalk |
+| `--variants` | The committed A/B projects `ntsc_round_trip_cav_inner_<effect>.yaml`: eccentricity (51.7 µm, just inside §4.19.1), cutting exposure (the 0.6 µm spot and 0.5 threshold defaults), the aperture corrector, pit geometry (0.8 µm, 45° walls), focus (1.3 µm, §11.3.2), tilt (7.07 mrad radial and tangential, 10 mrad together, §11.3.1), and all of them together; surface noise (60 dB, within the 58–63 dB of typical discs, Badger & Allen 1982), detector noise (70 dB, 10 dB below the disc's, BBC Research Report RD 1986/01 §3.3), the `bbc_vlp830` player, crosstalk, and those together; and the [phase-pit readout](../mastering-process/optical-readout.md#phase-pits): 0.8 µm pits against the same pits read by the linear model, and 0.4 µm production pits with and without crosstalk |
 | `--variants cav_inner_focus cav_inner_tilt` | The named ones only |
-| `--sweep` | Each effect swept towards its IEC limit, at several radii: surface noise down to the IEC 60857 §12.2.2 minimum, crosstalk across the track-pitch range and with a tracking offset, phase pits across their widths, and every IEC-toleranced video parameter (§9.1.7 group delay, §9.2.2 blanking carrier, §9.2.3 deviation, §9.2.4 pre-emphasis) at both edges of its tolerance. Eccentricity goes past its §4.19.1 limit, to 90 µm at 55 and 145 mm, the largest measured on real discs. Every sweep point is written as a project file into `build/round_trip/sweep/`, and is kept with its resolved project and RF |
+| `--sweep` | Each effect swept towards its IEC limit, at several radii: eccentricity, a time-base error at the §4.19.1 limit (9.9 µs p-p at 30 Hz, and 0.62 µs at 120 Hz, where the limit's 12 dB/octave roll-off gives 10 µs × (30/120)² = 0.625 µs), the cutting exposure's threshold and spot, the aperture corrector, pit width and depth, focus error, radial and tangential tilt, surface noise down to the IEC 60857 §12.2.2 minimum, detector noise, crosstalk across the §4.15 track-pitch range and with a tracking offset, phase pits across their widths, and every IEC-toleranced video parameter (§9.1.7 group delay, §9.2.2 blanking carrier, §9.2.3 deviation, §9.2.4 pre-emphasis) at both edges of its tolerance. Eccentricity goes past its §4.19.1 limit, to 90 µm at 55 and 145 mm, just above the largest eccentric part measured on real disc captures (88 µm, Measured on a GGV1069 capture from a CLD-V2800 player; round-trip metrics, "Readout outliers on real discs"). Every sweep point is written as a project file into `build/round_trip/sweep/`, and is kept with its resolved project and RF |
 | `--sweep sweep_surface_noise_54p8` | The named sweep points only |
 
 The baselines an A/B run needs are run with it. For example:
@@ -91,9 +109,11 @@ For each of the four baselines (the carrier diagnostic and the three ideal discs
 
 ld-decode decodes each RF with the same options as its baseline and writes the analogue audio as a 48 kHz WAV and the EFM as a `.efm` beside its CVBS. Three comparisons follow:
 
-- **Analogue audio** (`scripts/audio_compare.py`): the decoded WAV against the original's channel pair 0: level, frequency response, distortion and noise, noise on silence, crosstalk between the channels, polarity and delay. ld-decode writes 371 081 Hz of deviation as full scale, against 100 kHz for the original, so its level is expected 11.39 dB lower. The reference demodulator's audio is measured the same way.
-- **EFM** (`scripts/efm_compare.py`): the decoded t-values against the original's; the block error rate, with an error check written from IEC 60908, judged against the Amendment 2 §13.1.6 limit; and the subcode's track and time codes.
+- **Analogue audio** (`scripts/audio_compare.py`): the decoded WAV against the original's channel pair 0: level, frequency response, distortion and noise, noise on silence, crosstalk between the channels, polarity and delay. ld-decode writes 371 081 Hz of deviation as full scale (its `lddecode/dsp.py`), against 100 kHz for the original (IEC 60857 §8.1: ±100 kHz for 100 % modulation, which ld-creator places at digital full scale, a Model choice), so its level is expected \(20\log_{10}(371\,081/100\,000) = 11.39\) dB lower. The reference demodulator's audio is measured the same way.
+- **EFM** (`scripts/efm_compare.py`): the decoded t-values against the original's; the block error rate, with an error check written from IEC 60908, judged against IEC 60857 Amendment 2 §13.1.6 (at most 8 × 10⁻² over any 10 s, 3 × 10⁻² recommended); and the subcode's track and time codes.
 - **decode-orc**: decode-orc's EFM decoder, in the development shell as `orc-cli`, decodes the original `.efm` and ld-decode's into PCM audio or data sectors, which must be identical. Without `orc-cli` this comparison is skipped.
+
+The analogue audio's level must match within ±0.1 dB, three times the 0.03 dB that the §8.3 pre-emphasis tolerance moves it at 1 kHz, and its response within ±0.5 dB to 15 kHz (Model choice, above the ±0.17 dB that tolerance allows there). Distortion, noise and crosstalk are reported and flagged above −60 dB, the system's audio signal-to-noise ratio (Isailović, *Videodisc and Optical Memory Systems*, §1.9.1). Decoded PCM, data sectors and subcode must be identical.
 
 The video of every audio and EFM disc is also compared with its video-only disc as an A/B run: audio and EFM must not change any video measurement beyond its threshold.
 
@@ -122,9 +142,9 @@ nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py --ba
 | Option | Runs |
 |--------|------|
 | `--audio-impairments` | The inner CAV disc with [surface noise](../mastering-process/replication.md#surface-noise) at the IEC 60857 §12.2.2 limit (and the CLV disc with its own limit), a [time-base error](../mastering-process/playback-mechanics.md#eccentricity-and-time-base-error) of 9.9 µs at 30 Hz and of 0.62 µs at 120 Hz, 0.8 µm pits with and without [crosstalk](../mastering-process/optical-readout.md#crosstalk), and 0.4 and 0.8 µm [phase pits](../mastering-process/optical-readout.md#phase-pits) |
-| `--audio-tolerance` | The inner CAV disc with each audio and EFM setting at each edge of its IEC tolerance: the subcarrier and EFM levels (±1 dB), the audio pre-emphasis t₁ (±1.5 µs), the three EFM time constants and the EFM low-pass cutoff |
+| `--audio-tolerance` | The inner CAV disc with each audio and EFM setting at each edge of its IEC tolerance: the subcarrier and EFM levels (±1 dB, §7.2.2, Amendment 2 §13.1.5 and §13.4), the audio pre-emphasis t₁ (±1.5 µs: the NTSC figure gives none, so IEC 60856 Figure 5's is used, a Model choice), the three EFM time constants (Amendment 2 Figure 24) and the EFM low-pass cutoff (1.7497–1.7578 MHz, Derived from the Amendment 2 §13.1.2 table) |
 
-Each run is compared with the same programme on the disc without that one change, so ld-decode's own departures cancel. The audio's level and frequency response must not change beyond 0.1 dB and 0.5 dB; the distortion, the noise on silence and the crosstalk are reported before and after, and for a noise run against the noise the disc model predicts. The EFM's block error rate must stay within IEC 60857 Amendment 2 §13.1.6's recommended 3 × 10⁻², and it is reported against the 8 × 10⁻² limit; decode-orc's PCM and the subcode must be intact. The video is compared too, but reported rather than judged, since the video round trip judges the impairments' effect on the video. Name runs after either option to run only those; each run's reference runs first. All of them take several hours.
+Each run is compared with the same programme on the disc without that one change, so ld-decode's own departures cancel. The audio's level and frequency response must not change beyond the thresholds above, 0.1 dB and 0.5 dB; the distortion, the noise on silence and the crosstalk are reported before and after, and for a noise run against the noise the disc model predicts. The EFM's block error rate must stay within IEC 60857 Amendment 2 §13.1.6's recommended 3 × 10⁻², and it is reported against the 8 × 10⁻² limit; decode-orc's PCM and the subcode must be intact. The video is compared too, but reported rather than judged, since the video round trip judges the impairments' effect on the video. Name runs after either option to run only those; each run's reference runs first. All of them take several hours.
 
 ## Viewing a round trip
 
@@ -141,8 +161,8 @@ It makes a short programme of stills (SMPTE bars, two photographs, tartan, green
 | `ideal_cav` | The ideal disc, CAV, at the inner radius |
 | `ideal_clv` | The ideal disc, CLV, at the slowest IEC speed, where the pits are shortest |
 | `outer_cav` | The ideal disc, CAV, at the outer radius, where the track is fastest |
-| `domestic_player` | A typical pressed disc on a domestic player: 0.6 µm pits read as phase pits, surface noise at 60 dB, crosstalk from the neighbouring tracks, and the `bbc_vlp830` player with detector noise |
-| `worst_case` | The same with eccentricity, focus error and tilt at their IEC limits, a tracking offset, and surface noise just inside the IEC 60857 §12.2.2 limit |
+| `domestic_player` | A typical pressed disc on a domestic player: a Gaussian cutting spot, 0.6 µm pits with 45° walls read as phase pits, surface noise at 60 dB, crosstalk from the neighbouring tracks, and the `bbc_vlp830` player with detector noise at 75 dB |
+| `worst_case` | The same with eccentricity, focus error and tilt at their IEC limits, a 0.1 µm tracking offset, surface noise near the IEC 60857 §12.2.2 limit, and detector noise at 70 dB |
 
 Everything goes into `build/end_to_end/`:
 
@@ -164,8 +184,8 @@ ld-creator follows the LaserVision standards rather than any particular decoder.
 
 - If ld-creator's RF does not match the standard, ld-creator is fixed.
 - If it does, the difference is not yet a finding about the decoder. ld-decode is calibrated on real discs, and a real disc can depart from the standard's nominal values. A difference is attributed to the decoder only when a real capture shows that ld-creator's RF resembles a real disc where the difference arises; until then it is recorded as unattributed.
-- If the original itself departs from the standard, the difference belongs to the original, not to ld-creator or the decoder. An earlier videosynth's colour burst, for example, was about 7.3 cycles long where the standard calls for 9 ± 1; ld-decode read its burst low and so decoded all chroma about 10 % high. The difference was reported, videosynth was fixed, and the pinned version renders the standard burst.
+- If the original itself departs from the standard, the difference belongs to the original, not to ld-creator or the decoder. An earlier videosynth's colour burst, for example, was about 7.3 cycles long where the standard calls for 9 ± 1 (IEC 60857 §9.1.2, which cites the EIA burst; ITU-R BT.470-6 Table 2); ld-decode read its burst low and so decoded all chroma about 10 % high. The difference was reported, videosynth was fixed, and the pinned version renders the standard burst.
 - A real capture is compared without a truth file: `scripts/vits_measure.py` measures the test signals a disc carries against their nominal values, in a decode or in the RF itself (see the repository's `scripts/README.md`, "Real captures"). `scripts/capture_survey.py` measures the same excerpt of several captures side by side. A disc shows how ld-creator's RF compares with that disc. Mastering differed between discs, so no one disc defines real discs in general, and comparing several shows how far they spread.
-- Where the standard allows a range (for example the ±50 kHz tolerance on the carrier frequency), ld-creator records the value it used so the choice can be reviewed.
+- Where the standard allows a range (for example the ±50 kHz tolerance on the blanking carrier frequency, IEC 60857 §9.2.2), ld-creator records the value it used so the choice can be reviewed.
 
 The carrier diagnostic narrows a difference down: its RF holds no disc stages, so a measurement that fails there arises in the FM signal or the decoder's FM and video path, not in the disc model. A reference demodulator written from the standard (`scripts/reference_demod.py`) checks that the RF itself decodes to the original. The current results and their classification are recorded in the repository's technical documents (`docs-tech/user/ntsc-round-trip-metrics.md` and `docs-tech/user/ld-decode-findings.md`).

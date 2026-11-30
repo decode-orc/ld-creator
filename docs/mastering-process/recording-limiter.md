@@ -16,11 +16,11 @@ With video only, the crossings are where the carrier phase \(\varphi = (k + \tfr
 
 From here until the [optical readout](optical-readout.md), the disc is carried as a list of these edges, not as samples. Nothing is lost to sampling on the way.
 
-Which half of each cycle becomes the pit is not stated by any source. ld-creator cuts the pit where the carrier is above the slice level. An FM decoder cannot tell the difference, so the choice cannot change the decoded video.
+Which half of each cycle becomes the pit is not stated by any source. ld-creator cuts the pit where the carrier is above the slice level (**Model choice**: an FM decoder cannot tell the difference, so the choice cannot change the decoded video).
 
 ### The equations
 
-A pit edge is where the carrier equals the slice level, and the pit is present while the carrier is above it:
+A pit edge is where the carrier equals the slice level, and the pit is present while the carrier is above it. The two-level cut is from IEC 60857 §7.2.1 (pulse-width modulation "on the main carrier" needs a two-level carrier), BBC Research Report RD 1986/01 §1.2 (video sets the pit spacing, sound the ratio of pit to land) and Compaan and Kramer, *Philips Technical Review* 33 (1973) p. 179 (the laser recording is two-level only). The limiter is ideal, with no rise time and no hysteresis (**No source yet**: the cutting spot's own shape is modelled in [Disc cutting](disc-cutting.md)); which half-cycle is the pit is the model choice above:
 
 \[
 \cos\varphi(t_k) = s, \qquad \text{pit while } \cos\varphi(t) > s
@@ -40,13 +40,13 @@ With a slice level, edge \(k\) is where
 \varphi(t_k) = k\pi + \alpha_k\bigl(s(t_k)\bigr), \qquad \alpha_k(s) = \begin{cases} \arccos s & k \text{ even (a pit ends)} \\ \arccos(-s) & k \text{ odd (a pit starts)} \end{cases}
 \]
 
-which is \((k + \tfrac{1}{2})\pi\) again at \(s = 0\). Each edge is crossed exactly once while the slice level changes more slowly than the carrier phase, \(\lvert s'\rvert / \sqrt{1 - s^2} < \varphi'\). With the audio subcarriers the left side is about \(2 \times 10^6\ \text{s}^{-1}\), and with EFM digital silence about \(1.6 \times 10^7\ \text{s}^{-1}\), against \(\varphi' \ge 4.8 \times 10^7\ \text{s}^{-1}\) at the sync tip.
+which is \((k + \tfrac{1}{2})\pi\) again at \(s = 0\) (**Derived**: the two solutions of \(\cos\varphi = s\) on each carrier cycle). Each edge is crossed exactly once while the slice level changes more slowly than the carrier phase, \(\lvert s'\rvert / \sqrt{1 - s^2} < \varphi'\). With the audio subcarriers the left side is about \(2 \times 10^6\ \text{s}^{-1}\), and with EFM digital silence (\(\lvert s\rvert \le 0.78\), \(\lvert s'\rvert \approx 10^7\ \text{s}^{-1}\), from the [signal combination](signal-combination.md) levels) about \(1.6 \times 10^7\ \text{s}^{-1}\), against \(\varphi' = 2\pi \times 7.6\ \text{MHz} \ge 4.8 \times 10^7\ \text{s}^{-1}\) at the sync tip (IEC 60857 §9.2.1–9.2.3).
 
 ### Past the carrier's peak
 
-When the slice level comes close to the carrier's peak, a pit can vanish: about a carrier maximum the carrier never rises above \(s\), so that pit is not cut, and the lands on either side of it merge into one. Likewise a land vanishes about a minimum when \(s\) comes close to \(-1\). A real recorder cuts the same. Programme EFM at the IEC levels approaches this only at its rare peaks; some settings inside their IEC tolerances reach it.
+When the slice level comes close to the carrier's peak, a pit can vanish: about a carrier maximum the carrier never rises above \(s\), so that pit is not cut, and the lands on either side of it merge into one. Likewise a land vanishes about a minimum when \(s\) comes close to \(-1\). A real recorder cuts the same. Programme EFM at the IEC levels approaches this only at its rare peaks; some settings inside their IEC tolerances reach it. Modelling the vanished pit, rather than stopping the run, is a **Model choice**: it is what a two-level cut gives, and lets runs inside the IEC tolerances complete.
 
-Taking the phase as the variable, with \(r = s'/\varphi'\), the difference \(F = \cos\varphi - s\) turns once near each carrier extremum \(m\pi\), where \(\sin\varphi = -r\), with the value
+Taking the phase as the variable, with \(r = s'/\varphi'\), the difference \(F = \cos\varphi - s\) turns once near each carrier extremum \(m\pi\), where \(\sin\varphi = -r\), with the value (**Derived**: setting \(dF/d\varphi = -\sin\varphi - r = 0\))
 
 \[
 F_\text{turn} = (-1)^m \sqrt{1 - r^2} - s(t_\text{turn})
@@ -56,13 +56,13 @@ The pit about a maximum (\(m\) even) exists only while \(F_\text{turn} > 0\), an
 
 Where the arccos form above cannot be shown to hold on an interval, ld-creator cuts that interval from the sign of \(F\) instead: it splits each smooth piece of the slice level at the turn of \(F\), if the piece holds one, and solves the single edge of each part where the cut changes between pit and land. Elsewhere it uses the arccos form unchanged, so a run that never comes near the peak gives exactly the RF it gave before. The run's summary reports how many pits and lands vanished.
 
-An error \(\delta s\) in the slice level moves an edge by at most
+An error \(\delta s\) in the slice level moves an edge by at most (**Derived**: solving \(F'\delta t + \tfrac{1}{2}F''\delta t^2 = \delta s\) for \(\delta t\))
 
 \[
 \delta t \le \frac{2\,\delta s}{\lvert F'\rvert + \sqrt{F'^2 + 2\lvert F''\rvert\,\delta s}}
 \]
 
-which is \(\delta s / (\varphi'\sqrt{1 - s^2})\) away from a vanishing feature. At the edges of a pit or land on the point of vanishing, \(F' \to 0\) and the bound becomes \(\sqrt{2\,\delta s / \lvert F''\rvert}\): 36 ps at the sync tip for the EFM's \(\delta s = 1.5 \times 10^{-6}\). Only pits and lands shorter than 0.33 ns, far below the size of the reading spot, have edges outside the 4 ps budget.
+which is \(\delta s / (\varphi'\sqrt{1 - s^2})\) away from a vanishing feature. At the edges of a pit or land on the point of vanishing, \(F' \to 0\) and the bound becomes \(\sqrt{2\,\delta s / \lvert F''\rvert}\): 36 ps at the sync tip, with \(\lvert F''\rvert \approx \varphi'^2\), for the EFM's \(\delta s = 1.5 \times 10^{-6}\) (the interpolation error in *Numerical settings* below). Only pits and lands shorter than 0.33 ns (**Derived**: \(2\sqrt{2\lvert F_\text{turn}\rvert/\lvert F''\rvert}\) for an edge slope \(\lvert F'\rvert\) of \(\delta s\) / 4 ps), far below the size of the reading spot, have edges outside the 4 ps budget.
 
 | Symbol | Meaning | Value | Source |
 |--------|---------|-------|--------|
@@ -77,7 +77,7 @@ Edge \(k\) belongs to the modelling-rate interval \(m\) in which its target phas
 \varphi_m < \left(k + \tfrac{1}{2}\right)\pi \le \varphi_{m+1}
 \]
 
-Within that interval, ld-creator finds the fraction \(u\) at which the [Hermite curve](fm-modulation.md#the-equations) has risen by the remaining phase \(\Delta = (k + \tfrac{1}{2})\pi - \varphi_m\), and turns it into a time:
+This and the solver below are a **Model choice**: the phase is known only at the samples and as the Hermite curve between them, so the edge is solved on that curve. Within that interval, ld-creator finds the fraction \(u\) at which the [Hermite curve](fm-modulation.md#the-equations) has risen by the remaining phase \(\Delta = (k + \tfrac{1}{2})\pi - \varphi_m\), and turns it into a time:
 
 \[
 r(u) = H_{01}(u)\,(\varphi_{m+1} - \varphi_m) + 2\pi h \bigl(H_{10}(u)\, f_m + H_{11}(u)\, f_{m+1}\bigr) - \Delta = 0, \qquad
@@ -112,7 +112,7 @@ The accuracy the edges need comes from the decoded video. An error \(\delta t\) 
 \delta f = 2 f^2\, \delta t
 \]
 
-Holding \(\delta f\) below 0.1 IRE (\(0.1k = 1214\) Hz), a tenth of the ±1 IRE level threshold of the [round-trip metrics](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/ntsc-round-trip-metrics.md){target="_blank"}, allows \(\delta t = 0.1k / 2f^2\):
+(**Derived**: a half-cycle of length \(1/2f\) measures frequency \(f\)). Holding \(\delta f\) below 0.1 IRE (\(0.1k = 1214\) Hz, with \(k\) = 12 142.857 Hz/IRE from [FM modulation](fm-modulation.md#the-equations)), a tenth of the ±1 IRE level threshold of the [round-trip metrics](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/ntsc-round-trip-metrics.md){target="_blank"} (**Model choice**: a tenth leaves the edge error negligible in the measured result), allows \(\delta t = 0.1k / 2f^2\):
 
 | Carrier | Allowed \(\delta t\) |
 |---------|-----------|
@@ -120,21 +120,22 @@ Holding \(\delta f\) below 0.1 IRE (\(0.1k = 1214\) Hz), a tenth of the ±1 IRE 
 | 9.31 MHz (white) | 7.0 ps |
 | 12.15 MHz (largest pre-emphasis overshoot, [FM modulation](fm-modulation.md#the-equations)) | 4.1 ps |
 
-So the edge-time budget for rate conversion, FM modulation and this step together is 4 ps per edge. A decoder averages over several half-cycles, so the bound is conservative.
+So the edge-time budget for rate conversion, FM modulation and this step together is 4 ps per edge (**Derived** from the table, rounded down from 4.1 ps). A decoder averages over several half-cycles, so the bound is conservative.
 
 ### Numerical settings
 
 | Setting | Value | Why |
 |---------|-------|-----|
-| Root finder | Newton's method inside the bracket \(0 \le u \le 1\); a step that would leave the bracket is replaced by bisection | The curve is nearly a straight line, so Newton converges in 3–4 steps; the bracket narrows with every iterate, so the solver cannot leave the interval |
-| Stopping rule | A step below \(2\varepsilon = 4.4 \times 10^{-16}\) in \(u\), or 64 iterations | \(2\varepsilon\) is the resolution of a double near 1: \(5 \times 10^{-24}\) s of edge time. 64 iterations only bounds the bisection fallback, which halves the bracket each step |
-| Monotone slope ratio | 3 | The largest end slope, relative to the average, for which a cubic Hermite segment is monotone (Fritsch and Carlson 1980) |
-| Target phase | \((k + \tfrac{1}{2})\pi\), computed the same way in every interval | A crossing that falls exactly on a sample is assigned to exactly one interval, so no edge is lost or doubled |
-| Slice level | An interval where \(s\) and \(s'\) are 0 at both ends is solved exactly as for video alone | A video-only disc's edges are bit for bit those of the video-only solver |
-| EFM transitions | The slope of the filtered EFM jumps at each channel transition, so an interval that holds one is split there: the slice level is a Hermite curve on each side, through its value at the transition and its slope on that side | Without the split the curve would err by about \(1.5 \times 10^{-4}\) in \(s\), 5 ps of edge time; with it, edges on a test of straight pieces are exact to \(10^{-16}\) s |
-| Slope check | On every interval with a slice level, the least \(\varphi'\) and the largest \(\lvert s'\rvert / \sqrt{1 - s^2}\) are bounded from the two Hermite curves; if the second is not below the first, the interval is cut from the sign of \(F\) | The arccos form then finds each edge exactly once |
-| Cut past the peak | On each smooth piece of \(s\), exact bounds of \(\varphi'\), \(\varphi''\), \(s'\), \(s''\) and \(\sin\), \(\cos\) of the phase show either that \(F' \ne 0\) or that \(F'' \ne 0\); the run stops if neither can be shown | Each part between turns of \(F\) then holds at most one edge. The conditions fail only for a slice level changing about as fast as the carrier, far beyond the EFM |
-| Phase | A phase that does not increase across an interval stops the run | The monotone check above |
+| Root finder | Newton's method inside the bracket \(0 \le u \le 1\); a step that would leave the bracket is replaced by bisection | Model choice: the curve is nearly a straight line, so Newton converges in 3–4 steps; the bracket narrows with every iterate, so the solver cannot leave the interval |
+| Stopping rule | A step below \(2\varepsilon = 4.4 \times 10^{-16}\) in \(u\), or 64 iterations | Model choice: \(2\varepsilon\) is the resolution of a double near 1: \(5 \times 10^{-24}\) s of edge time. 64 iterations only bounds the bisection fallback, which halves the bracket each step |
+| Monotone slope ratio | 3 | Fritsch and Carlson, *SIAM J. Numer. Anal.* 17 (1980) 238–246: the largest end slope, relative to the average, for which a cubic Hermite segment is monotone |
+| Target phase | \((k + \tfrac{1}{2})\pi\), computed the same way in every interval | Model choice: a crossing that falls exactly on a sample is assigned to exactly one interval, so no edge is lost or doubled |
+| Slice level | An interval where \(s\) and \(s'\) are 0 at both ends is solved exactly as for video alone | Model choice: a video-only disc's edges are bit for bit those of the video-only solver |
+| EFM transitions | The slope of the filtered EFM jumps at each channel transition, so an interval that holds one is split there: the slice level is a Hermite curve on each side, through its value at the transition and its slope on that side | Model choice: without the split the curve would err by about \(1.5 \times 10^{-4}\) in \(s\), 5 ps of edge time; with it, edges on a test of straight pieces are exact to \(10^{-16}\) s |
+| Slice-level interpolation | Cubic Hermite on \(s\) and \(s'\) at \(F_m\); error \(\delta s \le (\omega h)^4 \lvert a\rvert / 384\): \(5 \times 10^{-7}\) for the subcarriers (up to 2.9 MHz), \(1.5 \times 10^{-6}\) for the EFM (up to 2.3 MHz before its stop band) | Model choice: the same interpolation as the phase; Derived error bound, within the 4 ps budget |
+| Slope check | On every interval with a slice level, the least \(\varphi'\) and the largest \(\lvert s'\rvert / \sqrt{1 - s^2}\) are bounded from the two Hermite curves; if the second is not below the first, the interval is cut from the sign of \(F\) | Derived: the arccos form then finds each edge exactly once |
+| Cut past the peak | On each smooth piece of \(s\), exact bounds of \(\varphi'\), \(\varphi''\), \(s'\), \(s''\) and \(\sin\), \(\cos\) of the phase show either that \(F' \ne 0\) or that \(F'' \ne 0\); the run stops if neither can be shown | Derived: each part between turns of \(F\) then holds at most one edge. The conditions fail only for a slice level changing about as fast as the carrier, far beyond the EFM |
+| Phase | A phase that does not increase across an interval stops the run | Model choice: the monotone check above |
 
 Over a run of up to one hour, at the 12.15 MHz worst-case carrier, the edge-time error is bounded by:
 
@@ -146,7 +147,7 @@ Over a run of up to one hour, at the 12.15 MHz worst-case carrier, the edge-time
 | Solver | below \(10^{-23}\) s |
 | **Total** | **2.1 ps**, inside the 4 ps budget |
 
-The slice level adds the error of its own interpolation, at most 0.03 ps for the subcarriers. On an 8.1 MHz carrier with both subcarriers at the −26 dB amplitude, the worst edge differs from the exact root of \(\cos\varphi = s\) by 0.013 ps.
+All four bounds are **Derived** (the [S7 note](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/s07-recording-limiter.md){target="_blank"} gives each calculation). The slice level adds the error of its own interpolation, at most 0.03 ps for the subcarriers (\(\delta s \le (\omega h)^4 \lvert a\rvert / 384 = 5 \times 10^{-7}\), the Hermite error bound). Measured in the unit tests, on an 8.1 MHz carrier with both subcarriers at the −26 dB amplitude, the worst edge differs from the exact root of \(\cos\varphi = s\) by 0.013 ps.
 
 ## Settings
 

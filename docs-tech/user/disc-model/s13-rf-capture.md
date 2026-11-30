@@ -267,7 +267,7 @@ with no measuring pass. It is not a disc.
 | `S13.filter_components` | schematic values above (comparison only) |
 | `S13.filter_fit` | effective component values above, fitted to sheets 1 and 2 |
 | `S13.amplifier_bandwidth` | single pole at 250 MHz / 8.5 = 29.4 MHz |
-| `S13.ac_coupling_corner` | 3.18 kHz |
+| `S13.ac_coupling` | 3.18 kHz |
 | `S13.amplifier_feedback` | R405 200 Ω, C402 100 nF, A = R406 1.5 kΩ (switch "1000") |
 | `S13.filter_topology` | board netlist, single termination (above) |
 | `S13.filter_realisation` | bilinear sections; FIR from 2^15 response samples, smooth step 36–40 MHz |

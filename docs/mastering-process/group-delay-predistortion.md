@@ -8,7 +8,7 @@ A player's video low-pass filter delays high video frequencies more than low one
 
 ## What ld-creator does
 
-The video passes through a filter with a flat magnitude and the group delay of §9.1.7, relative to 0.5 MHz:
+The video passes through a filter with a flat magnitude and the group delay of §9.1.7, relative to 0.5 MHz. §9.1.7 specifies the delay only, so the flat magnitude is a Model choice. The table and tolerances are IEC 60857 §9.1.7 and Figure 8, as replaced by Amendment 2 (the same curve and band, with the axis labelled 3.58 MHz instead of 3.6):
 
 ![The §9.1.7 delay against frequency, with the Figure 8 tolerance band](images/group-delay.svg)
 
@@ -21,11 +21,13 @@ The video passes through a filter with a flat magnitude and the group delay of �
 | 4 | −135 | ±30 |
 | 4.2 | −200 | ±50 |
 
-Between the table points the delay follows a smooth curve through them, which stays inside the Figure 8 band. The filter is designed from the table each time a run starts. A filter cannot advance a signal, so it is built with a constant extra delay, which ld-creator then removes exactly. A 0.5 MHz component therefore leaves with no delay, to within 0.3 ns.
+Between the table points the delay follows a smooth curve through them, which stays inside the Figure 8 band (Model choice: Figure 8 draws straight lines between the points, and only requires the delay to stay inside the band). Below 0.5 MHz the target is 0, the middle of Figure 8's ±15 ns band there. Above 4.2 MHz, where §9.1.7 is silent, it holds −200 ns and the magnitude stays flat (Model choice: NTSC video is band-limited to 4.2 MHz by SMPTE 170M-2004, and the player's low-pass filter that §9.1.7 equalises removes content above it). The filter is designed from the table each time a run starts. A filter cannot advance a signal, so it is built with a constant extra delay, which ld-creator then removes exactly. A 0.5 MHz component therefore leaves with no delay, to within the fit's 0.3 ns residual (S3 note).
+
+The [pre-emphasis](pre-emphasis.md) that follows has a group delay of its own, which the player's de-emphasis cancels, so it is not counted against §9.1.7. The two steps are linear, so their order does not change the result; this order follows the standard, where §9.1 is the video signal and §9.2.4 is applied "prior to modulation".
 
 ### The equations
 
-**The target delay.** Between the table points, the delay \(t_d(f)\) is a shape-preserving cubic (Fritsch and Butland, 1984) through \((0, 0)\) and the table. On each interval \([f_i, f_{i+1}]\) it is the cubic with the values \(t_i\), \(t_{i+1}\) and the slopes \(d_i\), \(d_{i+1}\) at its ends. Each interior slope is a weighted harmonic mean of the slopes of the two neighbouring chords:
+**The target delay** (Model choice). Between the table points, the delay \(t_d(f)\) is a shape-preserving cubic (Fritsch and Butland, 1984) through \((0, 0)\) and the table. On each interval \([f_i, f_{i+1}]\) it is the cubic with the values \(t_i\), \(t_{i+1}\) and the slopes \(d_i\), \(d_{i+1}\) at its ends. Each interior slope is a weighted harmonic mean of the slopes of the two neighbouring chords:
 
 \[
 d_i = \frac{w_L + w_R}{w_L/\delta_{i-1} + w_R/\delta_i}, \qquad
@@ -37,19 +39,19 @@ with \(d_i = 0\) where the two chords differ in sign or either is flat. The slop
 
 | Symbol | Meaning | Value | Source |
 |--------|---------|-------|--------|
-| \(f_i\), \(t_i\) | Table frequencies and delays, after a first point \((0, 0)\) | the table above | IEC 60857 §9.1.7, Figure 8 |
+| \(f_i\), \(t_i\) | Table frequencies and delays, after a first point \((0, 0)\) | the table above | IEC 60857 §9.1.7, Figure 8 (Amendment 2); the point \((0, 0)\) is a Model choice, the middle of the ±15 ns band below 0.5 MHz |
 | \(h_i\) | Interval width, \(f_{i+1} - f_i\) | — | — |
 | \(\delta_i\) | Chord slope over interval \(i\) | — | — |
-| \(d_i\) | Slope of the curve at point \(i\) | 0 at both ends | Fritsch and Butland, *SIAM J. Sci. Stat. Comput.* 5, 1984 |
+| \(d_i\) | Slope of the curve at point \(i\) | 0 at both ends | Fritsch and Butland, *SIAM J. Sci. Stat. Comput.* 5, 1984; the zero end slopes are a Model choice, so the curve joins the constant parts smoothly |
 
-**The filter.** The filter has 48 taps, one input sample period apart, and runs on the video at the modelling rate \(F_m\), where an input period is 6 samples:
+**The filter** (Model choice: an FIR filter, sized in Numerical settings). The filter has 48 taps, one input sample period apart, and runs on the video at the modelling rate \(F_m\), where an input period is 6 samples:
 
 \[
 y[m] = \sum_{k=0}^{47} c_k\, x[m + D - 6k], \qquad
 H(f) = \sum_{k=0}^{47} c_k\, e^{-j2\pi f k T}
 \]
 
-**The fit.** The taps make \(H(f)\) as close as possible to a response of unit magnitude whose phase gives the delay \(\tau_b + t_d(f)\):
+**The fit** (Model choice: weighted least squares). The taps make \(H(f)\) as close as possible to a response of unit magnitude whose phase gives the delay \(\tau_b + t_d(f)\):
 
 \[
 \min_{c} \sum_i w_i \left| H(f_i) - e^{j2\pi\theta(f_i)} \right|^2, \qquad
@@ -66,7 +68,7 @@ G_0 = \sum_i w_i
 
 The taps are then divided by their sum, so that \(H(0) = 1\) and constant levels (sync tip, blanking, white) pass unchanged.
 
-**The constant delay.** \(\tau_b\) puts the spread of target delays in the middle of the filter's span, rounded to whole modelling-rate periods so that removing it is an exact shift:
+**The constant delay** (Derived). \(\tau_b\) puts the spread of target delays in the middle of the filter's span, rounded to whole modelling-rate periods so that removing it is an exact shift:
 
 \[
 D = \operatorname{round}\!\left( F_m \left( \frac{47}{2} T - \frac{\min_i t_i}{2} \right) \right), \qquad \tau_b = \frac{D}{F_m}
@@ -81,28 +83,28 @@ For the §9.1.7 table, \(23.5\,T + 100\ \text{ns} = 1\,741.27\) ns, so \(D = 150
 | Symbol | Meaning | Value | Source |
 |--------|---------|-------|--------|
 | \(F_m\) | Modelling rate | 945/11 MHz ≈ 85.91 MHz | [Rate conversion](rate-conversion.md) |
-| \(T\) | Tap spacing, one 4fsc period, \(6/F_m\) | 69.84 ns | [Programme input](programme-input.md) |
+| \(T\) | Tap spacing, one 4fsc period, \(6/F_m\) | 69.84 ns | Model choice (Numerical settings below); 4fsc from [Programme input](programme-input.md) |
 | \(c_k\) | Tap weights | designed when the run starts | the fit above |
-| \(x[m]\), \(y[m]\) | Video in and out, in IRE | 0 IRE outside the run | — |
-| \(f_i\) | Fit frequencies | 0 to 6.8 MHz in 10 kHz steps (681 points) | Numerical settings below |
-| \(w_i\) | Fit weights | 1 up to the last table frequency (4.2 MHz), 0.1 above | Numerical settings below |
-| \(\varepsilon\) | Ridge, relative to the diagonal | \(10^{-6}\) | Numerical settings below |
-| \(D\), \(\tau_b\) | Constant delay removed, in \(F_m\) periods and in time | 150, 1 746.03 ns for the §9.1.7 table | the rounding above |
-| \(\min_i t_i\) | Most negative table delay | −200 ns | IEC 60857 §9.1.7 |
+| \(x[m]\), \(y[m]\) | Video in and out, in IRE | 0 IRE outside the run | Model choice: blanking, as in [Rate conversion](rate-conversion.md) |
+| \(f_i\) | Fit frequencies | 0 to 6.8 MHz in 10 kHz steps (681 points) | Model choice: Numerical settings below |
+| \(w_i\) | Fit weights | 1 up to the last table frequency (4.2 MHz), 0.1 above | Model choice: Numerical settings below |
+| \(\varepsilon\) | Ridge, relative to the diagonal | \(10^{-6}\) | Model choice: Numerical settings below |
+| \(D\), \(\tau_b\) | Constant delay removed, in \(F_m\) periods and in time | 150, 1 746.03 ns for the §9.1.7 table | Derived: the rounding above |
+| \(\min_i t_i\) | Most negative table delay | −200 ns for the §9.1.7 table | IEC 60857 §9.1.7 |
 
-**Tolerance check.** The project's table is in tolerance when it has the six §9.1.7 frequencies and each delay is within its Figure 8 tolerance (±15 ns at 2, 3 and 3.58 MHz, ±30 ns at 4 MHz, ±50 ns at 4.2 MHz), as in the first table on this page. Frequencies are matched to within \(10^{-9}\) MHz. Any table must start at \([0.5, 0]\) and have at least two points, ascending within 0.5–4.2 MHz.
+**Tolerance check.** The project's table is in tolerance when it has the six §9.1.7 frequencies and each delay is within its Figure 8 tolerance (±15 ns at 2, 3 and 3.58 MHz, ±30 ns at 4 MHz, ±50 ns at 4.2 MHz), as in the first table on this page (IEC 60857 §9.1.7, Figure 8). Frequencies are matched to within \(10^{-9}\) MHz (Model choice: rounding only). Any table must start at \([0.5, 0]\) and have at least two points, ascending within 0.5–4.2 MHz (Model choice: the span of the §9.1.7 table).
 
 ### Numerical settings
 
 | Setting | Value | Why |
 |---------|-------|-----|
-| Filter length | 48 taps at 4fsc spacing (3.28 µs) | The shortest length that puts the delay at every table frequency inside the middle third of its tolerance. Realised, relative to 0.5 MHz: −15.6, −46.3, −81.7, −141.1 and −193.2 ns at 2, 3, 3.58, 4 and 4.2 MHz |
-| Tap spacing | One 4fsc period (6 \(F_m\) periods) | The response then repeats every 4fsc, which is exact for video that [rate conversion](rate-conversion.md) confines below 2fsc (images ≥ 91.5 dB down); 48 multiply-adds per sample instead of the 288 of the same span at full rate |
-| Fit band | 0–6.8 MHz, 10 kHz grid | Covers the 0–6 MHz band rate conversion keeps accurate. The magnitude is within 0.0064 dB from 0 to 4.2 MHz (0.1 dB allowed); above 6.8 MHz it falls (−4.4 dB at 7 MHz, −16 dB at 2fsc), where the video has no content |
-| Weight above the table | 0.1 | Keeps the magnitude flat above 4.2 MHz, where §9.1.7 is silent and the target holds −200 ns, without pulling the fit away from the table |
-| Ridge | \(10^{-6}\) of the diagonal | The band left free between 6.8 MHz and 2fsc makes the normal equations nearly singular; the ridge bounds the response there |
-| Solver | Cholesky factorisation, in a fixed order | The equations are symmetric positive definite; the fixed order, and sines and cosines from basic arithmetic only, give the same taps on every host |
-| Constant delay | Rounded to whole \(F_m\) periods | Removing it is then an exact shift of the time origin |
+| Filter length | 48 taps at 4fsc spacing (3.28 µs) | Model choice. The shortest length that puts the delay at every table frequency inside the middle third of its tolerance (Model choice: an acceptance margin, so that the disc is nominal rather than at the edge of the band). Realised, relative to 0.5 MHz: −15.6, −46.3, −81.7, −141.1 and −193.2 ns at 2, 3, 3.58, 4 and 4.2 MHz |
+| Tap spacing | One 4fsc period (6 \(F_m\) periods) | Model choice. The response then repeats every 4fsc, which is exact for video that [rate conversion](rate-conversion.md) confines below 2fsc (images ≥ 91.5 dB down); 48 multiply-adds per sample instead of the 288 of the same span at full rate |
+| Fit band | 0–6.8 MHz, 10 kHz grid | Model choice. Covers the 0–6 MHz band rate conversion keeps accurate. The magnitude is within 0.0064 dB from 0 to 4.2 MHz (0.1 dB allowed, a Model choice: §9.1.7 sets no magnitude tolerance); above 6.8 MHz it falls (−4.4 dB at 7 MHz, −16 dB at 2fsc), where the video has no content |
+| Weight above the table | 0.1 | Model choice. Keeps the magnitude flat above 4.2 MHz, where §9.1.7 is silent and the target holds −200 ns, without pulling the fit away from the table |
+| Ridge | \(10^{-6}\) of the diagonal | Model choice. The band left free between 6.8 MHz and 2fsc makes the normal equations nearly singular; the ridge bounds the response there |
+| Solver | Cholesky factorisation, in a fixed order | Model choice. The equations are symmetric positive definite; the fixed order, and sines and cosines from basic arithmetic only, give the same taps on every host |
+| Constant delay | Rounded to whole \(F_m\) periods | Model choice. Removing it is then an exact shift of the time origin |
 
 ## Settings
 

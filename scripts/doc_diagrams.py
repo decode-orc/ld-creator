@@ -191,9 +191,21 @@ def group_delay() -> str:
     lower = [-15] + [d - t for d, t in zip(table_d, tol)]
     svg.polygon([plot.x(f) for f in band_f + band_f[::-1]],
                 [plot.y(v) for v in upper + lower[::-1]], fill=BLUE, opacity=0.12)
-    curve = interpolate.PchipInterpolator(table_f, table_d)
-    fs = np.linspace(0.5, 4.2, 120)
-    plot.curve([0.0, 0.5], [0.0, 0.0], stroke=BLUE, width=2.5)
+    # The model's curve (src/dsp/monotone_cubic.cpp): a monotone cubic through
+    # (0, 0) and the table, with Fritsch–Butland interior slopes and zero
+    # slope at both ends.
+    xs = [0.0] + table_f
+    ys = [0.0] + table_d
+    slopes = [0.0] * len(xs)
+    for i in range(1, len(xs) - 1):
+        h_l, h_r = xs[i] - xs[i - 1], xs[i + 1] - xs[i]
+        s_l, s_r = (ys[i] - ys[i - 1]) / h_l, (ys[i + 1] - ys[i]) / h_r
+        if s_l == 0 or s_r == 0 or (s_l > 0) != (s_r > 0):
+            continue
+        w_l, w_r = 2 * h_r + h_l, h_r + 2 * h_l
+        slopes[i] = (w_l + w_r) / (w_l / s_l + w_r / s_r)
+    curve = interpolate.CubicHermiteSpline(xs, ys, slopes)
+    fs = np.linspace(0.0, 4.2, 160)
     plot.curve(fs, curve(fs), stroke=BLUE, width=2.5)
     for f, d in zip(table_f, table_d):
         svg.circle(plot.x(f), plot.y(d), 4, fill=BLUE, stroke=PANEL)

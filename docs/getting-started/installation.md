@@ -29,7 +29,7 @@ nix develop "git+file://$PWD" --command cmake -S . -B build -G Ninja
 nix develop "git+file://$PWD" --command cmake --build build
 ```
 
-The program is written to `build/ld-creator`. Check it runs:
+The program is written to `build/ld-creator`. Without `CMAKE_BUILD_TYPE` the build is `Release`, since RF modulation is compute bound; the repository's `BUILDING.md` lists the other CMake options. Check it runs:
 
 ```bash
 nix develop "git+file://$PWD" --command ./build/ld-creator --version
@@ -41,16 +41,18 @@ Nix can build and run ld-creator directly:
 
 ```bash
 nix run github:decode-orc/ld-creator -- --help
+nix run "git+file://$PWD" -- --help   # from a checkout
 ```
 
 ## Sister tools
 
-The development shell also provides the exact versions of **videosynth** and **ld-decode** that ld-creator is tested against, so you do not need to install them separately:
+The development shell also provides the exact versions of **videosynth**, **ld-decode** and **decode-orc** (its `orc-cli`, used for the EFM's PCM audio and data sectors) that ld-creator is tested against, so you do not need to install them separately:
 
 ```bash
 nix develop "git+file://$PWD" --command videosynth --help
 nix develop "git+file://$PWD" --command ld-decode --help
+nix develop "git+file://$PWD" --command orc-cli --help
 ```
 
 !!! note
-    The first `nix develop` builds or downloads both sister tools, which can take some time.
+    The first `nix develop` builds or downloads the sister tools, which can take some time.

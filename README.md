@@ -30,7 +30,8 @@ decode chain.
 > of all three through ld-decode (with decode-orc for the EFM's PCM and
 > sectors). The disc is ideal by default; cutting, pit geometry (read as
 > phase pits), playback mechanics, noise and crosstalk can be impaired, and
-> the analogue audio can be CX-compressed. PAL and dropouts are not yet
+> the analogue audio can be CX-compressed. PAL, dropouts from disc defects
+> and a time-base error with real players' full spectrum are not yet
 > implemented.
 
 ---
@@ -56,13 +57,15 @@ the documentation build — are in [BUILDING.md](BUILDING.md).
 include/ld_creator/   Public headers, one directory per module
 src/                  Library implementation and the CLI entry point
 tests/                Unit and functional test suites (see TESTING.md)
-scripts/              Analysis tools, independent stage checks and the round-trip runner
+scripts/              Analysis tools, independent stage checks, the round-trip runner
+                      and the documentation figures (doc_diagrams.py)
 docs/                 MkDocs sources for the published user documentation
 docs-tech/design/     High-level design specification
 docs-tech/user/       Feature notes and implementation plans
 docs-tech/user/disc-model/  Physical disc model: stage notes, parameter register, project schema
 docs-tech/*-specification*/  Specification submodules (CVBS format, analogue video, LaserVision)
 flake.nix             Nix build, dev shell, and pinned videosynth / ld-decode / decode-orc
+mkdocs.yml            Documentation site configuration
 ```
 
 ---

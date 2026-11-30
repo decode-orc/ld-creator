@@ -1034,7 +1034,7 @@ the ideal disc carried 0.5–0.8 dB more chroma
 | `S11.neighbour_geometry` | same disc angle on the spiral, tracks straight and parallel over ±20 µm (declared) |
 | `S11.noise_rendering` | grid 0.25 µm; kernel √R unchanged to ±5 µm, raised cosine to 0 at ±10 µm (declared) |
 | `S11.noise_generator` | SplitMix64 + Box–Muller, addressed by grid index (declared) |
-| `S11.readout_model` | `phase_pit` with S9 pit geometry, `linear` without (decided with the user); `linear` selectable with geometry |
+| `S11.model` | `phase_pit` with S9 pit geometry, `linear` without (decided with the user); `linear` selectable with geometry |
 | `S11.phase_pit_walls` | separable complex contrast; the walls' even part e_s neglected (declared; bound by brute force) |
 | `S11.phase_pit_grid` | f_m = m/Per, \|m\| ≤ 80, Per = 40·λ/NA (declared) |
 | `S11.phase_pit_quadrature` | pupil cut at every grid frequency, 6 × 24 points per panel; chord 32 points; Q at 1/512 NA/λ (declared) |

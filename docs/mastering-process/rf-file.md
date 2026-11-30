@@ -8,14 +8,14 @@ The capture application writes the converter's samples to a file, which ld-decod
 
 ## What ld-creator does
 
-The samples are written to `output.rf_path` as signed 16-bit little-endian words with no header, at 40 MHz: the `.s16` format ld-decode reads by default.
+The samples are written to `output.rf_path`, which must end in `.s16`, as signed 16-bit little-endian words with no header, at 40 MHz: the `.s16` format ld-decode reads by default (ld-decode's command-line interface; `-f` sets another rate).
 
 | Capture profile | Stored word |
 |-----------------|-------------|
-| `domesday_duplicator` | \(64\,(c - 512)\) for code \(c\): byte for byte an uncompressed Domesday Duplicator capture |
+| `domesday_duplicator` | \(64\,(c - 512)\) for code \(c\): byte for byte an uncompressed Domesday Duplicator capture (`.ddd.s16`) |
 | `ideal` | the signed 16-bit code |
 
-Beside the RF, ld-creator writes the **resolved project**: every key with its effective value, the hashes of the input and the RF, and the measured capture level. Running the resolved project reproduces the RF byte for byte, whatever the thread count.
+Beside the RF, ld-creator writes the **resolved project** (the RF path with `.s16` replaced by `.resolved.yaml`): every key with its effective value, the hashes of the input and the RF, and the measured capture level. Running the resolved project reproduces the RF byte for byte, whatever the thread count.
 
 ### The equations
 
@@ -28,10 +28,10 @@ w_\text{DdD} = 64\,(c - 512), \qquad w_\text{ideal} = c
 | Symbol | Meaning | Value | Source |
 |--------|---------|-------|--------|
 | \(c\) | The converter's code | 0–1023 (`domesday_duplicator`); −32768 to 32767 (`ideal`) | [RF capture](rf-capture.md#the-equations) |
-| 512 | The 10-bit converter's mid-scale code, stored as 0 | — | DomesdayDuplicator `capture-files.md` and `test_sample_format.cpp`; register [`S14.ddd_word`](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/parameter-register.md){target="_blank"} |
-| 64 | Scale from 10 to 16 bits, \(2^{16}/2^{10}\) | — | as above |
+| 512 | The 10-bit converter's mid-scale code, stored as 0 | 512 | DomesdayDuplicator repository (commit `0f015fa0c5d7`), `docs/content/capture-gui/capture-files.md` and `ddd-gui/tests/unit/test_sample_format.cpp` |
+| 64 | Scale from 10 to 16 bits, \(2^{16}/2^{10}\) | 64 | as above |
 
-So codes 0, 512 and 1023 are stored as −32768, 0 and 32704. Combined with the converter's rounding, an unclipped sample \(u\) of the converter's input is stored as \(w_\text{DdD} = 64\,\operatorname{round}(512\,u)\): the `ideal` word rounded to a step of 64. Each word is written as two bytes, the low byte first, with no header:
+So codes 0, 512 and 1023 are stored as −32768, 0 and 32704 (from the equation above). Combined with the converter's rounding, an unclipped sample \(u\) of the converter's input is stored as \(w_\text{DdD} = 64\,\operatorname{round}(512\,u)\): the `ideal` word rounded to a step of 64. Each word is written as two bytes, the low byte first, with no header:
 
 \[
 \text{byte}_{2n} = w[n] \bmod 256, \qquad \text{byte}_{2n+1} = \lfloor w[n] / 256 \rfloor \bmod 256
@@ -43,8 +43,8 @@ taking \(w\) in two's complement, at \(F_s\) = 40 MHz, so a file of \(N\) sample
 
 | Setting | Value | Why |
 |---------|-------|-----|
-| Word | Signed 16-bit, little-endian, mono, no header | ld-decode's default `.s16` input (register [`S14.format`](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/parameter-register.md){target="_blank"}); the mapping is exact, so it adds no error |
-| Out-of-range code | Rejected with an error | The converter clamps every code into range, so this only catches a fault |
+| Word | Signed 16-bit, little-endian, mono, no header | ld-decode's default `.s16` input (ld-decode's command-line interface) and the DomesdayDuplicator's uncompressed capture format (`capture-files.md`); the mapping is exact, so it adds no error |
+| Out-of-range code | Rejected with an error | Model choice. The converter clamps every code into range, so this only catches a fault |
 
 ## Settings
 

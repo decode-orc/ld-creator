@@ -82,7 +82,7 @@ flowchart TB
 | 11 | [EFM signal shaping](efm-signal-shaping.md) | Low-passes the EFM with a group-delay pre-distortion, then high-passes and shelves it (Amendment 2 §13.1, Figures 23 and 24) | The recorder's EFM filters | `efm_signal_shaper` |
 | 12 | [Signal combination](signal-combination.md) | Adds the subcarriers and the EFM to the carrier by pulse-width modulation, at their IEC levels (§7.2; Amendment 2 §13.1.5, §13.4); passes video alone through unchanged | The combiner before the recorder's limiter | `recording_signal_combiner` |
 | 13 | [Recording limiter](recording-limiter.md) | Turns the carrier into on/off laser switching times, one where it crosses the slice level | The limiter that drives the recorder's laser modulator | — |
-| 14 | [Disc cutting](disc-cutting.md) | Places each edge on the spiral track at the CAV or CLV speed; can model the cutting spot's exposure | The laser beam recorder exposing photoresist on a rotating glass master | `disc_cutter` |
+| 14 | [Disc cutting](disc-cutting.md) | Places each edge on the spiral track at the CAV or CLV speed; can model the cutting spot's exposure and the recorder's aperture corrector | The laser beam recorder exposing photoresist on a rotating glass master | `disc_cutter` |
 | 15 | [Replication](replication.md) | Copies the master's pit map to the pressed disc; can give the pits a width, depth and wall slope, and the disc surface noise | Electroforming the stampers and pressing the discs | `disc_replicator` |
 | 16 | [Playback mechanics](playback-mechanics.md) | Moves the reading spot along the track; can add eccentricity, time-base error, focus error, tilt and a tracking offset | The player's spindle, tracking and focus servos, and the disc's mechanical faults | `playback_mechanics` |
 | 17 | [Optical readout](optical-readout.md) | Reads the pits through the IEC reference optics into a photodiode signal, by scalar diffraction from phase pits when the pit width is set; can read the neighbouring tracks (crosstalk) | The player's laser pickup | `optical_readout` |
@@ -100,9 +100,10 @@ By default every process runs at its **ideal setting**: a disc nominal in every 
 |--------|---------|
 | CX noise reduction of the analogue audio (a programme maker's option, IEC 60857 §8.4) | [CX compression](cx-compression.md) |
 | Cutting-spot exposure and resist threshold | [Disc cutting](disc-cutting.md#cutting-exposure) |
+| The recorder's aperture corrector (video only) | [Disc cutting](disc-cutting.md#aperture-corrector) |
 | Pit width, depth and wall slope | [Replication](replication.md#pit-geometry), read as [phase pits](optical-readout.md#phase-pits) |
 | Disc surface noise | [Replication](replication.md#surface-noise) |
-| Eccentricity and time-base error | [Playback mechanics](playback-mechanics.md#eccentricity-and-time-base-error) |
+| Eccentricity and a sinusoidal time-base error | [Playback mechanics](playback-mechanics.md#eccentricity-and-time-base-error) |
 | Focus error and tilt | [Playback mechanics](playback-mechanics.md#focus-error-and-tilt) |
 | Tracking offset | [Playback mechanics](playback-mechanics.md#tracking-offset) |
 | Crosstalk from the adjacent tracks | [Optical readout](optical-readout.md#crosstalk) |
@@ -112,7 +113,24 @@ By default every process runs at its **ideal setting**: a disc nominal in every 
 Every value is checked against its IEC 60857 tolerance where the standard sets one. The noise is random but reproducible: each process with noise has a `seed` key, so the same project always gives the same RF. A summary of the effects and how to use them is in [Disc model](../user-manual/disc-model.md#disc-impairments).
 
 !!! note "Not yet modelled"
-    PAL is planned. So are dropouts from disc defects, and timing errors from the player's servos beyond a single sinusoid. To test a decoder against dropouts today, add them in videosynth, so that the reference you compare against already contains them.
+    - **PAL** (IEC 60856) is planned.
+    - **Dropouts** from disc defects, as an RF-domain impairment, are planned ([dropouts plan](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/ntsc-disc-dropouts-plan.md){target="_blank"}). To test a decoder against dropouts today, add them in videosynth, so that the reference you compare against already contains them.
+    - **A time-base error with real players' spectrum**: harmonics of the rotation rate, the servo's wander and slow drift. Today [Playback mechanics](playback-mechanics.md#eccentricity-and-time-base-error) gives the eccentricity and one sinusoid; the rest is planned ([time-base plan](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/ntsc-time-base-plan.md){target="_blank"}). A player's servo dynamics themselves are out of scope; only their effect on the RF is modelled.
+    - **Capture-device imperfections**: the modelled Domesday Duplicator has no converter, amplifier or clock errors beyond its filter and quantisation.
+
+## Where the numbers come from
+
+Every process page ends with *The equations* and *Numerical settings*, and every value there names its source. Most come from a document: IEC 60857 and its amendments, cited by section (§), or another named standard, datasheet or report. Values that no document gives are marked by how they were set:
+
+| Label | Meaning |
+|-------|---------|
+| **Derived** | Computed from sourced values; the page, or the page it links, shows the calculation |
+| **Model choice** | ld-creator's own decision where no document gives a value, such as a phase, a seed, a step size or a discretisation. The page gives the reason and, where it matters, the error it allows |
+| **Fitted** | Fitted to named measured data, such as a player measurement or a capture named by its catalogue label |
+| **Measured** | Read from named real-disc captures. These values describe real discs and are not model settings |
+| **No source yet** | No document gives the value, so the process uses its ideal behaviour. These are open items |
+
+The full list of values, with the same classification, is the [parameter register](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/parameter-register.md){target="_blank"} on GitHub.
 
 ## Looking inside the flow
 

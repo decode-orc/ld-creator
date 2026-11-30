@@ -9,11 +9,11 @@ ld-creator writes a format that ld-decode reads directly:
 
 | Extension | Format | Status |
 |-----------|--------|--------|
-| `.s16` | Signed 16-bit little-endian samples, mono, no header | Written |
+| `.s16` | Signed 16-bit little-endian samples, mono, no header (ld-decode's raw input format) | Written |
 | `.lds` | 10-bit packed samples, the Domesday Duplicator's capture format | Planned |
 | `.ldf` | FLAC-compressed `.lds` | Planned |
 
-The sample rate is **40 MHz**, which is what ld-decode expects unless told otherwise with `--inputfreq`. Sample *n* is at *n* / 40 MHz from 0H of line 1 of the first frame read, and the file holds every sample before the end of the last frame: ⌈*F* × 4 004 000 / 3⌉ samples for *F* frames (1 334 667 for one frame).
+The sample rate is **40 MHz**, the Domesday Duplicator's (its hardware guide) and what ld-decode expects unless told otherwise with `--inputfreq`. Sample \( n \) is at \( n / 40\ \text{MHz} \) from 0H of line 1 of the first frame read (**Model choice**: the capture starts at the run's time origin), and the file holds every sample before the end of the last frame: \( \lceil F \cdot 4\,004\,000 / 3 \rceil \) samples for \( F \) frames (1 334 667 for one frame; **Derived**: 40 MHz × 1001/30 000 s per frame, SMPTE 170M-2004).
 
 ### Sample words
 
@@ -21,20 +21,24 @@ The [`rf_capture.profile`](project-file.md#rf_capture) sets what a word holds:
 
 | Profile | Converter code | Stored word |
 |---------|----------------|-------------|
-| `domesday_duplicator` | 10-bit, 0–1023, mid-scale 512 | (code − 512) × 64, as an uncompressed Domesday Duplicator capture (`.ddd.s16`) |
-| `ideal` | signed 16-bit | the code itself |
+| `domesday_duplicator` | 10-bit, 0–1023, mid-scale 512 (ADS825 converter, Domesday Duplicator schematic) | \( (\text{code} - 512) \times 64 \), as an uncompressed Domesday Duplicator capture (`.ddd.s16`; Domesday Duplicator `capture-files.md`) |
+| `ideal` | signed 16-bit (**Model choice**: an ideal converter) | the code itself |
 
-The converter input *u* runs from −1 to +1 across its range and is quantised to round(512 + 512·*u*) or round(32768·*u*), clamped to the range. Clamped samples are counted, and the run warns if there are any.
+The converter input \( u \) runs from −1 to +1 across its range and is quantised to \( \operatorname{round}(512 + 512u) \) or \( \operatorname{round}(32768u) \), clamped to the range (**Model choice**: the datasheet gives no per-code transitions, so a uniform quantiser is used). Clamped samples are counted, and the run warns if there are any.
 
 ## Disc RF
 
-With `output.mode: disc` (the default), *u* is the capture device's input: the player RF after the capture profile's filters, scaled so that the whole run's peak-to-peak is `level_fraction` of full scale (75 % by default: 768 codes with the Domesday Duplicator profile), measured in a first pass over the run. The rest of the range is headroom, so the RF does not clip. See [Disc model](../user-manual/disc-model.md).
+With `output.mode: disc` (the default), *u* is the capture device's input: the player RF after the capture profile's filters, scaled so that the whole run's peak-to-peak is `level_fraction` of full scale (75 % by default, the Domesday Duplicator hardware guide's "Aim for (75%)": 768 codes with the Domesday Duplicator profile), measured in a first pass over the run (**Model choice**: the level a user sets by hand on the real device). The rest of the range is headroom, so the RF does not clip. See [Disc model](../user-manual/disc-model.md).
 
-The disc impairments change the RF but not its length or format. Eccentricity and a time-base error move where on the track each sample is read. The first sample is still at playback time 0, and the file still ends at the end of the last frame's playback time, so the last few microseconds may read beyond the recorded track (the readout treats it as the pattern's mean). Pit geometry lowers the mean level of the photocurrent, 1 − m·G₀/2, where G₀ is the fraction of the spot's light that falls on a long pit. The capture level is measured from the RF itself, so it follows.
+The disc impairments change the RF but not its length or format. Eccentricity and a time-base error move where on the track each sample is read. The first sample is still at playback time 0, and the file still ends at the end of the last frame's playback time, so the last few microseconds may read beyond the recorded track (the readout treats it as the pattern's mean, a **Model choice**). Pit geometry lowers the mean level of the photocurrent, \( 1 - m G_0 / 2 \), where \( m \) is the pit contrast and \( G_0 \) the fraction of the spot's light that falls on a long pit (**Derived**, see [optical readout](../mastering-process/optical-readout.md)). The capture level is measured from the RF itself, so it follows.
 
 ## Carrier-diagnostic RF
 
-With `output.mode: carrier_diagnostic`, *u* = `level_fraction` × (cos φ(*t*) − *s*(*t*)) / (1 + *b*), the sum before the recording limiter: φ is the FM modulator's carrier phase and *s* the slice level of [signal combination](../mastering-process/signal-combination.md), 0 for video alone. *b* bounds |*s*|: 0 for video alone, twice the subcarrier amplitude with analogue audio only, and 0.999 with EFM, the level calibration's limit. The peak-to-peak amplitude is therefore at most `level_fraction` of full scale, except where programme EFM takes |*s*| past 0.999 at some in-tolerance settings; those samples clip and are counted (for video alone exactly: 75 % by default, codes 128–896 with the Domesday Duplicator profile). No disc stage is applied: there is no readout loss, noise or capture filter. The file is **not a disc**.
+With `output.mode: carrier_diagnostic`,
+
+\[ u = \texttt{level\_fraction} \cdot \frac{\cos\varphi(t) - s(t)}{1 + b} \]
+
+the sum before the recording limiter (IEC 60857 Amendment 2 Figure 22): \( \varphi \) is the FM modulator's carrier phase and \( s \) the slice level of [signal combination](../mastering-process/signal-combination.md), 0 for video alone. \( b \) bounds \( \lvert s \rvert \): 0 for video alone, twice the subcarrier amplitude with analogue audio only, and 0.999 with EFM, the level calibration's limit (**Model choice**, see [signal combination](../mastering-process/signal-combination.md)). The peak-to-peak amplitude is therefore at most `level_fraction` of full scale, except where programme EFM takes \( \lvert s \rvert \) past 0.999 at some in-tolerance settings; those samples clip and are counted (for video alone exactly: 75 % by default, codes 128–896 with the Domesday Duplicator profile). No disc stage is applied: there is no readout loss, noise or capture filter. The file is **not a disc**.
 
 ## Modulation parameters
 

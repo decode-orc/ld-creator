@@ -3,7 +3,7 @@
 A disc run (`output.mode: disc`, the default) turns the video recording into the RF a capture device would record from a LaserDisc mastered with it. Each physical step between the two is a stage of its own, with its settings in a block of the [project file](../reference/project-file.md).
 
 !!! warning "Partly implemented"
-    The disc carries video and, with `input.audio_pair` and `input.efm_path`, the two analogue audio channels and the EFM digital channel. By default every stage runs at its ideal setting. The impairments below can be turned on: cutting exposure, pit geometry, surface noise, eccentricity, time-base error, focus error, tilt, tracking offset, crosstalk from the neighbouring tracks, a measured player's response and detector noise. There are no dropouts yet. PAL is planned.
+    The disc carries video and, with `input.audio_pair` and `input.efm_path`, the two analogue audio channels and the EFM digital channel. By default every stage runs at its ideal setting. The impairments below can be turned on: cutting exposure, the recorder's aperture corrector, pit geometry, surface noise, eccentricity, time-base error, focus error, tilt, tracking offset, crosstalk from the neighbouring tracks, a measured player's response and detector noise. There are no dropouts yet, and the time-base error is the eccentricity plus one sinusoid, not the full spectrum real players show; both are planned, as is PAL.
 
 ## What a disc run does
 
@@ -15,7 +15,7 @@ The RF keeps the readout loss of a real player's RF test point: at the inner CAV
 
 ## Analogue audio
 
-Set `input.audio_pair` to record a channel pair of the recording on the disc's two analogue subcarriers: its first (left) channel on channel I at 2.30 MHz, its second (right) on channel II at 2.81 MHz (IEC 60857 §7.1, §8). The WAV is `<base>_audio_<pair>.wav` beside the `.cvbs`, as videosynth writes it.
+Set `input.audio_pair` to record a channel pair of the recording on the disc's two analogue subcarriers: its first (left) channel on channel I at 146.25 fH ≈ 2.30 MHz, its second (right) on channel II at 178.75 fH ≈ 2.81 MHz (IEC 60857 §7.1, §8). The WAV is `<base>_audio_<pair>.wav` beside the `.cvbs`, as videosynth writes it.
 
 ```yaml
 input:
@@ -23,11 +23,11 @@ input:
   audio_pair: 0
 ```
 
-Each channel is pre-emphasised (75 µs, §8.3), frequency-modulates its subcarrier at ±100 kHz for full scale (§8.1), and the two subcarriers move the pit edges by pulse-width modulation at −26 dB below the carrier (§7.2). The steps from [Audio input](../mastering-process/audio-input.md) to [Audio FM modulation](../mastering-process/audio-fm-modulation.md), and [Signal combination](../mastering-process/signal-combination.md), give the model and its settings.
+Each channel is pre-emphasised (75 µs, §8.3), frequency-modulates its subcarrier at ±100 kHz for full scale (§8.1 gives ±100 kHz for 100 % modulation; placing that at digital full scale is a Model choice, A4 note), and the two subcarriers move the pit edges by pulse-width modulation at −26 dB below the carrier (§7.2). The steps from [Audio input](../mastering-process/audio-input.md) to [Audio FM modulation](../mastering-process/audio-fm-modulation.md), and [Signal combination](../mastering-process/signal-combination.md), give the model and its settings.
 
 - **Checks.** `--validate` checks the WAV against the video, scans the run's pre-emphasised programme and reports its peak deviation. A programme that reaches the §8.1 limit of ±150 kHz is an error naming its first frame, unless it is allowed in `allow_out_of_tolerance`. Nothing is ever clipped.
 - **Runs within the programme.** A run that starts or ends inside the programme reads the WAV a little beyond the run's ends, so it records the programme as it continues, with no click.
-- **Without audio.** A project without `input.audio_pair` records video only, and its RF is the same, byte for byte, as before the audio stages existed.
+- **Without audio.** A project without `input.audio_pair` records video only: the audio stages do not run, and the RF is that of the video alone.
 - **CX.** `audio_compressor: {enabled: true}` compresses the programme with the CX noise-reduction system before pre-emphasis (§8.4, Appendix B), as a programme maker's CX encoder would; `mode: bilingual` gives each channel its own control path. The disc's programme status code, which videosynth writes, should then say CX on. See [CX compression](../mastering-process/cx-compression.md).
 - **Taps.** The `audio_input`, `audio_compressor`, `audio_subcarrier_modulator` and `recording_signal_combiner` [diagnostic taps](../reference/diagnostic-taps.md) write the audio as read, the audio as recorded (after CX), each subcarrier's deviation, and the slice level.
 
@@ -43,15 +43,15 @@ Each impairment is off until its keys are set, so a project that leaves them out
 |--------|------|------------------------|-----------|
 | [Cutting exposure](../mastering-process/disc-cutting.md#cutting-exposure) | `disc_cutter.exposure_model: gaussian_spot`, `cutting_spot_fwhm_um`, `exposure_threshold` | Each pit is where a Gaussian cutting spot's exposure exceeds the resist threshold. A threshold below 0.5 lengthens pits and shortens lands by the same amount, which adds a carrier 2nd harmonic. At 0.5 only pits shorter or longer than their neighbours move | none |
 | [Aperture corrector](../mastering-process/disc-cutting.md#aperture-corrector) | `disc_cutter.aperture_corrector: cosine`, `aperture_corrector_delay_ns` | The recorder equalises its laser drive against the cutting spot's blur before cutting. Each edge moves by the lengths of its neighbouring runs; video only | none |
-| [Pit geometry](../mastering-process/replication.md#pit-geometry) | `disc_replicator.pit_width_um`, `pit_depth_nm`, `depth_transfer`, `wall_angle_deg` | The pits are read as [phase pits](../mastering-process/optical-readout.md#phase-pits): pit and land light interfere. The readout's response changes shape, the depth sets the modulation, and the RF carries a replica of the video below the carrier, stronger for wider pits. `optical_readout.model: linear` reads them with the linear model instead | the predicted HFMI inside Figure 18 |
+| [Pit geometry](../mastering-process/replication.md#pit-geometry) | `disc_replicator.pit_width_um`, `pit_depth_nm`, `depth_transfer`, `wall_angle_deg` | The pits are read as [phase pits](../mastering-process/optical-readout.md#phase-pits): pit and land light interfere. The readout's response changes shape, the depth sets the modulation, and the RF carries a replica of the video below the carrier, stronger for wider pits. `optical_readout.model: linear` reads them with the linear model instead | the predicted HFMI inside Amendment 2 Figure 18 |
 | [Surface noise](../mastering-process/replication.md#surface-noise) | `disc_replicator.noise_cnr_db`, `seed` | Noise from the disc's surface roughness, fixed to the disc and read through the spot, so it falls with the readout response and is lower in density where the track moves faster | predicted video SNR ≥ 30 dB, §12.2.2 |
-| [Eccentricity](../mastering-process/playback-mechanics.md#eccentricity-and-time-base-error) | `playback_mechanics.eccentricity_um`, `eccentricity_phase_deg` | The track passes the spot faster on one side of the disc than the other, once per revolution. The carrier frequency and the line rate swing by ±e/r, which at 55 mm and 51.7 µm is ±0.094 % (±0.63 IRE at blanking), and the time base swings by 2r·asin(e/r)/v p-p | §4.18.1, §4.19.1 |
+| [Eccentricity](../mastering-process/playback-mechanics.md#eccentricity-and-time-base-error) | `playback_mechanics.eccentricity_um`, `eccentricity_phase_deg` | The track passes the spot faster on one side of the disc than the other, once per revolution. The carrier frequency and the line rate swing by ±e/r, which at 55 mm and 51.7 µm is ±0.094 % (±0.63 IRE at blanking), and the time base swings by \( 2r\arcsin(e/r)/v \) p-p (both Derived from the track geometry, S10 note) | §4.18.1, §4.19.1 |
 | [Time-base error](../mastering-process/playback-mechanics.md#eccentricity-and-time-base-error) | `time_base_error_us_pp`, `time_base_error_hz`, `time_base_error_phase_deg` | A sinusoidal error in the time at which each part of the track is read | §4.19.1 |
 | [Focus error](../mastering-process/playback-mechanics.md#focus-error-and-tilt) | `focus_error_um` | A defocused spot: the readout's response falls, more at high spatial frequencies | §11.3.2 |
 | [Tilt](../mastering-process/playback-mechanics.md#focus-error-and-tilt) | `radial_tilt_mrad`, `tangential_tilt_mrad` | Coma from reading through the tilted substrate. A tangential tilt makes the spot asymmetric along the track, which delays and slightly changes the shape of the RF | §11.3.1 |
 | [Tracking offset](../mastering-process/playback-mechanics.md#tracking-offset) | `tracking_offset_um` (needs pit geometry) | The spot sits off the track's centre: the signal falls slightly and the crosstalk changes | none |
-| [Crosstalk](../mastering-process/optical-readout.md#crosstalk) | `optical_readout.adjacent_tracks: recorded` (needs pit geometry) | The neighbouring revolutions are read through the spot's tails, at about −46 to −80 dB each; on CAV discs a faint copy of the previous and next frames | none |
-| [Player profile](../mastering-process/player-front-end.md#player-profile) | `player_front_end.profile: bbc_vlp830` | A measured player's photodiode and preamplifier response: −0.23 dB at 8.1 MHz, about 22 ns of delay | none |
+| [Crosstalk](../mastering-process/optical-readout.md#crosstalk) | `optical_readout.adjacent_tracks: recorded` (needs pit geometry) | The neighbouring revolutions are read through the spot's tails, at about −39 to −72 dB each across the IEC pitch range (Derived from the readout models, S11 note: −46 to −72 dB with the linear model, down to −39 dB with phase pits at the 1.4 µm pitch); on CAV discs a faint copy of the previous and next frames | none |
+| [Player profile](../mastering-process/player-front-end.md#player-profile) | `player_front_end.profile: bbc_vlp830` | A measured player's photodiode and preamplifier response, Fitted to BBC Research Report RD 1986/01 §3.2.2, Fig. 8: −0.23 dB at 8.1 MHz, about 22 ns of delay | none |
 | [Detector noise](../mastering-process/player-front-end.md#detector-noise) | `player_front_end.noise_cnr_db`, `seed` | White noise from the photodiode, preamplifier and laser, the same at every radius | none |
 
 The player has no tangential correction: the spindle turns at the nominal speed, as when §4.18 and §4.19 are measured, so the RF carries the disc's whole time-base error. A decoder's time-base correction has to remove it.
@@ -68,7 +68,7 @@ The RF is captured by a modelled Domesday Duplicator by default, or by an `ideal
 | `player_front_end.mtf_equaliser: inverse` | `-m 0`: the RF is already compensated |
 | `output.mode: carrier_diagnostic` | `-m 0`: there is no readout |
 
-The `inverse` equaliser is a diagnostic. It removes the readout's loss up to 84 % of the optical cut-off, so comparing it with a default run shows whether a fault lies in the readout model or in the decoder's compensation of it. It cannot be combined with noise, pit geometry, focus error, tilt or tracking offset.
+The `inverse` equaliser is a diagnostic. It removes the readout's loss up to 84 % of the optical cut-off (Model choice: the window of its Kaiser kernel, S12 note), so comparing it with a default run shows whether a fault lies in the readout model or in the decoder's compensation of it. It cannot be combined with noise, pit geometry, focus error, tilt or tracking offset.
 
 ## Run time
 

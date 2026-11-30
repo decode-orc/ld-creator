@@ -21,31 +21,31 @@ Each laser switching time from the [recording limiter](recording-limiter.md) bec
 
 The track speed matters later. The [optical readout](optical-readout.md) loses more of the signal where the pits are packed closer together, which in CAV is the inner radius.
 
-At the ideal setting each switching time becomes a perfectly sharp pit edge, with no change in length.
+At the ideal setting each switching time becomes a perfectly sharp pit edge, with no change in length: the cut edges mark the zero crossings of the limited signal (Isailović, *Videodisc and Optical Memory Systems* (1985) §2.3.1.4), and production recorders held the duty cycle at 50/50 with a biasing servo (US 4,456,914). The spiral itself is perfect, with a constant pitch and an exact turntable speed (**Model choice**: the disc's eccentricity and time-base error are added at [playback](playback-mechanics.md), referred to the spindle, so they include any cutting error).
 
 ### Cutting exposure
 
-A real cutting spot is not a point. Its light spreads, so the resist's exposure rises and falls gradually around each switching time, and a pit forms only where the exposure passes the resist's development threshold. With `exposure_model: gaussian_spot`, ld-creator models that: a Gaussian spot of 0.6 µm full width at half maximum by default (BBC RD 1986/01 §3.6), and a threshold at half of a long pit's exposure by default (the half-peak rule of US 4,456,914).
+A real cutting spot is not a point. Its light spreads, so the resist's exposure rises and falls gradually around each switching time, and a pit forms only where the exposure passes the resist's development threshold. With `exposure_model: gaussian_spot`, ld-creator models that: a Gaussian spot of 0.6 µm full width at half maximum by default (BBC Research Report RD 1986/01 §3.6 gives an effective spot of "about 0.6 µm"; reading it as the FWHM is a **Model choice**), and a threshold at half of a long pit's exposure by default (the half-peak rule of US 4,456,914).
 
 ![The laser pattern, the exposure it gives, and the pits cut at two thresholds](images/cutting-exposure.svg)
 
 What changes:
 
 - **At the default threshold, ½**, a long pit keeps its length. Pits and lands that are short compared with the spot, or much shorter or longer than their neighbours, move slightly, because the exposures of neighbouring pits overlap.
-- **A lower threshold** lengthens every pit and shortens every land by the same amount: +64 nm at 0.45 and +129 nm at 0.4 with the 0.6 µm spot. The pits then occupy more than half the track, which adds a second harmonic to the carrier. A higher threshold does the opposite.
+- **A lower threshold** lengthens every pit and shortens every land by the same amount: +64 nm at 0.45 and +129 nm at 0.4 with the 0.6 µm spot (from the length-bias equation below). The pits then occupy more than half the track, which adds a second harmonic to the carrier. A higher threshold does the opposite.
 - **A pit or land too short to develop** is not cut, and both its edges vanish. A setting that would lose one edge of a pit without the other stops the run with an error.
 
 IEC 60857 gives no tolerance for the cutting spot or threshold.
 
 ### The equations
 
-**The spiral.** Recording time \(t\) is counted from the start of the run. In CAV the disc turns once per frame, and the radius grows by one track pitch per revolution. The arc length is the track speed \(2\pi f_r r\) integrated over time:
+**The spiral.** Recording time \(t\) is counted from the start of the run. In CAV the disc turns once per frame, and the radius grows by one track pitch per revolution. The arc length is the track speed \(2\pi f_r r\) integrated over time (**Derived** from IEC 60857 §4.7.1 and §4.15):
 
 \[
 \text{CAV:}\quad r(t) = r_0 + p f_r t, \qquad x(t) = 2\pi f_r \left(r_0 t + \tfrac{1}{2} p f_r t^2\right), \qquad \frac{dx}{dt} = 2\pi f_r\, r(t)
 \]
 
-In CLV the track speed is constant. Each revolution covers a ring one pitch wide, so the area swept per second is \(p v\), and \(2\pi r\,dr = p v\,dt\):
+In CLV the track speed is constant. Each revolution covers a ring one pitch wide, so the area swept per second is \(p v\), and \(2\pi r\,dr = p v\,dt\) (**Derived** from IEC 60857 §4.7.2 and §4.15):
 
 \[
 \text{CLV:}\quad r(t) = \sqrt{r_0^2 + \frac{p v t}{\pi}}, \qquad x(t) = v t, \qquad \frac{dx}{dt} = v
@@ -60,26 +60,26 @@ Each recorded switching time \(t_k\) from the [recording limiter](recording-limi
 | \(p\) | Track pitch, `track_pitch_um` | required; 1.4–2.0 µm in tolerance | IEC 60857 §4.15 |
 | \(f_r\) | CAV rotation rate, one revolution per frame | 30000/1001 Hz ≈ 29.97 Hz | IEC 60857 §4.7.1; the NTSC frame rate |
 | \(v\) | CLV track speed, `linear_velocity_m_s` | required for CLV; 10.1–11.4 m/s in tolerance | IEC 60857 §4.7.2 |
-| \(x\) | Arc length along the track from the cutting position at \(t = 0\) | — | — |
+| \(x\) | Arc length along the track from the cutting position at \(t = 0\) | — | the equations above |
 
 The CAV speeds quoted above follow from \(2\pi f_r r\): 10.36 m/s at 55 mm and 27.30 m/s at 145 mm.
 
-Later steps also need the spiral read the other way. The time at which the spot reaches arc length \(x\) is, in CAV, the root of the quadratic above, written in a form that does not lose precision to cancellation; in CLV it is \(x/v\):
+Later steps also need the spiral read the other way. The time at which the spot reaches arc length \(x\) is, in CAV, the root of the quadratic above, written in a form that does not lose precision to cancellation; in CLV it is \(x/v\) (**Derived**: the quadratic's root multiplied above and below by its conjugate):
 
 \[
 \text{CAV:}\quad t(x) = \frac{2x}{a + \sqrt{a^2 + 2 b x}}, \qquad a = 2\pi f_r r_0, \quad b = 2\pi f_r^2 p
 \]
 
-The number of revolutions since the start is \(n(t) = (r(t) - r_0)/p\): \(f_r t\) in CAV, and \(v t / \bigl(\pi\,(r(t) + r_0)\bigr)\) in CLV, the same quantity in a form that does not cancel. The radius changes at \(dr/dt = p f_r\) (CAV) or \(p v / (2\pi r)\) (CLV). The [playback mechanics](playback-mechanics.md) use \(n\) and \(dr/dt\) for the eccentricity.
+The number of revolutions since the start is \(n(t) = (r(t) - r_0)/p\): \(f_r t\) in CAV, and \(v t / \bigl(\pi\,(r(t) + r_0)\bigr)\) in CLV, the same quantity in a form that does not cancel. The radius changes at \(dr/dt = p f_r\) (CAV) or \(p v / (2\pi r)\) (CLV). All of these are **Derived** from the spiral above. The [playback mechanics](playback-mechanics.md) use \(n\) and \(dr/dt\) for the eccentricity.
 
-The point on a neighbouring track at the same disc angle, \(N\) revolutions further out (negative: further in), which the [optical readout](optical-readout.md#crosstalk) reads as crosstalk, is at
+The point on a neighbouring track at the same disc angle, \(N\) revolutions further out (negative: further in), which the [optical readout](optical-readout.md#crosstalk) reads as crosstalk, is at (**Derived**: \(N\) revolutions on in CAV, and the CLV spiral solved for the radius \(r + Np\))
 
 \[
 \text{CAV:}\quad x' = x\!\left(t + \frac{N}{f_r}\right), \qquad
 \text{CLV:}\quad x' = v\,\frac{\pi\,(r' - r_0)(r' + r_0)}{p v}, \quad r' = r(t) + N p
 \]
 
-**The cutting exposure** (`exposure_model: gaussian_spot`). The spot is a circular Gaussian. Along the track centre, its exposure from a laser that switches on (\(\sigma_j = +1\)) and off (\(\sigma_j = -1\)) at arc lengths \(x_j\) is a sum of smoothed steps, normalised so that a long pit gives 1 (IEC 60857 does not cover this; the form is that of Isailović 1985 App. 2.2):
+**The cutting exposure** (`exposure_model: gaussian_spot`). The spot is a circular Gaussian. Along the track centre, its exposure from a laser that switches on (\(\sigma_j = +1\)) and off (\(\sigma_j = -1\)) at arc lengths \(x_j\) is a sum of smoothed steps, normalised so that a long pit gives 1 (IEC 60857 does not cover this; the form is that of Isailović 1985 App. 2.2). One threshold, read on the track centre only, with a Gaussian spot, is a **Model choice**: a development curve only moves which contour of \(E\) is cut, which \(\theta\) already sets, and the resist constants that would give the curve have not been found:
 
 \[
 E(u) = E_0 + \sum_j \sigma_j\, \Phi\!\left(\frac{u - x_j}{s}\right), \qquad s = \frac{w}{2\sqrt{2\ln 2}}
@@ -95,16 +95,16 @@ between the midpoints to its neighbouring laser edges, rising for a pit start an
 
 | Symbol | Meaning | Value | Source |
 |--------|---------|-------|--------|
-| \(w\) | Cutting spot's full width at half maximum, `cutting_spot_fwhm_um` | 0.6 µm | BBC RD 1986/01 §3.6, "about 0.6 µm", read as the FWHM ([register `S8.cutting_spot`](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/parameter-register.md){target="_blank"}) |
-| \(s\) | Spot's standard deviation, \(w / 2.35482\) | 0.2548 µm | the Gaussian's FWHM, \(2\sqrt{2\ln 2}\,s\) |
+| \(w\) | Cutting spot's full width at half maximum, `cutting_spot_fwhm_um` | 0.6 µm | BBC Research Report RD 1986/01 §3.6, an effective spot of "about 0.6 µm"; reading it as the FWHM is a Model choice, as no source gives the spot's profile ([register `S8.cutting_spot`](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/parameter-register.md){target="_blank"}) |
+| \(s\) | Spot's standard deviation, \(w / 2.35482\) | 0.2548 µm | Derived: the Gaussian's FWHM is \(2\sqrt{2\ln 2}\,s\) |
 | \(\theta\) | Development threshold, `exposure_threshold`, as a fraction of a long pit's exposure | 0.5 | US 4,456,914: "one-half of the peak intensity is equal to the threshold power level" |
-| \(\Phi\) | Standard normal distribution function | — | the integral of the Gaussian spot across an edge |
-| \(E_0\) | Laser state before the first edge: 1 if the first edge switches the laser off, otherwise 0 | — | — |
+| \(\Phi\) | Standard normal distribution function | — | Derived: the integral of the Gaussian spot across an edge |
+| \(E_0\) | Laser state before the first edge: 1 if the first edge switches the laser off, otherwise 0 | 0 or 1 | [Recording limiter](recording-limiter.md) polarity |
 | \(u\) | Arc length along the track | — | — |
 
-The exposure is the same at every radius: the recorder holds it constant over the disc (Isailović §2.3.1.2), so \(\theta\) does not depend on radius.
+The exposure is the same at every radius: the recorder raises its laser power in proportion to radius to hold it constant over the disc (Isailović §2.3.1.2, §2.6.1), so \(\theta\) does not depend on radius.
 
-For a long, isolated pit the crossings are at \(x + s\,\Phi^{-1}(\theta)\) (start) and \(x - s\,\Phi^{-1}(\theta)\) (end), so every long pit is lengthened, and every long land shortened, by the **length bias**
+For a long, isolated pit the crossings are at \(x + s\,\Phi^{-1}(\theta)\) (start) and \(x - s\,\Phi^{-1}(\theta)\) (end), so every long pit is lengthened, and every long land shortened, by the **length bias** (**Derived** from the crossings above)
 
 \[
 b = 2 s\, \Phi^{-1}(1 - \theta)
@@ -114,31 +114,31 @@ It is 0 at \(\theta = \tfrac12\), +64.0 nm at 0.45 and +129.1 nm at 0.4 with the
 
 ### Aperture corrector
 
-A recorder can boost the high frequencies of its laser drive to make up for the cutting spot's blur. Isailović §2.6 describes such an aperture corrector, and US 4,616,356 (Optical Disc Corporation) gives its form: a linear-phase cosine equaliser whose gain is the inverse of the recording lens's modulation transfer function. Its delay line is about 33 ns for an NTSC carrier of about 8 MHz. Set `aperture_corrector: cosine` (with `gaussian_spot`) to cut through it. The laser drive \(P(x)\), 1 while the laser is on, becomes
+A recorder can boost the high frequencies of its laser drive to make up for the cutting spot's blur. Isailović §2.6 describes such an aperture corrector, and US 4,616,356 gives its form: a linear-phase cosine equaliser whose gain is the inverse of the recording lens's modulation transfer function, biased at half power (US 4,225,873, which it incorporates). Its delay line is about 33 ns for an NTSC carrier of about 8 MHz. Set `aperture_corrector: cosine` (with `gaussian_spot`) to cut through it. The laser drive \(P(x)\), 1 while the laser is on, becomes
 
 \[
 P_\text{eq}(x) = \max\bigl(0,\; P(x) - k\,(P(x - d) + P(x + d) - 1)\bigr), \qquad d = \tau v, \qquad k = 4\pi \frac{s^2 f_c^2}{v^2}, \qquad f_c = \frac{1}{4\tau}
 \]
 
-| Symbol | Meaning | Value |
-|--------|---------|-------|
-| \(\tau\) | Corrector delay, `aperture_corrector_delay_ns` | 33 ns (US 4,616,356) |
-| \(v\) | Track speed | 10.36 m/s at CAV 55 mm |
-| \(f_c\) | Crossover, where the gain is unchanged | 7.58 MHz |
-| \(k\) | Strength: the inverse Gaussian MTF's slope at \(f_c\) | 0.44 at 55 mm, 0.063 at 145 mm (0.6 µm spot) |
+| Symbol | Meaning | Value | Source |
+|--------|---------|-------|--------|
+| \(\tau\) | Corrector delay, `aperture_corrector_delay_ns` | 33 ns | US 4,616,356: "a delay line having a period of approximately 33 ns" |
+| \(v\) | Track speed | 10.36 m/s at CAV 55 mm | the spiral above |
+| \(f_c\) | Crossover, where the gain is unchanged | 7.58 MHz | Derived: \(1/(4\tau)\), where the cosine equaliser's taps cancel |
+| \(k\) | Strength: the inverse Gaussian MTF's slope at \(f_c\) | 0.44 at 55 mm, 0.063 at 145 mm (0.6 µm spot) | Model choice: US 4,616,356 gives the gain as the inverse of the lens MTF but no strength; matching the Gaussian spot's MTF slope at \(f_c\) follows that aim |
 
-The drive is biased at half power, and clipped at zero where a land is flanked by pits at \(\pm d\). A carrier at \(f_c\) passes unchanged. A long run is exposed to \(k\) or \(1 - k\), so ld-creator requires \(k < \theta < 1 - k\) and \(k < \tfrac12\) at the slowest track speed. The 0.8 µm spot at 55 mm is refused. The corrector would also cancel the audio and EFM carried in the duty cycle, which the patent avoids by adding the audio after it, so it is refused for runs with audio or EFM. Its effect on the chroma is in the [round-trip metrics](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/ntsc-round-trip-metrics.md#recorder-aperture-corrector-outliers-plan-task-53){target="_blank"}: it does not cancel the spot's effect on the decoded chroma.
+The drive is biased at half power, and clipped at zero where a land is flanked by pits at \(\pm d\) (**Model choice**: laser power cannot be negative; the patent gives no clipping). A carrier at \(f_c\) passes unchanged. A long run is exposed to \(k\) or \(1 - k\), so ld-creator requires \(k < \theta < 1 - k\) and \(k < \tfrac12\) at the slowest track speed (**Derived**: otherwise a long pit or land would not develop). The 0.8 µm spot at 55 mm is refused. The corrector would also cancel the audio and EFM carried in the duty cycle, which the patent avoids by adding the audio after it, so it is refused for runs with audio or EFM (**Model choice**). Whether a LaserVision recorder used such a corrector is not documented: the patent is for linear recording with the audio added afterwards. Its effect on the chroma is in the [round-trip metrics](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/ntsc-round-trip-metrics.md#recorder-aperture-corrector-outliers-plan-task-53){target="_blank"}: it does not cancel the spot's effect on the decoded chroma.
 
 ### Numerical settings
 
 | Setting | Value | Why |
 |---------|-------|-----|
-| CAV inverse \(t(x)\) and CLV neighbour position | The forms above, \(2x/(a + \sqrt{\cdot})\) and \((r' - r_0)(r' + r_0)\) | The textbook forms subtract nearly equal numbers; these keep full double precision, so a pit edge's position is exact to a few units in the last place (\(2.2 \times 10^{-16}\) m against an independent check) |
-| Reach of the spot | \(\Phi\) replaced by its step beyond \(\pm 8s\) (±2.04 µm at 0.6 µm) | There \(1 - \Phi < 7 \times 10^{-16}\), below double-precision rounding of the exposure |
-| Table of \(\Phi\) | Tabulated over \(\pm 8s\) at about 2 nm (1020 intervals each side at 0.6 µm), built with a 5-point Gauss–Legendre rule on each interval and read by cubic Hermite interpolation | The interpolation error is at most \((h/s)^4 \max\lvert\phi'''\rvert/384\) of a long pit's exposure: \(1.4 \times 10^{-11}\) at 0.6 µm and \(1.8 \times 10^{-8}\) at the smallest allowed spot, 0.1 µm, which moves a crossing by less than \(2 \times 10^{-15}\) m |
-| Crossing solver | Newton's method from the isolated-edge crossing, bisection when a step leaves the bracket; stops at a step or bracket of \(10^{-15}\) m, or after 200 iterations | Far below the [recording limiter's](recording-limiter.md) 4 ps edge-time budget, which is \(4 \times 10^{-11}\) m at 10 m/s; Newton converges in a few steps |
-| \(\Phi^{-1}(\theta)\) | 60 bisection steps of the table over \(\pm 8s\) | Gives the solver's starting point; the bracket shrinks by \(2^{-60}\), to far below \(10^{-15}\) m |
-| Block independence | A laser edge is resolved once every laser edge within \(8s\) of its bracket is known | The cut is the same whatever the block size |
+| CAV inverse \(t(x)\) and CLV neighbour position | The forms above, \(2x/(a + \sqrt{\cdot})\) and \((r' - r_0)(r' + r_0)\) | Model choice: the textbook forms subtract nearly equal numbers; these keep full double precision, so a pit edge's position is exact to a few units in the last place (\(2.2 \times 10^{-16}\) m against an independent check) |
+| Reach of the spot | \(\Phi\) replaced by its step beyond \(\pm 8s\) (±2.04 µm at 0.6 µm) | Model choice: there \(1 - \Phi < 7 \times 10^{-16}\), below double-precision rounding of the exposure |
+| Table of \(\Phi\) | Tabulated over \(\pm 8s\) at about 2 nm (1020 intervals each side at 0.6 µm), built with a 5-point Gauss–Legendre rule on each interval and read by cubic Hermite interpolation | Model choice: the interpolation error is at most \((h/s)^4 \max\lvert\phi'''\rvert/384\) of a long pit's exposure: \(1.4 \times 10^{-11}\) at 0.6 µm and \(1.8 \times 10^{-8}\) at the smallest allowed spot, 0.1 µm, which moves a crossing by less than \(2 \times 10^{-15}\) m |
+| Crossing solver | Newton's method from the isolated-edge crossing, bisection when a step leaves the bracket; stops at a step or bracket of \(10^{-15}\) m, or after 200 iterations | Model choice: far below the [recording limiter's](recording-limiter.md) 4 ps edge-time budget, which is \(4 \times 10^{-11}\) m at 10 m/s; Newton converges in a few steps |
+| \(\Phi^{-1}(\theta)\) | 60 bisection steps of the table over \(\pm 8s\) | Model choice: gives the solver's starting point; the bracket shrinks by \(2^{-60}\), to far below \(10^{-15}\) m |
+| Block independence | A laser edge is resolved once every laser edge within \(8s\) of its bracket is known | Model choice: the cut is the same whatever the block size |
 
 ## Settings
 

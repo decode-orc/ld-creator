@@ -152,7 +152,6 @@ How they relate to the model:
 | Block or key | Phase | Purpose |
 |--------------|-------|---------|
 | `disc_replicator` defect keys | later | dropouts (S9 note, open items) |
-| `optical_readout.model` | 10 | `linear` or `phase_pit` |
 
 The impairment
 keys of `disc_cutter`, `disc_replicator`, `playback_mechanics`,

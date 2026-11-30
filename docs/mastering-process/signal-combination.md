@@ -28,13 +28,13 @@ The audio and EFM stages run inside this step, in step with the video: each bloc
 
 ### The slice level
 
-The recorder cuts a pit where the sum before its limiter is positive, \(\cos\varphi + a_A(\cos\theta_I + \cos\theta_{II}) + a_E\,e > 0\), so the slice level and its slope are
+The recorder cuts a pit where the sum before its limiter is positive (Amendment 2 Figure 22), \(\cos\varphi + a_A(\cos\theta_I + \cos\theta_{II}) + a_E\,e > 0\), so the slice level and its slope are (Derived)
 
 \[
 s = -a_A\bigl(\cos\theta_I + \cos\theta_{II}\bigr) - a_E\,e, \qquad s' = a_A\bigl(\theta_I'\sin\theta_I + \theta_{II}'\sin\theta_{II}\bigr) - a_E\,e'
 \]
 
-A term is absent when its input is not named.
+A term is absent when its input is not named. The video carrier is taken as a sinusoid before the limiter (Model choice: no document gives the modulator's waveform, and [FM modulation](fm-modulation.md) already models \(\cos\varphi\)); a triangle carrier would make the baseband below exactly linear in \(s\).
 
 The limiter cuts a pit while \(\cos\varphi > s\), so within each carrier cycle the pit spans \(-\arccos s < \varphi < \arccos s\), a fraction
 
@@ -44,7 +44,7 @@ d = \frac{\arccos s}{\pi}
 
 of the cycle. With \(s = 0\), \(d = \tfrac{1}{2}\) exactly. A varying \(s\) moves the two edges of a pit by equal amounts in opposite directions, which is the symmetrical double-edge pulse-width modulation of IEC 60857 §7.2.1.
 
-The cut waveform is \(b = +1\) on a pit and −1 on land. Its baseband part is \(-(2/\pi)\arcsin s\), which is the recorded audio, and its carrier line is \((4/\pi)\sqrt{1 - s^2}\cos\varphi\). The level of the subcarriers is the ratio of their line to the carrier line in that spectrum, with silent audio:
+The cut waveform is \(b = +1\) on a pit and −1 on land. From its Fourier series in \(\varphi\) (Derived in the S6 developer note; exact, because the pit condition depends only on the present \(\varphi\) and \(s\)), its baseband part is \(-(2/\pi)\arcsin s\), which is the recorded audio, and its carrier line is \((4/\pi)\sqrt{1 - s^2}\cos\varphi\). The level of the subcarriers is the ratio of their line to the carrier line in that spectrum, with silent audio. §7.2.2's "in the recorded frequency spectrum" is read as the spectrum of the cut pits, before any readout, with the carrier line measured in the same spectrum (Model choice). The recorders' own descriptions support it: the signals are added at about one tenth of the carrier before the limiter, 6 dB higher than on the disc (Philips Technical Review 33 (1973) p. 182; US 4 683 502 (Pioneer); Isailović, *Videodisc Systems* (1987) p. 236), and Bouwhuis et al., *Principles of Optical Disc Systems* (1985) p. 233 gives the subcarriers "−26 dB below the unmodulated video carrier". The level is then (Derived)
 
 \[
 L_A = 20\log_{10}\frac{\beta_1(a_A)}{2\,E\bigl[\sqrt{1 - s^2}\bigr]}, \qquad \beta_1(a) = 2\,E\bigl[\arcsin\bigl(a(\cos\theta_I + \cos\theta_{II})\bigr)\cos\theta_I\bigr]
@@ -53,14 +53,14 @@ L_A = 20\log_{10}\frac{\beta_1(a_A)}{2\,E\bigl[\sqrt{1 - s^2}\bigr]}, \qquad \be
 | Symbol | Meaning | Value | Source |
 |--------|---------|-------|--------|
 | \(L_A\) | Level of each subcarrier against the carrier | −26 dB ± 1 dB | IEC 60857 §7.2.2 |
-| \(a_A\) | Subcarrier amplitude that gives \(L_A\) | 0.099367 at −26 dB | solved from the equation above |
-| \(E[\cdot]\) | Average over the two subcarrier phases, independent and uniform | — | their frequencies are incommensurate |
+| \(a_A\) | Subcarrier amplitude that gives \(L_A\) | 0.099367 at −26 dB; 0.063025 at −30 dB | Derived: solved from the equation above |
+| \(E[\cdot]\) | Average over the two subcarrier phases, independent and uniform | — | Model choice: their frequencies are incommensurate; the check below confirms it to \(10^{-4}\) dB |
 
-To first order \(a_A = 2\cdot 10^{L_A/20} = 0.100237\), which would give −25.923 dB. The exact amplitude is solved instead. A check on a synthetic pit train, whose edges were solved to \(10^{-22}\) s and whose lines were integrated exactly, gives −26.0000 dB.
+To first order (\(\arcsin x \approx x\)) \(a_A = 2\cdot 10^{L_A/20} = 0.100237\), which would give −25.923 dB by the equation above. The exact amplitude is solved instead. A check on a synthetic pit train, whose edges were solved to \(10^{-22}\) s and whose lines were integrated exactly, gives −26.0000 dB.
 
 ### The levels with EFM
 
-Figure 25 reads the EFM level on a spectrum analyser with a 30 kHz resolution bandwidth, at 400–500 kHz, during digital silence, against the carrier line. ld-creator reads it the same way on the cut pits, with an rms detector and the peak over 400–500 kHz. The EFM also lowers the carrier line and raises the subcarriers' gain through the arcsin, so \(a_A\) and \(a_E\) are solved together, from statistics of a reference digital-silence stream: \(P_{RBW}\), the power of \(e\) in the analyser's bandwidth, and the distribution of \(|e|\). With \(x = a_A(\cos\theta_I + \cos\theta_{II}) + a_E e\):
+Amendment 2 Figure 25 reads the EFM level on a spectrum analyser with a 30 kHz resolution bandwidth, at 400–500 kHz, during digital silence, against the carrier line. ld-creator reads it the same way on the cut pits, through a Gaussian 30 kHz filter with an rms detector, at the peak over 400–500 kHz. Figure 25 does not state the detector, so rms is a Model choice: a peak or quasi-peak detector would read 2.2–2.5 dB higher on digital silence and so record the EFM that much lower (S6 developer note). Immink, Hoogendijk & Kahlman (1983) p. 547 give the EFM as "approximately −22 dB" with no detector, which lies nearer the rms reading. The EFM also lowers the carrier line and raises the subcarriers' gain through the arcsin, so \(a_A\) and \(a_E\) are solved together, from statistics of a reference digital-silence stream (60 NTSC frames of a silent pair recorded as EFM audio by the pinned videosynth, `ntsc_efm_digital_silence_videosynth.yaml`). They are fixed from that stream, not recomputed per run (Model choice: §13.1.5 defines the level during digital silence, and programme EFM is then recorded at that gain). The equations (Derived in the S6 developer note) use \(P_{RBW}\), the power of \(e\) in the analyser's bandwidth, and the distribution of \(|e|\). With \(x = a_A(\cos\theta_I + \cos\theta_{II}) + a_E e\):
 
 \[
 L_A = 20\log_{10}\frac{\beta_1}{2C}, \qquad L_E = 20\log_{10}\frac{a_E\,G\,\sqrt{P_{RBW}/2}}{C}, \qquad C = E\bigl[\sqrt{1 - x^2}\bigr], \qquad G = \frac{E\bigl[a_E e\,\arcsin x\bigr]}{E\bigl[(a_E e)^2\bigr]}
@@ -70,24 +70,28 @@ L_A = 20\log_{10}\frac{\beta_1}{2C}, \qquad L_E = 20\log_{10}\frac{a_E\,G\,\sqrt
 |--------|---------|-------|--------|
 | \(L_E\) | EFM level against the carrier, during digital silence | −27 dB ± 1 dB | Amendment 2 §13.1.5, Figure 25 |
 | \(L_A\) | Subcarrier level on a disc with EFM | −30 dB ± 1 dB | Amendment 2 §13.4 |
-| \(P_{RBW}\) | Power of \(e\) in a 30 kHz Gaussian bandwidth, at its peak over 400–500 kHz (446 kHz) | \(1.052320 \times 10^{-3}\) | the reference stream |
-| \(a_A\), \(a_E\) | The amplitudes that give \(L_A\) and \(L_E\) | 0.059260 and 1.836891 at −30 and −27 dB | solved from the equations above |
+| \(P_{RBW}\) | Power of \(e\) in a 30 kHz Gaussian bandwidth, at its peak over 400–500 kHz (446 kHz) | \(1.052320 \times 10^{-3}\) | Derived from the reference stream through the nominal [EFM signal shaping](efm-signal-shaping.md) filters |
+| \(\lvert e\rvert\) | The reference's distribution of \(\lvert e\rvert\) | 64 equal-probability bins (peak 0.359, rms 0.130) | Derived from the reference stream |
+| \(G\) | The EFM's gain through the arcsin | — | Model choice: the projection on \(a_E e\); it agrees with an exact time-domain computation to 0.006 dB |
+| \(a_A\), \(a_E\) | The amplitudes that give \(L_A\) and \(L_E\) | 0.059260 and 1.836891 at −30 and −27 dB; \(a_E\) = 1.843791 at −27 dB with no analogue audio | Derived: solved from the equations above |
 
-\(G\) is the EFM's gain through the arcsin, taken as its projection on \(a_E e\). On the cut pits of the reference stream, with silent audio and an unmodulated carrier, the EFM reads −27.016 dB and each subcarrier −30.0006 dB. With digital silence and silent audio \(|s|\) stays below 0.78, a duty cycle between 0.21 and 0.79. Programme EFM peaks higher than silence: on the round-trip programme at the IEC levels \(|s|\) reaches 0.988. Some settings inside their IEC tolerances raise those peaks to the carrier's peak: on that programme `efm_level_db` −26 vanishes 131 pits and lands in 11 s, `analogue_level_db` −29 with EFM three, and `efm_signal_shaper.pre_emphasis_t2_us` 4.9 one, as a real recorder would cut them.
+\(G\) is the EFM's gain through the arcsin, taken as its projection on \(a_E e\). On the cut pits of the reference stream, with silent audio and an unmodulated carrier, the EFM reads −27.016 dB and each subcarrier −30.0006 dB. With digital silence and silent audio \(|s| \le 2a_A + a_E \max|e| = 0.78\), a duty cycle \(d\) between 0.21 and 0.79. Programme EFM peaks higher than silence: on the 11 s round-trip programme (`ntsc_audio_efm_round_trip_videosynth.yaml`) at the IEC levels \(|s|\) reaches 0.988. Some settings inside their IEC tolerances raise those peaks to the carrier's peak: on that programme `efm_level_db` −26 vanishes 131 pits and lands in 11 s, `analogue_level_db` −29 with EFM three, and `efm_signal_shaper.pre_emphasis_t2_us` 4.9 one, as a real recorder would cut them.
 
 ### Numerical settings
 
 | Setting | Value | Why |
 |---------|-------|-----|
-| \(a_A\) solver | False position (Illinois) on \(0 < a \le 0.4995\); expectations by the 512 × 512 periodic trapezoidal rule | Exact to rounding for these smooth periodic functions |
-| Levels with EFM | \(a_A\) and \(a_E\) by false position in turn until neither moves; the phases by a 64 × 64 rule, \(|e|\) by 64 equal-probability bins of the reference | Both levels returned to \(10^{-9}\) dB; the bins reproduce \(E[e^2]\) exactly |
-| Calibration limit | The amplitudes are solved where \(\lvert s\rvert\) stays below 0.999 on digital silence | The level equations above hold while no pit or land vanishes. Without EFM this allows up to −9.25 dB, above the key's range. It does not limit the slice level of the programme: where programme EFM reaches the carrier's peak, the [recording limiter](recording-limiter.md#past-the-carriers-peak) cuts the vanished pit or land |
+| \(a_A\) solver | False position (Illinois) on \(0 < a \le 0.4995\), to \(10^{-14} a\); expectations by the 512 × 512 periodic trapezoidal rule | Model choice. Exact to rounding for these smooth periodic functions |
+| Levels with EFM | \(a_A\) and \(a_E\) by false position in turn until neither moves; the phases by a 64 × 64 rule, \(|e|\) by 64 equal-probability bins of the reference | Model choice. Both levels returned to \(10^{-9}\) dB; the bins reproduce \(E[e^2]\) exactly and \(E[e^4]\) to 0.2 % |
+| Calibration limit | The amplitudes are solved where \(\lvert s\rvert\) stays below 0.999 on digital silence | Model choice. The level equations above hold while no pit or land vanishes; 0.4995 is the \(a_A\) at which \(2a_A\) reaches 0.999. Without EFM this allows up to −9.25 dB, above the key's range. It does not limit the slice level of the programme: where programme EFM reaches the carrier's peak, the [recording limiter](recording-limiter.md#past-the-carriers-peak) cuts the vanished pit or land |
 
 ## Settings
 
 | Block | Keys |
 |-------|------|
 | [`recording_signal_combiner`](../reference/project-file.md#recording_signal_combiner) | `analogue_level_db` (with audio; −26 ± 1, or −30 ± 1 with EFM), `efm_level_db` (with EFM; −27 ± 1) |
+
+A run with any EFM input, audio or data, uses the −30 dB default for the whole run, its gaps included (Model choice: Amendment 2 §13.4 sets the level for a disc with EFM).
 
 The audio and EFM inputs are named in `input.audio_pair` and `input.efm_path`; their stages have their own pages and blocks, from [Audio input](audio-input.md) to [EFM signal shaping](efm-signal-shaping.md). `--validate` solves the levels; a pair of levels that would need \(|s| \ge 0.999\) on digital silence is an error. Every key is described in the [project file reference](../reference/project-file.md).
 

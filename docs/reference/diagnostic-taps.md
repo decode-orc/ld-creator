@@ -11,26 +11,26 @@ Each tap writes two files next to its base `path`: a data file and a YAML descri
 | Stage | Representation | Kind | Contents |
 |-------|----------------|------|----------|
 | `cvbs_input` | D1 | sampled | Video in IRE at 4fsc |
-| `video_rate_converter` | D2 | sampled | Video in IRE at the modelling rate Fm = 24 fsc ≈ 85.909 MHz |
+| `video_rate_converter` | D2 | sampled | Video in IRE at the modelling rate \( F_m = 24 f_{sc} \approx 85.909 \) MHz (**Derived**, see [rate conversion](../mastering-process/rate-conversion.md)) |
 | `group_delay_predistorter` | D2 | sampled | Video after group-delay pre-distortion |
 | `video_pre_emphasis` | D2 | sampled | Video after pre-emphasis |
 | `fm_phase_modulator` | D3 | sampled | Carrier phase φ in radians (one sample per modelling-rate period) |
-| `audio_input` | DA1 | sampled, 2 channels | The WAV samples the run reads, channels I and II as fractions of full scale (unit `full scale = 1`), at 48 kHz. Sample *n* is WAV sample *n* of the file |
+| `audio_input` | DA1 | sampled, 2 channels | The WAV samples the run reads, channels I and II as fractions of full scale (unit `full scale = 1`), at 48 kHz (CVBS specification, audio data). Sample *n* is WAV sample *n* of the file |
 | `audio_compressor` | DA1 | sampled, 2 channels | The programme as recorded: the `audio_input` samples after CX compression (IEC 60857 Appendix B), on the same sample index. With `audio_compressor.enabled: false` it equals the `audio_input` tap |
-| `audio_subcarrier_modulator` | DA2 | sampled, 2 channels | The frequency deviation of each subcarrier from its centre frequency, σ·k_d·y, in Hz, at the modelling rate |
-| `efm_input` | DE1 | runs | The EFM runs the run reads: each t-value as a run at ±1 and each gap between stretches as a run at 0, on the channel-bit clock |
-| `efm_signal_shaper` | DE2 | sampled | The filtered EFM signal *e* (unit `e`), at the modelling rate: the NRZ through the Figure 23 low-pass and the Figure 24 high-pass and shelf, before the EFM gain |
+| `audio_subcarrier_modulator` | DA2 | sampled, 2 channels | The frequency deviation of each subcarrier from its centre frequency, \( \sigma k_d y \) (polarity, deviation per unit and pre-emphasised programme; see [audio FM modulation](../mastering-process/audio-fm-modulation.md)), in Hz, at the modelling rate |
+| `efm_input` | DE1 | runs | The EFM runs the run reads: each t-value as a run at ±1 and each gap between stretches as a run at 0, on the channel-bit clock (4 321 800 bit/s, IEC 60857 Amendment 2 §13.2) |
+| `efm_signal_shaper` | DE2 | sampled | The filtered EFM signal *e* (unit `e`), at the modelling rate: the NRZ through the IEC 60857 Amendment 2 Figure 23 low-pass and the Figure 24 high-pass and shelf, before the EFM gain |
 | `recording_signal_combiner` | D3 | sampled | The slice level *s* the limiter cuts at, relative to the carrier's amplitude (unit `carrier amplitude = 1`); 0 for video only |
 | `recording_limiter` | D4 | edges | Recorded transition times |
 | `disc_cutter` | D5 | edges | Pit edges on the disc |
 | `playback_mechanics` | D7 | edges | The pit edges the spot reads, with the playback time at which it reaches each one |
-| `optical_readout` | D8 | sampled | Photocurrent at 80 MHz, unpitted land = 1, with any crosstalk and surface noise |
+| `optical_readout` | D8 | sampled | Photocurrent at the readout rate, 80 MHz (**Derived**: above twice the 35.7 MHz band limit, see [optical readout](../mastering-process/optical-readout.md)), unpitted land = 1, with any crosstalk and surface noise |
 | `player_front_end` | D9 | sampled | Player RF at 80 MHz, land = 1, with any detector noise and player profile. With the `iec_reference` profile, no detector noise and `mtf_equaliser: none` it equals the `optical_readout` tap |
-| `rf_capture` | `D9 filtered` | sampled | The converter's input *u* at 80 MHz, before sampling: ±1 is the converter's range (unit `ADC half-scale`). The converter takes every second sample |
+| `rf_capture` | `D9 filtered` | sampled | The converter's input *u* at 80 MHz, before sampling: ±1 is the converter's range (unit `ADC half-scale`). The converter takes every second sample, for its 40 MHz rate (Domesday Duplicator hardware guide) |
 
 ## Time origin
 
-Time 0 is 0H (the half-amplitude point of the leading sync edge) of frame line 1 of the first input frame. Sample *n* of a sampled stream is at (*n* + origin) / rate, where the origin is 57/90 of a sample for D1 (the CVBS stored-line alignment of NTSC), and 0 for every other stream except DA1. DA1 counts WAV samples from the start of the file, and its origin is −8008·F/5 + 48 000·(57/90)/4fsc samples for a run from frame F: the first audio sample is synchronous with the first stored video sample (CVBS spec, "Audio–Video Synchronisation").
+Time 0 is 0H (the half-amplitude point of the leading sync edge) of frame line 1 of the first input frame. Sample \( n \) of a sampled stream is at \( (n + \text{origin}) / \text{rate} \), where the origin is 57/90 of a sample for D1 (CVBS specification, "Stored Frame and Line Origin", for NTSC), and 0 for every other stream except DA1 (**Model choice**: the modelling and readout clocks start at 0H). DA1 counts WAV samples from the start of the file, and its origin is \( -8008F/5 + 48\,000 \cdot (57/90) / 4f_{sc} \) samples for a run from frame \( F \) (**Derived**): the first audio sample is synchronous with the first stored video sample (CVBS specification, "Audio–Video Synchronisation").
 
 ## Sampled taps
 
@@ -41,7 +41,7 @@ Data file `<path>.f64`: one IEEE 754 binary64 (`float64`) per sample, no header.
 | `format` | `ld-creator-tap` |
 | `format_version` | `1` |
 | `stage` | The stage module name |
-| `representation` | `D1` … `D9`, `D9 filtered` for `rf_capture`, `DA1` for `audio_input` and `audio_compressor`, `DA2` for `audio_subcarrier_modulator` and `DE2` for `efm_signal_shaper` |
+| `representation` | `D1` … `D9`, `D9 filtered` for `rf_capture`, `DA1` for `audio_input` and `audio_compressor`, `DA2` for `audio_subcarrier_modulator`, `DE1` for `efm_input` and `DE2` for `efm_signal_shaper` |
 | `kind` | `sampled` |
 | `data_file` | The data file's name |
 | `unit` | Unit of the samples |
@@ -86,7 +86,11 @@ The `efm_input` tap writes `<path>.runs`: packed 17-byte records, no header and 
 | `length_bits` | int64 | Its length: 3–11 for a t-value, the gap's length for a gap |
 | `level` | int8 | The NRZ level: +1 or −1 for a t-value (the first run of each stretch is +1), 0 for a gap |
 
-Channel bit *b* is at time *t* = (57/90)/4fsc + *b* / 4 321 800 Hz − *F* · 1001/30 000 s for a run from frame *F* (`input_first_frame`), with the time origin above. The tap holds the runs that overlap its frames.
+Channel bit \( b \) is at time
+
+\[ t = \frac{57/90}{4 f_{sc}} + \frac{b}{4\,321\,800\ \text{Hz}} - F \cdot \frac{1001}{30\,000}\ \text{s} \]
+
+for a run from frame \( F \) (`input_first_frame`), with the time origin above (**Derived**: bit 0 at frame 0's first stored sample, videosynth's `.efm` timing contract; the frame period from SMPTE 170M-2004). The tap holds the runs that overlap its frames.
 
 The descriptor has the identity keys of a sampled tap, with `kind: runs`, plus:
 

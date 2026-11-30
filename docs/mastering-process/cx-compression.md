@@ -7,7 +7,7 @@ Step 7 of 20 · Analogue audio · previous: [Audio input](audio-input.md) · nex
 
 ## In real mastering
 
-The programme maker may compress the sound with the **CX** noise-reduction system (§8.4, Appendix B), developed by CBS. A CX encoder raises quiet passages and lowers loud ones, halving the programme's range in decibels above a threshold, so that quiet sound sits further above the disc's noise. A decoding player expands it again; a player without a decoder plays the compressed sound, which Appendix B calls "completely satisfactory". The disc's programme status code says whether CX is on.
+The programme maker may compress the sound with the **CX** noise-reduction system (IEC 60857 §8.4, Appendix B), developed by CBS. A CX encoder raises quiet passages and lowers loud ones, halving the programme's range in decibels above a threshold, so that quiet sound sits further above the disc's noise. A decoding player expands it again; a player without a decoder plays the compressed sound, which Appendix B calls "completely satisfactory". The disc's programme status code says whether CX is on (Appendix C).
 
 ## What ld-creator does
 
@@ -32,7 +32,7 @@ flowchart LR
 **The control path, block by block.**
 
 - **High-pass, 500 Hz.** Only the output above about 500 Hz drives the control path fully, so low notes are compressed less. US 4 376 916 gives the reason: low frequencies would leave ripple in the detector, so removing them lets the detector use fast time constants without distorting the sound.
-- **Rectifier and knee.** The high-passed output is rectified. Below a fixed level, the *knee*, the rectifier holds that level instead. So quiet sound gets a fixed gain of +21.94 dB rather than ever more, which is the linear part of Figure B1.
+- **Rectifier and knee.** The high-passed output is rectified. Below a fixed level, the *knee*, the rectifier holds that level instead. So quiet sound gets a fixed gain of \(1/V_K = 12.5\), +21.94 dB, rather than ever more, which is the linear part of Figure B1.
 - **Fast block.** A detector that follows the rectified signal up in about 1 ms and down in about 10 ms.
 - **Common capacitor.** It holds the slow part of the control voltage. Three paths charge it from the fast block: an integrator (2 s) that always conducts and sets the steady level; a slow-attack path (30 ms) for rises; and a slow-release path (200 ms) for falls. The slow paths conduct only when the fast block and the capacitor differ by more than a threshold, so small changes settle on the 2 s integrator and large ones on 30 or 200 ms.
 - **Attack compensator.** On a sudden rise the capacitor is still slow, so this path adds the fast block's rapid rise directly, and lets it decay away with 30 ms as the capacitor catches up.
@@ -57,13 +57,13 @@ In steady state \(V_c\) follows the output's level, so the output's level square
 
 The patent's own compressor threshold, −40 dB, is for records and is not used: LaserDisc's is Figure B1's.
 
-**What it gives.** At 1 kHz after 12 s: 0 dB in gives −0.002 dB out, −20 dB gives −10.02 dB, −40 dB gives −20.23 dB, and below the knee the gain is +21.94 dB exactly (Figure B1: 2:1 above the threshold at 8 kHz output, linear below). Near the knee the model is up to 0.43 dB softer than the figure's sharp corner, because a tone just above the knee spends part of each cycle below the rectifier's floor. That is within the curve's ±5 % plus the half-width of the figure's drawn line (0.22 dB); a floor placed later in the control path would give the sharp corner, but the patent puts it on the rectifier. Low frequencies are compressed less: −20 dB at 100 Hz comes out at −3.5 dB. The figure is drawn by a second model, written in Python from the developer note alone, which agrees with ld-creator to 0.001 dB at every one of these points.
+**What it gives.** At 1 kHz after 12 s: 0 dB in gives −0.002 dB out, −20 dB gives −10.02 dB, −40 dB gives −20.23 dB, and below the knee the gain is +21.94 dB exactly (Figure B1: 2:1 above the threshold at 8 kHz output, linear below). These are the model's own results from the equations below, not fitted to the figure. Near the knee the model is up to 0.43 dB softer than the figure's sharp corner, because a tone just above the knee spends part of each cycle below the rectifier's floor. That is within the curve's ±5 % (Appendix B) plus the half-width of the figure's drawn line, 0.22 dB (measured on the standard's scan of Figure B1 in the A2 developer note); a floor placed later in the control path would give the sharp corner, but the patent puts it on the rectifier. Low frequencies are compressed less: −20 dB at 100 Hz comes out at −3.5 dB. The figure is drawn by a second model, written in Python from the developer note alone, which agrees with ld-creator to 0.001 dB at every one of these points.
 
-**Start and transients.** The compressor starts at rest, at the knee (a gain of 12.5, +21.94 dB), at the first sample of the WAV, and runs over the whole programme before the run, so a run that starts mid-programme records what a longer run would. A loud start after silence overshoots, because the gain falls only as fast as the control path reacts: from rest, a 1 kHz tone stepping to 0 dB peaks at 4.4 times full scale at its onset. The §8.1 scan of [Audio FM modulation](audio-fm-modulation.md) judges the compressed programme, so such a programme is refused unless allowed; CX programmes are mastered with that in mind. The 2 s integrator makes small level changes settle slowly: a 1 kHz tone at −30 dB is at −13.6 dB after one second and −15 dB once settled.
+**Start and transients.** The compressor starts at rest, at the knee (a gain of 12.5, +21.94 dB), at the first sample of the WAV, and runs over the whole programme before the run, so a run that starts mid-programme records what a longer run would. No document gives the encoder's state at the start of a programme, so this is a Model choice: silence before the programme. A loud start after silence overshoots, because the gain falls only as fast as the control path reacts: from rest, a 1 kHz tone stepping to 0 dB peaks at 4.4 times full scale at its onset. The §8.1 scan of [Audio FM modulation](audio-fm-modulation.md) judges the compressed programme, so such a programme is refused unless allowed; CX programmes are mastered with that in mind. The 2 s integrator makes small level changes settle slowly: a 1 kHz tone at −30 dB is at −13.6 dB after one second and −15 dB once settled.
 
 ### The equations
 
-In order: the output is the input divided by the control voltage; the control path high-passes the output, rectifies it with the knee as a floor, smooths it in the fast block, and charges the common capacitor and the compensator from that.
+In order: the output is the input divided by the control voltage; the control path high-passes the output, rectifies it with the knee as a floor, smooths it in the fast block, and charges the common capacitor and the compensator from that. Each block is the first-order response that IEC 60857 Appendix B, B2 1)–7) and Figure B2's detail control path give it, with the points Appendix B leaves open taken from US 4 376 916 (the table above).
 
 \[
 y = \frac{x}{V_c}, \qquad r = \max\bigl(k\,\lvert h\rvert,\ V_K\bigr), \qquad h = y - P, \quad P' = \frac{y - P}{\tau_h}
@@ -82,24 +82,29 @@ Voltages are in units of the steady control voltage of a 1 kHz tone at 100 % mod
 
 | Symbol | Meaning | Value | Source |
 |--------|---------|-------|--------|
+| \(V_c\), \(y\), \(x\) | Voltages, in units of the 0 dB reference: \(x = \pm 1\) is full scale, 100 % modulation at 1 kHz | 0 dB = 1 | Figure B1; full scale as 100 % modulation is a Model choice ([Audio input](audio-input.md)) |
 | \(\tau_h\) | High-pass, first order (6 dB/octave) | \(1/(2\pi\cdot 500\ \text{Hz})\), ± 5 % | Appendix B, B2 1) |
 | \(V_K\) | Knee: the rectifier's floor, where the curve turns from 2:1 to linear | 0.08 (8 kHz of 100 kHz) | Figure B1; a floor per US 4 376 916 |
-| \(k\) | Rectifier scale, making a 1 kHz tone at 0 dB pass at unity gain | \(1/0.786201\) | calibrated on the model: \(1/\text{mean}(F)\) for that tone |
+| \(k\) | Rectifier scale, making a 1 kHz tone at 0 dB pass at unity gain | \(1/0.786201\) | Derived: \(1/\text{mean}(F)\) for that tone (below) |
 | \(\tau_{fa}\), \(\tau_{fr}\) | Fast attack and release | 1 ms, 10 ms ± 5 % | B2 3) |
 | \(\tau_{sa}\), \(\tau_{sr}\), \(\tau_i\) | Slow attack, slow release, integrator, on the common capacitor | 30 ms, 200 ms, 2 s ± 5 % | B2 4) |
-| \(\theta_s\) | Threshold of the slow paths, which act on the difference beyond it | \(0.26\,V_{CR} = 0.104\) | B2 5); "beyond it" per US 4 376 916 |
-| \(\tau_{ac}\), \(\theta_a\) | Attack compensator: a 30 ms high-pass of \(F\), active beyond its threshold | 30 ms, \(0.52\,V_{CR} = 0.208\) | B2 6); the threshold's place per US 4 376 916 (see the note above) |
+| \(\theta_s\) | Threshold of the slow paths, which act on the difference beyond it | \(0.26\,V_{CR} = 0.104\) ± 10 % | B2 5); "beyond it" per US 4 376 916 |
+| \(\tau_{ac}\), \(\theta_a\) | Attack compensator: a 30 ms high-pass of \(F\), active beyond its threshold | 30 ms ± 5 %, \(0.52\,V_{CR} = 0.208\) ± 10 % | B2 6); applying the threshold after the high-pass is a Model choice, following US 4 376 916 (see the note above) |
 | \(V_{CR}\) | Steady control voltage at ±40 kHz | 0.4 | B2 5) |
+| — | Stereo: one control path for both channels, driven by the larger rectified channel; bilingual: one path per channel | — | Figures B2 and B3 (Amendment 2 Figure B.3); the larger of the two per US 4 376 916 |
 
-\(k\) is the one number not taken from a source. Appendix B defines its voltages relative to the control voltage, not in volts, so the rectifier's scale is fixed by requiring Figure B1's 0 dB point: ld-creator runs a 1 kHz tone at full scale through the high-pass and fast block until they settle, and takes \(k\) so the control voltage is then exactly 1. Every other point of the curve follows from the model.
+\(k\) is the one number no document gives; it is derived. Appendix B defines its voltages relative to the control voltage, not in volts, so the rectifier's scale is fixed by requiring Figure B1's 0 dB point: ld-creator runs a 1 kHz tone at full scale through the high-pass and fast block until they settle, and takes \(k\) so the control voltage is then exactly 1. Every other point of the curve follows from the model.
+
+The diodes, buffers and multiplier are ideal (Model choice: US 4 376 916 builds them from operational amplifiers, and no document gives their departures). The Appendix B constants are fixed at their nominal values; their tolerances are the encoder maker's and are not keys.
 
 ### Numerical settings
 
 | Setting | Value | Why |
 |---------|-------|-----|
-| Grid | The control path is stepped 8 times per 48 kHz sample, each state by the exact solution of its linear equation with its input held over the step, and the output \(y\) from the control at the step's start; \(x\) between samples by the [audio pre-emphasis](audio-pre-emphasis.md)'s kernel \(\kappa\) | Within 1.2 % of the continuous system at the worst transient tested (a +40 dB step from rest), 0.001 dB in steady state; every time constant exact for a held input |
-| Output | Rounded to the nearest \(2^{-23}\) of full scale; never clipped | The pre-emphasis's exact integral needs whole codes; the rounding is at most \(2^{-24}\) (−144 dB) |
-| Calibration of \(k\) | 0.3 s of the tone, then the mean of \(F\) over one period | The high-pass and fast block have settled to their periodic state |
+| Start | At rest at WAV sample 0: \(F = C = L = V_K\), \(P = 0\) | Model choice (above): the output does not depend on which frames a run covers |
+| Grid | The control path is stepped 8 times per 48 kHz sample, each state by the exact solution of its linear equation with its input held over the step, and the output \(y\) from the control at the step's start; \(x\) between samples by the [audio pre-emphasis](audio-pre-emphasis.md)'s kernel \(\kappa\) | Model choice. Within 1.2 % of the continuous system at the worst transient tested (a 1 kHz burst from −40 to 0 dB), 0.001 dB in steady state; every time constant exact for a held input. 8 steps keep the stiff first millisecond of a large step within Appendix B's ±5 % |
+| Output | The 48 kHz samples of \(y\), rounded to the nearest \(2^{-23}\) of full scale; never clipped | Model choice. \(V_c\) varies slowly except during attacks, so \(y\)'s band exceeds the input's 24 kHz only by \(V_c\)'s own bandwidth, and that part aliases. The pre-emphasis's exact integral needs whole codes; the rounding is at most \(2^{-24}\) (−144 dB) |
+| Calibration of \(k\) | 0.3 s of the tone, then the mean of \(F\) over one period | Model choice: 0.3 s is 30 of the slowest time constants involved (10 ms), so the high-pass and fast block have settled to their periodic state |
 
 ## Settings
 
@@ -107,7 +112,7 @@ Voltages are in units of the steady control voltage of a 1 kHz tone at 100 % mod
 |-------|------|
 | [`audio_compressor`](../reference/project-file.md#audio_compressor) | `enabled` (default false), `mode` (`stereo` or `bilingual`) |
 
-The disc's programme status code, written by videosynth, should say CX on ("8DC…") when `enabled` is true; ld-creator does not check it.
+The disc's programme status code, written by videosynth, should say CX on ("8DC…", IEC 60857 Appendix C) when `enabled` is true; ld-creator does not check it.
 
 ## Checking it
 

@@ -32,18 +32,18 @@ ld-creator --project carrier.yaml
 
 The video goes through the signal-processing stages of IEC 60857 §9, with the settings in the project:
 
-1. **Rate conversion** (`video_rate_converter`): from 4fsc to the modelling rate, 24 fsc ≈ 85.909 MHz.
+1. **Rate conversion** (`video_rate_converter`): from 4fsc to the modelling rate, 24 fsc ≈ 85.909 MHz (Derived: the integer multiple of fsc fast enough for the FM phase error budget, S2 note; fsc from SMPTE 170M).
 2. **Group-delay pre-distortion** (`group_delay_predistorter`, §9.1.7).
 3. **Pre-emphasis** (`video_pre_emphasis`, §9.2.4).
-4. **Frequency modulation** (`fm_phase_modulator`, §9.2.1–9.2.3): 8.1 MHz at blanking, 1.7 MHz deviation from sync tip to white.
-5. **Signal combination** (`recording_signal_combiner`): with `input.audio_pair`, the two pre-emphasised, frequency-modulated audio subcarriers set the slice level *s* (§7.2, §8), and with `input.efm_path` the filtered EFM adds to it (Amendment 2 §13.1; see [Signal combination](../mastering-process/signal-combination.md)). Without either, *s* = 0.
+4. **Frequency modulation** (`fm_phase_modulator`, §9.2.1–9.2.3): 8.1 MHz at blanking (§9.2.2), 1.7 MHz deviation from sync tip to white (§9.2.3).
+5. **Signal combination** (`recording_signal_combiner`): with `input.audio_pair`, the two audio subcarriers, CX-compressed when `audio_compressor` is on (§8.4), pre-emphasised (§8.3) and frequency-modulated (§8.1), set the slice level *s* (§7.2), and with `input.efm_path` the filtered EFM adds to it (Amendment 2 §13.1; see [Signal combination](../mastering-process/signal-combination.md)). Without either, *s* = 0.
 
-The sum before the recorder's limiter (Amendment 2 Figure 22), cos φ − s, is then sampled at 40 MHz and quantised with the [`rf_capture`](../reference/project-file.md#rf_capture) profile. It is scaled by `level_fraction` / (1 + *p*), where *p* bounds |*s*|: 2a with analogue audio alone, a being the subcarrier amplitude, 0.999 with EFM (the level calibration's limit), and 0 without either. Its peak-to-peak amplitude is therefore at most `level_fraction` of the converter's full scale, except where programme EFM takes |*s*| past 0.999 at some in-tolerance settings; those samples clip and the run reports how many. Without audio this is the bare carrier, cos φ, at `level_fraction`. The file format is in [RF output](../reference/rf-output.md).
+The sum before the recorder's limiter (Amendment 2 Figure 22), cos φ − s, is then sampled at 40 MHz and quantised with the [`rf_capture`](../reference/project-file.md#rf_capture) profile. It is scaled by `level_fraction` / (1 + *p*), where *p* bounds |*s*|: 2a with analogue audio alone, a being the subcarrier amplitude, 0.999 with EFM (the level calibration's limit, a Model choice; see the [S6 note](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/s06-recording-signal-combiner.md){target="_blank"}, "Bound on |s|"), and 0 without either. Its peak-to-peak amplitude is therefore at most `level_fraction` of the converter's full scale, except where programme EFM takes |*s*| past 0.999 at some in-tolerance settings; those samples clip and the run reports how many. Without audio this is the bare carrier, cos φ, at `level_fraction`. The file format is in [RF output](../reference/rf-output.md).
 
 ## What it records
 
 - The RF file named by `output.rf_path`.
 - The [resolved project](../reference/project-file.md#the-resolved-project) beside it. Its header says that the file is not a disc, and its `output.mode` is `carrier_diagnostic`. Running the resolved project gives the same RF, byte for byte.
-- Any [diagnostic taps](../reference/diagnostic-taps.md) on the stages above, and on `cvbs_input`, `audio_input`, `audio_subcarrier_modulator`, `efm_input` and `efm_signal_shaper`. Taps on later stages are an error in this mode.
+- Any [diagnostic taps](../reference/diagnostic-taps.md) on the stages above, and on `cvbs_input`, `audio_input`, `audio_compressor`, `audio_subcarrier_modulator`, `efm_input` and `efm_signal_shaper`. Taps on later stages are an error in this mode.
 
 The output does not depend on `--threads`.

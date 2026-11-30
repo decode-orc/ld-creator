@@ -627,7 +627,7 @@ Parameters come only from sourced or calibrated register rows.
   the tap matches the derivation.
 *Revised:* the player has no tangential correction (decided with the user),
 so the RF carries the whole time-base error. §4.19.1 binds before §4.18.1:
-at 55 mm CAV the 10 µs limit is reached at 51.8 µm. A new
+at 55 mm CAV the 10 µs limit is reached at 51.78 µm. A new
 `playback_mechanics` tap (D7 with playback times) carries the measurement.
 A sinusoidal time-base error stands for "speed variation".
 

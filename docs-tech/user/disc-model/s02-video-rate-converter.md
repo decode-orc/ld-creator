@@ -20,9 +20,9 @@ Its only job is to add no error of its own beyond a stated bound.
 interpolation, against two requirements:
 
 1. **Passband:** magnitude error below 0.01 dB and group-delay error below
-   0.1 ns from 0 to 6 MHz. This is a factor of 10 inside the S3 and S4
-   acceptance tolerances (±0.1 dB and the §9.1.7 delays), so S2 never
-   dominates them.
+   0.1 ns from 0 to 6 MHz. This is a tenth of S3's ±0.1 dB, a fifth of
+   S4's 0.05 dB allowance and far inside the §9.1.7 delay tolerances
+   (±15 ns and wider), so S2 never dominates them.
 2. **Edge timing:** the edge-time error that S2, S5 and S7 add together is
    inside the 4 ps budget derived in [S7](s07-recording-limiter.md).
 

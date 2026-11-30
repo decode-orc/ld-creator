@@ -110,8 +110,8 @@ falls with radius.
 **Limits.** §4.18.1 allows a radial deviation of 160 µm per revolution,
 `2e ≤ 160 µm`. §4.19.1 allows a time-base error of 10 µs p-p at 55 mm (CAV
 and CLV) and 4 µs (CAV) or 10 µs (CLV) at 145 mm. In CAV, §4.19.1 binds
-first: 10 µs at 55 mm is reached at e = 51.8 µm, and 4 µs at 145 mm at
-e = 54.7 µm, both below §4.18.1's 80 µm. A CAV disc with the full §4.18.1
+first: 10 µs at 55 mm is reached at e = 51.78 µm, and 4 µs at 145 mm at
+e = 54.61 µm, both below §4.18.1's 80 µm. A CAV disc with the full §4.18.1
 eccentricity would fail §4.19.1 at every radius. The A/B runs use 51.7 µm
 at 55 mm and 54.6 µm at 145 mm.
 
