@@ -258,9 +258,18 @@ frequency and is the same at both radii: −0.3 dB at 1 MHz, +0.6 dB at 2 MHz,
 +1.4 dB at 3 MHz and +1.2 to +1.8 dB at 3.58 and 4.2 MHz. So either
 GGV1069's chroma band is recorded with more FM deviation than ld-creator's
 IEC-nominal §9.2.4 pre-emphasis gives, or its readout's response differs in
-curvature over 4.5–13 MHz. The second sidebands, which would separate the
-two, are too strongly shaped by the chain's tilt to do so. This is one
-disc's mastering, so it is recorded as an observation, not a model defect.
+curvature over 4.5–13 MHz. The outliers plan's Task 4.1 separates the two
+([metrics](ntsc-round-trip-metrics.md#readout-outliers-on-real-discs-outliers-plan-phase-4)).
+Across the multiburst's five packets at 65–96 mm, extra deviation (both
+first sidebands raised alike) is 0.0–0.17 dB on all five captures, and a
+curvature about the carrier is +0.8 to +2.0 dB at 3.58 MHz. So it is not
+the disc's mastering but its reading: an effective NA of 0.43–0.45 with a
+curvature of +0.6 to +1.5 dB at ±3.58 MHz from the carrier fits each player
+within 0.23–0.28 dB rms on held-out radii, and the LD-V4400's values hold
+on GGV1069 side 2 within 0.22 dB. (The coherent second sidebands could not
+decide it: the captures' second lower sideband is 3–19 dB below the
+model's on every player, removed below 2 MHz by the recorder or the
+player.)
 The sideband figures were fitted on RF made from the earlier truth. On the
 current truth, ld-creator's first sidebands differ from that fit by
 0.06 dB or less, except the 3.58 MHz packet's upper sideband (+0.43 dB at
@@ -382,6 +391,24 @@ VITS are unknown.
    mastered with their own errors, so a measurement on its decode is the
    disc and the decoder together. The discs can show that ld-decode behaves
    the same on ld-creator's RF as on theirs, but not which is right.
+
+**The catalogue holds no disc that settles U1–U4** (outliers plan Task 4.4,
+[metrics](ntsc-round-trip-metrics.md#task-44-the-time-base-and-the-decoder-side-items-g9-p11)).
+GGV1001, Video Essentials, vidtuningfork2 (CLV) and GGV1069 side 2 carry
+NTC-7 composite and combination signals and VIRS. Through the IEC chain
+each reads its own radius-dependent values (12.5T chroma − luma −18 to
+−51 ns, differential phase 7–16°, VIRS chroma 34–50 IRE p-p), dominated by
+the readout, and none documents what was recorded. What would settle each:
+
+- U1: a CLV disc with a documented recorded VIRS chroma level
+  (vidtuningfork2 has VIRS, but its level is not documented). Its
+  carrier-diagnostic part cannot be settled by any disc (reason 1);
+- U2: a disc with a documented 12.5T chroma-luma delay, or one mastered
+  from a known signal;
+- U3: no disc, for the same reason as U1's first part;
+- U4: a disc with a documented staircase differential phase, or the IEC
+  chain with the readout compensated, applied to the model's RF and the
+  capture alike. The per-player readout fits of Task 4.1 are a step to that.
 
 ## Unattributed discrepancies
 
@@ -664,12 +691,21 @@ ld-decode decodes the 0.6 µm RF at −5.4 % and GGV1069 at +0.5 to +2.5 %,
 with chroma strengths of 0.852 against 0.52–0.61. On 0.8 and 1.0 µm pits
 its chroma calibration fails.
 
-**Not settled.** Whether real discs carry the replica, and how strongly. If
-they do at the model's strength, the GGV1069 decodes say ld-decode copes
-with it on that disc; if not, the scalar model with these pit shapes
-overstates it. A capture's spectrum below the analogue audio carriers, or
-the burst's line-to-line scatter through the IEC chain on a real disc,
-would settle it (S11 note, open items).
+**Settled on real discs: the model overstates the replica** (outliers plan
+Task 4.2, [metrics](ntsc-round-trip-metrics.md#task-42-the-video-replica-r4-p8-g5)).
+GGV1069, on five captures and three players at 55–96 mm, carries a coherent
+replica with the model's sign at −26 to −33 dB re carrier per MHz of
+deviation: 5.6–15.4 dB below 0.5 µm phase pits and 2.8–12.6 dB below
+0.4 µm, the narrowest source width, and falling with radius at a fifth to a
+half of the model's rate. Other EFM-free discs read −16 to −48 dB/MHz, one
+(Computer Graphics Special) with the opposite sign. The vector bound goes
+the other way, so this is evidence against the scalar phase-pit model with
+these pit shapes, not a width to fit. The GGV1069 decodes were therefore
+made with a replica about 11 dB weaker than the 0.6 µm RF's, consistent
+with ld-decode reading GGV1069 at +0.5 to +2.5 % and the 0.6 µm RF at
+−5.4 %. U8 is a model finding: on 0.6 µm phase-pit RF, ld-decode decodes a
+replica that real discs do not carry at that strength. It stays open until
+the model's replica is brought to the measured level (outliers plan P8).
 
 The combination matters. The end-to-end `domestic_player` disc (0.6 µm
 phase pits with the Gaussian-spot exposure, 60 dB surface noise, crosstalk

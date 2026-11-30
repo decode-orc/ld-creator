@@ -116,12 +116,32 @@ class RfTest(unittest.TestCase):
         t = np.arange(4000) / rd.RF_RATE_HZ
         x = np.cos(2 * np.pi * fc * t + beta * np.sin(2 * np.pi * fm * t))
         line = np.full(cc.LINE_SAMPLES, (fc - rd.BLANKING_HZ) / rd.HZ_PER_IRE)
-        got_fc, lower, upper, lower2, upper2 = vm.sidebands(x, 0.0, 1.0, line, fm, (10.0, 60.0))
+        got_fc, lower, upper, lower2, upper2, _ = vm.sidebands(x, 0.0, 1.0, line, fm, (10.0, 60.0))
         self.assertAlmostEqual(got_fc, fc, delta=1.0)
         first = 20 * math.log10(special.jv(1, beta) / special.jv(0, beta))
         second = 20 * math.log10(special.jv(2, beta) / special.jv(0, beta))
         for value, want in ((lower, first), (upper, first), (lower2, second), (upper2, second)):
             self.assertAlmostEqual(value, want, delta=0.05)
+
+    def test_coherent_sidebands_average_noise_out_at_any_modulation_phase(self):
+        fc, fm, beta = 8.1e6, cc.FSC_HZ, 0.12
+        rng = np.random.default_rng(3)
+        res = vm.Results()
+        line = np.full(cc.LINE_SAMPLES, 0.0)
+        t = np.arange(int(70e-6 * rd.RF_RATE_HZ)) / rd.RF_RATE_HZ
+        for _ in range(2000):
+            phi, theta = rng.uniform(0, 2 * np.pi, 2)
+            x = np.cos(2 * np.pi * fc * t + theta + beta * np.sin(2 * np.pi * fm * t + phi))
+            x = x + rng.normal(0, 0.02, t.size)   # second sidebands below the noise per line
+            vm.measure_sidebands(x, 0.0, 1.0, line, res)
+        first = 20 * math.log10(special.jv(1, beta) / special.jv(0, beta))
+        second = 20 * math.log10(special.jv(2, beta) / special.jv(0, beta))
+        for key, want in (("lower", first), ("upper", first),
+                          ("second lower", second), ("second upper", second)):
+            total, n = res.coherent[f"Burst: coherent {key} sideband re carrier (dB)"]
+            self.assertAlmostEqual(20 * math.log10(abs(total / n)), want, delta=0.3)
+        per_line = np.mean(res.values["Burst: second upper sideband re carrier (dB)"])
+        self.assertGreater(per_line, second + 3)   # the noise power the coherent sum removes
 
 
 if __name__ == "__main__":

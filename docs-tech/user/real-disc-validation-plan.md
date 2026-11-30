@@ -78,20 +78,24 @@ or EFM, as every comparison before that plan was, masks:
 
 The shares hold about 390 capture files. The NTSC ones useful here are
 listed below by catalogue label. **Player** is the player model, or its
-code name where the model is not recorded. Task 1.1 confirms every entry
-(format, sample rate, CAV/CLV, frame range, audio carried) and fills the
-columns marked *to confirm*.
+code name where the model is not recorded. Task 1.1 confirmed every entry from
+the RF (`scripts/capture_catalogue.py`; one row per capture in the untracked
+`build/captures/catalogue/catalogue.md`). Every capture is NTSC at
+39.996–40.013 MHz unless noted. EFM is read from the spectrum (0.3–1.5 MHz
+over 1.9–2.15 MHz: +20 to +28 dB with EFM, −6 to +11 dB without), the
+analogue carriers from their lines (15 dB over the floor), CAV or CLV from
+the VBI. A player is as the manifest records it: the RF cannot name one.
 
 ### One disc on several players
 
 | Disc | Players | Use |
 |---|---|---|
-| GGV1069 side 1 (Pioneer test disc) | LD-V4300D (unit 1), captured 2019, 2020 and 2025; LD-V4400 (from the file name, unconfirmed); CLD-V2800 | Repeatability on one player across six years; differences between three players on one title (Phase 4) |
-| GGV1069 side 2 | LD-V4400 (unconfirmed) | The only side 2: its test signals at other radii, *to confirm* |
-| Super Don Quix-ote (CAV) | LD-V4300D "Banana1"; CLD-V2600 | Two players on one title |
-| Pyramid Patrol (CAV, Mega-LD) | LD-V4300D "Banana1"; unidentified player "SolidSnake", two captures | Two players and repeatability on one title |
-| Time Traveler (CAV) | CLD-V2600 (disc A); LD-V8000 (disc B, both sides); CLD-V2600 (Japanese pressing) | Players and pressings, partly crossed |
-| Dragon's Lair 1983 (CAV) | LD-V1000 (three copies); unknown players (four more copies) | Players and pressings |
+| GGV1069 side 1 (Pioneer test disc) | LD-V4300D (unit 1), captured 2019, 2020 and 2025; LD-V4400 (from the file name); CLD-V2800 | CAV, no EFM, both analogue carriers. Repeatability on one player across six years; differences between three players on one title (Phase 4) |
+| GGV1069 side 2 | LD-V4400 (from the file name; its readout matches side 1's LD-V4400 capture within 0.22 dB) | CAV, pictures 853 to the lead-out, no EFM. Carries the NTC-7 composite and combination signals and VIRS at 58–97 mm |
+| Super Don Quix-ote (CAV) | LD-V4300D "Banana1"; CLD-V2600 | Two players on one title; no EFM |
+| Pyramid Patrol (CAV, Mega-LD) | LD-V4300D "Banana1"; unidentified player "SolidSnake", two captures | Two players and repeatability on one title; carries EFM |
+| Time Traveler (CAV) | CLD-V2600 (disc A); LD-V8000 (disc B, both sides); CLD-V2600 (Japanese pressing, both sides) | Players and pressings, partly crossed; every copy carries EFM. The Japanese side 1 capture's last excerpt reads picture 1130, so it does not end at the side's end |
+| Dragon's Lair 1983 (CAV) | LD-V1000 (three copies); unknown players (four more copies) | Players and pressings; no EFM. The LD-V1000 captures are time-base corrected before the capture (no rotation term) |
 
 There are two LD-V4300D units, "unit 1" and "Banana1". No disc has been
 captured on both, so the difference between two units of one model can
@@ -104,16 +108,16 @@ The plan uses only the captures listed here. It makes no new captures.
 The replica of [U8](ld-decode-findings.md#u8-chroma-level-with-phase-pits-plan-task-101)
 lies below 1.5 MHz, where EFM would hide it. These discs predate digital
 audio on LaserVision or are arcade discs with analogue audio only.
-*To confirm* from the RF spectrum (Task 1.1):
+Confirmed from the RF spectrum (Task 1.1), with the exceptions noted:
 
 | Disc | Players | Notes |
 |---|---|---|
-| National Gallery of Art (CAV, 1983) | LD-V4300D unit 1 | Also long still-frame runs (Task 3.3) |
-| Voyager Gallery (CAV, both sides) | LD-V4300D "Banana1" | Also still frames (Task 3.3) |
-| Dragon's Lair 1983, Space Ace 1983, Star Rider, Cliff Hanger, Cobra Command, Albegas, Firefox, MACH3, Thayer's Quest (arcade, CAV) | Several, see above | Early-1980s arcade discs, several copies of most |
-| Begas Battle, Super Don Quix-ote (CAV) | LD-V4300D "Banana1" (and CLD-V2600) | Arcade |
-| Squibnocket (eight short excerpts) | Unknown | Content, format and player *to identify* |
-| GGV1069 | Several | Whether it carries EFM *to confirm*. If it does not, it is the best disc for U8, because its VITS give a known video signal |
+| National Gallery of Art (CAV, 1983, both sides) | LD-V4300D unit 1 | No EFM. Still-frame runs: 23 positions on side 1, 51 on side 2 (Task 3.3) |
+| Voyager Gallery (CAV) | LD-V4300D "Banana1" | Side 1 has no EFM. **Side 2 carries EFM** (+24.6 dB), so only side 1 serves U8. Side 2 has 55 still positions (Task 3.3) |
+| Dragon's Lair 1983, Space Ace 1983, Star Rider, Cliff Hanger, Cobra Command, Albegas, Firefox, MACH3, Thayer's Quest (arcade, CAV) | Several, see above | Early-1980s arcade discs, several copies of most; none carries EFM. Cobra Command disc A and MACH3 disc E carry no audio channel II; MACH3 disc D is a partial capture (16 895 frames) |
+| Begas Battle, Super Don Quix-ote (CAV) | LD-V4300D "Banana1" (and CLD-V2600) | Arcade; no EFM |
+| Squibnocket (eight short excerpts) | Not recorded | **Not EFM-free:** CLV with EFM (+22 dB) and both analogue carriers; 300 frames each, at playing times 0:00:48 to 0:19:53. The content is not identifiable from the RF |
+| GGV1069 | Several | Confirmed without EFM on all five side 1 captures and on side 2: the disc used for U8 (Task 3.1) |
 
 ### Pressings of one title
 
@@ -129,15 +133,15 @@ audio on LaserVision or are arcade discs with analogue audio only.
 
 | Disc | Player | Use |
 |---|---|---|
-| Video Essentials test materials (CAV) | Unknown | Test signals (multiburst, bars) at known radii, *to confirm* |
-| "vidtuningfork2" | Unknown | Test disc *to identify* |
-| GGV1001 | Unknown | Pioneer disc *to identify* |
+| Video Essentials test materials (CAV) | Not recorded | CAV, pictures 29 409–46 464 (numbered on from the first side), with EFM and audio channel I only. Carries the NTC-7 composite and combination signals and VIRS at 56–73.5 mm |
+| "vidtuningfork2" | Not recorded | CLV, 0:00:00 to 0:41:34, with EFM and both analogue carriers. Carries the NTC-7 composite and combination signals and VIRS |
+| GGV1001 | Not recorded | CAV, pictures 3–53 713, no EFM, both analogue carriers. Carries the NTC-7 composite and combination signals and VIRS at 56–104 mm |
 | Checking Dolby Surround, Computer Graphics Special (CAV, NTSC-J) | LD-V4300D unit 1 | Already in the [findings' "Other discs"](ld-decode-findings.md#other-discs) survey |
 | Bambi, Cinderella (CLV, both sides) | LD-V4300D unit 1 | CLV to the outer radius: crosstalk and the readout's high-frequency limit |
 | The Great Pyramid (CLV, start of disc) | LD-V4300D "Banana1" | CLV at the inner radius |
-| Airbus, cat-a-log, Highlander THX opening, Terminator 2 (NTSC-J) | LD-V4300D "Banana1" | More discs on the second LD-V4300D |
-| Apple Future Worlds; Space Disc Planets (delamination marks) | Unknown | Condition contrast |
-| MIT Aspen map; NASA optics; MIT media; HE010 | Unknown | Content *to identify* |
+| Airbus, cat-a-log, Highlander THX opening, Terminator 2 (NTSC-J) | LD-V4300D "Banana1" | More discs on the second LD-V4300D. Airbus has no EFM; cat-a-log has. Terminator 2 side 2 and the Highlander opening, labelled CAV, are CLV (time codes), with EFM and no audio channel II |
+| Apple Future Worlds; Space Disc Planets (delamination marks) | Not recorded | Condition contrast; CAV, no EFM |
+| MIT Aspen map; NASA optics; MIT media; HE010 | Not recorded | The content is not identifiable from the RF. MIT Aspen map: CAV (pictures 286–53 838), no EFM, and no excerpt shows a 525-line frame (stills and jumps), so it is unusable for line-locked work. NASA optics: NTSC, no EFM, and no picture numbers or time codes read. MIT media: CAV, both sides, no EFM. HE010: CAV, with EFM |
 
 Discs with rot, cracks or delamination (MACH3 disc E, Dragon's Lair 1983
 disc B, Space Disc Planets) are measured only away from the damage, and

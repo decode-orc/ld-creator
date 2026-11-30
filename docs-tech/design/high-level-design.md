@@ -658,10 +658,13 @@ on real captures".
 - Whether ld-creator should accept videosynth's `RAW_S16_*` high-rate presets
   directly, avoiding a 4fsc → modelling-rate resample.
 - The phase-pit model puts a replica of the video below the carrier,
-  because its mean photocurrent falls with the pit frequency; its strength
-  depends on the pit width, which the sources leave open (0.4, 0.6 or
-  0.8 µm). Whether real discs carry it, and how strongly, is for a real
-  capture's spectrum to show ([S11 note](../user/disc-model/s11-optical-readout.md)).
+  because its mean photocurrent falls with the pit frequency. Real discs
+  carry it, but weaker: GGV1069 at −26 to −33 dB re carrier per MHz of
+  deviation, 3–13 dB below the model at the sources' narrowest width
+  (0.4 µm), and other discs at −16 to −48 dB/MHz
+  ([metrics](../user/ntsc-round-trip-metrics.md#readout-outliers-on-real-discs-outliers-plan-phase-4)). The pit shape that would bring the model to
+  that level (walls, depth transfer, a vector readout) is open
+  ([S11 note](../user/disc-model/s11-optical-readout.md)).
 - The §4.19.1 time-base limit and the §11.3.2 depth of focus are stated at
   two radii only. Between them, ld-creator interpolates linearly, which is
   a modelling choice ([S10 note](../user/disc-model/s10-playback-mechanics.md)).

@@ -16,6 +16,7 @@ import unittest
 from pathlib import Path
 
 import numpy as np
+from scipy import signal
 
 import rf_analysis as ra
 
@@ -283,6 +284,204 @@ class PulseTrainTest(unittest.TestCase):
         k = np.searchsorted(times, t, side="right")
         b = np.where((k % 2) == 1, 1.0, -1.0)  # odd count of edges passed: in a pit
         np.testing.assert_allclose(cells, b.reshape(count, fine).mean(axis=1), atol=1e-3)
+
+
+# Monte Carlo of the spectral intervals (real-disc validation plan Task 1.4):
+# CONFIDENCE_TRIALS records per estimate, each scored at bins 12 apart
+# (Hann bins 3 or more apart are uncorrelated, so independent for Gaussian
+# data). The empirical coverage must be within COVERAGE_SIGMAS binomial
+# standard deviations of the nominal level.
+CONFIDENCE_TRIALS = 400
+COVERAGE_SIGMAS = 3.0
+MC_SEGMENT = 256
+MC_SAMPLES = MC_SEGMENT * 17  # 33 half-overlapped segments, n_d ≈ 31
+MC_BINS = np.arange(6, 120, 12)
+MC_FIR = np.array([0.8, 0.5, -0.2, 0.1])  # y = h∗x + n
+MC_NOISE_RMS = 0.7  # gives γ² from 0.74 down to 0.25 over MC_BINS
+
+
+def coverage_tolerance(confidence: float, count: int) -> float:
+    return COVERAGE_SIGMAS * math.sqrt(confidence * (1 - confidence) / count)
+
+
+def known_system(rng):
+    """White x (unit variance) and y = h∗x + white noise, at unit sample rate."""
+    x = rng.standard_normal(MC_SAMPLES + MC_FIR.size)
+    y = signal.lfilter(MC_FIR, 1.0, x)[MC_FIR.size:]
+    y = y + MC_NOISE_RMS * rng.standard_normal(MC_SAMPLES)
+    return x[MC_FIR.size:], y
+
+
+def known_response(f):
+    _, h = signal.freqz(MC_FIR, worN=2 * np.pi * f)
+    return h
+
+
+class WelchIntervalTest(unittest.TestCase):
+    def assert_coverage(self, hits, count, confidence):
+        coverage = hits / count
+        self.assertLess(abs(coverage - confidence),
+                        coverage_tolerance(confidence, count), coverage)
+
+    def test_welch_dof_of_unoverlapped_segments_is_twice_their_count(self):
+        w = signal.get_window("hann", 64)
+        self.assertAlmostEqual(ra.welch_degrees_of_freedom(w, 64, 10), 20.0)
+
+    def test_welch_dof_of_half_overlapped_hann_matches_welch(self):
+        # Welch 1967: ρ(1) = 1/36 for Hann at 50 %, ν → 2K/(1 + 2ρ(1)) for large K.
+        w = signal.get_window("hann", 256)
+        k = 1000
+        expected = 2 * k / (1 + 2 * (1 - 1 / k) / 36)
+        self.assertAlmostEqual(ra.welch_degrees_of_freedom(w, 128, k), expected, places=6)
+
+    def test_psd_interval_covers_white_and_coloured_noise(self):
+        rng = np.random.default_rng(14)
+        for confidence in (0.95, 0.90):
+            white_hits = coloured_hits = 0
+            for _ in range(CONFIDENCE_TRIALS):
+                e = ra.welch_psd(rng.standard_normal(MC_SAMPLES), 1.0, MC_SEGMENT,
+                                 confidence=confidence)
+                truth = 2.0  # one-sided density of unit-variance noise at fs = 1
+                white_hits += np.sum((e.lower[MC_BINS] <= truth) & (truth <= e.upper[MC_BINS]))
+                ar = signal.lfilter([1.0], [1.0, -0.5], rng.standard_normal(MC_SAMPLES + 64))[64:]
+                e = ra.welch_psd(ar, 1.0, MC_SEGMENT, confidence=confidence)
+                truth = 2.0 / np.abs(1 - 0.5 * np.exp(-2j * np.pi * e.f[MC_BINS])) ** 2
+                coloured_hits += np.sum((e.lower[MC_BINS] <= truth) & (truth <= e.upper[MC_BINS]))
+            count = CONFIDENCE_TRIALS * MC_BINS.size
+            self.assert_coverage(white_hits, count, confidence)
+            self.assert_coverage(coloured_hits, count, confidence)
+
+    def test_psd_measures_noise_density_and_sinusoid_power(self):
+        rng = np.random.default_rng(3)
+        n = 1 << 18
+        t = np.arange(n) / RATE_40
+        density = 1e-12  # V²/Hz, one-sided
+        noise = math.sqrt(density * RATE_40 / 2) * rng.standard_normal(n)
+        amplitude = 0.01
+        x = amplitude * np.cos(2 * np.pi * 8.1e6 * t) + noise
+        e = ra.welch_psd(x, RATE_40, 1 << 12)
+        df = e.f[1] - e.f[0]
+        line = np.abs(e.f - 8.1e6) <= 4 * df
+        floor = (e.f > 1e6) & (np.abs(e.f - 8.1e6) > 0.5e6) & (e.f < 19e6)
+        self.assertAlmostEqual(np.mean(e.psd[floor]) / density, 1.0, delta=0.02)
+        tone_power = np.sum(e.psd[line] - density) * df
+        self.assertAlmostEqual(tone_power / (amplitude ** 2 / 2), 1.0, delta=0.01)
+        self.assertTrue(np.all(e.lower[floor] < e.psd[floor]))
+        self.assertTrue(np.all(e.psd[floor] < e.upper[floor]))
+
+    def test_cross_spectral_intervals_cover_known_system(self):
+        rng = np.random.default_rng(15)
+        hits = dict.fromkeys(("coherence", "gain", "phase", "joint", "residual"), 0)
+        for _ in range(CONFIDENCE_TRIALS):
+            spectra = ra.cross_spectra(*known_system(rng), 1.0, MC_SEGMENT)
+            f = spectra.f[MC_BINS]
+            h_true = known_response(f)
+            gamma2 = np.abs(h_true) ** 2 / (np.abs(h_true) ** 2 + MC_NOISE_RMS ** 2)
+            c = ra.coherence_estimate(spectra)
+            hits["coherence"] += np.sum((c.lower[MC_BINS] <= gamma2) & (gamma2 <= c.upper[MC_BINS]))
+            h = ra.h1_transfer_function(spectra)
+            gain = np.abs(h_true)
+            hits["gain"] += np.sum((h.gain_lower[MC_BINS] <= gain) & (gain <= h.gain_upper[MC_BINS]))
+            phase_error = np.angle(h_true * np.conj(h.h[MC_BINS]))
+            half = (h.phase_upper - h.phase_lower)[MC_BINS] / 2
+            hits["phase"] += np.sum(np.abs(phase_error) <= half)
+            hits["joint"] += np.sum(np.abs(h_true - h.h[MC_BINS]) <= h.radius[MC_BINS])
+            r = ra.residual_spectrum(spectra)
+            truth = 2 * MC_NOISE_RMS ** 2
+            hits["residual"] += np.sum((r.lower[MC_BINS] <= truth) & (truth <= r.upper[MC_BINS]))
+        count = CONFIDENCE_TRIALS * MC_BINS.size
+        for name, value in hits.items():
+            with self.subTest(name):
+                self.assert_coverage(value, count, ra.DEFAULT_CONFIDENCE)
+
+    def test_long_record_recovers_coherence_transfer_and_residual(self):
+        rng = np.random.default_rng(5)
+        samples = MC_SEGMENT * 2000
+        x = rng.standard_normal(samples + 8)
+        y = signal.lfilter(MC_FIR, 1.0, x)[8:] + MC_NOISE_RMS * rng.standard_normal(samples)
+        spectra = ra.cross_spectra(x[8:], y, 1.0, MC_SEGMENT)
+        sel = slice(2, -2)
+        h_true = known_response(spectra.f[sel])
+        gamma2 = np.abs(h_true) ** 2 / (np.abs(h_true) ** 2 + MC_NOISE_RMS ** 2)
+        c = ra.coherence_estimate(spectra)
+        self.assertLess(np.max(np.abs(c.unbiased[sel] - gamma2)), 0.03)
+        h = ra.h1_transfer_function(spectra)
+        self.assertLess(np.max(np.abs(h.h[sel] - h_true)), 0.03)
+        r = ra.residual_spectrum(spectra)
+        self.assertAlmostEqual(np.mean(r.psd[sel]) / (2 * MC_NOISE_RMS ** 2), 1.0, delta=0.01)
+
+
+# A synthetic NTSC FM carrier (IEC 60857 9.2.4: 7.6 MHz sync tip, 9.3 MHz
+# peak white) for the dropout detector.
+LINE_S = 286 / 4.5e6
+SYNC_HZ, WHITE_HZ = 7.6e6, 9.3e6
+
+
+def synthetic_fm_lines(n_lines, rng, amplitude=0.3, noise_rms=0.005):
+    per_line = int(round(LINE_S * RATE_40))
+    t = np.arange(n_lines * per_line) / RATE_40
+    within = t % LINE_S
+    level = rng.uniform(0.2, 1.0, n_lines)[(t // LINE_S).astype(int)]
+    video = np.where(within < 4.7e-6, 0.0, level * (0.7 + 0.3 * np.sin(2 * np.pi * 1e6 * t)))
+    video = np.convolve(video, np.ones(8) / 8, mode="same")  # 0.2 µs edges
+    phase = 2 * np.pi * np.cumsum(SYNC_HZ + (WHITE_HZ - SYNC_HZ) * video) / RATE_40
+    rf = amplitude * np.cos(phase) + noise_rms * rng.standard_normal(t.size)
+    return rf, np.arange(n_lines) * LINE_S
+
+
+class CarrierPowerAndDropoutTest(unittest.TestCase):
+    def test_line_power_is_half_the_squared_amplitude(self):
+        rng = np.random.default_rng(6)
+        rf, starts = synthetic_fm_lines(12, rng, noise_rms=0.0)
+        amplitudes = np.linspace(0.1, 0.4, 12)
+        line = np.minimum((np.arange(rf.size) / RATE_40 // LINE_S).astype(int), 11)
+        rf = rf / 0.3 * amplitudes[line]
+        power = ra.line_carrier_power(rf, RATE_40, starts)
+        # Lines away from the record ends, where the FFT's wrap-round leaks.
+        np.testing.assert_allclose(power[1:-1], amplitudes[1:-1] ** 2 / 2, rtol=0.02)
+        in_samples = ra.line_carrier_power(rf, RATE_40, starts * RATE_40, in_samples=True)
+        np.testing.assert_allclose(in_samples, power)
+
+    def test_finds_inserted_dropouts_and_flags_their_lines(self):
+        rng = np.random.default_rng(7)
+        rf, starts = synthetic_fm_lines(20, rng)
+        clean = ra.detect_dropouts(rf, RATE_40, line_starts=starts)
+        self.assertEqual(clean.intervals.shape, (0, 2))
+        self.assertEqual(clean.flagged_lines.size, 0)
+        # (start, duration, depth): inside line 3, inside line 8, and across
+        # the boundary of lines 14 and 15.
+        inserted = [(3 * LINE_S + 20e-6, 2e-6, 0.15), (8 * LINE_S + 40e-6, 5e-6, 0.10),
+                    (15 * LINE_S - 2e-6, 4e-6, 0.20)]
+        damaged = rf.copy()
+        for begin, duration, depth in inserted:
+            a = int(round(begin * RATE_40))
+            damaged[a:a + int(round(duration * RATE_40))] *= depth
+        found = ra.detect_dropouts(damaged, RATE_40, line_starts=starts)
+        self.assertEqual(found.intervals.shape[0], len(inserted))
+        for (begin, duration, depth), (a, b), measured in zip(inserted, found.times_s,
+                                                             found.depth):
+            self.assertLess(abs(a - begin), 0.5e-6)
+            self.assertLess(abs(b - (begin + duration)), 0.5e-6)
+            self.assertLess(measured, depth + 0.1)
+        np.testing.assert_array_equal(found.flagged_lines, [3, 8, 14, 15])
+
+    def test_ignores_dips_shorter_than_the_minimum(self):
+        rng = np.random.default_rng(8)
+        rf, _ = synthetic_fm_lines(6, rng)
+        a = int(round(2.5 * LINE_S * RATE_40))
+        rf[a:a + 12] *= 0.1  # 0.3 µs
+        self.assertEqual(ra.detect_dropouts(rf, RATE_40).intervals.shape[0], 0)
+
+    def test_masks_exclude_dropouts_and_flagged_lines(self):
+        dropouts = ra.Dropouts(np.array([[10, 20], [50, 51]]), np.array([0.1, 0.1]), 1e6)
+        mask = ra.good_sample_mask(60, dropouts, margin_s=2e-6)
+        expected = np.ones(60, dtype=bool)
+        expected[8:22] = False
+        expected[48:53] = False
+        np.testing.assert_array_equal(mask, expected)
+        flagged = ra.lines_with_dropouts(dropouts, [0, 15, 30, 45], 60, in_samples=True)
+        np.testing.assert_array_equal(flagged, [0, 1, 3])
+        np.testing.assert_array_equal(ra.good_line_mask(4, flagged), [False, False, True, False])
 
 
 if __name__ == "__main__":

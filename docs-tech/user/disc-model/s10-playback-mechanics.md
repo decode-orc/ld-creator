@@ -313,8 +313,16 @@ error there. Frames are selected by playback time.
 - Time-base error at harmonics of the rotation rate. Isailović §3.5 and
   App. 3.3 give the dominant shape, eccentricity at the rotation rate, and
   a fall of about 12 dB per octave above it (also §4.19). Magnitudes at
-  harmonics are not given. The sinusoidal key can place one component at
-  any frequency within the §4.19.1 envelope. Approximate shape
+  harmonics are not given there; captures measure them
+  ([metrics](../ntsc-round-trip-metrics.md#readout-outliers-on-real-discs-outliers-plan-phase-4)): on eight players the eccentric part is 17.6–69.5 µm
+  (median 56.6 µm) and changes with each clamping of one disc, the 2nd
+  harmonic 0.07–0.72 µs p-p, the 3rd–10th ≤ 0.52 µs, and the servo wander
+  24–710 ns rms in 0.5–30 Hz. One LD-V1000 capture is already time-base
+  corrected. 8 of 25 excerpts exceed the weighted §4.19.1 limit (worst
+  15.51 µs against 10.0 µs), beyond the round trip's tested range, and on
+  CLV the once-around error rises with radius, which no fixed eccentricity
+  gives (outliers plan R9, R10). The sinusoidal key can place one component
+  at any frequency within the §4.19.1 envelope. Approximate shape
   ([approximate figures](secondary-sources.md#approximate-figures-from-the-final-search)):
   - residuals of about 80 ns from sync and 5 ns from burst after an
     electronic TBC (US 4,468,709);

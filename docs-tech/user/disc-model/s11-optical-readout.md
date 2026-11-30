@@ -1381,19 +1381,35 @@ or surface noise it carries them.
   from the Figure 1a design point (spherical aberration), are not
   modelled.
 - Measured LaserVision crosstalk against pitch and tracking offset, in CAV
-  and CLV (Velzel 1978, paywalled; or from captures, plan Task 10.2). The
-  linear model's crosstalk depends on the pit width, which S9 leaves
-  unsourced.
+  and CLV (Velzel 1978, paywalled). The linear model's crosstalk depends on
+  the pit width, which S9 leaves unsourced. Real CLV captures bound it
+  below −46.2 dB per neighbour at 100 mm and −45.3 dB at 111 mm without
+  detecting it, so the model's −45 to −58 dB is not refuted
+  ([metrics](../ntsc-round-trip-metrics.md#readout-outliers-on-real-discs-outliers-plan-phase-4)); CAV still runs cannot measure it with a per-line
+  regression, because the time-base wander between two reads of a track
+  sets a −14 to −18 dB floor.
 - **Resolved: crosstalk in the phase-pit model.** The neighbours are read
   as one phase object with the followed track (decided with the user).
 - The surface noise is added through the linear transfer with either
   model (decided with the user). Read as a phase roughness through the
   phase-pit model it would depend on the pits.
-- Whether a real disc's RF carries the video replica that the phase-pit
-  model's falling mean puts below the carrier ("Phase-pit readout"), and
-  how strongly: its strength depends on the pit width (−24 dB at 0.4 µm,
-  −15 dB at 0.8 µm in 0–1 MHz). A capture's spectrum below the analogue
-  audio carriers would show it (plan Task 10.2).
+- **Measured: real discs carry the video replica, weaker than the model.**
+  The phase-pit model's falling mean puts a replica below the carrier
+  ("Phase-pit readout"), −24 dB at 0.4 µm and −15 dB at 0.8 µm in 0–1 MHz.
+  On GGV1069 it is coherent, with the model's sign, 2.8–12.6 dB below
+  0.4 µm pits, and falls with radius at a fifth to a half of the model's
+  rate; the RCWA bound moves it the other way ([metrics](../ntsc-round-trip-metrics.md#readout-outliers-on-real-discs-outliers-plan-phase-4)). So the
+  scalar model with these pit shapes overstates it. Which part of the pit
+  shape (walls, depth transfer) or of the readout makes the difference is
+  open (outliers plan P8).
+- **Measured: real players' readout.** Through the IEC chain, GGV1069's
+  chroma against radius fits an NA_eff of 0.43–0.45 with a symmetric gain
+  of +0.6 to +1.5 dB at ±3.58 MHz from the carrier, per player, within
+  0.23–0.28 dB rms held out (`S11.player_readout_fit`). The reference
+  optics leave up to 1.9 dB, and `S11.vlp830_equivalent_optics` 0.67–0.87 dB
+  rms. More FM deviation is excluded (0.0–0.17 dB), and a pit width falling
+  with radius does not help. The gain is not implemented, and whether it
+  is the readout's or the player's RF path is not separated.
 - The scalar phase-pit model departs from Bouwhuis et al.'s vector results
   for wide LaserVision pits (Fig. 3.28: about 0.9 against 0.5–0.7 at
   625 nm), though the book says scalar theory "may also be applied" there

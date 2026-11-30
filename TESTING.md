@@ -184,7 +184,10 @@ ld-creator or ld-decode (`scripts/`, see `scripts/README.md`):
   audio), `scripts/test_efm_measure.py` the EFM truth placement, and
   `scripts/test_audio_compare.py` and `scripts/test_efm_compare.py` the
   audio and EFM comparators (the latter on a stream from its own small EFM
-  encoder)
+  encoder), and `scripts/test_vits_measure.py`, `scripts/test_line_lock.py`,
+  `scripts/test_readout_radius.py`, `scripts/test_timebase_spectrum.py`,
+  `scripts/test_baseband_replica.py` and `scripts/test_crosstalk_noise.py`
+  the real-capture tools on synthetic lines, RF and timing series
   (`python3 -E -B -m unittest discover -s scripts -p 'test_*.py'`).
 - `scripts/verify_stages.py` runs the pinned videosynth and the built
   ld-creator on `scripts/projects/` and, for audio and EFM, on the

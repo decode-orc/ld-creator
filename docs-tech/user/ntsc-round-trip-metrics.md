@@ -2218,6 +2218,339 @@ carrier envelope):
   - These captures do not separate it from a player roll-off between 2.3
     and 0.45 MHz.
 
+### Readout outliers on real discs (outliers plan Phase 4)
+
+Outliers plan Tasks 4.1–4.4, for outliers R3, R4, R5, R7, P8, P11, G4,
+G5, G7, G8 and G9. They run the real-disc plan's Phase 1 (Tasks 1.1–1.4)
+and Tasks 3.1–3.4 and 3.6. Each prediction below was written before the
+captures it names were measured. Captures are named by catalogue label;
+paths stay in the untracked `build/captures/manifest.yaml`, and each
+excerpt's SHA-256 is in `build/captures/excerpts/excerpts.json` or the
+task's report under `build/phase4_reports/`.
+
+#### The tools (real-disc plan Tasks 1.1–1.4)
+
+**Catalogue** (`scripts/capture_catalogue.py`; `build/captures/catalogue/`).
+Every capture in the real-disc plan's tables has a row: 99 captures, cut
+at three places each (capture frame min(300, length/10), the middle, and
+300 frames from the end). The standard comes from the demodulated sync,
+the frame range from the VBI picture numbers or CLV time codes, and the
+EFM and analogue carriers from the RF spectrum:
+
+- **EFM** is the mean density in 0.3–1.5 MHz over that in 1.9–2.15 MHz,
+  where neither EFM nor the video's lower sidebands are strong. Discs known
+  to carry EFM read +20 to +28 dB; discs without it, and ld-creator's RF
+  (which carries none), read −6 to +11 dB. The threshold is 14 dB. Checking
+  Dolby Surround reads +26.3 dB, ld-creator's CAV 55 mm RF +6.0 dB.
+- **An analogue carrier** is present when its line stands 15 dB above the
+  local floor.
+- An excerpt without a 525- or 625-line frame (the capture starts before
+  the picture, the player spins up or seeks, a field-repeat still) is
+  marked "not locked" and left out of the format and the levels.
+
+Every capture is NTSC at 39.996–40.013 MHz, except the MIT Aspen map,
+whose excerpts never show a 525-line frame (an interactive disc of stills
+and jumps). The results that change the plan's tables are in the
+[real-disc plan's catalogue](real-disc-validation-plan.md#capture-catalogue).
+
+**Excerpts and radius** (`scripts/capture_survey.py excerpt`;
+`build/captures/excerpts/`). CAV radius is 55 mm + (picture − 1) ×
+1.6667 µm. CLV radius solves r² = r₀² + v·p·t/π together with
+r = v/(2π·f_rot), with f_rot read from the line-timing series and v held to
+§4.7.2's 10.1–11.4 m/s ± 3 %. The cross-check is the sync tip → blanking
+envelope ratio, read against a table made from model RF at known radii.
+
+| Check | Acceptance | Result |
+|---|---|---|
+| ld-creator RF made at 82.3 mm, envelope ratio | within 0.2 mm | 82.42 mm |
+| GGV1069 (LD-V4300D 2019) pictures 18, 11715, 24715, against the findings' 55, 74.6, 96.3 mm | within 0.5 mm | 55.03, 74.52, 96.19 mm |
+| The same, from the envelope ratio | — | +4.2, +1.7, −5.3 mm off: the readout differs from the model's (R1, R3) |
+| Bambi CLV at 0:00:56, 0:18:17, 0:36:35 | — | 55.25, 96.40, 124.03 mm at v = 10.36, 10.77, 10.61 m/s; one v for the three leaves 0.9 mm |
+
+The envelope ratio is not a radius gauge on real discs: on CAV it carries
+the disc's readout, and on CLV it does not depend on radius at all.
+
+**Line lock** (`scripts/line_lock.py`). Each line's 0H is the
+half-amplitude sync edge, refined by the burst's phase. The subcarrier is
+continuous over the field (227.5 cycles per line), so the burst measures
+the time-base error modulo 1/fsc, and the sync edge resolves the cycle. The
+burst-phase estimate is corrected for the slope and curvature of the error
+over the 6.55 µs from 0H to the burst's centre. The vertical interval is
+bridged by a degree-4 fit over 12 lines either side, and the RF is
+resampled by a Kaiser-windowed sinc (β 8, 16 taps a side) to 2730 samples
+per line (12 fsc).
+
+| Check (ld-creator CAV 55 mm, 40 µm eccentricity and 0.3 µs p-p at 210 Hz, 8 µs p-p in all) | Acceptance | Result |
+|---|---|---|
+| Timing series against the S10 tap (D7 edges matched to recording time by arc length through D5) | 1 ns rms | 0.075 ns rms (0.063 ns on the unimpaired run) |
+| Line-locked impaired RF against line-locked unimpaired RF | the model's quadrature error | −46.5 dB (0.088 ns phase-equivalent), against about −50 dB for the quantisation of two 10-bit captures |
+
+**Spectral library** (`scripts/rf_analysis.py`): Welch PSD, cross-spectra,
+coherence, H1 transfer function and residual spectrum, each with its
+interval, per-line carrier power, and a dropout detector (envelope below
+0.3 of its median) whose lines are masked. In a seeded Monte Carlo every
+interval covers the truth within 3σ of its stated level. The detector found
+40 of 40 dropouts inserted into ld-creator RF, with no false positives on 5
+clean files.
+
+#### Task 4.1: the readout response against radius (R3, R7, G4)
+
+`scripts/vits_measure.py rf --playback-equaliser` (the IEC chain, no
+readout compensation) on 10-frame excerpts of GGV1069 side 1 on five
+captures at pictures 300 to 24700 (55.5–96.2 mm), and on GGV1069 side 2
+(LD-V4400), Video Essentials and GGV1001 at four or five radii each. The
+model RF is ld-creator at each radius with the IEC reference optics and
+front end and the Domesday Duplicator profile (`build/readout_radius/`).
+The multiburst of GGV1069's picture 18000 is another signal (its 1 MHz
+packet is 26 IRE against 50), so its multiburst is left out
+(`readout_radius.SAME_SIGNAL_DB`).
+
+**Second-sideband test.** `vits_measure.py` now averages each sideband
+coherently: referred to its carrier, with the modulation's phase removed
+by the opposite first sideband (the k-th sideband carries e^{ikφ}). A
+noise test recovers 2000 lines at noise 0.02 within 0.3 dB. On the
+captures, the coherent **second lower** sideband is 13–18 dB below the
+model's on the burst (0.94 MHz) and 3–19 dB below on the 3.58 MHz packet
+(1.55 MHz), on every player and radius. Something below 2 MHz removes it:
+a recorder's J2 compensation (accepted deviations), or the player. So the
+second sidebands cannot separate deviation from curvature. The test used
+instead is the first sidebands across the multiburst's five packets: more
+deviation raises both sidebands of every packet alike (a constant a), a
+readout curvature raises them as f² (d₂), and a tilt raises one and lowers
+the other (d₁).
+
+**Prediction** (model, IEC reference optics; `build/readout_radius/model_p*.md`):
+
+| Picture | Radius | Burst | VIRS chroma | Multiburst 2 / 3.58 / 4.2 MHz re 1 MHz | Sync tip → blanking |
+|---|---|---|---|---|---|
+| 300 | 55.5 mm | 34.00 dB (50.1 IRE) | 35.07 dB | +0.53 / +2.52 / +3.59 dB | −1.31 dB |
+| 6000 | 65.0 mm | 32.25 dB | 32.68 dB | −0.13 / +0.55 / +1.19 dB | −0.84 dB |
+| 12000 | 75.0 mm | 31.44 dB | 31.62 dB | −0.40 / −0.35 / +0.07 dB | −0.57 dB |
+| 18000 | 85.0 mm | 31.07 dB | 31.14 dB | −0.51 / −0.78 / −0.46 dB | −0.40 dB |
+| 24700 | 96.2 mm | 30.86 dB (34.9 IRE) | 30.87 dB | −0.57 / −1.02 / −0.74 dB | −0.27 dB |
+
+**Result: capture minus model** (dB; `scripts/readout_radius.py`,
+`build/readout_radius/report.md`):
+
+| Capture | Burst, 55.5 → 96.2 mm | VIRS chroma | 3.58 MHz re 1 MHz | 4.2 MHz re 1 MHz | Sync tip → blanking |
+|---|---|---|---|---|---|
+| LD-V4300D unit 1, 2019 / 2020 / 2025 | −0.31 → +1.13 (−0.21 → +1.14 on the others) | −0.43 → +1.47 | −0.36 → +1.54 | −0.29 → +1.93 | +0.24 → −0.05 |
+| LD-V4400 (60.0 → 96.2 mm) | +0.07 → +1.17 | −0.23 → +1.26 | +0.21 → +1.27 | +0.27 → +1.36 | +0.28 → +0.07 |
+| CLD-V2800 | −1.05 → +0.59 | −0.85 → +0.72 | −0.48 → +0.72 | −0.81 → +0.68 | +0.35 → +0.15 |
+
+The three LD-V4300D captures agree within 0.15 dB at every picture.
+
+**Deviation against curvature** (first sidebands, capture minus model, at
+3.58 MHz; pictures 6000 to 24700, 65–96 mm; at 55.5 and 60 mm the fit
+residual is 0.7–2.1 dB and the split is not used):
+
+| Capture | a (deviation) | d₂f² (curvature) | d₁f (tilt) |
+|---|---|---|---|
+| LD-V4300D unit 1 (three captures) | +0.00 to +0.10 | +0.83 to +1.30 | +0.43 → −0.66 |
+| LD-V4400 | +0.00 to +0.08 | +1.65 to +1.98 | +1.47 → +0.53 |
+| CLD-V2800 | +0.08 to +0.17 | +1.05 to +1.25 | +1.49 → +0.84 |
+| GGV1069 side 2, LD-V4400 (58–97 mm) | −0.07 to +0.06 | +1.54 to +1.90 | +2.07 → +0.54 |
+
+GGV1069 is not recorded with more deviation than §9.2.4 gives: a is
+0.0–0.17 dB. The extra chroma of R3 is a curvature of the response about
+the carrier, of the readout or the player.
+
+**Readout fits** per player, fitted on pictures 300, 6000, 12000, 18000 and
+24700 (burst, the 2, 3.58 and 4.2 MHz multiburst, the envelope ratio) and
+held out on 3000, 9000, 15000 and 21000 (VIRS chroma is neither fitted nor scored):
+
+| Readout | LD-V4300D 2019 | 2020 | 2025 | LD-V4400 | CLD-V2800 |
+|---|---|---|---|---|---|
+| NA, constant width (best of 0.4–0.8 µm) | 0.409; 0.95 dB | 0.409; 0.97 | 0.406; 0.95 | 0.374; 0.82 | 0.425; 0.46 |
+| NA, width 0.8 → 0.5 µm with radius (US 4,230,915) | 0.404; 0.94 | 0.404; 0.96 | 0.401; 0.95 | 0.374; 0.82 | 0.425; 0.46 |
+| NA, stripes | 0.393; 0.89 | 0.393; 0.91 | 0.390; 0.89 | 0.363; 0.76 | 0.414; 0.41 |
+| `S11.vlp830_equivalent_optics` (0.386, 0.4 µm), not fitted | 0.86 | 0.87 | 0.86 | 0.77 | 0.67 |
+| **NA, stripes, and a player curvature** | **0.447, +1.50 dB; 0.28** | **0.449, +1.53; 0.28** | **0.440, +1.50; 0.28** | **0.430, +1.25; 0.23** | **0.437, +0.59; 0.23** |
+
+Each cell is NA_eff (and the curvature) and the held-out rms. The player
+curvature is a gain 10^(c·((f − 8.1 MHz)/3.58 MHz)²/20) about the
+carrier, c dB at ±3.58 MHz from it. Held-out worst: 0.58 dB on every player
+but the CLD-V2800 (0.45 dB).
+
+- **A width against radius does not help.** The US 4,230,915 profile fits
+  within 0.01 dB of a constant width. Pit width is not what makes R3.
+- **NA alone meets 0.5 dB on the CLD-V2800 only** (0.41 dB held out), and
+  fails on the LD-V4300D (0.89 dB) and LD-V4400 (0.76 dB).
+- **NA with a player curvature meets 0.5 dB on every player**, held out on
+  other radii: 0.23–0.28 dB rms.
+- **Held out on another disc side.** The LD-V4400's side 1 values (0.430,
+  +1.25 dB), applied unchanged to GGV1069 side 2 on the same player at
+  58.3–96.7 mm, leave 0.22 dB rms (0.64 dB worst). Fitted on side 2 itself
+  they would be 0.449, +1.38 dB.
+- **They are the player's, not a disc's.** Applied to Video Essentials and
+  GGV1001 (players unknown), the LD-V4400 values leave 1.55 and 2.19 dB.
+  Video Essentials' own fit is NA 0.500 (the fit's bound) with −0.06 dB,
+  0.27 dB rms; GGV1001's is 0.434 with −1.49 dB, 0.71 dB rms, 1.36 dB worst:
+  no readout of this form explains GGV1001.
+- **`S11.vlp830_equivalent_optics`, held out** (R7): 0.67–0.87 dB rms,
+  1.39–1.81 dB worst. A VLP830 reading BBC's disc does not describe these
+  players; it is no better than an NA fitted to them.
+
+All fitted NA_eff (0.43–0.45) lie outside §11.1.2's 0.40 ± 0.01. NA_eff is
+an effective aperture of the whole readout (spot, aberrations, detector),
+and the curvature could be the readout's or the player's RF path (G3: the
+cosine equaliser of real players is not modelled); these captures do not
+separate the two. The fits are recorded as calibrated per-player readout
+profiles ([parameter register](disc-model/parameter-register.md),
+`S11.player_readout_fit`). The model does not implement the curvature.
+
+#### Task 4.2: the video replica (R4, P8, G5)
+
+`scripts/baseband_replica.py` (report: `build/phase4_reports/replica.md`).
+x is the RF's instantaneous frequency in 4–18.5 MHz (the pre-emphasised
+video), y the RF below 2 MHz in units of the carrier amplitude. The replica
+gain G is the H1 transfer x → y, in dB re carrier per MHz of deviation,
+with its 95 % interval, phase and coherence. The low band (400–500 kHz)
+and the line-rate structure are Task 8.3's measures.
+
+**Prediction** (model at GGV1069's radii, 12 frames, no noise): with
+0.5 µm phase pits G is −16.8 / −17.2 / −17.7 dB in 0.1–0.5 / 0.5–1 /
+1–1.5 MHz at 55.5 mm, phase −177°, γ² 0.86–0.97, falling about 2.3 dB per
+10 mm. 0.4, 0.6 and 0.8 µm pits move it by −2.8, +2.5 and +7.1 dB. The
+stripe readout carries none (−65 dB, γ² 0.002).
+
+**Result** (20-frame excerpts, nine radii on the five GGV1069 captures and
+three on each other disc, EFM-free discs only):
+
+- **GGV1069 carries the replica, weaker than the model.** G is −26 to
+  −33 dB/MHz at 55–96 mm on every player, flat over 0.1–1.5 MHz, with the
+  model's sign (−167° to −175°). That is 5.6–15.4 dB below the 0.5 µm model
+  and 2.8–12.6 dB below 0.4 µm, the narrowest source width. It falls 0.4–1.2
+  dB per 10 mm, against the model's 2.3 dB.
+- **It is coherent but small against the noise** (γ² 0.10–0.63). The low
+  band's level, which matched the 0.5 µm replica in Task 8.3, is mostly the
+  disc's incoherent noise: a weaker replica plus noise. The line-rate
+  structure (+1.5 to +8.4 dB) follows γ².
+- **Other discs** read −16 to −48 dB/MHz. Super Don Quix-ote, National
+  Gallery of Art, Airbus and Dragon's Lair DS1 are also below the 0.4 µm
+  model.
+  Computer Graphics Special has the opposite sign (+1° to +6°). Dragon's
+  Lair 1983 on the LD-V1000 matches 0.53 µm in level and slope, at +54°.
+- **The players' low-frequency response** (from the noise floor's shape) is
+  flat within ±1.5 dB from 20 kHz to 1.5 MHz, except the LD-V1000's. No
+  high-pass removes the replica.
+
+So U8 is settled the second of its three ways: real discs carry the replica,
+weaker than the scalar phase-pit model at the source widths. The RCWA bound
+(real-disc Task 2.5) puts the rigorous mean's slope 8–96 % above the scalar
+one, the other way, so the vector departure does not explain it. It is
+evidence against the phase-pit model with these pit shapes (45° walls,
+λ/4n depth, depth transfer 1), not a width to fit. The end-to-end
+projects' 0.6 µm phase pits carry a replica about 11 dB stronger than
+GGV1069's.
+
+#### Task 4.3: crosstalk and noise (G7, G8, R5)
+
+`scripts/crosstalk_noise.py` (report: `build/phase4_reports/crosstalk_noise.md`).
+
+**Prediction.** Each neighbour at one pitch reads −44 to −65 dB of the
+carrier at 8.1 MHz, by pit width (0.5–0.8 µm) and radius; on CLV −45 to
+−58 dB, nearly constant with radius. The noise is additive and independent
+of the pits, at 58–63 dB CNR in 30 kHz (`S9.noise_cnr`), so on an
+unmodulated carrier its phase part equals its amplitude part.
+
+**Noise** (real-disc Task 3.4): the residual of VITS lines averaged
+coherently over 100 frames, and the blank lines 11–15:
+
+| Capture | Radius | CNR, additive part (30 kHz) | Phase part over amplitude part, blank lines |
+|---|---|---|---|
+| GGV1069, LD-V4300D 2019 | 55.5 / 74.5 / 96.2 mm | 62.7 / 67.1 / 69.2 dB | +1.2 to +2.8 dB |
+| GGV1069, four players | 75 mm | 64.8–67.0 dB | +1.2 to +2.8 dB |
+| Bambi (CLV) | 96 mm | 60.9 dB | none |
+| Model, noiseless (the method's floor) | — | 85 dB | −0.1 ± 0.5 dB |
+
+- The level is at or above the top of `S9.noise_cnr`'s range and rises
+  6.5 dB from 55.5 to 96.2 mm on GGV1069.
+- **The additive assumption is not confirmed on GGV1069.** Every capture
+  carries a phase-only noise of 0.3–0.9 times the additive density on an
+  unmodulated carrier, and 0.9–1.8 times on the VITS lines. Whether it is
+  pit-edge jitter (signal-dependent) or player or recorder phase noise is
+  not separated. The user accepted it as a deviation (outliers plan,
+  accepted deviations).
+- The detector noise (`S12.noise_cnr`) was not separated.
+
+**Crosstalk on CLV** (Bambi and Cinderella, both sides; the residual of
+blank lines regressed on the signal read one revolution earlier and later,
+lag searched within ±0.5 % of a revolution, lags within ±8 lines of a
+whole number of fields masked because the vertical intervals correlate
+whatever the crosstalk): no neighbour is detected on 8 measurable excerpts
+at 88–128 mm. The bounds per neighbour are −46.2 dB (Cinderella side 1,
+100 mm), −45.3 dB (Cinderella side 2, 111 mm), and −26 to −35 dB on the
+noisier Bambi excerpts. At 58 mm a CLV revolution is two fields, so every
+lag lands on a vertical interval and nothing can be measured.
+
+**Crosstalk on CAV still runs** (`crosstalk_noise.py scan`: National
+Gallery of Art side 1, 23 still positions; side 2, 51; Voyager Gallery
+side 2, 55). Three clean still boundaries on National Gallery side 2 at
+65–67 mm were measured, with run-mates two frames apart (NTSC chroma
+inverts each frame) and the run-mate factor fitted per 2 µs. ε at the
+boundaries is −14 to −18 dB, equal to the interior's null, against −44 to
+−65 dB predicted: the time-base wander between two reads of a track sets a
+floor about 30 dB too high. This method cannot measure crosstalk.
+
+- The model's crosstalk is not refuted: it lies at or below the tightest
+  bound. 0.5 µm pits (−44.6 to −46.6 dB on CLV) are at the bound's edge.
+- Bouwhuis's −29 dB (R5) is excluded for these discs.
+
+#### Task 4.4: the time base, and the decoder-side items (G9, P11)
+
+`scripts/timebase_spectrum.py` on the line-lock timing series of 25
+excerpts (two radii each, 10 CAV captures on eight players, and Bambi CLV
+at three); report `build/phase4_reports/timebase.md`.
+
+**Prediction.** The S10 parameters in use (e = 0, no time-base error) explain
+no player's spectrum. Every capture lies inside the §4.19.1 weighted limit,
+and so inside the round trip's tested range.
+
+**Result:**
+
+| Player (disc) | Once-around, inner / outer (µs p-p) | e, inner / outer (µm) | 2nd harmonic (µs p-p) | 0.5–30 Hz wander (ns rms) | Over §4.19.1 |
+|---|---|---|---|---|---|
+| LD-V4300D unit 1 (GGV1069 2019, 2020, 2025) | 12.4 / 6.8, 10.6 / 7.0, 7.3 / 4.3 | 64.6 / 61.1, 60.1 / 63.1, 38.1 / 39.2 | 0.23–0.62 | 30–114 | 2019, 2020 at the inner radius |
+| LD-V4400 (GGV1069) | 8.4 / 4.4 | 47.6 / 39.7 | 0.44–0.72 | 49–63 | no |
+| CLD-V2800 (GGV1069) | 15.3 / 9.7 | 79.7 / 87.7 | 0.55–0.62 | 26–57 | both (15.51 against 10.0 µs) |
+| LD-V4300D Banana1 (Super Don Quix-ote, Pyramid Patrol) | 8.8 / 3.6, 6.9 / 4.6 | 37–55 | 0.20–0.39 | 178–709 | no |
+| CLD-V2600 (Super Don Quix-ote) | 12.2 / 6.6 | 66.3 / 75.1 | 0.21–0.50 | 136–333 | both |
+| SolidSnake (Pyramid Patrol) | 3.1 / 1.3 | 16.9 / 16.0 | 0.07–0.12 | 157–172 | no |
+| LD-V8000 (Time Traveler disc B) | 12.8 / 5.3 | 69.6 / 70.6 | 0.14–0.16 | 281–456 | both |
+| LD-V1000 (Dragon's Lair 1983 copy 1) | 0.00 / 0.00 | 0 | 0 | 0.4 | no |
+| LD-V4300D unit 1 (Bambi CLV, 58 / 96 / 124 mm) | 3.96 / 5.43 / 6.74 | 21.6 → 35.8 if read as e | 0.39–0.70 | 24–217 | no |
+
+- **The first prediction is confirmed on every player but the LD-V1000.**
+  Its RF has no rotation term (≤ 0.002 µs) and 5–7 ns rms of residual: the
+  time base is corrected before the capture, in the player or the file's
+  processing.
+- **The eccentricity belongs to the clamping.** GGV1069 on one LD-V4300D
+  reads 69.5, 55.1 and 36.6 µm (eccentric part, fitted across the two
+  radii) in 2019, 2020 and 2025. Over 10 CAV captures the eccentric part is
+  17.6–69.5 µm, median 56.6 µm.
+- **Harmonics 3–10** are ≤ 0.52 µs. Above 1 kHz the residual is 0.6–7 ns
+  rms, against the method's floor of 0.06 ns on noiseless RF; at 96 mm
+  every GGV1069 capture carries 17–20 ns rms in 0.3–1 kHz, the disc's.
+- **The period offset** is −6.8 to +6.1 ppm (spindle and capture clock
+  together), the drift ≤ 2.3 ppm/s.
+- **On CLV the once-around error rises with radius** (Bambi, 3.96 → 6.74 µs
+  p-p from 58 to 124 mm). A fixed eccentricity on CLV gives 2e/v at every
+  radius, so no single e explains it. One disc on one player.
+- **The second prediction is refuted.** 8 of 25 excerpts exceed the weighted
+  §4.19.1 limit, the worst by 1.55× (CLD-V2800, 15.51 µs against 10.0 µs at
+  55.5 mm). The round trip's sweep (["Disc impairments (plan Task
+  8.5)"](#disc-impairments-plan-task-85)) went to 51.7 µm (9.98 µs) at
+  55 mm; the worst eccentric part measured is 88 µm.
+
+**U1–U4.** Four catalogued test-signal discs carry NTC-7 composite and
+combination signals and VIRS: GGV1001, Video Essentials, vidtuningfork2
+(CLV) and GGV1069 side 2. Through the IEC chain each reads a different,
+radius-dependent value (12.5T chroma − luma −18 to −51 ns, differential
+phase 7–16°, VIRS chroma 34–50 IRE p-p), dominated by the readout. None
+documents its recorded values, so none attributes U1–U4
+([findings](ld-decode-findings.md#unattributed-discrepancies)).
+
 ## Triage classes
 
 | Class | Meaning |

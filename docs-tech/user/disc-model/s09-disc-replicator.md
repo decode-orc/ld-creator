@@ -474,10 +474,18 @@ None: D6 equals D5. The geometry's and the noise's effects are in the
   photopolymerisation process (PTR 40, 1982); DiscoVision's by moulding
   from nickel stampers (US 4,500,392). The model does not yet distinguish
   them.
-- The surface noise's measured density against frequency and radius
-  (Heemskerk, *Appl. Opt.* 17(13) 2007 (1978), paywalled; or from a
-  capture's noise floor at several radii, plan Task 10.2), and whether it
-  is isotropic. Badger & Allen's bandwidth is inferred.
+- The surface noise's measured density against frequency (Heemskerk,
+  *Appl. Opt.* 17(13) 2007 (1978), paywalled), and whether it is
+  isotropic. Badger & Allen's bandwidth is inferred. Captures give the
+  level ([metrics](../ntsc-round-trip-metrics.md#readout-outliers-on-real-discs-outliers-plan-phase-4)): the additive part is 60.9–69.2 dB CNR in
+  30 kHz, at or above `S9.noise_cnr`'s 58–63 dB, rising 6.5 dB from 55.5 to
+  96.2 mm on GGV1069. GGV1069 also carries a phase-only noise of 0.3–0.9
+  times the additive density, which the additive model lacks; Bambi does not.
+  The user accepted it as a deviation after Phase 4 (outliers plan,
+  accepted deviations).
+- Pit width against radius (US 4,230,915: 0.8 µm inner to 0.5 µm outer)
+  fits GGV1069's readout within 0.01 dB of a constant width, so the
+  captures do not resolve it.
 - Dropout statistics. Isailović §6.2.2, §6.5.2 and §6.6 give their shape:
   lengths of one to two pits from mastering and up to about six from plastic
   inclusions; count against duration fitted by `a·e^(−bx)`, `a/x²` or

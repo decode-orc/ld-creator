@@ -364,5 +364,10 @@ tap.
   band.
 - Other players' test-point responses, from their service manuals; BBC
   Fig. 8 is the only measured response found. Its phase is not measured.
+  From captures ([metrics](../ntsc-round-trip-metrics.md#readout-outliers-on-real-discs-outliers-plan-phase-4)): below 1.5 MHz the players are flat
+  within ±1.5 dB from 20 kHz (the LD-V1000 apart), and around the carrier
+  each reads a symmetric gain of +0.6 to +1.5 dB at ±3.58 MHz
+  (`S11.player_readout_fit`), as a cosine equaliser would give; the
+  readout's part of it is not separated.
 - The detector noise's spectrum and level in a real player (BBC §3.3 gives
   only its level against the disc's).

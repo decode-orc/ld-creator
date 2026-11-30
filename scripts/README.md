@@ -14,8 +14,8 @@ keeps Python's bytecode cache out of the source tree.
 
 | File | Contents |
 |------|----------|
-| `rf_analysis.py` | The tools: tap reader, `.s16` reader, analytic-signal instantaneous frequency, phase-slope frequency over a window, sinusoid and harmonic fits, sub-sample level and phase crossings, Welch spectra, transfer functions and group delay, occupied band, the readout transfer H(ν), the aberrated readout transfer (focus and tilt), the pit transfer at a cross-track offset (crosstalk, tracking offset), the surface-noise spectrum and calibration, the detector-noise density, the predicted video signal-to-noise ratio and audio noise (AU4) of an FM subcarrier with additive noise, the `bbc_vlp830` response, the S8 disc geometry, the line amplitudes and cell averages of the recorded pulse train integrated exactly from D4 edges, and the phase-pit photocurrent of a pit train, by pupil integration (`phase_pit_train`) and by a brute-force field simulation of the exact pit (`phase_pit_train_brute`) |
-| `test_rf_analysis.py` | Self-tests on synthetic signals (plan Task 6.1), including the exact pulse-train transforms of a D4 tap |
+| `rf_analysis.py` | The tools: tap reader, `.s16` reader, analytic-signal instantaneous frequency, phase-slope frequency over a window, sinusoid and harmonic fits, sub-sample level and phase crossings, Welch spectra, transfer functions and group delay, occupied band, the spectral measurement library of the real-disc validation plan (Task 1.4: Welch PSD, cross-spectra, coherence, the H1 transfer function and the residual spectrum, each with its confidence interval; per-line carrier-band power; the dropout detector and its good-sample and good-line masks), the readout transfer H(ν), the aberrated readout transfer (focus and tilt), the pit transfer at a cross-track offset (crosstalk, tracking offset), the surface-noise spectrum and calibration, the detector-noise density, the predicted video signal-to-noise ratio and audio noise (AU4) of an FM subcarrier with additive noise, the `bbc_vlp830` response, the S8 disc geometry, the line amplitudes and cell averages of the recorded pulse train integrated exactly from D4 edges, and the phase-pit photocurrent of a pit train, by pupil integration (`phase_pit_train`) and by a brute-force field simulation of the exact pit (`phase_pit_train_brute`) |
+| `test_rf_analysis.py` | Self-tests on synthetic signals (plan Task 6.1), including the exact pulse-train transforms of a D4 tap, the seeded Monte Carlo coverage of the spectral confidence intervals and the dropout detector on a synthetic FM carrier |
 | `verify_stages.py` | Stage-by-stage checks and the RF occupancy survey (plan Tasks 6.2 and 6.3), the disc-impairment checks (plan Phase 8), the phase-pit readout check (plan Task 10.1), the noise, crosstalk and player checks (plan Phase 9), and the audio and EFM checks of `audio_efm_checks.py` |
 | `projects/` | The videosynth projects `verify_stages.py` runs; `projects/end_to_end/` holds the programme and disc projects `end_to_end.py` runs |
 | `audio_efm_checks.py` | The audio and EFM checks `verify_stages.py` runs (audio and EFM plan, Phase 5): the projects' validation, the S6 lines and the subcarrier frequencies from the D4 edges, the A4 deviation from its tap, the A3 pre-emphasis of the sweep from the RF, the reference demodulator's audio against the WAV, the EFM checks of `efm_measure.py`, and the audio and EFM occupancy |
@@ -32,11 +32,22 @@ keeps Python's bytecode cache out of the source tree.
 | `end_to_end.py` | Runs a programme of stills and moving clips through videosynth, ld-creator and ld-decode on five discs, for viewing: leaves the original and decoded CVBS side by side for decode-orc, with the comparator's measurements of each |
 | `reference_demod.py` | A reference NTSC demodulator written from IEC 60857 alone: FM demodulation, de-emphasis, the §9.1.7 playback equaliser and the inverse readout transfer; writes CVBS the comparator scores. Its `audio` mode recovers analogue channels I and II from the RF by §8 alone (audio and EFM plan Task 5.3) and writes a WAV aligned sample for sample with the truth's |
 | `test_reference_demod.py` | Self-tests of the reference demodulator on synthetic FM, video and audio |
-| `vits_measure.py` | Absolute VITS measurements without a truth file: burst level and timing, VIRS, the NTC-7 composite and combination lines, found by content. Measures a decoded `.cvbs`, or raw RF through a line-locked IEC 60857 demodulation with an optional FM sideband fit; used on real captures |
+| `vits_measure.py` | Absolute VITS measurements without a truth file: burst level and timing, VIRS, the NTC-7 composite and combination lines, found by content. Measures a decoded `.cvbs`, or raw RF through a line-locked IEC 60857 demodulation with an optional FM sideband fit, per line and averaged coherently over the lines (each sideband referred to its carrier and its modulation phase removed, so a real disc's noise averages out); used on real captures |
 | `standard_burst.py` | Copies an NTSC truth with every colour burst replaced by the BT.470-6 burst (5.3 µs, 9 cycles), for the burst bisection of `docs-tech/user/ld-decode-findings.md`. The pinned videosynth's burst is already standard, so it matters only for truths from earlier videosynth versions |
-| `test_vits_measure.py` | Self-tests of both on synthetic lines and synthetic FM |
+| `test_vits_measure.py` | Self-tests of both on synthetic lines and synthetic FM, including the coherent sidebands under noise at random modulation phases |
 | `burst_noise_bias.py` | Predicts, from the noise alone (a noisy run's decode minus the noiseless baseline's, in the burst window), the chroma change of a decoder that sets its chroma gain from the rms burst level, as ld-decode does (outliers plan Task 2.5, finding U7) |
-| `capture_survey.py` | Cuts, decodes and measures the same excerpt of several captures (and ld-creator RF) and tabulates them side by side, for the multi-disc comparison of `docs-tech/user/ld-decode-findings.md` ("Other discs") |
+| `capture_survey.py` | Cuts, decodes and measures the same excerpt of several captures (and ld-creator RF) and tabulates them side by side, for the multi-disc comparison of `docs-tech/user/ld-decode-findings.md` ("Other discs"). Its `excerpt` mode (real-disc plan Task 1.2) cuts an excerpt by catalogue label and picture or capture frame, records its SHA-256, VBI and radius in `excerpts.json`: on CAV from the picture number, cross-checked by the carrier envelope ratio against the model's over radius; on CLV from the programme time and the rotation rate of the line-timing error |
+| `capture_catalogue.py` | The capture catalogue (real-disc plan Task 1.1): for every capture in the untracked manifest, its length, three excerpts, the line standard and sample rate from the demodulated sync, the VBI (CAV picture numbers, CLV time code, lead-in and lead-out) and whether EFM and the analogue audio carriers are present, from the spectrum; an excerpt without a 525- or 625-line frame is marked not locked and left out of the format and levels; writes `catalogue.md` by label |
+| `line_lock.py` | Line timing and line-locked RF without a truth file (real-disc plan Task 1.3): each line's 0H from the sync edge, refined by the burst's phase (the subcarrier runs continuously), and the RF resampled to 2730 samples per line by windowed-sinc interpolation; `--check-taps` compares the timing with an ld-creator run's D4, D5 and D7 taps |
+| `test_line_lock.py` | Self-tests on synthetic FM lines of known timing: a sinusoidal time-base error, the burst's gain over the sync edge, line numbering across gaps, the gap fill, the interpolator and the line-locked grid |
+| `readout_radius.py` | The readout response against radius on GGV1069 (outliers plan Task 4.1, real-disc plan Task 3.2): burst, VIRS chroma, multiburst and carrier envelope ratio, capture minus model; extra FM deviation against readout curvature and tilt from the multiburst packets' first sidebands; the second lower sidebands; and fits of the effective NA and pit width per player on some radii, checked on the rest, with `S11.vlp830_equivalent_optics` checked on the same data; `--pairs` for other discs, and `--apply NA,CURVATURE` to score fixed values on them (a held-out check) |
+| `test_readout_radius.py` | Self-tests of the deviation and curvature split and of the readout change against the model's |
+| `timebase_spectrum.py` | The spectrum of a capture's line-timing error (outliers plan Task 4.4, real-disc plan Task 3.6): the rotation rate and ten harmonics (µs p-p, and the eccentricity the fundamental implies), the period offset and drift, the residual in bands, and the IEC 60857 §4.19.1 weighted total against its limit at the excerpt's radius |
+| `test_timebase_spectrum.py` | Self-tests on synthetic timing series: harmonics and period offset, a CLV rotation rate, the residual bands, the §4.19.1 limit and weighting, and the eccentricity inversion |
+| `baseband_replica.py` | The baseband replica of the video below the carrier (outliers plan Task 4.2, real-disc plan Task 3.1, finding U8): the H1 transfer from the RF's instantaneous frequency to the RF below 2 MHz per MHz of deviation, its coherence, phase and profile, the incoherent floor, and the line-rate structure, the same way on ld-creator's RF and a capture |
+| `test_baseband_replica.py` | Self-tests on synthetic RF with a known replica, its sign, none, added noise, line-rate lines and dropouts |
+| `crosstalk_noise.py` | Crosstalk and surface noise on real captures (outliers plan Task 4.3, real-disc plan Tasks 3.3 and 3.4), on line-locked RF: `noise` (VITS lines averaged coherently over the frames; the residual's CNR in 30 kHz and its phase part against its amplitude part), `clv` (the blank lines' residual regressed on the signal read one revolution earlier and later), `stills` (CAV still-run boundaries against their run-mates) and `scan` (finds the still runs). Long excerpts are filtered in float32 at a fast FFT length, about 4 GB for 100 frames |
+| `test_crosstalk_noise.py` | Self-tests on synthetic carriers: the CNR from the in-phase part, slow phase wander as a quadrature excess, additive noise that does not follow the envelope, the neighbour coefficient at a still boundary, the CLV lag search, and frame starts from the vertical-interval gaps |
 | `chroma_prediction.py` | Carries the truth's VIRS and NTC-7 composite lines through pre-emphasis, FM, the limiter, the cutting exposure, the readout transfer of the actual pit train (pit geometry, focus, tilt) and the reference demodulator's decode, and predicts each disc impairment's C1, B1, C1b, F3g and F3d change against the ideal disc (outliers plan Task 2.4) |
 | `fit_ddd_filter.py` | Fits the DomesdayDuplicator anti-alias filter's effective component values to the measured board (register S13.filter_fit); prints the values the model uses and the residuals |
 | `fit_vlp830_response.py` | Fits the `bbc_vlp830` player profile to the digitised BBC RD 1986/01 Fig. 8 (register S12.vlp830_fit); holds the digitised points and describes how they were read; prints the poles and the residuals |
@@ -75,6 +86,18 @@ Acceptance (plan Task 6.1): a synthetic tone, quantised as the Domesday
 Duplicator would quantise it, is recovered to within 1 kHz, and synthetic
 edges to within 0.1 ns. The phase-crossing test is tighter, at 0.1 ps,
 because S7's check uses it against a 4 ps budget.
+
+Acceptance (real-disc validation plan Task 1.4): on white and AR(1) noise,
+and on y = h∗x plus independent noise through a known FIR filter, the
+intervals of the Welch PSD, coherence, H1 gain, phase and joint region and
+the residual spectrum cover the truth at their stated level: 400 seeded
+records, ten independent bins each, within three binomial standard
+deviations. The dropout detector finds dropouts inserted into a synthetic
+FM carrier, and flags their lines, with none on the clean carrier. On
+ld-creator disc RF the clean envelope falls to 0.45 of its reference only
+for under 0.25 µs at black-to-white steps, and to 0.55–0.6 over white
+lines at the inner radius (0.36, briefly, with 50 dB surface noise), which
+sets the 30 % default threshold.
 
 ## Stage checks and occupancy survey
 
@@ -447,3 +470,51 @@ writes a copy of the truth whose bursts start at 5.3 µs and last 9 cycles at
 their 50 % points, with the original amplitude and phase and 300 ns edges.
 Running ld-creator's round-trip projects with `--output-root build/<dir>`
 then uses it.
+
+### Catalogue, excerpts, line lock and readout against radius
+
+The real-disc validation plan's tools (its Phase 1; outliers plan Phase 4).
+The captures' paths live only in the untracked `build/captures/manifest.yaml`,
+one line per capture, `<catalogue label>: "<path>"`; everything committed
+names a capture by its label.
+
+```bash
+# Task 1.1: the catalogue (resumes; --only <text> limits it to some labels)
+python3 -E -B scripts/capture_catalogue.py [--rf "<label>=<ld-creator.s16>"]
+# Task 1.2: an excerpt by label, with its hash and radius
+python3 -E -B scripts/capture_survey.py excerpt --label "<label>" \
+    (--picture N | --capture-frame N) [--frames 40] \
+    [--model-table build/captures/excerpts/model_envelope_cav.json]
+python3 -E -B scripts/capture_survey.py excerpt --label x --picture 1 \
+    --model-table T.json --write-model-table <radius mm>=<model.s16> ...
+# Task 1.3: line timing and line-locked RF
+python3 -E -B scripts/line_lock.py <rf.s16> --timing <t.csv> [--locked <l.f32>] \
+    [--check-taps <D4> <D5> <D7>]
+# Outliers plan Task 4.1: the readout against radius
+python3 -E -B scripts/vits_measure.py rf <rf.s16> --frames 20 --playback-equaliser \
+    --sidebands > build/readout_radius/<player>_p<picture>.md   # and model_p<picture>.md
+python3 -E -B scripts/readout_radius.py build/readout_radius
+python3 -E -B scripts/readout_radius.py --pairs build/readout_radius/testdiscs/pairs.json \
+    --apply 0.430,1.25
+# Outliers plan Tasks 4.2–4.4: replica, crosstalk and noise, time base
+python3 -E -B scripts/baseband_replica.py --help
+python3 -E -B scripts/crosstalk_noise.py {noise,clv,stills,scan} <line-locked.f32> [--frames N] [--rotation-hz F] [--radius-mm R]
+python3 -E -B scripts/timebase_spectrum.py --help
+```
+
+Run long measurements under a memory cap, with concurrency set from one
+job's measured peak, not the core count (a 100-frame excerpt is 135 M
+samples): `systemd-run --user --scope -p MemoryMax=6G -p MemorySwapMax=0 …`.
+
+The catalogue tells EFM from its absence by the mean density in
+0.3–1.5 MHz over that in 1.9–2.15 MHz (EFM discs read 20–28 dB, discs
+without it and ld-creator's RF −6 to +11 dB; the threshold is 14 dB), and an audio carrier by its line
+over the local floor. A picture seek (`ld-cut -S`) close to the start of a
+capture can fail; `--capture-frame` then cuts from a capture frame.
+
+`line_lock.py`'s acceptance runs are ld-creator projects at 55 mm, one with
+40 µm of eccentricity and 0.3 µs p-p of time-base error at 210 Hz and one
+ideal, each tapping `recording_limiter`, `disc_cutter` and
+`playback_mechanics` over frames 1–10. The D7 edges are matched to their
+recording time by arc length (D5), because D7 is selected by playback time
+and starts at other edges than D4.

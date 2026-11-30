@@ -25,7 +25,16 @@ measurement windows are the comparator's.
 ``--sidebands`` adds a least-squares fit of the raw RF's FM sidebands during
 the burst and each multiburst packet: the first and second sidebands relative
 to the carrier, from which the RF chain's tilt (lower − upper) and the
-modulation depth (their sum) follow.
+modulation depth (their sum) follow. It also reports each sideband averaged
+coherently over the lines ("coherent ... re carrier"): every line's sideband
+is referred to its carrier, and its modulation phase φ is removed using the
+opposite first sideband (an FM line at fc + k·fm carries e^{ikφ}). Noise in
+the fit window then averages out instead of adding its power, which the
+per-line levels of the weak second sidebands on a real disc would carry.
+The reference's own phase noise σ lowers the coherent k-th sideband by
+exp(−k²σ²/2): under 0.1 dB for the second sidebands when the reference
+first sideband stands 21 dB or more above the noise in the window, as the
+lower first sideband does on a disc at 45 dB CNR.
 """
 
 from __future__ import annotations
@@ -92,6 +101,12 @@ def classify(line) -> str | None:
 class Results:
     def __init__(self):
         self.values: dict[str, list] = {}
+        self.coherent: dict[str, list] = {}   # complex sums and counts per sideband
+
+    def add_coherent(self, key, value: complex):
+        acc = self.coherent.setdefault(key, [0j, 0])
+        acc[0] += value
+        acc[1] += 1
 
     def add(self, key, value):
         self.values.setdefault(key, []).append(float(value))
@@ -108,6 +123,8 @@ class Results:
             else:
                 mean, sd = a.mean(), a.std()
             rows.append(f"| {key} | {mean:.3f} | {sd:.3f} | {a.size} |")
+        for key, (total, n) in self.coherent.items():
+            rows.append(f"| {key} | {20 * math.log10(max(abs(total / n), 1e-300)):.3f} | - | {n} |")
         return "\n".join(rows)
 
 
@@ -302,10 +319,12 @@ def sidebands(x, h, scale, video_line, f_mod, t_window):
         w = 2 * np.pi * (fc + k * f_mod) * t
         cols += [np.cos(w), np.sin(w)]
     coef, *_ = np.linalg.lstsq(np.column_stack(cols), x[a:b], rcond=None)
-    amp = np.hypot(coef[1::2], coef[2::2])
+    # cos·c + sin·s = Re[(c − i s) e^{iwt}]: the tone's complex amplitude.
+    z = coef[1::2] - 1j * coef[2::2]
+    amp = np.abs(z)
     db = 20 * np.log10(amp / amp[SIDEBAND_ORDERS])
     return fc, db[SIDEBAND_ORDERS - 1], db[SIDEBAND_ORDERS + 1], db[SIDEBAND_ORDERS - 2], \
-        db[SIDEBAND_ORDERS + 2]
+        db[SIDEBAND_ORDERS + 2], z / z[SIDEBAND_ORDERS]
 
 
 def measure_sidebands(x, h, scale, line, res: Results):
@@ -315,7 +334,16 @@ def measure_sidebands(x, h, scale, line, res: Results):
         windows += [(f"Multiburst {'3.58' if f == cc.FSC_HZ else f'{f / 1e6:g}'} MHz", f, t)
                     for f, t in cc.MULTIBURST[1:]]
     for name, f, t in windows:
-        fc, lower, upper, lower2, upper2 = sidebands(x, h, scale, line, f, t)
+        fc, lower, upper, lower2, upper2, r = sidebands(x, h, scale, line, f, t)
+        k0 = SIDEBAND_ORDERS
+        u_lower = -r[k0 - 1] / abs(r[k0 - 1])   # e^{-iφ}, from the lower first sideband
+        u_upper = r[k0 + 1] / abs(r[k0 + 1])    # e^{+iφ}, from the upper one
+        res.add_coherent(f"{name}: coherent lower sideband re carrier (dB)", -r[k0 - 1] * u_upper)
+        res.add_coherent(f"{name}: coherent upper sideband re carrier (dB)", r[k0 + 1] * u_lower)
+        res.add_coherent(f"{name}: coherent second lower sideband re carrier (dB)",
+                         r[k0 - 2] * u_lower ** -2)
+        res.add_coherent(f"{name}: coherent second upper sideband re carrier (dB)",
+                         r[k0 + 2] * u_lower ** 2)
         res.add(f"{name}: carrier (MHz)", fc / 1e6)
         res.add(f"{name}: lower sideband re carrier (dB)", lower)
         res.add(f"{name}: upper sideband re carrier (dB)", upper)

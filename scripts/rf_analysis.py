@@ -19,6 +19,7 @@ import math
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 from scipy import integrate, signal, special
@@ -398,6 +399,440 @@ def occupied_band(f, psd, fraction: float = 0.99):
 
 def power_fraction_above(f, psd, cutoff_hz: float) -> float:
     return float(np.sum(psd[f > cutoff_hz]) / np.sum(psd))
+
+
+# ---------------------------------------------------------------------------
+# Spectral estimates with confidence intervals (real-disc validation plan
+# Task 1.4)
+# ---------------------------------------------------------------------------
+#
+# All estimates share one segmentation: Welch (1967) averaging of windowed,
+# mean-removed, overlapping segments, as scipy.signal.welch and csd compute
+# them. The intervals follow from the equivalent degrees of freedom ν of
+# that average (Welch 1967), and the cross-spectral ones from Bendat and
+# Piersol's results for n_d independent averages (J. S. Bendat and
+# A. G. Piersol, Random Data: Analysis and Measurement Procedures, 4th ed.,
+# Wiley 2010, ch. 9), with n_d = ν/2: an overlapped average is treated as
+# that many independent ones. The self-tests check the resulting coverage
+# by Monte Carlo at 50 % overlap of a Hann window.
+
+DEFAULT_CONFIDENCE = 0.95
+
+
+class SpectrumEstimate(NamedTuple):
+    """A one-sided PSD with a two-sided interval at `confidence`, per bin."""
+    f: np.ndarray
+    psd: np.ndarray
+    lower: np.ndarray
+    upper: np.ndarray
+    dof: np.ndarray  # equivalent χ² degrees of freedom of each bin
+    confidence: float
+
+
+class CoherenceEstimate(NamedTuple):
+    f: np.ndarray
+    coherence: np.ndarray  # raw γ̂² = |Sxy|²/(Sxx·Syy)
+    lower: np.ndarray  # interval on the true γ² at `confidence`
+    upper: np.ndarray
+    unbiased: np.ndarray  # γ̂² less its first-order bias (1 − γ̂²)²/n_d
+    n_averages: np.ndarray
+    confidence: float
+
+
+class TransferEstimate(NamedTuple):
+    f: np.ndarray
+    h: np.ndarray  # H1 = Sxy/Sxx
+    gain_lower: np.ndarray  # marginal interval on |H| at `confidence`
+    gain_upper: np.ndarray
+    phase_lower: np.ndarray  # marginal interval on arg H (rad), about arg H1
+    phase_upper: np.ndarray
+    radius: np.ndarray  # joint region: |H − H1| ≤ radius at `confidence`
+    coherence: np.ndarray
+    n_averages: np.ndarray
+    confidence: float
+
+
+@dataclass
+class CrossSpectra:
+    """Welch auto- and cross-spectra of an input x and output y on one grid.
+
+    sxy is the one-sided cross-spectral density E[X*·Y] (scipy's csd(x, y)),
+    so H1 = sxy / sxx. dof is Welch's equivalent degrees of freedom per bin;
+    n_averages = dof/2 is the equivalent number of independent averages n_d.
+    """
+    f: np.ndarray
+    sxx: np.ndarray
+    syy: np.ndarray
+    sxy: np.ndarray
+    dof: np.ndarray
+
+    @property
+    def n_averages(self) -> np.ndarray:
+        return self.dof / 2
+
+
+def welch_degrees_of_freedom(window: np.ndarray, step: int, n_segments: int) -> float:
+    """Equivalent χ² degrees of freedom of a Welch average (Welch 1967).
+
+    For K segments of the window w, `step` samples apart, of a Gaussian
+    process whose spectrum is smooth over the window's bandwidth,
+
+        ν = 2K / (1 + 2 Σ_{j=1}^{K−1} (1 − j/K) ρ(j)),
+        ρ(j) = [Σ_n w(n)·w(n + j·step)]² / [Σ_n w(n)²]²,
+
+    (P. D. Welch, IEEE Trans. Audio Electroacoust. AU-15, 70–73, 1967,
+    eq. for var P̂ with overlapping segments). This holds away from 0 and
+    the Nyquist frequency; there a real signal's periodogram has half as
+    many degrees of freedom, which `_welch_bin_dof` applies.
+    """
+    w = np.asarray(window, dtype=np.float64)
+    energy = np.dot(w, w)
+    total = 1.0
+    for j in range(1, n_segments):
+        shift = j * step
+        if shift >= w.size:
+            break
+        rho = (np.dot(w[:w.size - shift], w[shift:]) / energy) ** 2
+        total += 2 * (1 - j / n_segments) * rho
+    return 2 * n_segments / total
+
+
+def _welch_segmentation(n_samples: int, segment: int, overlap: float, window: str):
+    if segment > n_samples:
+        raise ValueError(f"segment {segment} longer than the record ({n_samples})")
+    noverlap = int(round(overlap * segment))
+    if not 0 <= noverlap < segment:
+        raise ValueError(f"overlap {overlap} must be in [0, 1)")
+    step = segment - noverlap
+    n_segments = (n_samples - noverlap) // step
+    w = signal.get_window(window, segment)
+    return noverlap, welch_degrees_of_freedom(w, step, n_segments)
+
+
+def _welch_bin_dof(f: np.ndarray, rate_hz: float, dof: float) -> np.ndarray:
+    """ν per bin: halved at DC and at the Nyquist frequency, where bins are real."""
+    per_bin = np.full(f.size, dof)
+    per_bin[(f == 0) | np.isclose(f, rate_hz / 2)] /= 2
+    return per_bin
+
+
+def _chi2_interval(estimate, dof, confidence):
+    """Interval on σ² from estimate ~ σ²·χ²_ν/ν (Bendat & Piersol §8.5)."""
+    alpha = 1 - confidence
+    upper_quantile = special.chdtri(dof, alpha / 2)  # P(χ² > q) = α/2
+    lower_quantile = special.chdtri(dof, 1 - alpha / 2)
+    return dof * estimate / upper_quantile, dof * estimate / lower_quantile
+
+
+def welch_psd(x: np.ndarray, rate_hz: float, segment: int = 1 << 12,
+              overlap: float = 0.5, window: str = "hann",
+              confidence: float = DEFAULT_CONFIDENCE) -> SpectrumEstimate:
+    """One-sided Welch PSD (mean removed per segment) with χ² intervals.
+
+    Method: Welch (1967) averaging. Each bin's estimate is taken as
+    S·χ²_ν/ν with ν from `welch_degrees_of_freedom`, giving the two-sided
+    interval [ν·Ŝ/χ²_{ν,1−α/2}, ν·Ŝ/χ²_{ν,α/2}] on the true density at
+    `confidence` = 1 − α (Bendat & Piersol, Random Data, §8.5.4). The
+    interval covers the window-smoothed spectrum, so it is the true one
+    where that is flat over a few bins; a line (sinusoid) is not a density
+    and is measured by integrating the PSD over its bins.
+    """
+    noverlap, dof = _welch_segmentation(x.size, segment, overlap, window)
+    f, psd = signal.welch(x, fs=rate_hz, window=window, nperseg=segment,
+                          noverlap=noverlap, detrend="constant", scaling="density")
+    per_bin = _welch_bin_dof(f, rate_hz, dof)
+    lower, upper = _chi2_interval(psd, per_bin, confidence)
+    return SpectrumEstimate(f, psd, lower, upper, per_bin, confidence)
+
+
+def cross_spectra(x: np.ndarray, y: np.ndarray, rate_hz: float,
+                  segment: int = 1 << 12, overlap: float = 0.5,
+                  window: str = "hann") -> CrossSpectra:
+    """Sxx, Syy and Sxy on one Welch segmentation (Welch 1967), mean removed.
+
+    x and y must be the same length and sampled together; y's response to x
+    must be short against the segment, or H1 and γ² are biased low by the
+    part of y that falls in a different segment (Bendat & Piersol §9.1.4).
+    """
+    if x.shape != y.shape:
+        raise ValueError("x and y must be the same length")
+    noverlap, dof = _welch_segmentation(x.size, segment, overlap, window)
+    kwargs = dict(fs=rate_hz, window=window, nperseg=segment, noverlap=noverlap,
+                  detrend="constant", scaling="density")
+    f, sxx = signal.welch(x, **kwargs)
+    _, syy = signal.welch(y, **kwargs)
+    _, sxy = signal.csd(x, y, **kwargs)
+    return CrossSpectra(f, sxx, syy, sxy, _welch_bin_dof(f, rate_hz, dof))
+
+
+def coherence_estimate(spectra: CrossSpectra,
+                       confidence: float = DEFAULT_CONFIDENCE) -> CoherenceEstimate:
+    """Magnitude-squared coherence γ̂² = |Sxy|²/(Sxx·Syy) with its interval.
+
+    Bias: E[γ̂²] − γ² ≈ (1 − γ²)²/n_d (Bendat & Piersol, Random Data,
+    §9.2.3); `unbiased` subtracts it, evaluated at γ̂². Interval: the Fisher
+    z transform z = artanh|γ̂| is close to normal, with mean
+    artanh|γ| + 1/(2(n_d − 1)) and variance 1/(2(n_d − 1)) (Bendat &
+    Piersol §9.2.3; Enochson and Goodman 1965), so the interval on |γ| is
+    tanh(z − 1/(2(n_d − 1)) ∓ z_{α/2}/√(2(n_d − 1))), squared and clipped
+    to [0, 1]. The transform is poor where γ² is near 0 relative to 1/n_d.
+    """
+    nd = spectra.n_averages
+    with np.errstate(divide="ignore", invalid="ignore"):
+        gamma2 = np.abs(spectra.sxy) ** 2 / (spectra.sxx * spectra.syy)
+    gamma2 = np.clip(np.nan_to_num(gamma2), 0.0, 1.0)
+    unbiased = np.clip(gamma2 - (1 - gamma2) ** 2 / nd, 0.0, 1.0)
+    dof_z = np.maximum(2 * (nd - 1), 1e-12)
+    z = np.arctanh(np.sqrt(np.minimum(gamma2, 1 - 1e-15)))
+    centre = z - 1 / dof_z
+    half = special.ndtri(1 - (1 - confidence) / 2) / np.sqrt(dof_z)
+    lower = np.tanh(np.maximum(centre - half, 0.0)) ** 2
+    upper = np.tanh(np.maximum(centre + half, 0.0)) ** 2
+    return CoherenceEstimate(spectra.f, gamma2, lower, upper, unbiased, nd, confidence)
+
+
+def h1_transfer_function(spectra: CrossSpectra,
+                         confidence: float = DEFAULT_CONFIDENCE) -> TransferEstimate:
+    """The H1 estimate Ĥ = Sxy/Sxx with gain and phase intervals.
+
+    H1 is unbiased for noise on the output only (Bendat & Piersol, Random
+    Data, §9.1). Its normalized random error in gain, which is also the
+    standard deviation of its phase in radians, is
+
+        ε = √(1 − γ²) / (|γ|·√(2 n_d))      (Bendat & Piersol §9.2.4).
+
+    The intervals use the exact small-error form behind it: the error of
+    Ĥ along any direction, over √(Ŝres/(2(n_d − 1)Ŝxx)) with
+    Ŝres = Ŝyy(1 − γ̂²), is Student-t with 2(n_d − 1) degrees of freedom
+    (Goodman 1965; Bendat & Piersol §9.2.4). So, with
+    ε̂ = √(1 − γ̂²)/(|γ̂|√(2(n_d − 1))) and t = t_{2(n_d−1), 1−α/2},
+    |H| ∈ |Ĥ|(1 ± t·ε̂) and arg H ∈ arg Ĥ ± arctan(t·ε̂). The joint region
+    |H − Ĥ|² ≤ F_{2, 2n_d−2; 1−α}·(1 − γ̂²)Ŝyy/((n_d − 1)Ŝxx) (Bendat and
+    Piersol, Engineering Applications of Correlation and Spectral Analysis,
+    2nd ed., §4.4) gives `radius`.
+    """
+    nd = spectra.n_averages
+    alpha = 1 - confidence
+    with np.errstate(divide="ignore", invalid="ignore"):
+        h = spectra.sxy / spectra.sxx
+        gamma2 = np.clip(np.abs(spectra.sxy) ** 2 / (spectra.sxx * spectra.syy), 0.0, 1.0)
+        residual_dof = np.maximum(2 * (nd - 1), 1e-12)
+        eps = np.sqrt((1 - gamma2) / (gamma2 * residual_dof))
+        t = special.stdtrit(residual_dof, 1 - alpha / 2)
+        gain = np.abs(h)
+        gain_lower = np.maximum(gain * (1 - t * eps), 0.0)
+        gain_upper = gain * (1 + t * eps)
+        phase = np.angle(h)
+        phase_half = np.arctan(t * eps)
+        f_quantile = special.fdtri(2.0, residual_dof, confidence)
+        radius = np.sqrt(f_quantile * (1 - gamma2) * spectra.syy /
+                         ((nd - 1) * spectra.sxx))
+    return TransferEstimate(spectra.f, h, gain_lower, gain_upper,
+                            phase - phase_half, phase + phase_half, radius,
+                            gamma2, nd, confidence)
+
+
+def residual_spectrum(spectra: CrossSpectra,
+                      confidence: float = DEFAULT_CONFIDENCE) -> SpectrumEstimate:
+    """The part of y not coherent with x, Syy·(1 − γ²), with its interval.
+
+    For y = h∗x + n, with n independent of x, this is the spectrum of n.
+    Its raw estimate Ŝyy(1 − γ̂²) has 2(n_d − 1) degrees of freedom, one
+    complex average being spent on fitting H, and mean (1 − 1/n_d)·Snn
+    (Bendat & Piersol, Random Data, §9.2.2, conditioned spectra). The
+    returned psd is corrected by n_d/(n_d − 1); the χ² interval uses
+    ν = 2(n_d − 1).
+    """
+    nd = spectra.n_averages
+    with np.errstate(divide="ignore", invalid="ignore"):
+        raw = spectra.syy - np.abs(spectra.sxy) ** 2 / spectra.sxx
+    raw = np.maximum(np.nan_to_num(raw), 0.0)
+    dof = np.maximum(2 * (nd - 1), 1e-12)
+    psd = raw * nd / (nd - 1)
+    lower, upper = _chi2_interval(psd, dof, confidence)
+    return SpectrumEstimate(spectra.f, psd, lower, upper, dof, confidence)
+
+
+# ---------------------------------------------------------------------------
+# Per-line carrier power and dropouts (real-disc validation plan Task 1.4)
+# ---------------------------------------------------------------------------
+
+# The NTSC video carrier and its first sidebands: sync tip 7.6 MHz to peak
+# white 9.3 MHz (IEC 60857-1986 9.2.4), down to 4.5 MHz to keep clear of the
+# 2.3/2.8 MHz audio subcarriers (IEC 60857-1986 8) and the EFM below
+# 1.75 MHz, and up to 11.5 MHz so that the raised-cosine edge (10 % of the
+# band) ends below 2·7.6 MHz − 2.8 MHz = 12.4 MHz, the nearest
+# intermodulation product of the carrier's second harmonic.
+NTSC_CARRIER_BAND_HZ = (4.5e6, 11.5e6)
+
+# Dropout detector defaults: an envelope below 30 % of its local reference
+# for 1 µs or more. Real dropouts lose most of the carrier for microseconds.
+# The clean RF's envelope is not flat: the readout transfer attenuates the
+# white carrier, so on ld-creator disc RF (CAV inner radius and CLV) the
+# smoothed envelope falls to 0.55–0.6 of the reference over whole white
+# lines and to 0.45 for under 0.25 µs at black-to-white steps (0.36 with
+# 50 dB surface noise). 0.3 leaves margin below these.
+DROPOUT_THRESHOLD = 0.3
+DROPOUT_MIN_DURATION_S = 1e-6
+DROPOUT_SMOOTHING_S = 0.5e-6  # moving average of the envelope
+DROPOUT_REFERENCE_S = 128e-6  # block length of the median reference, ~2 lines
+
+
+def _line_positions(line_starts, rate_hz: float, in_samples: bool) -> np.ndarray:
+    starts = np.asarray(line_starts, dtype=np.float64)
+    return starts if in_samples else starts * rate_hz
+
+
+def _line_bounds(positions: np.ndarray, n_samples: int, rate_hz: float,
+                 line_period_samples):
+    """[begin, end) sample indices of each line; the last spans one period.
+
+    The period defaults to the median spacing, or one NTSC line for a
+    single line.
+    """
+    if line_period_samples is None:
+        line_period_samples = (np.median(np.diff(positions)) if positions.size > 1
+                               else NTSC_LINE_PERIOD_S * rate_hz)
+    ends = np.append(positions[1:], positions[-1] + line_period_samples)
+    begin = np.clip(np.ceil(positions), 0, n_samples).astype(np.int64)
+    end = np.clip(np.ceil(ends), 0, n_samples).astype(np.int64)
+    return begin, end
+
+
+def carrier_envelope(rf: np.ndarray, rate_hz: float,
+                     band_hz=NTSC_CARRIER_BAND_HZ) -> np.ndarray:
+    """|z| of the band-limited analytic signal: the carrier's amplitude."""
+    return np.abs(analytic_signal(rf, rate_hz, band_hz))
+
+
+def line_carrier_power(rf: np.ndarray, rate_hz: float, line_starts,
+                       band_hz=NTSC_CARRIER_BAND_HZ, in_samples: bool = False,
+                       line_period=None) -> np.ndarray:
+    """Mean power in a band over each line.
+
+    The band-limited analytic signal z (`analytic_signal`) has
+    |z|² = 2·x_band² on average, so each line's power is mean |z|²/2 over its
+    samples: A²/2 for a carrier of amplitude A. Lines run from one start to
+    the next (`line_starts` in seconds from sample 0, or in samples with
+    `in_samples`); the last spans `line_period` (same units), by default the
+    median spacing. Lines outside the record give NaN.
+    """
+    power = np.abs(analytic_signal(rf, rate_hz, band_hz)) ** 2 / 2
+    positions = _line_positions(line_starts, rate_hz, in_samples)
+    period = None
+    if line_period is not None:
+        period = line_period if in_samples else line_period * rate_hz
+    begin, end = _line_bounds(positions, rf.size, rate_hz, period)
+    cumulative = np.concatenate(([0.0], np.cumsum(power)))
+    counts = end - begin
+    out = np.full(positions.size, np.nan)
+    ok = counts > 0
+    out[ok] = (cumulative[end[ok]] - cumulative[begin[ok]]) / counts[ok]
+    return out
+
+
+@dataclass
+class Dropouts:
+    """Dropout intervals in samples, [start, end), with each one's depth.
+
+    depth is the smallest envelope/reference ratio inside the interval.
+    flagged_lines holds the indices of lines that overlap any interval when
+    line starts were given, otherwise it is empty.
+    """
+    intervals: np.ndarray  # shape (n, 2), int64
+    depth: np.ndarray
+    rate_hz: float
+    flagged_lines: np.ndarray = field(default_factory=lambda: np.zeros(0, np.int64))
+
+    @property
+    def times_s(self) -> np.ndarray:
+        return self.intervals / self.rate_hz
+
+
+def _median_reference(envelope: np.ndarray, block: int) -> np.ndarray:
+    """Block medians of the envelope, interpolated between block centres."""
+    n_blocks = max(1, envelope.size // block)
+    usable = envelope[:n_blocks * block].reshape(n_blocks, block)
+    medians = np.median(usable, axis=1)
+    centres = (np.arange(n_blocks) + 0.5) * block
+    return np.interp(np.arange(envelope.size), centres, medians)
+
+
+def detect_dropouts(rf: np.ndarray, rate_hz: float,
+                    threshold: float = DROPOUT_THRESHOLD,
+                    min_duration_s: float = DROPOUT_MIN_DURATION_S,
+                    band_hz=NTSC_CARRIER_BAND_HZ,
+                    smoothing_s: float = DROPOUT_SMOOTHING_S,
+                    reference_s: float = DROPOUT_REFERENCE_S,
+                    line_starts=None, in_samples: bool = False,
+                    line_period=None) -> Dropouts:
+    """Finds where the carrier envelope falls below a fraction of its norm.
+
+    Method: the envelope is |z| of the carrier band's analytic signal,
+    smoothed by a `smoothing_s` moving average. Its reference is the median
+    over blocks of `reference_s`, interpolated between block centres, so it
+    follows slow level changes (radius, MTF, player gain) and ignores
+    dropouts shorter than half a block. A dropout is a run of at least
+    `min_duration_s` where envelope < threshold·reference, widened by half
+    the moving average on each side, since the average moves the threshold
+    crossings that far into the dropout. With
+    `line_starts` (as for `line_carrier_power`) the lines overlapping a
+    dropout are returned too; `good_line_mask` and `good_sample_mask` turn
+    the result into masks for other measurements.
+    """
+    envelope = carrier_envelope(rf, rate_hz, band_hz)
+    width = max(1, int(round(smoothing_s * rate_hz)))
+    if width > 1:
+        envelope = np.convolve(envelope, np.ones(width) / width, mode="same")
+    reference = _median_reference(envelope, max(1, int(round(reference_s * rate_hz))))
+    ratio = envelope / np.maximum(reference, np.finfo(float).tiny)
+    low = np.concatenate(([False], ratio < threshold, [False]))
+    edges = np.flatnonzero(np.diff(low.astype(np.int8)))
+    starts, ends = edges[0::2], edges[1::2]
+    keep = (ends - starts) >= min_duration_s * rate_hz
+    starts, ends = starts[keep], ends[keep]
+    depth = np.array([ratio[a:b].min() for a, b in zip(starts, ends)])
+    # The moving average moves each threshold crossing up to half its length
+    # into the dropout; widen by that so the interval covers the true edges.
+    pad = width // 2
+    intervals = np.column_stack([np.maximum(starts - pad, 0),
+                                 np.minimum(ends + pad, rf.size)]).astype(np.int64)
+    result = Dropouts(intervals.reshape(-1, 2), depth, rate_hz)
+    if line_starts is not None:
+        result.flagged_lines = lines_with_dropouts(result, line_starts, rf.size,
+                                                   in_samples, line_period)
+    return result
+
+
+def lines_with_dropouts(dropouts: Dropouts, line_starts, n_samples: int,
+                        in_samples: bool = False, line_period=None) -> np.ndarray:
+    """Indices of the lines that overlap any dropout interval."""
+    positions = _line_positions(line_starts, dropouts.rate_hz, in_samples)
+    period = None
+    if line_period is not None:
+        period = line_period if in_samples else line_period * dropouts.rate_hz
+    begin, end = _line_bounds(positions, n_samples, dropouts.rate_hz, period)
+    flagged = np.zeros(positions.size, dtype=bool)
+    for a, b in dropouts.intervals:
+        flagged |= (begin < b) & (end > a)
+    return np.flatnonzero(flagged)
+
+
+def good_sample_mask(n_samples: int, dropouts: Dropouts,
+                     margin_s: float = 0.0) -> np.ndarray:
+    """True where a sample is outside every dropout widened by `margin_s`."""
+    mask = np.ones(n_samples, dtype=bool)
+    margin = int(math.ceil(margin_s * dropouts.rate_hz))
+    for a, b in dropouts.intervals:
+        mask[max(0, a - margin):min(n_samples, b + margin)] = False
+    return mask
+
+
+def good_line_mask(n_lines: int, flagged_lines) -> np.ndarray:
+    """True for each line not flagged by the dropout detector."""
+    mask = np.ones(n_lines, dtype=bool)
+    mask[np.asarray(flagged_lines, dtype=np.int64)] = False
+    return mask
 
 
 # ---------------------------------------------------------------------------

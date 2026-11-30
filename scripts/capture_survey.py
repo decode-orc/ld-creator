@@ -22,15 +22,39 @@ It writes one table, a column per source, to `<output-dir>/survey.md`.
 Each source is `<label>=<path>`. Steps whose output already exists are
 skipped, so an interrupted survey resumes; delete the output directory to
 start again.
+Excerpt mode (real-disc plan Task 1.2) cuts an excerpt by catalogue label,
+records its hash and estimates its radius:
+
+    nix develop "git+file://$PWD" --command python3 -E -B scripts/capture_survey.py excerpt \
+        --label "GGV1069 side 1, LD-V4300D unit 1, 2019" --picture 12000 [--frames 40] \
+        [--capture-frame N] [--output-dir build/captures/excerpts]
+
+- CAV: radius = 55 mm + (picture − 1) × 1.6667 µm, the round-trip projects'
+  start and pitch. Cross-checked by the carrier envelope ratio, blanking
+  (8.1 MHz) over sync tip (7.6 MHz), against the model's at the same
+  measure (`vits_measure.py rf`) over radius, if `--model-table` gives it
+  (`--write-model-table R=FILE ...` measures model RF of known radius).
+- CLV: from the programme time t (§10.1.6, §10.1.10) and the rotation rate
+  f, the fundamental of the line-timing error (`line_lock.py`): the track
+  from 55 mm holds r² = r₀² + v·p·t/π, and r = v/(2πf); the two give r and
+  the linear velocity v. The envelope ratio does not depend on radius on
+  CLV, so it cannot cross-check it.
+
+The results go to `<output-dir>/excerpts.json`, keyed by excerpt file name,
+with the catalogue label, never the capture's path.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
+import math
 import re
 import subprocess
 import sys
 from pathlib import Path
+
+import numpy as np
 
 SCRIPTS = Path(__file__).resolve().parent
 
@@ -165,5 +189,162 @@ def main(argv=None) -> int:
     return 0
 
 
+
+
+# ---------------------------------------------------------------------------
+# Excerpt mode: cut by label, hash, radius (real-disc plan Task 1.2)
+# ---------------------------------------------------------------------------
+
+PROGRAMME_START_MM = 55.0       # the round-trip projects' start radius
+PITCH_MM = 1.6667e-3            # their track pitch
+NTSC_FRAME_S = 1001 / 30000
+ENVELOPE_FRAMES = 10
+CLV_SPEED_M_S = (10.1 * 0.97, 11.4 * 1.03)   # IEC 60857 §4.7.2, with 3 % margin
+ROTATION_SEARCH_HZ = (5.0, 35.0)   # CLV 145 mm at 11.4 m/s to CAV 30 Hz
+
+
+def cav_radius_mm(picture: int) -> float:
+    return PROGRAMME_START_MM + (picture - 1) * PITCH_MM
+
+
+def clv_radius_mm(time_s: float, rotation_hz: float) -> tuple[float, float]:
+    """(radius mm, linear velocity m/s) from r² = r₀² + v·p·t/π and
+    r = v/(2πf), solved for v (the positive root)."""
+    r0, p = PROGRAMME_START_MM * 1e-3, PITCH_MM * 1e-3
+    a = 1 / (4 * math.pi ** 2 * rotation_hz ** 2)
+    b = -p * time_s / math.pi
+    v = (-b + math.sqrt(b * b + 4 * a * r0 * r0)) / (2 * a)
+    return v / (2 * math.pi * rotation_hz) * 1e3, v
+
+
+def rotation_hz(rf_path: Path, allowed=None) -> float | None:
+    """The fundamental of the line-timing error: the strongest line of its
+    spectrum in 5–35 Hz (or where `allowed(f)` holds), refined by a
+    least-squares sinusoid fit."""
+    import line_lock as ll
+    from scipy import optimize
+    rf = np.memmap(rf_path, dtype="<i2", mode="r")
+    t, phases, amps = ll.sync_times(rf)
+    numbers, kept = ll.number_lines(t)
+    keep = np.isin(t, kept)
+    times = ll.refine_with_burst(numbers, t[keep], phases[keep], amps[keep])
+    e = times - numbers * ll.LINE_S
+    e = e - np.polyval(np.polyfit(times, e, 1), times)     # speed offset and drift
+    if times[-1] - times[0] < 3 / ROTATION_SEARCH_HZ[0]:
+        return None
+    grid = np.arange(*ROTATION_SEARCH_HZ, 0.05)
+    if allowed is not None:
+        grid = grid[[allowed(f) for f in grid]]
+    if grid.size == 0:
+        return None
+    power = [abs(np.sum(e * np.exp(-2j * math.pi * f * times))) for f in grid]
+    guess = float(grid[int(np.argmax(power))])
+    # Refine on the line times themselves (they have gaps at every vertical
+    # interval, so no uniform-rate estimator applies).
+    best = optimize.minimize_scalar(
+        lambda f: -abs(np.sum(e * np.exp(-2j * math.pi * f * times))),
+        bounds=(guess - 0.1, guess + 0.1), method="bounded", options={"xatol": 1e-5})
+    return float(best.x)
+
+
+def envelope_ratio(rf_path: Path, frames: int = ENVELOPE_FRAMES) -> float:
+    """Carrier envelope at blanking over sync tip, the mean over lines, by
+    `vits_measure.py rf` (the findings' "Excerpts" measure), unrounded."""
+    import vits_measure as vm
+    res = vm.Results()
+    vm.rf_lines(rf_path, frames, vm.RF_BAND_HZ, True, res)
+    return float(np.mean(res.values["Envelope, blanking / sync tip"]))
+
+
+def radius_from_envelope(ratio_db: float, table: Path) -> float | None:
+    """Invert the model's envelope ratio over radius (CAV), a JSON list of
+    [radius mm, ratio], monotonic in radius."""
+    pairs = sorted(json.loads(table.read_text()))
+    r = np.array([p[0] for p in pairs])
+    d = np.array([p[1] for p in pairs])
+    if not d[0] <= ratio_db <= d[-1]:
+        return None
+    return float(np.interp(ratio_db, d, r))
+
+
+def excerpt_main(argv) -> int:
+    import capture_catalogue as cat
+    parser = argparse.ArgumentParser(prog="capture_survey.py excerpt",
+                                     description="Cut an excerpt by catalogue label")
+    parser.add_argument("--manifest", type=Path, default=Path("build/captures/manifest.yaml"))
+    parser.add_argument("--label", required=True)
+    where = parser.add_mutually_exclusive_group(required=True)
+    where.add_argument("--picture", type=int, help="CAV picture number to seek to (ld-cut -S)")
+    where.add_argument("--capture-frame", type=int, help="capture frame to start at (ld-cut -s)")
+    parser.add_argument("--frames", type=int, default=40)
+    parser.add_argument("--output-dir", type=Path, default=Path("build/captures/excerpts"))
+    parser.add_argument("--model-table", type=Path,
+                        help="JSON [[radius mm, envelope blanking / sync tip], ...] of the model, CAV;"
+                             " `--write-model-table` makes it from model RF")
+    parser.add_argument("--write-model-table", nargs="+", metavar="RADIUS_MM=FILE.s16",
+                        help="measure model RF at known radii into --model-table, then exit")
+    args = parser.parse_args(argv)
+
+    if args.write_model_table:
+        pairs = sorted([float(r), envelope_ratio(Path(f))]
+                       for r, f in (item.split("=", 1) for item in args.write_model_table))
+        args.model_table.write_text(json.dumps(pairs))
+        print(json.dumps(pairs))
+        return 0
+    manifest = cat.read_manifest(args.manifest)
+    matches = [k for k in manifest if k == args.label] or [k for k in manifest if args.label in k]
+    if len(matches) != 1:
+        parser.error(f"--label matches {len(matches)} catalogue entries")
+    label = matches[0]
+    where_name = f"p{args.picture}" if args.picture is not None else f"f{args.capture_frame}"
+    out = args.output_dir / f"{slug(label)}_{where_name}.s16"
+    frame_bytes = 2 * NTSC_FRAME_S * cat.RATE_HZ
+    if out.exists() and abs(out.stat().st_size / frame_bytes - args.frames) > 1.5:
+        # An excerpt of another length is already there under this name.
+        out = args.output_dir / f"{slug(label)}_{where_name}_n{args.frames}.s16"
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    if not out.exists():
+        flag = ["-S", str(args.picture)] if args.picture is not None else ["-s", str(args.capture_frame)]
+        subprocess.run(["ld-cut", "-n", *flag, "-l", str(args.frames), manifest[label], str(out)],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    if not out.exists() or out.stat().st_size == 0:
+        out.unlink(missing_ok=True)
+        print("ld-cut gave no samples (a picture seek near the start can fail: "
+              "use --capture-frame)", file=sys.stderr)
+        return 2
+
+    rf = np.memmap(out, dtype="<i2", mode="r")
+    vbi = cat.read_vbi(rf[:int(3 * NTSC_FRAME_S * cat.RATE_HZ)])
+    record = {"label": label, "sha256": cat.sha256(out),
+              "frames": round(out.stat().st_size / frame_bytes), **vbi}
+    if "first_picture" in vbi:
+        record["format"] = "CAV"
+        record["radius_mm"] = cav_radius_mm(vbi["first_picture"])
+        if args.model_table:
+            ratio = envelope_ratio(out)
+            record["envelope_blanking_re_sync_tip"] = ratio
+            record["radius_envelope_mm"] = radius_from_envelope(ratio, args.model_table)
+    elif "clv_time" in vbi:
+        record["format"] = "CLV"
+        h, m, *sec = (int(x) for x in vbi["clv_time"].split(":"))
+        t = 3600 * h + 60 * m + (sec[0] if sec else 0)
+        # §4.7.2: 10.1-11.4 m/s; a line implying another speed is not the rotation.
+        f = rotation_hz(out, lambda f: CLV_SPEED_M_S[0] <= clv_radius_mm(t, f)[1] <= CLV_SPEED_M_S[1])
+        record["rotation_hz"] = f
+        if f:
+            record["radius_mm"], record["linear_velocity_m_s"] = clv_radius_mm(t, f)
+    index = args.output_dir / "excerpts.json"
+    import fcntl
+    with (args.output_dir / "excerpts.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)   # several cuts may run at once
+        data = json.loads(index.read_text()) if index.exists() else {}
+        data[out.name] = record
+        index.write_text(json.dumps(data, indent=1))
+    print(json.dumps(record, indent=1))
+    return 0
+
+
 if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "excerpt":
+        sys.exit(excerpt_main(sys.argv[2:]))
     sys.exit(main())
