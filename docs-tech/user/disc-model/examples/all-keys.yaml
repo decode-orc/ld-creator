@@ -60,6 +60,10 @@ disc_cutter:
   # Used with exposure_model: gaussian_spot only.
   cutting_spot_fwhm_um: 0.6
   exposure_threshold: 0.5
+  # The recorder's aperture corrector (US 4,616,356; S8 note): none or
+  # cosine, with gaussian_spot and a run without audio or EFM only.
+  aperture_corrector: none
+  aperture_corrector_delay_ns: 33
 
 # The ideal disc, pits read as stripes and no surface noise. Pit geometry
 # starts with pit_width_um, which has no default; then pit_depth_nm

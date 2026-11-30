@@ -1,0 +1,25 @@
+# ld-creator A/B project for the NTSC round trip (outliers plan Task 5.3;
+# docs-tech/user/ntsc-round-trip-metrics.md, "Recorder aperture corrector"):
+# ntsc_round_trip_cav_inner_exposure.yaml (a Gaussian cutting spot of 0.6 µm
+# FWHM at half-peak threshold) with the recorder's aperture corrector of
+# US 4,616,356, a cosine equaliser on the laser drive with a 33 ns delay
+# (S8 note, "Aperture corrector"). Only the stage blocks differ from the
+# baseline.
+
+project:
+  name: NtscRoundTripCavInnerCorrector
+  version: "1.0"
+  description: CAV 55 mm cut by a 0.6 um Gaussian spot at half-peak threshold with the aperture corrector
+
+input:
+  video_path: "{output}/round_trip.cvbs"
+
+disc_cutter:
+  format: cav
+  start_radius_mm: 55.0
+  track_pitch_um: 1.6667
+  exposure_model: gaussian_spot
+  aperture_corrector: cosine
+
+output:
+  rf_path: "{output}/cav_inner_corrector.s16"

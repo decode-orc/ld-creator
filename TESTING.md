@@ -187,7 +187,8 @@ ld-creator or ld-decode (`scripts/`, see `scripts/README.md`):
   encoder), and `scripts/test_vits_measure.py`, `scripts/test_line_lock.py`,
   `scripts/test_readout_radius.py`, `scripts/test_timebase_spectrum.py`,
   `scripts/test_baseband_replica.py` and `scripts/test_crosstalk_noise.py`
-  the real-capture tools on synthetic lines, RF and timing series
+  the real-capture tools on synthetic lines, RF and timing series, and
+  `scripts/test_chroma_prediction.py` the prediction's aperture corrector
   (`python3 -E -B -m unittest discover -s scripts -p 'test_*.py'`).
 - `scripts/verify_stages.py` runs the pinned videosynth and the built
   ld-creator on `scripts/projects/` and, for audio and EFM, on the

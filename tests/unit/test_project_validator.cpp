@@ -413,6 +413,37 @@ TEST(ProjectValidatorTest, ChecksCuttingExposureRanges) {
   EXPECT_TRUE(Contains(diagnostics.errors, "disc_cutter.exposure_threshold"));
 }
 
+// S8 note, "Aperture corrector": k = 4π(s·f_c/v)² at the start of a CAV
+// run is 0.44 for the 0.6 µm spot at 55 mm and τ = 33 ns, so θ must lie in
+// (0.44, 0.56); the 0.8 µm spot needs k = 0.78, beyond ½.
+TEST(ProjectValidatorTest,
+     ApertureCorrectorNeedsAThresholdBetweenKAndOneMinusK) {
+  ProjectConfig config = IdealCav();
+  config.disc_cutter.aperture_corrector = ApertureCorrector::kCosine;
+  EXPECT_TRUE(Contains(Validate(config).errors,
+                       "needs disc_cutter.exposure_model: gaussian_spot"));
+  config.disc_cutter.exposure_model = ExposureModel::kGaussianSpot;
+  EXPECT_TRUE(Validate(config).errors.empty());
+  config.disc_cutter.exposure_threshold = 0.4;
+  EXPECT_TRUE(Contains(Validate(config).errors, "k = 0.43"));
+  config.disc_cutter.exposure_threshold = 0.5;
+  config.disc_cutter.cutting_spot_fwhm_um = 0.8;
+  EXPECT_TRUE(Contains(Validate(config).errors, "needs k < 0.5"));
+  config.disc_cutter.cutting_spot_fwhm_um = 0.6;
+  config.disc_cutter.aperture_corrector_delay_ns = 5.0;
+  EXPECT_TRUE(Contains(Validate(config).errors,
+                       "disc_cutter.aperture_corrector_delay_ns"));
+}
+
+TEST(ProjectValidatorTest, ApertureCorrectorIsForTheVideoOnly) {
+  ProjectConfig config = IdealCav();
+  config.disc_cutter.exposure_model = ExposureModel::kGaussianSpot;
+  config.disc_cutter.aperture_corrector = ApertureCorrector::kCosine;
+  config.input.audio_pair = 0;
+  EXPECT_TRUE(
+      Contains(Validate(config).errors, "is defined for the video FM only"));
+}
+
 TEST(ProjectValidatorTest, PitGeometryNeedsAWidthAndReplacesTheHfmiKey) {
   ProjectConfig config = IdealCav();
   config.disc_replicator.wall_angle_deg = 45.0;

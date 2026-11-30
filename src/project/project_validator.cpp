@@ -20,6 +20,7 @@
 #include <utility>
 
 #include "ld_creator/disc_cutter/cutting_trajectory.h"
+#include "ld_creator/disc_cutter/disc_cutter.h"
 #include "ld_creator/dsp/portable_math.h"
 #include "ld_creator/optical_readout/phase_pit_optics.h"
 #include "ld_creator/optical_readout/readout_noise.h"
@@ -66,6 +67,8 @@ constexpr Interval kLevelFractionRange{0.05, 1.0};
 constexpr Interval kGroupDelayFrequencyRangeMhz{0.5, 4.2};
 constexpr Interval kCuttingSpotRangeUm{0.1, 2.0};
 constexpr Interval kExposureThresholdRange{0.05, 0.95};
+// The corrector's crossover 1/(4τ) from 2.5 to 25 MHz.
+constexpr Interval kCorrectorDelayRangeNs{10.0, 100.0};
 constexpr Interval kPitWidthRangeUm{0.2, 1.5};
 constexpr Interval kPitDepthRangeNm{20.0, 300.0};
 constexpr Interval kDepthTransferRange{0.5, 1.0};
@@ -434,6 +437,51 @@ void ValidateFmModulator(const FmPhaseModulatorConfig& config,
                  config.initial_phase_rad, kInitialPhaseRange);
 }
 
+// The aperture corrector (S8 note, "Aperture corrector"). Its strength k is
+// largest at the slowest track speed, the start of a CAV run. A long run of
+// the drive is exposed to k (laser off) or 1 − k (on), so the threshold
+// must lie between them, and k ≥ ½ would invert the drive's low
+// frequencies.
+void ValidateApertureCorrector(const DiscCutterConfig& config,
+                               Checker* checker) {
+  if (config.aperture_corrector == ApertureCorrector::kNone) {
+    return;
+  }
+  const std::string path = "disc_cutter.aperture_corrector";
+  if (config.exposure_model != ExposureModel::kGaussianSpot) {
+    checker->Error(path +
+                   " = cosine needs disc_cutter.exposure_model: "
+                   "gaussian_spot; it equalises the drive of a spot of "
+                   "finite size");
+    return;
+  }
+  if (!checker->Range("disc_cutter.aperture_corrector_delay_ns",
+                      config.aperture_corrector_delay_ns,
+                      kCorrectorDelayRangeNs)) {
+    return;
+  }
+  constexpr double kMetresPerMm = 1e-3;
+  const double speed =
+      config.format == DiscFormat::kCav
+          ? kTwoPi * ntsc::kFrameRateHz * config.start_radius_mm * kMetresPerMm
+          : config.linear_velocity_m_s.value_or(0.0);
+  if (!(speed > 0.0)) {
+    return;
+  }
+  const double strength = ApertureCorrectorStrength(
+      config.cutting_spot_fwhm_um, config.aperture_corrector_delay_ns, speed);
+  const double threshold = config.exposure_threshold;
+  if (strength >= 0.5 || threshold <= strength || threshold >= 1.0 - strength) {
+    checker->Error(path + " = cosine: the corrector's strength k = " +
+                   FormatDouble(strength) + " at " + FormatDouble(speed) +
+                   " m/s needs k < 0.5 and k < exposure_threshold < 1 − k "
+                   "(exposure_threshold = " +
+                   FormatDouble(threshold) +
+                   "); reduce disc_cutter.cutting_spot_fwhm_um or "
+                   "disc_cutter.aperture_corrector_delay_ns");
+  }
+}
+
 void ValidateDiscCutter(const DiscCutterConfig& config, Checker* checker) {
   checker->Range("disc_cutter.start_radius_mm", config.start_radius_mm,
                  kStartRadiusRange);
@@ -446,6 +494,7 @@ void ValidateDiscCutter(const DiscCutterConfig& config, Checker* checker) {
                  config.cutting_spot_fwhm_um, kCuttingSpotRangeUm);
   checker->Range("disc_cutter.exposure_threshold", config.exposure_threshold,
                  kExposureThresholdRange);
+  ValidateApertureCorrector(config, checker);
   const std::string velocity = "disc_cutter.linear_velocity_m_s";
   if (config.format == DiscFormat::kCav) {
     if (config.linear_velocity_m_s) {
@@ -853,6 +902,14 @@ void ValidateProject(ProjectConfig* config, ProjectDiagnostics* diagnostics) {
   ValidateEfmSettings(config->efm_signal_shaper, &checker);
   ValidateCombiner(config, &checker);
   ValidateDiscCutter(config->disc_cutter, &checker);
+  if (config->disc_cutter.aperture_corrector != ApertureCorrector::kNone &&
+      (config->input.audio_pair || config->input.efm_path)) {
+    checker.Error(
+        "disc_cutter.aperture_corrector = cosine is defined for the video FM "
+        "only: US 4,616,356 adds the audio after it, and after the limiter "
+        "the audio and EFM are in the duty cycle, which it would attenuate "
+        "by 1 − 2k (S8 note); remove input.audio_pair and input.efm_path");
+  }
   const bool has_geometry = config->disc_replicator.HasGeometry();
   ValidateOpticalReadout(&config->optical_readout,
                          config->disc_cutter.track_pitch_um, has_geometry,

@@ -361,13 +361,26 @@ tap.
   [approximate figures](secondary-sources.md#approximate-figures-from-the-final-search)), a few tenths of a dB at the carrier;
   measurable in Task 10.2. The discrete FTSB stage after it has no
   intended filter; its AC coupling (C9 into the load) is far below the FM
-  band.
+  band. Outliers plan Task 5.2 searched again and found nothing for
+  PA0037. The pickup's part numbers from the service manual's parts list
+  (pick-up assembly DWY1016, pre pick-up assembly DXX1684) also gave
+  nothing. The LD-V4300D service manual is reportedly copied from the
+  LD-V8000's (Domesday86). That manual (141 pages) is listed by the Dragon's
+  Lair Project and sold by Photofact, and was not obtained.
 - Other players' test-point responses, from their service manuals; BBC
   Fig. 8 is the only measured response found. Its phase is not measured.
   From captures ([metrics](../ntsc-round-trip-metrics.md#readout-outliers-on-real-discs-outliers-plan-phase-4)): below 1.5 MHz the players are flat
   within ±1.5 dB from 20 kHz (the LD-V1000 apart), and around the carrier
   each reads a symmetric gain of +0.6 to +1.5 dB at ±3.58 MHz
   (`S11.player_readout_fit`), as a cosine equaliser would give; the
-  readout's part of it is not separated.
+  readout's part of it is not separated. On the LD-V4300D (+1.50 dB) the
+  DdD taps TP1-1, before the RF EQ AMP (Sources), so that player's gain is
+  not its equaliser. Only the PA0037 and the emitter followers precede the
+  tap, and a low-pass there cannot raise the upper sideband. The gain lies
+  in the readout (optics, disc) or in a peaking of the OEIC. The DdD's tap
+  on the LD-V4400 and CLD-V2800 is not documented.
+  Outliers plan Task 5.2 found no LD-V4400 or CLD-V2800 service manual
+  online: the LD-V4400 has only its Level I & III user's manual (in the
+  local LD-V4300D service guide), which has no RF data.
 - The detector noise's spectrum and level in a real player (BBC §3.3 gives
   only its level against the disc's).

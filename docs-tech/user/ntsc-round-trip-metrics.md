@@ -2551,6 +2551,93 @@ phase 7–16°, VIRS chroma 34–50 IRE p-p), dominated by the readout. None
 documents its recorded values, so none attributes U1–U4
 ([findings](ld-decode-findings.md#unattributed-discrepancies)).
 
+### Recorder aperture corrector (outliers plan Task 5.3)
+
+U5 (P4) asks whether a real recorder leaves the cutting spot's response in
+the cut. US 4,616,356 (Optical Disc Corporation) gives an aperture corrector's
+form. It is a linear-phase cosine equaliser on the laser drive whose gain is
+the inverse of the recording lens's MTF, with a delay line of about 33 ns
+for NTSC. The S8 note ("Aperture corrector") gives the model:
+
+```
+P_eq(x) = max(0, P(x) − k·(P(x − d) + P(x + d) − 1)),   d = τ·v,   k = 4π·σ²·f_c²/v²
+```
+
+with τ = 33 ns and f_c = 1/(4τ) = 7.58 MHz. Here k is the inverse Gaussian
+MTF's log-slope at f_c. For the 0.6 µm spot it is 0.44 at 55 mm and 0.063
+at 145 mm.
+
+**Prediction** (written before the A/B run). `scripts/chroma_prediction.py`
+applies the corrected pattern before the Gaussian exposure. The
+`--capture-filter` version is the one Task 2.4 compared. Each row is against
+the ideal disc at the same radius; the rows without the corrector are
+Task 2.4's.
+
+| Case | C1 % | B1 % | C1b % | F3g % | F3d ns |
+|---|---|---|---|---|---|
+| Exposure 0.6 µm, θ ½, no corrector | +12.39 | +7.66 | +4.40 | +10.88 | −1.8 |
+| Corrector, 0.6 µm, θ ½ | −7.39 | −12.91 | +6.34 | −8.57 | −5.0 |
+| Corrector, θ 0.45 | −5.31 | −10.73 | +6.07 | −6.91 | −5.8 |
+| Corrector, θ 0.55 | −8.77 | −14.97 | +7.29 | −9.71 | −5.1 |
+| Corrector, θ 0.4, CAV 145 mm | −0.20 | +1.05 | −1.24 | −0.30 | +0.0 |
+| Corrector, spot 0.3 µm | −1.29 | −0.65 | −0.64 | −1.07 | +0.2 |
+
+So the corrector does not remove U5. At 55 mm it reverses the burst and
+chroma level changes (B1 +7.7 → −12.9 %, C1 +12.4 → −7.4 %), and it leaves
+the burst-referred chroma, which ld-decode reads, at +6.3 % against
++4.4 %. In amplitude the cosine nearly inverts the spot: between the
+3.58 MHz chroma's sidebands (4.5 and 11.7 MHz) the inverse Gaussian MTF
+rises 4.0×, and the cosine (k = 0.44) 3.4×. The cut, however, is where the
+exposure crosses the threshold, not the exposure's amplitude. The taps at
+±d move each crossing by the lengths of the neighbouring runs, and a
+linear inverse does not undo that. With the 0.3 µm spot, which alone leaves the cut
+unchanged (C1 +0.01 %), the corrector adds −1.3 %. θ 0.4 and 0.6 are
+outside the corrector's range at 55 mm: a long run reads k or 1 − k
+(S8 note).
+
+**Measured** (`round_trip.py` with the `cav_inner_corrector` variant and
+the four `sweep_corrector_*` sweeps). The reference demodulator runs with
+`--playback-equaliser`. Each A/B change is a difference in decoded/truth −
+1, so it is converted to a ratio against the ideal disc at the same radius,
+the prediction's form. The θ ½ variant is run against `cav_inner_exposure`
+and chained through that variant's own A/B.
+
+| Case | Decoder | C1 % | B1 % | C1b % | F3g % | F3d ns |
+|---|---|---|---|---|---|---|
+| Exposure 0.6 µm, θ ½, no corrector | reference | +12.41 | +7.53 | +4.54 | +10.75 | −0.5 |
+| | ld-decode | +4.34 | −0.12 | +4.47 | +3.91 | −1.7 |
+| Corrector, 0.6 µm, θ ½ | reference | −7.89 | −11.18 | +3.77 | −8.94 | −2.0 |
+| | ld-decode | +4.25 | −2.87 | +7.47 | +2.56 | −2.7 |
+| Corrector, θ 0.45 | reference | −6.77 | −9.40 | +2.96 | −6.66 | −0.9 |
+| | ld-decode | −36.65 | −38.80 | +3.64 | −36.55 | −2.4 |
+| Corrector, θ 0.55 | reference | −8.94 | −12.71 | +4.42 | −10.11 | −0.7 |
+| | ld-decode | +2.64 | −1.91 | +4.74 | +1.70 | −2.0 |
+| Corrector, θ 0.4, CAV 145 mm | reference | −0.24 | −0.08 | −0.15 | −0.20 | +0.2 |
+| | ld-decode | −0.14 | +0.01 | −0.14 | −0.09 | +0.3 |
+| Corrector, spot 0.3 µm | reference | −1.26 | −0.74 | −0.52 | −0.92 | +0.5 |
+| | ld-decode | −0.68 | −0.00 | −0.68 | −0.57 | +0.6 |
+
+The reference demodulator confirms the prediction's signs and sizes. C1 is
+within 0.5 % at θ ½ and 0.55 and 1.5 % at 0.45, and F3g within 0.4 %
+except at 0.45 (0.25 % better). B1 is 1.7–2.3 % less negative than
+predicted at 55 mm, so C1b is 1.1–3.1 % lower (+3.0 to +4.4 % against
++6.1 to +7.3 %). F3d's means of −0.7 to −2.0 ns sit within the metric's
+frame scatter, against a predicted −5 ns. At 145 mm and with the 0.3 µm
+spot every figure is within 0.5 %. So the RF carries what the derivation
+says. With the corrector the burst-referred chroma at 55 mm stays
++3 to +4 %, as it is without it (+4.5 %): the corrector does not remove
+U5.
+
+ld-decode reads the burst-referred chroma, not the RF's levels. Its C1b
+(+3.6 to +7.5 %) stays near the RF's. At θ ½ and 0.55 it holds B1 within
+3 %, as its servo of the inverse-MTF strength on the burst level does
+(findings U7), so it reads C1 at +2.6 to +4.3 %, where the RF carries
+−8 to −9 %. At θ 0.45 it reads B1 at −39 % and C1 at −37 %, where the RF
+carries −9 and −7 %. The servo did not hold the burst there, and why is
+not established (findings U5). The corrector cut also scatters single
+frames more (C1b largest change +12.7 % against +10.1 % without it,
+reference demodulator).
+
 ## Triage classes
 
 | Class | Meaning |

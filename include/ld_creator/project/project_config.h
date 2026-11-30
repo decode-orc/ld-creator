@@ -180,6 +180,20 @@ enum class ExposureModel {
   kGaussianSpot,
 };
 
+// US 4,616,356: "a delay line having a period of approximately 33 ns" for
+// an NTSC video carrier of about 8 MHz (register S8.corrector_delay).
+inline constexpr double kOdcCorrectorDelayNs = 33.0;
+
+// The recorder's aperture corrector (S8 note, "Aperture corrector";
+// register S8.aperture_corrector).
+enum class ApertureCorrector {
+  // Ideal: the laser drive is the recorded on/off signal.
+  kNone,
+  // US 4,616,356: a linear-phase cosine equaliser on the laser drive whose
+  // gain is the inverse of the cutting spot's MTF at the track speed.
+  kCosine,
+};
+
 // `disc_cutter` block (S8). Required: the standard gives ranges, not
 // nominal values (register S8.format, S8.start_radius, S8.track_pitch).
 struct DiscCutterConfig {
@@ -194,6 +208,10 @@ struct DiscCutterConfig {
   double cutting_spot_fwhm_um = kBbcCuttingSpotFwhmUm;
   // Register S8.exposure_threshold. Used with kGaussianSpot only.
   double exposure_threshold = kHalfPeakExposureThreshold;
+  // Register S8.aperture_corrector. Used with kGaussianSpot only.
+  ApertureCorrector aperture_corrector = ApertureCorrector::kNone;
+  // Register S8.corrector_delay: τ of the cosine equaliser.
+  double aperture_corrector_delay_ns = kOdcCorrectorDelayNs;
 };
 
 // `disc_replicator` block (S9). Without `pit_width_um` the pressed disc is
@@ -420,6 +438,7 @@ const char* ToString(AudioCompressorMode value);
 const char* ToString(AudioPolarity value);
 const char* ToString(DiscFormat value);
 const char* ToString(ExposureModel value);
+const char* ToString(ApertureCorrector value);
 const char* ToString(AdjacentTracks value);
 const char* ToString(ReadoutModel value);
 const char* ToString(PlayerProfile value);

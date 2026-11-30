@@ -221,6 +221,8 @@ recorded.
 | S11 | M. Kondo, "Truncation coefficient optimization for elliptical laser Gaussian beams on optical head", *Rev. Laser Eng.* 21(6), 634 (1993). [J-STAGE](https://www.jstage.jst.go.jp/article/lsj1973/21/6/21_6_634/_pdf) | p. 636, eqs (8)–(11) | Optical-head model citing Hopkins 1979: the truncated Gaussian sets the focal field, and the reflected light is integrated uniformly over the objective aperture. Agrees with the entry above |
 | S8 | US 4,456,914 (MCA DiscoVision). [Google Patents](https://patents.google.com/patent/US4456914A/en) | Description | LaserVision recorder: argon-ion laser, "0.75 NA" objective, "0.8 micron diameter" recording spot, focus "plus or minus 0.3 micron", "2.00 microns per turn". "The peak intensity of the writing beam is adjusted so that one-half of the peak intensity is equal to the threshold power level", held by "an average intensity biasing servo or a second harmonic biasing servo" toward a "50/50 duty cycle" |
 | S8 | US 4,422,904 (MCA DiscoVision). [Google Patents](https://patents.google.com/patent/US4422904A/en) | Description | Resist "Shipley AZ 1350" thinned 3:1, "about 1150 to 1350 Å"; developer of "about 0.14 to 0.16" normality for "about 60 seconds" gives "unexpectedly steeper sidewalls". No wall angle |
+| S8 | US 4,616,356 (Optical Disc Corporation; Wilkinson, Dakin), "Aperture compensation signal processor for optical recording". [Google Patents](https://patents.google.com/patent/US4616356A/en) | Description, Figs. 4–6 | The recorder's aperture corrector (outliers plan Task 5.3): a gain "substantially the inverse of the modulation transfer function of the optical system of the recording apparatus over the range of frequencies recorded", by "a linear phase filter. A cosine equalizer is a presently preferred device". Undelayed and twice-delayed signals against the once-delayed one, the ratio set by a speed signal so the slope varies with track speed; "the gain of the system at the carrier frequency remains unchanged"; the audio FM carriers are summed after it. "For an NTSC video disc with a video carrier frequency of approximately 8 MHz, this can be achieved by using a delay line having a period of approximately 33 ns." A 0.55 NA lens is preferred under a plastic window (0.65 or more for spatial frequencies over 1200 cycles/mm). The drive is a triangle wave into a modulator with a sinusoidal transfer: linear, not on/off, recording |
+| S8 | US 4,225,873 (MCA DiscoVision), "Recording and playback system". [Google Patents](https://patents.google.com/patent/US4225873A/en) | Description | The recorder US 4,616,356 incorporates: a 0.75 NA objective and a "0.8 micron diameter" spot (as US 4,456,914); the Pockels cell biased "to its half power point" by a second-harmonic servo; 50/50 duty preferred, "sixty-forty to forty-sixty" commercially acceptable. No aperture corrector |
 | S8 (analogous) | US 6,728,196 B2 (Imation). [Google Patents](https://patents.google.com/patent/US6728196B2/en) | Description | CD/DVD-era recorder: Gaussian spot "SS=0.57λ/NA (FWHM)"; resist development rate `R = R₀(1−M)^q + R_b`, "Typical values… q=3, 10<R₀<200 [nm/sec]", depth dependence of exposure negligible for thin resist. No exposure constant for AZ 1350 |
 | S9 | Philips Technical Review 39(2), p. 37 (1980). [worldradiohistory.com](https://www.worldradiohistory.com/Archive-Company-Publications/Philips-Technical-Review/) | p. 37 | "pitch of 1.66 µm and consisting of pits 0.6 µm wide and 0.12 µm deep" |
 | S9 | Haverkorn van Rijsewijk, Legierse, Thomas, Philips Technical Review 40(10), pp. 287–297 (1982). Same archive | pp. 287–288, Fig. 2 | "small pits 0.12 µm deep and 0.4 µm wide", lengths "between about 0.5 and 2.0 µm", pitch "1.6 µm to 2.0 µm"; SEM of a production disc. The European discs (Mullard, Blackburn) are made by the **2p photopolymerisation process**, not injection moulding; Al mirror about 60 nm. Repeated in PTR 42(5) p. 150 (1985) |
@@ -309,6 +311,22 @@ The order in which to acquire these, with links, is in
 | G.C. Kenney & A.H. Hoogendijk, "Signal processing for a video disc system (VLP)", IEEE Trans. Broadcast. Telev. Recep. BTR-20, 217–229 (1974), doi:10.1109/TBTR1.1974.299848 | Paywalled | Recorder signal processing | S6 |
 | J.P. Bögels, "System coding parameters…", IEEE Trans. CE-22 (1976), doi:10.1109/TCE.1976.266828; SMPTE J. 86(2) (1977) | Paywalled | Subcarrier level re the unmodulated carrier, and perhaps its method | S6 |
 | Player service manuals | Varies | RF test-point response, player RF low-pass filter | S12 player profiles |
+
+**Sought in outliers plan Task 5.1 (November 2026), not obtained.** Hopkins
+1979, Dil & Wesdorp 1979, Jacobs 1978, Legierse 1987 and Pasman et al. 1985
+were searched for by title and author on the open web. That covered
+publisher pages, Scilit, author and institutional repositories, and
+archive.org. No open copy was found: each is behind Optica's, SPIE's or
+Taylor & Francis's paywall. Pasman et al. is in SPIE 529 on archive.org
+loan, already checked and without LaserVision levels. Each stays unread,
+and nothing from it is used. Isailović's "MTF compensator for digital
+videodisc recording systems" (Optica '80, Budapest, 1980; his §2.6
+reference [10]) was not found either. For recorder documentation, US
+4,616,356 and US 4,225,873 were found and read (above). No Philips or
+Pioneer LaserVision master recorder's manual was found; the Philips LHH
+series pages found cover CD mastering (LHH0400) only. Task 5.2 found no PA0037 datasheet and no LD-V4400,
+CLD-V2800 or LD-V8000 service manual online
+([S12](s12-player-front-end.md#open-items)).
 
 None of these is needed to implement the ideal disc. Each `unsourced-ideal`
 row in the [parameter register](parameter-register.md) names its candidate

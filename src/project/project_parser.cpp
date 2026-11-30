@@ -42,6 +42,10 @@ const char* ToString(ExposureModel value) {
                                               : "gaussian_spot";
 }
 
+const char* ToString(ApertureCorrector value) {
+  return value == ApertureCorrector::kNone ? "none" : "cosine";
+}
+
 const char* ToString(AdjacentTracks value) {
   return value == AdjacentTracks::kBlank ? "blank" : "recorded";
 }
@@ -492,7 +496,8 @@ void ParseDiscCutter(const YAML::Node& node, NodeReader* reader,
   if (!reader->CheckMap(
           node, path,
           {"format", "start_radius_mm", "track_pitch_um", "linear_velocity_m_s",
-           "exposure_model", "cutting_spot_fwhm_um", "exposure_threshold"})) {
+           "exposure_model", "cutting_spot_fwhm_um", "exposure_threshold",
+           "aperture_corrector", "aperture_corrector_delay_ns"})) {
     return;
   }
   reader->Require(node, path, "format");
@@ -520,6 +525,13 @@ void ParseDiscCutter(const YAML::Node& node, NodeReader* reader,
                      &config->cutting_spot_fwhm_um);
   reader->ReadDouble(node, path, "exposure_threshold",
                      &config->exposure_threshold);
+  reader->ReadChoice<ApertureCorrector>(
+      node, path, "aperture_corrector",
+      {{"none", ApertureCorrector::kNone},
+       {"cosine", ApertureCorrector::kCosine}},
+      &config->aperture_corrector);
+  reader->ReadDouble(node, path, "aperture_corrector_delay_ns",
+                     &config->aperture_corrector_delay_ns);
 }
 
 void ParseDiscReplicator(const YAML::Node& node, NodeReader* reader,

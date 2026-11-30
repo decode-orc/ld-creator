@@ -338,7 +338,9 @@ the samples the converter takes.
 - The physical cause of the nominal model's 0.5–2.9 dB gap from 6.8 to
   12.1 MHz, now covered by the fit (above). A network-analyser measurement
   of a second board would show whether the fit describes boards in
-  general or this one.
+  general or this one. Outliers plan Task 5.4 holds this open: no second
+  board or network analyser was available, and the measurement is
+  recorded as a request (`S13.filter_fit` stays checked on one board).
 - Headroom of the level rule: resolved by the measured level above. The
   blanking-carrier rule it replaces clipped on the round-trip material.
 - ADS825 transfer function. The datasheet (TI SBAS069B, 2002) is now read;
@@ -363,3 +365,7 @@ the samples the converter takes.
   most 75 mUI peak-to-peak (Table 1–25), about 67 ps rms at 80 MHz as a
   worst-case bound, against the ADC's own 1.2 ps
   ([approximate figures](secondary-sources.md#approximate-figures-from-the-final-search)).
+  Outliers plan Task 5.4: the part is still unknown. Web searches found no
+  DE0-Nano bill of materials naming Y1, and no board was available to read
+  its marking or measure CLOCK_50. Reading the marking on a board, or
+  counting CLOCK_50 against a reference, would source it.

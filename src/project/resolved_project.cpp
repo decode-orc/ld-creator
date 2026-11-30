@@ -201,6 +201,10 @@ std::string EmitResolvedProject(const ProjectConfig& config,
            FormatDouble(config.disc_cutter.cutting_spot_fwhm_um));
   yaml.Key("exposure_threshold",
            FormatDouble(config.disc_cutter.exposure_threshold));
+  yaml.Key("aperture_corrector",
+           ToString(config.disc_cutter.aperture_corrector));
+  yaml.Key("aperture_corrector_delay_ns",
+           FormatDouble(config.disc_cutter.aperture_corrector_delay_ns));
   yaml.Line("");
 
   const DiscReplicatorConfig& replicator = config.disc_replicator;

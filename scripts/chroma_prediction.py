@@ -20,7 +20,10 @@ nothing from ld-creator:
    φ = (k + ½)π.
 5. The cutting exposure (S8 note, "Cutting exposure"): the laser pattern
    blurred by the Gaussian spot along the track's centre line and cut at
-   the threshold θ.
+   the threshold θ; with the aperture corrector (S8 note, "Aperture
+   corrector"), the laser pattern P first becomes
+   max(0, P(t) − k·(P(t − τ) + P(t + τ) − 1)), k = 4π·σ_t²·f_c²,
+   f_c = 1/(4τ), σ_t the spot's standard deviation in time.
 6. The readout: the pit train's exact Fourier series times the transfer of
    the actual readout at the run's track speed, H(f/v) for stripes, pit
    geometry (S9) or an aberrated spot (S11), computed by rf_analysis.py's
@@ -81,6 +84,9 @@ def capture_filter(f):
             / (1 + 1j * f / CAPTURE_AMPLIFIER_POLE_HZ))
 
 
+# US 4,616,356: "a delay line having a period of approximately 33 ns".
+CORRECTOR_DELAY_S = 33e-9
+
 # H is tabulated on this many spatial frequencies to the cut-off and
 # interpolated (each value is a separate quadrature).
 TRANSFER_POINTS = 241
@@ -90,7 +96,7 @@ TRANSFER_POINTS = 241
 class Case:
     name: str
     speed: float  # m/s
-    exposure: tuple | None = None  # (spot FWHM in m, threshold)
+    exposure: tuple | None = None  # (spot FWHM in m, threshold[, corrector delay s])
     pit: tuple | None = None  # (half-depth width m, wall run m)
     aberration: tuple | None = None  # (focus m, radial rad, tangential rad)
     transfer: object = field(default=None, repr=False)
@@ -171,22 +177,62 @@ def limiter_edges(phase_cycles: np.ndarray, cycles: int):
     return starts, ends
 
 
-def expose(starts, ends, speed, spot_fwhm, threshold):
+def corrector_gain(sigma_t: float, delay_s: float) -> float:
+    """k of the aperture corrector: the inverse spot MTF's log-slope at 1/(4τ)."""
+    f_c = 1 / (4 * delay_s)
+    return 4 * math.pi * sigma_t ** 2 * f_c ** 2
+
+
+def laser_segments(starts, ends, delay_s, k):
+    """The corrected laser pattern on one periodic line: (start, end, level) arrays.
+
+    The pattern P is 1 inside a pit interval. It is piecewise constant with
+    breakpoints at the pit edges and at the edges shifted by ±τ.
+    """
+    edges = np.sort(np.concatenate((starts, ends)) % LINE_S)
+    breaks = np.unique(np.concatenate((edges, (edges + delay_s) % LINE_S,
+                                       (edges - delay_s) % LINE_S)))
+    seg_start = breaks
+    seg_end = np.append(breaks[1:], breaks[0] + LINE_S)
+    mid = 0.5 * (seg_start + seg_end)
+    s_mod, e_mod = np.sort(starts % LINE_S), np.sort(ends % LINE_S)
+
+    def inside(t):
+        t = t % LINE_S
+        # Starts minus ends at or before t, plus the state at 0.
+        n_start = np.searchsorted(s_mod, t, side="right")
+        n_end = np.searchsorted(e_mod, t, side="right")
+        return n_start - n_end + initial
+
+    # The state at t = 0: inside a pit if the first edge after 0 is an end.
+    initial = 1 if e_mod[0] < s_mod[0] else 0
+    level = inside(mid) - k * (inside(mid - delay_s) + inside(mid + delay_s) - 1)
+    return seg_start, seg_end, np.maximum(level, 0.0)
+
+
+def expose(starts, ends, speed, spot_fwhm, threshold, delay_s=None):
     """S8 Gaussian-spot exposure: the cut pit intervals (s)."""
     sigma = spot_fwhm / (2 * math.sqrt(2 * math.log(2))) / speed  # in seconds
     m = DEMOD_POINTS * 16
     t = np.arange(m) * LINE_S / m
     exposure = np.zeros(m)
     reach = 8 * sigma
-    for a, b in zip(starts, ends):
+    if delay_s is None:
+        seg_start, seg_end, level = starts, ends, np.ones(starts.size)
+    else:
+        seg_start, seg_end, level = laser_segments(
+            starts, ends, delay_s, corrector_gain(sigma, delay_s))
+    for a, b, v in zip(seg_start, seg_end, level):
+        if v == 0.0:
+            continue
         for shift in (-LINE_S, 0.0, LINE_S):
             lo, hi = a + shift - reach, b + shift + reach
             if hi < 0 or lo > LINE_S:
                 continue
             i0, i1 = max(0, int(lo / LINE_S * m)), min(m, int(hi / LINE_S * m) + 2)
             u = t[i0:i1]
-            exposure[i0:i1] += 0.5 * (special.erf((u - a - shift) / (sigma * math.sqrt(2)))
-                                      - special.erf((u - b - shift) / (sigma * math.sqrt(2))))
+            exposure[i0:i1] += v * 0.5 * (special.erf((u - a - shift) / (sigma * math.sqrt(2)))
+                                          - special.erf((u - b - shift) / (sigma * math.sqrt(2))))
     above = exposure > threshold
     closed = np.append(exposure, exposure[0])
     tt = np.append(t, LINE_S)
@@ -279,6 +325,13 @@ def cases() -> list[Case]:
         *(Case(f"exposure θ {t:g}", inner, exposure=(0.6e-6, t)) for t in (0.4, 0.45, 0.55, 0.6)),
         Case("exposure θ 0.4, CAV 145 mm", outer, exposure=(0.6e-6, 0.4)),
         *(Case(f"cutting spot {w:g} µm", inner, exposure=(w * 1e-6, 0.5)) for w in (0.3, 0.8)),
+        # The aperture corrector (US 4,616,356; S8 note): τ = 33 ns. θ must lie
+        # between k and 1 − k (k = 0.44 at 55 mm with the 0.6 µm spot).
+        Case("corrector, 0.6 µm, θ ½", inner, exposure=(0.6e-6, 0.5, CORRECTOR_DELAY_S)),
+        *(Case(f"corrector, θ {t:g}", inner, exposure=(0.6e-6, t, CORRECTOR_DELAY_S))
+          for t in (0.45, 0.55)),
+        Case("corrector, θ 0.4, CAV 145 mm", outer, exposure=(0.6e-6, 0.4, CORRECTOR_DELAY_S)),
+        Case("corrector, cutting spot 0.3 µm", inner, exposure=(0.3e-6, 0.5, CORRECTOR_DELAY_S)),
         Case("pit 0.8 µm, 45° (cav_inner_pit_geometry)", inner, pit=(0.8e-6, wall_45)),
         *(Case(f"pit {w:g} µm, vertical", inner, pit=(w * 1e-6, 0.0)) for w in (0.6, 0.7, 1.0)),
         Case("focus 1.3 µm (cav_inner_focus)", inner, aberration=(1.3e-6, 0.0, 0.0)),

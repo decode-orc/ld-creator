@@ -112,6 +112,23 @@ b = 2 s\, \Phi^{-1}(1 - \theta)
 
 It is 0 at \(\theta = \tfrac12\), +64.0 nm at 0.45 and +129.1 nm at 0.4 with the 0.6 µm spot, the figures quoted above. Shorter pits move by other amounts, because their neighbours' exposures overlap.
 
+### Aperture corrector
+
+A recorder can boost the high frequencies of its laser drive to make up for the cutting spot's blur. Isailović §2.6 describes such an aperture corrector, and US 4,616,356 (Optical Disc Corporation) gives its form: a linear-phase cosine equaliser whose gain is the inverse of the recording lens's modulation transfer function. Its delay line is about 33 ns for an NTSC carrier of about 8 MHz. Set `aperture_corrector: cosine` (with `gaussian_spot`) to cut through it. The laser drive \(P(x)\), 1 while the laser is on, becomes
+
+\[
+P_\text{eq}(x) = \max\bigl(0,\; P(x) - k\,(P(x - d) + P(x + d) - 1)\bigr), \qquad d = \tau v, \qquad k = 4\pi \frac{s^2 f_c^2}{v^2}, \qquad f_c = \frac{1}{4\tau}
+\]
+
+| Symbol | Meaning | Value |
+|--------|---------|-------|
+| \(\tau\) | Corrector delay, `aperture_corrector_delay_ns` | 33 ns (US 4,616,356) |
+| \(v\) | Track speed | 10.36 m/s at CAV 55 mm |
+| \(f_c\) | Crossover, where the gain is unchanged | 7.58 MHz |
+| \(k\) | Strength: the inverse Gaussian MTF's slope at \(f_c\) | 0.44 at 55 mm, 0.063 at 145 mm (0.6 µm spot) |
+
+The drive is biased at half power, and clipped at zero where a land is flanked by pits at \(\pm d\). A carrier at \(f_c\) passes unchanged. A long run is exposed to \(k\) or \(1 - k\), so ld-creator requires \(k < \theta < 1 - k\) and \(k < \tfrac12\) at the slowest track speed. The 0.8 µm spot at 55 mm is refused. The corrector would also cancel the audio and EFM carried in the duty cycle, which the patent avoids by adding the audio after it, so it is refused for runs with audio or EFM. Its effect on the chroma is in the [round-trip metrics](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/ntsc-round-trip-metrics.md#recorder-aperture-corrector-outliers-plan-task-53){target="_blank"}: it does not cancel the spot's effect on the decoded chroma.
+
 ### Numerical settings
 
 | Setting | Value | Why |
@@ -127,7 +144,7 @@ It is 0 at \(\theta = \tfrac12\), +64.0 nm at 0.45 and +129.1 nm at 0.4 with the
 
 | Block | Keys |
 |-------|------|
-| [`disc_cutter`](../reference/project-file.md#disc_cutter) | `format`, `start_radius_mm`, `track_pitch_um` (1.4–2.0 µm in tolerance, §4.15), `linear_velocity_m_s` (CLV only), `exposure_model`, `cutting_spot_fwhm_um`, `exposure_threshold` |
+| [`disc_cutter`](../reference/project-file.md#disc_cutter) | `format`, `start_radius_mm`, `track_pitch_um` (1.4–2.0 µm in tolerance, §4.15), `linear_velocity_m_s` (CLV only), `exposure_model`, `cutting_spot_fwhm_um`, `exposure_threshold`, `aperture_corrector`, `aperture_corrector_delay_ns` |
 
 The run must end at or inside 145 mm (§4.12); ld-creator checks this against the input's length before it starts.
 

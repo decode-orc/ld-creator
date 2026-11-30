@@ -252,6 +252,11 @@ None of its own. The A4 tap writes the deviation y, which is A3's output.
 ## Open items
 
 - The NTSC Figure 5 transcription lacks its formula and t₁. The value
-  comes from Isailović and the tolerance from the PAL figure. To be raised
-  with the upstream `analogue-video-specifications` repository (the
-  submodule is never edited here).
+  comes from Isailović and the tolerance from the PAL figure. Raised
+  upstream as
+  [analogue-video-specifications#3](https://github.com/decode-orc/analogue-video-specifications/issues/3)
+  (outliers plan Task 5.1; the submodule is never edited here). The issue
+  also reports two transcription faults. A garbled fragment,
+  `V̄_in = 1 + jω₁`, stands above Figure 6a, where Figure 5's formula
+  appears to have landed. And the third image under Figure 5 (160/86,
+  "First field") is the first half of Figure 6a.

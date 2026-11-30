@@ -387,5 +387,159 @@ TEST(DiscCutterTest, ExposureIsBlockSizeIndependent) {
   }
 }
 
+DiscCutterConfig CorrectedClv(double threshold, double fwhm_um = 0.6) {
+  DiscCutterConfig config = GaussianClv(threshold, fwhm_um);
+  config.aperture_corrector = ApertureCorrector::kCosine;
+  return config;
+}
+
+// k = 4π(s·f_c/v)², the inverse Gaussian MTF's log-slope at f_c = 1/(4τ)
+// (S8 note, "Aperture corrector"): 0.4365 for 0.6 µm at 10.357 m/s (CAV
+// 55 mm) and 33 ns.
+TEST(DiscCutterTest, ApertureCorrectorStrengthMatchesTheSpotMtf) {
+  const double speed = 2.0 * std::numbers::pi * 0.055 * ntsc::kFrameRateHz;
+  EXPECT_NEAR(ApertureCorrectorStrength(0.6, 33.0, speed), 0.43650, 5e-5);
+  // The slope of ln(1 − 2k·cos 2πfτ) at f_c is 4πkτ; of the inverse MTF,
+  // 4π²s²f_c/v².
+  const double sigma = 0.6e-6 / kFwhmPerSigma;
+  const double tau = 33e-9;
+  const double fc = 1.0 / (4.0 * tau);
+  const double k = ApertureCorrectorStrength(0.6, 33.0, speed);
+  EXPECT_NEAR(4.0 * std::numbers::pi * k * tau,
+              4.0 * std::numbers::pi * std::numbers::pi * sigma * sigma * fc /
+                  (speed * speed),
+              1e-15);
+}
+
+// A 50 % carrier at f_c = 1/(4τ): the taps at ±d are a quarter period
+// either side, so P(x − d) + P(x + d) = 1 and the drive is unchanged; at
+// θ ½ the cut is the laser pattern.
+TEST(DiscCutterTest, ApertureCorrectorLeavesACarrierAtItsCrossoverUnchanged) {
+  const RecordedEdgeBlock recorded = RecordConstantCarrier(1.0 / (4.0 * 33e-9));
+  const std::vector<PitEdge> ideal = CutInBlocks(ClvConfig(), recorded, 64);
+  const std::vector<PitEdge> corrected =
+      CutInBlocks(CorrectedClv(0.5), recorded, 64);
+  ASSERT_EQ(ideal.size(), corrected.size());
+  for (std::size_t i = 10; i + 10 < ideal.size(); ++i) {
+    ASSERT_NEAR(corrected[i].arc_length_m, ideal[i].arc_length_m, 1e-13) << i;
+    ASSERT_EQ(corrected[i].polarity, ideal[i].polarity);
+  }
+}
+
+RecordedEdgeBlock RecordFmCarrier() {
+  CarrierPhaseBlock carrier;
+  double phase = 0.0;
+  for (std::int64_t m = 0; m < 40000; ++m) {
+    const double t = static_cast<double>(m) / kModellingRateHz;
+    const double f =
+        8.1e6 + (1.5e6 * std::sin(2.0 * std::numbers::pi * 1e6 * t));
+    carrier.phase_rad.push_back(phase);
+    carrier.frequency_hz.push_back(f);
+    carrier.slice_level.push_back(0.0);
+    carrier.slice_slope_per_s.push_back(0.0);
+    phase += 2.0 * std::numbers::pi * f / kModellingRateHz;
+  }
+  RecordingLimiter limiter;
+  RecordedEdgeBlock recorded;
+  limiter.Process(carrier, &recorded);
+  return recorded;
+}
+
+// Independent check of the corrected cut on an FM carrier. The drive's
+// equalised, clipped pattern max(0, P − k(P(x − d) + P(x + d) − 1)) is
+// built here segment by segment from the laser edges, and its exposure
+// summed with std::erf. At every cut edge it equals the threshold, and
+// between two cut edges it stays on the side the polarity says.
+TEST(DiscCutterTest, ApertureCorrectorCutMatchesAnIndependentExposure) {
+  const RecordedEdgeBlock recorded = RecordFmCarrier();
+  constexpr double kThreshold = 0.5;
+  const DiscCutterConfig config = CorrectedClv(kThreshold);
+  const std::vector<PitEdge> edges = CutInBlocks(config, recorded, 50);
+  const CuttingTrajectory trajectory(config);
+
+  std::vector<double> laser;
+  for (const RecordedEdge& edge : recorded.edges) {
+    laser.push_back(trajectory.ArcLengthAt(edge.time_s));
+  }
+  // The first recorded edge leaves the laser in its state; before it the
+  // drive is the opposite.
+  const double before =
+      recorded.edges.front().polarity == EdgePolarity::kPitStart ? 0.0 : 1.0;
+  const auto drive = [&](double x) {
+    const auto passed = static_cast<std::size_t>(
+        std::upper_bound(laser.begin(), laser.end(), x) - laser.begin());
+    return passed % 2 == 0 ? before : 1.0 - before;
+  };
+  const double tap = 33e-9 * kVelocityMS;
+  const double k = ApertureCorrectorStrength(0.6, 33.0, kVelocityMS);
+  std::vector<double> breaks;
+  for (const double x : laser) {
+    breaks.insert(breaks.end(), {x - tap, x, x + tap});
+  }
+  std::sort(breaks.begin(), breaks.end());
+  std::vector<double> level(breaks.size() - 1);
+  for (std::size_t i = 0; i + 1 < breaks.size(); ++i) {
+    const double mid = 0.5 * (breaks[i] + breaks[i + 1]);
+    level[i] = std::max(
+        0.0, drive(mid) - (k * (drive(mid - tap) + drive(mid + tap) - 1.0)));
+  }
+  const double sigma = 0.6e-6 / kFwhmPerSigma;
+  const auto exposure = [&](double u) {
+    double e = 0.0;
+    for (std::size_t i = 0; i + 1 < breaks.size(); ++i) {
+      if (breaks[i + 1] < u - (10.0 * sigma) ||
+          breaks[i] > u + (10.0 * sigma)) {
+        continue;
+      }
+      e += level[i] * (NormalCdf((u - breaks[i]) / sigma) -
+                       NormalCdf((u - breaks[i + 1]) / sigma));
+    }
+    return e;
+  };
+
+  ASSERT_GT(edges.size(), 1000U);
+  // Away from the record's ends, where the drive has neighbours on both
+  // sides.
+  for (std::size_t i = 20; i + 20 < edges.size(); ++i) {
+    // The cutter solves each crossing to 1e-15 m; at the corrected
+    // exposure's slope of up to about 3e6 per metre that is 3e-9.
+    ASSERT_NEAR(exposure(edges[i].arc_length_m), kThreshold, 5e-9) << i;
+    ASSERT_NE(edges[i].polarity, edges[i + 1].polarity) << i;
+    const double mid =
+        0.5 * (edges[i].arc_length_m + edges[i + 1].arc_length_m);
+    if (edges[i].polarity == EdgePolarity::kPitStart) {
+      ASSERT_GT(exposure(mid), kThreshold) << i;
+    } else {
+      ASSERT_LT(exposure(mid), kThreshold) << i;
+    }
+  }
+  // The corrector moves the cut: against the uncorrected spot the edges
+  // differ.
+  const std::vector<PitEdge> plain =
+      CutInBlocks(GaussianClv(kThreshold), recorded, 50);
+  ASSERT_EQ(plain.size(), edges.size());
+  double largest = 0.0;
+  for (std::size_t i = 20; i + 20 < edges.size(); ++i) {
+    largest = std::max(largest,
+                       std::abs(edges[i].arc_length_m - plain[i].arc_length_m));
+  }
+  EXPECT_GT(largest, 1e-9);
+}
+
+TEST(DiscCutterTest, ApertureCorrectorIsBlockSizeIndependent) {
+  const RecordedEdgeBlock recorded = RecordFmCarrier();
+  const DiscCutterConfig config = CorrectedClv(0.45);
+  const std::vector<PitEdge> whole =
+      CutInBlocks(config, recorded, recorded.edges.size());
+  for (const std::size_t block : {1U, 7U, 300U}) {
+    const std::vector<PitEdge> split = CutInBlocks(config, recorded, block);
+    ASSERT_EQ(split.size(), whole.size()) << block;
+    for (std::size_t i = 0; i < whole.size(); ++i) {
+      ASSERT_EQ(split[i].arc_length_m, whole[i].arc_length_m) << block;
+      ASSERT_EQ(split[i].polarity, whole[i].polarity) << block;
+    }
+  }
+}
+
 }  // namespace
 }  // namespace ld_creator

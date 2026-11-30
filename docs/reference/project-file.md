@@ -212,6 +212,8 @@ The cutting exposure:
 | `exposure_model` | string | `perfect_step` | `perfect_step`, `gaussian_spot` | `perfect_step` cuts each edge where the laser switches. `gaussian_spot` cuts the pit where the exposure of a Gaussian cutting spot exceeds the resist threshold |
 | `cutting_spot_fwhm_um` | float | 0.6 | 0.1–2.0 | The spot's full width at half maximum. The default is the effective cutting spot of BBC RD 1986/01 §3.6 |
 | `exposure_threshold` | float | 0.5 | 0.05–0.95 | The resist threshold as a fraction of a long pit's exposure. The default is the half-peak rule of US 4,456,914 |
+| `aperture_corrector` | string | `none` | `none`, `cosine` | `cosine` passes the laser drive through the recorder's aperture corrector of US 4,616,356, a cosine equaliser that inverts the cutting spot's response ([disc cutting](../mastering-process/disc-cutting.md#aperture-corrector)). Needs `gaussian_spot`, no audio or EFM, and a threshold between the corrector's strength k and 1 − k |
+| `aperture_corrector_delay_ns` | float | 33 | 10–100 | The corrector's delay τ; its gain is unchanged at 1/(4τ). The default is US 4,616,356's |
 
 The two spot keys are used only with `gaussian_spot`. The standard gives no tolerance for them. With `gaussian_spot`, a pit or land too short for the spot to develop is not cut, and both its edges vanish. A setting that would lose one edge of a pit without the other stops the run with an error.
 

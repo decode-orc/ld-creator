@@ -550,11 +550,25 @@ as the readout MTF does after it, and the narrow-band estimate gives
 +10.7 % (0.55) and +11.4 % (0.6) against its own decode of the ideal disc,
 the opposite sign to ld-decode.
 
+**Aperture corrector** (outliers plan Task 5.3;
+[metrics](ntsc-round-trip-metrics.md), "Recorder aperture corrector").
+US 4,616,356 gives a recorder's corrector as a cosine equaliser on the
+laser drive with a 33 ns delay. S8 models it as `aperture_corrector:
+cosine`. It does not remove U5. At 55 mm, θ ½, the reference demodulator
+reads the RF's C1 at −7.9 % and C1b at +3.8 % against the ideal disc
+(−7.4 % and +6.3 % predicted). Without the corrector the figures are +12.4 %
+and +4.5 %. ld-decode reads C1 at +4.3 % and C1b at +7.5 %. At θ 0.45
+with the corrector ld-decode reads B1 at −39 % and C1 at −37 %, where the
+RF carries −9 % and −7 %. Its burst servo (U7) did not hold the burst
+there, and why is not established.
+
 **Not settled.** Whether a real recorder leaves the cutting aperture's
-response in the cut, or corrects it (Isailović §2.6 describes an aperture
-corrector), and which decoder's response to a duty-cycle error is right.
-What would settle it: a capture of a disc whose mastering parameters are
-known, or recorder documentation of the corrector's response.
+response in the cut, corrects it with the patent's corrector, or corrects
+it some other way, and which decoder's response to a duty-cycle error is
+right. The corrector's delay and gain on a mastered disc are not sourced
+(Jacobs 1978 and Dil & Wesdorp 1979 were not obtained). What would settle
+it: a capture of a disc whose mastering parameters are known, or recorder
+documentation of the corrector's response.
 
 ### U6: Chroma level with pit geometry and focus error (Phase 8)
 

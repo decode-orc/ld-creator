@@ -12,7 +12,9 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <numbers>
 #include <stdexcept>
+#include <vector>
 
 #include "ld_creator/dsp/portable_math.h"
 
@@ -21,6 +23,7 @@ namespace ld_creator {
 namespace {
 
 constexpr double kMetresPerUm = 1e-6;
+constexpr double kSecondsPerNs = 1e-9;
 
 // FWHM = 2√(2 ln 2)·s for a Gaussian.
 constexpr double kFwhmPerSigma = 2.3548200450309493;
@@ -35,7 +38,18 @@ constexpr int kCrossingIterations = 200;
 // Bisection steps for Φ⁻¹(threshold): the bracket ±8 shrinks to 1e-15.
 constexpr int kInverseSteps = 60;
 
+// The laser drive is 0 or 1; compare against the midpoint.
+constexpr double kDriveOn = 0.5;
+
 }  // namespace
+
+double ApertureCorrectorStrength(double spot_fwhm_um, double delay_ns,
+                                 double speed_m_s) {
+  const double sigma = spot_fwhm_um * kMetresPerUm / kFwhmPerSigma;
+  const double crossover_hz = 1.0 / (4.0 * delay_ns * kSecondsPerNs);
+  const double ratio = sigma * crossover_hz / speed_m_s;
+  return 4.0 * std::numbers::pi * ratio * ratio;
+}
 
 DiscCutter::DiscCutter(const DiscCutterConfig& config)
     : trajectory_(config),
@@ -46,6 +60,9 @@ DiscCutter::DiscCutter(const DiscCutterConfig& config)
   if (model_ != ExposureModel::kGaussianSpot) {
     return;
   }
+  corrector_ = config.aperture_corrector == ApertureCorrector::kCosine;
+  corrector_delay_s_ = config.aperture_corrector_delay_ns * kSecondsPerNs;
+  spot_fwhm_um_ = config.cutting_spot_fwhm_um;
   const double sigma = sigma_m_;
   const auto density = [sigma](double u) {
     const double z = u / sigma;
@@ -93,7 +110,8 @@ void DiscCutter::Process(const RecordedEdgeBlock& input, PitEdgeBlock* output) {
     }
     laser_.push_back(
         {.arc_length_m = trajectory_.ArcLengthAt(edge.time_s),
-         .sign = edge.polarity == EdgePolarity::kPitStart ? 1.0 : -1.0});
+         .sign = edge.polarity == EdgePolarity::kPitStart ? 1.0 : -1.0,
+         .speed_m_s = corrector_ ? trajectory_.SpeedAt(edge.time_s) : 0.0});
   }
   Resolve(known, false, output);
 
@@ -125,12 +143,20 @@ void DiscCutter::Resolve(double known_until_m, bool final,
     if (!have_next && !final) {
       break;
     }
+    // The corrector's taps reach d beyond the spot.
+    const double tap = corrector_ ? corrector_delay_s_ * edge.speed_m_s : 0.0;
     const double high =
         have_next ? 0.5 * (edge.arc_length_m + laser_[next_ + 1].arc_length_m)
                   : edge.arc_length_m + reach_m_;
-    if (!final && known_until_m < high + reach_m_) {
+    if (!final && known_until_m < high + reach_m_ + tap) {
       break;
     }
+    tap_m_ = tap;
+    strength_ = corrector_
+                    ? ApertureCorrectorStrength(
+                          spot_fwhm_um_, corrector_delay_s_ / kSecondsPerNs,
+                          edge.speed_m_s)
+                    : 0.0;
     const double low = std::isfinite(previous_arc_m_)
                            ? 0.5 * (previous_arc_m_ + edge.arc_length_m)
                            : edge.arc_length_m - reach_m_;
@@ -151,7 +177,7 @@ void DiscCutter::Resolve(double known_until_m, bool final,
     // Laser edges more than the reach behind every later bracket no longer
     // affect E there: fold them into the base state.
     while (next_ > 0 &&
-           laser_.front().arc_length_m < previous_arc_m_ - reach_m_) {
+           laser_.front().arc_length_m < previous_arc_m_ - reach_m_ - tap) {
       base_ += laser_.front().sign;
       laser_.pop_front();
       --next_;
@@ -160,6 +186,78 @@ void DiscCutter::Resolve(double known_until_m, bool final,
 }
 
 double DiscCutter::Exposure(double u) const {
+  if (!corrector_) {
+    return DriveExposure(u);
+  }
+  double clipped = 0.0;
+  double clipped_slope = 0.0;
+  ClippedExposure(u, &clipped, &clipped_slope);
+  return DriveExposure(u) -
+         (strength_ *
+          (DriveExposure(u - tap_m_) + DriveExposure(u + tap_m_) - 1.0)) +
+         (strength_ * clipped);
+}
+
+double DiscCutter::ExposureSlope(double u) const {
+  if (!corrector_) {
+    return DriveExposureSlope(u);
+  }
+  double clipped = 0.0;
+  double clipped_slope = 0.0;
+  ClippedExposure(u, &clipped, &clipped_slope);
+  return DriveExposureSlope(u) -
+         (strength_ *
+          (DriveExposureSlope(u - tap_m_) + DriveExposureSlope(u + tap_m_))) +
+         (strength_ * clipped_slope);
+}
+
+double DiscCutter::LaserState(double x) const {
+  double state = base_;
+  for (const LaserEdge& edge : laser_) {
+    if (edge.arc_length_m > x) {
+      break;
+    }
+    state += edge.sign;
+  }
+  return state;
+}
+
+void DiscCutter::ClippedExposure(double u, double* value, double* slope) const {
+  // The clipped set is bounded by the laser edges and the edges shifted by
+  // ±d; beyond the reach of u its exposure is below 7e-16 and is dropped.
+  const double low = u - reach_m_;
+  const double high = u + reach_m_;
+  std::vector<double> breaks{low, high};
+  for (const LaserEdge& edge : laser_) {
+    if (edge.arc_length_m > high + tap_m_) {
+      break;
+    }
+    for (const double x : {edge.arc_length_m - tap_m_, edge.arc_length_m,
+                           edge.arc_length_m + tap_m_}) {
+      if (x > low && x < high) {
+        breaks.push_back(x);
+      }
+    }
+  }
+  std::sort(breaks.begin(), breaks.end());
+  *value = 0.0;
+  *slope = 0.0;
+  for (std::size_t i = 0; i + 1 < breaks.size(); ++i) {
+    const double a = breaks[i];
+    const double b = breaks[i + 1];
+    if (b <= a) {
+      continue;
+    }
+    const double mid = 0.5 * (a + b);
+    if (LaserState(mid) < kDriveOn && LaserState(mid - tap_m_) > kDriveOn &&
+        LaserState(mid + tap_m_) > kDriveOn) {
+      *value += (*cdf_)(u - a) - (*cdf_)(u - b);
+      *slope += cdf_->Slope(u - a) - cdf_->Slope(u - b);
+    }
+  }
+}
+
+double DiscCutter::DriveExposure(double u) const {
   double exposure = base_;
   for (const LaserEdge& edge : laser_) {
     const double z = u - edge.arc_length_m;
@@ -174,7 +272,7 @@ double DiscCutter::Exposure(double u) const {
   return exposure;
 }
 
-double DiscCutter::ExposureSlope(double u) const {
+double DiscCutter::DriveExposureSlope(double u) const {
   double slope = 0.0;
   for (const LaserEdge& edge : laser_) {
     const double z = u - edge.arc_length_m;

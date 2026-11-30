@@ -118,6 +118,11 @@ VARIANTS = {
                 "cav_inner", {"playback_mechanics": {"eccentricity_um": 51.7}}),
         Variant("cav_inner_exposure", "CAV 55 mm, Gaussian cutting spot 0.6 µm, threshold 0.5",
                 "cav_inner", {"disc_cutter": {"exposure_model": "gaussian_spot"}}),
+        Variant("cav_inner_corrector",
+                "CAV 55 mm, Gaussian cutting spot 0.6 µm, threshold 0.5, aperture corrector",
+                "cav_inner", {"disc_cutter": {"exposure_model": "gaussian_spot",
+                                              "aperture_corrector": "cosine"}},
+                reference="cav_inner_exposure"),
         Variant("cav_inner_pit_geometry", "CAV 55 mm, pit 0.8 µm wide, 45° walls",
                 "cav_inner", {"disc_replicator": {"pit_width_um": 0.8,
                                                   "wall_angle_deg": 45},
@@ -214,6 +219,21 @@ SWEEPS = [
               "cav_inner", {"disc_cutter": {"exposure_model": "gaussian_spot",
                                             "cutting_spot_fwhm_um": w}})
       for w in (0.3, 0.8)),
+    # Outliers plan Task 5.3: the aperture corrector (S8 note). θ 0.4 and 0.6
+    # are outside its range at 55 mm (k = 0.44).
+    *(Variant(f"sweep_corrector_threshold_{_tag(t)}",
+              f"Aperture corrector, exposure threshold {t:g}, CAV 55 mm", "cav_inner",
+              {"disc_cutter": {"exposure_model": "gaussian_spot", "exposure_threshold": t,
+                               "aperture_corrector": "cosine"}})
+      for t in (0.45, 0.55)),
+    Variant("sweep_corrector_threshold_0p4_145mm",
+            "Aperture corrector, exposure threshold 0.4, CAV 145 mm", "cav_outer",
+            {"disc_cutter": {"exposure_model": "gaussian_spot", "exposure_threshold": 0.4,
+                             "aperture_corrector": "cosine"}}),
+    Variant("sweep_corrector_spot_0p3", "Aperture corrector, cutting spot 0.3 µm, CAV 55 mm",
+            "cav_inner", {"disc_cutter": {"exposure_model": "gaussian_spot",
+                                          "cutting_spot_fwhm_um": 0.3,
+                                          "aperture_corrector": "cosine"}}),
     Variant("sweep_exposure_threshold_0p4_145mm", "Exposure threshold 0.4, CAV 145 mm",
             "cav_outer", {"disc_cutter": {"exposure_model": "gaussian_spot",
                                           "exposure_threshold": 0.4}}),

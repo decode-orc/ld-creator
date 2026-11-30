@@ -40,6 +40,23 @@ the laser is on, the exposed resist is later developed away and leaves a pit.
   thickness, about 0.1–0.12 µm, after which development widens the pit
   laterally (pp. 169–170); development stopped at a set first-order
   diffraction intensity (p. 166).
+- Isailović §2.6: a recorder "simple aperture corrector" keeps the
+  black-level carrier's peak-to-peak exposure constant with radius, and
+  the white level's amplitude equal to the sync tip's, with linear phase.
+  No response is given; its reference [10] (Isailović, "MTF compensator for
+  digital videodisc recording systems", Optica '80) was not found.
+- US 4,616,356 (Optical Disc Corporation, Wilkinson & Dakin;
+  [secondary sources](secondary-sources.md#open-access-sources-from-the-wider-search)):
+  the corrector's form. Its gain is "substantially the inverse of the
+  modulation transfer function of the recording objective lens" over the
+  recorded band, realised as a linear-phase cosine equaliser. The
+  equaliser sums the undelayed and twice-delayed signals against the
+  once-delayed one, through "a delay line having a period of approximately
+  33 ns" for an NTSC carrier of about 8 MHz. Its slope varies with track
+  speed, and its gain at the crossover is held so that the average
+  intensity is unchanged. The audio carriers are summed after it. US
+  4,225,873 (which it incorporates) biases the modulator at its
+  half-power point.
 
 ## Model and equations
 
@@ -172,6 +189,58 @@ too short to develop, and both its edges vanish.
   their exposure tails unequally, so its edges move. The exposure model
   gives this intersymbol effect; it is not a free parameter.
 
+### Aperture corrector (`aperture_corrector: cosine`)
+
+Outliers plan Task 5.3. The corrector equalises the laser drive before the
+spot blurs it. The model takes US 4,616,356's cosine equaliser in zero-phase
+form (its pure delay τ removed) about the half-power bias. The drive
+P(x) is 1 while the laser is on, and the corrected drive is
+
+```
+P_eq(x) = max(0, P(x) − k·(P(x − d) + P(x + d) − 1)),   d = τ·v
+```
+
+whose transfer about the bias is `1 − 2k·cos(2πfτ)`. The choices:
+
+1. **Delay.** τ = 33 ns, the patent's value (`aperture_corrector_delay_ns`).
+   The gain is unchanged at the crossover f_c = 1/(4τ) = 7.58 MHz, the sync
+   tip, against Isailović's black level.
+2. **Strength.** k makes the gain's log-slope at f_c equal to that of the
+   inverse Gaussian MTF, `exp(2π²σ²f²/v²)` (a declared reading of
+   "substantially the inverse … over the range of frequencies recorded"):
+
+   ```
+   k = 4π·σ²·f_c²/v²
+   ```
+
+   For the 0.6 µm spot that is 0.44 at 55 mm and 0.063 at 145 mm (CAV),
+   and 0.39 at 11 m/s (CLV). Between the 3.58 MHz chroma's sidebands of
+   the blanking carrier (4.5 and 11.7 MHz) the cosine then rises 3.4×
+   against the inverse MTF's 4.0× at 55 mm. k is taken at the track
+   speed of each laser edge.
+3. **Clipping.** The laser cannot go below zero. The drive goes negative
+   only where a land is flanked by pits at ±d, so P_eq is clipped there.
+   There is no upper limit (1 + k); the modulator's range is not sourced.
+4. **Exposure.** With E the uncorrected exposure,
+   `E_eq(u) = E(u) − k·(E(u − d) + E(u + d) − 1) + k·C(u)`, where C is the
+   blurred indicator of the clipped set. The threshold and the crossing
+   search are as above.
+
+**Consequences, derived.**
+
+- *A carrier at f_c* is unchanged: the taps are a quarter period either
+  side, so `P(x − d) + P(x + d) = 1`.
+- *Long runs.* A run longer than the spot plus 2d is exposed to k (laser
+  off) or 1 − k (on), so the threshold must lie between them: at 55 mm only
+  0.44 < θ < 0.56 for the 0.6 µm spot. The project validation enforces
+  k < θ < 1 − k and k < ½ at the slowest speed; the 0.8 µm spot (k = 0.78
+  at 55 mm) is refused.
+- *Audio and EFM.* After the limiter they are in the duty cycle, whose
+  low frequencies the corrector passes with gain `1 − 2k`, near zero at
+  55 mm. US 4,616,356 avoids this by summing the audio after the equaliser,
+  which an on/off recorder with a limiter cannot do. The option is
+  therefore refused for projects with audio or EFM.
+
 **Bound on the length bias.** A pit length bias `b` moves the duty cycle of
 a carrier of frequency `f` at track speed `v` by `b·f/v`. Isailović §2.3.1.6
 accepts a playback duty cycle of 40–60 %, which bounds `|b| ≤ 0.1·v/f`. That
@@ -207,6 +276,8 @@ RF is byte-identical.
 | `S8.edge_profile` | `perfect_step` (ideal) or `gaussian_spot` |
 | `S8.cutting_spot` | 0.6 µm FWHM (BBC §3.6) |
 | `S8.exposure_threshold` | ½ of a long pit's exposure (US 4,456,914) |
+| `S8.aperture_corrector` | `none` (ideal) or `cosine` (US 4,616,356) |
+| `S8.corrector_delay` | 33 ns (US 4,616,356) |
 | `S8.length_bias` | derived from the exposure model |
 
 **Why there are no defaults.** The standard gives ranges, not nominal values,
@@ -231,6 +302,13 @@ inside §4.15.
   contour that is, which `θ` already sets.
 - The disc's turntable speed during cutting is exact (§4.7.1/§4.7.2 at the
   configured value).
+- Aperture corrector (`cosine`): US 4,616,356's form, with its strength
+  matched to the Gaussian spot's MTF slope at the crossover (a declared
+  reading), zero-phase, biased at half power, clipped at zero and
+  unbounded above. Whether a Philips or Pioneer LaserVision recorder used
+  one is not documented: the patent is Optical Disc Corporation's, for
+  linear (triangle-wave) recording with the audio added afterwards.
+  Isailović §2.6 describes the aim without a response.
 
 ## Input/output contract
 
@@ -251,9 +329,13 @@ inside §4.15.
 | `exposure_model` | string | No (`perfect_step`) | `perfect_step`, `gaussian_spot` | — |
 | `cutting_spot_fwhm_um` | float | No (0.6) | 0.1–2.0 | — |
 | `exposure_threshold` | float | No (0.5) | 0.05–0.95 | — |
+| `aperture_corrector` | string | No (`none`) | `none`, `cosine` | — |
+| `aperture_corrector_delay_ns` | float | No (33) | 10–100 | — |
 
 `linear_velocity_m_s` on a CAV project is a validation error. The exposure
-keys are used only with `gaussian_spot`.
+keys are used only with `gaussian_spot`. `aperture_corrector: cosine` needs
+`gaussian_spot`, a video-only project, and k < θ < 1 − k with k < ½ at the
+run's slowest track speed ("Aperture corrector").
 
 ## Ideal setting
 
@@ -284,6 +366,18 @@ Unit tests (`tests/unit/test_disc_cutter.cpp`, plan Task 4.3):
   - A 0.2 µm pit is not cut by a 0.6 µm spot, and both its edges vanish.
   - The cut of an FM carrier is identical for blocks of 1, 7, 300 and all
     edges.
+- Aperture corrector (outliers plan Task 5.3):
+  - k = 0.4365 for the 0.6 µm spot at CAV 55 mm, and its log-slope matches
+    the inverse MTF's at f_c.
+  - A 50 % carrier at f_c = 1/(4τ) is cut where the laser switches, within
+    10⁻¹³ m.
+  - On an FM carrier (8.1 ± 1.5 MHz, CLV 11 m/s, θ ½), the clipped,
+    equalised drive is rebuilt in the test segment by segment from the
+    laser edges and its exposure summed with `std::erf`. At every cut edge
+    it equals θ within 5 × 10⁻⁹, which is the crossing tolerance of
+    10⁻¹⁵ m times the slope. Between edges it lies on the side the polarity
+    gives, and the edges differ from the uncorrected cut.
+  - The corrected cut is identical for blocks of 1, 7, 300 and all edges.
 
   The photocurrent's 2nd harmonic follows by the S11 verification:
   `m·H(2V)` times the pattern's harmonic.
@@ -316,8 +410,9 @@ long pit, less for the shorter FM pits at sync).
   0.6 µm is an "effective" size read as a FWHM; US 4,456,914 gives the
   threshold rule but a "0.8 micron diameter" spot at NA 0.75, about 0.33 µm
   FWHM if that is the Airy diameter. The sweep covers 0.3–0.8 µm. Resist
-  constants at the recorder's 457.9 nm line are still missing (Jacobs 1978;
-  [source acquisition](source-acquisition.md)). Approximate values
+  constants at the recorder's 457.9 nm line are still missing. Jacobs 1978
+  was sought in outliers plan Task 5.1 and not obtained (paywalled; no open
+  copy; [source acquisition](source-acquisition.md)). Approximate values
   ([approximate figures](secondary-sources.md#approximate-figures-from-the-final-search)): AZ 1350J Dill constants at 436 nm (Kim 1984) and 404.7 nm
   (Dill & Shaw 1977); development nonlinearity γ = 2–2.5 (RCA 1978).
   Legierse & Pasman (1989) give a development rate ∝ exposure², which is an
@@ -330,7 +425,8 @@ long pit, less for the shorter FM pits at sync).
   BBC's 0.6 µm "effective" spot at ½ gives 0.60 µm. The spot, the threshold
   and the recording NA are therefore not separately sourced; only the
   resulting width is (S9). Dil & Wesdorp (1979) may give the production
-  setting.
+  setting. It was sought in outliers plan Task 5.1 and not obtained
+  (paywalled; no open copy).
 - The second development threshold (wall slope from the cut) is not
   modelled. The pressed pit's wall slope is an S9 key instead. Legierse &
   Pasman give its mechanism: with a rate ∝ E² and a fixed development time,
@@ -338,3 +434,8 @@ long pit, less for the shorter FM pits at sync).
   full-depth region is a threshold contour of `E` (this stage's θ) and the
   walls are the E² profile between that contour and the surface. No angle
   is given.
+- The aperture corrector (outliers plan Task 5.3) does not remove U5: its
+  predicted and measured effect on the chroma is in the metrics
+  ([recorder aperture corrector](../ntsc-round-trip-metrics.md#recorder-aperture-corrector-outliers-plan-task-53)).
+  No LaserVision recorder's corrector response, or confirmation that one
+  was used, has been found.

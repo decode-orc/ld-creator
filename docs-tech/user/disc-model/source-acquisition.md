@@ -29,7 +29,7 @@ items 5 and 6.
   [doi:10.1364/JOSA.69.000004](https://doi.org/10.1364/JOSA.69.000004)
   (paywalled); or Bouwhuis et al. 1985
   ([archive.org loan](https://archive.org/details/isbn_0852747853_v3i0));
-  or Task 10.2.
+  or Task 10.2. Outliers plan Task 5.1 (November 2026) found no open copy ([secondary sources](secondary-sources.md#not-read)).
 
 ### 2. LD-V4300D pickup OEIC (PA0037) response
 
@@ -39,7 +39,11 @@ items 5 and 6.
   few tenths of a dB at 8–9 MHz.
 - **Missing:** the actual response.
 - **Get:** measure it (Task 10.2: compare the captured carrier level against
-  the S11 prediction over radius). No datasheet has been found.
+  the S11 prediction over radius). No datasheet has been found, nor
+  anything under the pickup's part numbers (DWY1016, DXX1684), in outliers
+  plan Task 5.2 ([S12](s12-player-front-end.md#open-items)). The LD-V8000
+  service manual, from which the LD-V4300D's was copied, is sold by
+  Photofact.
 
 ### 3. ADS825
 
@@ -68,7 +72,7 @@ change the model.
 - **Missing:** constants at 457.9 nm.
 - **Get:** Jacobs, *Appl. Opt.* 17(13) 2001 (1978),
   [doi:10.1364/AO.17.002001](https://doi.org/10.1364/AO.17.002001)
-  (paywalled). Otherwise use the 436 nm set and declare it.
+  (paywalled). Otherwise use the 436 nm set and declare it. Outliers plan Task 5.1 (November 2026) found no open copy ([secondary sources](secondary-sources.md#not-read)).
 
 ### 5. Pit width and wall angle (S9)
 
@@ -85,7 +89,7 @@ change the model.
   (depth, wall angle, half-depth width).
 - **Get:** AFM of a disc. Otherwise Dil & Wesdorp, *Appl. Opt.* 18(18) 3198
   (1979), [doi:10.1364/AO.18.003198](https://doi.org/10.1364/AO.18.003198)
-  (paywalled).
+  (paywalled). Outliers plan Task 5.1 (November 2026) found no open copy ([secondary sources](secondary-sources.md#not-read)).
 
 ### 6. Replication fidelity (S9)
 
@@ -96,7 +100,7 @@ change the model.
 - **Missing:** LaserVision measurements; any figure for electroforming.
   Legierse & Pasman (1989, read) have none.
 - **Get:** AFM of a disc, as item 5. Otherwise Legierse, *Trans. Inst.
-  Metal Finishing* 65, 13 (1987) (paywalled).
+  Metal Finishing* 65, 13 (1987) (paywalled). Outliers plan Task 5.1 (November 2026) found no open copy ([secondary sources](secondary-sources.md#not-read)).
 
 ## Phase 9 (noise, crosstalk, timing)
 
@@ -158,7 +162,8 @@ Phase 8.
   ±100 ppm). Terasic's schematic marks Y1 only "50MHZ". The DdD clock is
   exactly 50 MHz × 8/5 ÷ 2, so the error passes straight to the sample rate.
 - **Missing:** the part.
-- **Get:** read the marking on a board, or measure CLOCK_50.
+- **Get:** read the marking on a board, or measure CLOCK_50. Outliers plan
+  Task 5.4 found no bill of materials naming Y1, and had no board.
 
 ### 12. EFM level reading (S6)
 

@@ -36,6 +36,17 @@ namespace ld_creator {
 inline constexpr double kExposureReachSigmas = 8.0;
 inline constexpr double kExposureTableSpacingM = 2.0e-9;
 
+// The aperture corrector's strength k at track speed v (S8 note, "Aperture
+// corrector"): the cosine equaliser 1 − 2k·cos 2πfτ has the log-slope of
+// the inverse Gaussian MTF exp(2π²s²f²/v²) at its crossover f_c = 1/(4τ),
+//
+//   k = 4π·s²·f_c²/v²,
+//
+// with s the spot's standard deviation.
+[[nodiscard]] double ApertureCorrectorStrength(double spot_fwhm_um,
+                                               double delay_ns,
+                                               double speed_m_s);
+
 // S8 disc_cutter: D4 → D5. Each recorded edge at time t_k becomes a laser
 // edge at arc length x(t_k) and radius r(t_k) on the cutting trajectory.
 //
@@ -48,6 +59,15 @@ inline constexpr double kExposureTableSpacingM = 2.0e-9;
 // by Newton's method in the bracket, starting from the crossing of an
 // isolated edge (x + s·Φ⁻¹(threshold) for a pit start), with bisection
 // when a step leaves the bracket, to 1e-15 m.
+//
+// With aperture_corrector cosine the laser drive P(x) (1 on, 0 off) is
+// first equalised about the half-power bias and clipped at zero,
+//
+//   P_eq(x) = max(0, P(x) − k·(P(x − d) + P(x + d) − 1)),   d = τ·v,
+//
+// so that E_eq(u) = E(u) − k·(E(u − d) + E(u + d) − 1) + k·C(u), where C
+// is the blurred indicator of the clipped set {P(x) = 0, P(x ± d) = 1}.
+// d and k are taken at the track speed of the laser edge being resolved.
 //
 // O(1) per edge (O(edges within the reach) with gaussian_spot). Block-size
 // independent: an edge is resolved only once every laser edge that can
@@ -69,6 +89,8 @@ class DiscCutter final : public IDiscCutter {
   struct LaserEdge {
     double arc_length_m;
     double sign;
+    // The track speed at the edge (aperture corrector only).
+    double speed_m_s;
   };
 
   // Resolves pending laser edges whose neighbourhood is complete up to
@@ -76,6 +98,13 @@ class DiscCutter final : public IDiscCutter {
   void Resolve(double known_until_m, bool final, PitEdgeBlock* output);
   [[nodiscard]] double Exposure(double u) const;
   [[nodiscard]] double ExposureSlope(double u) const;
+  // The uncorrected exposure of the laser drive and its slope.
+  [[nodiscard]] double DriveExposure(double u) const;
+  [[nodiscard]] double DriveExposureSlope(double u) const;
+  // The laser drive P(x).
+  [[nodiscard]] double LaserState(double x) const;
+  // C(u) and C'(u) of the clipped set, within the reach of u.
+  void ClippedExposure(double u, double* value, double* slope) const;
   [[nodiscard]] double Crossing(double low, double high, double start,
                                 bool rising) const;
   void Emit(double arc_length_m, EdgePolarity polarity, PitEdgeBlock* output);
@@ -90,6 +119,13 @@ class DiscCutter final : public IDiscCutter {
   std::unique_ptr<EdgeResponseTable> cdf_;
   double rising_offset_m_ = 0.0;
   double complete_until_m_ = 0.0;
+  // Aperture corrector: τ, the spot's FWHM, and d and k of the laser edge
+  // being resolved (d = 0, k = 0 without it).
+  bool corrector_ = false;
+  double corrector_delay_s_ = 0.0;
+  double spot_fwhm_um_ = 0.0;
+  double tap_m_ = 0.0;
+  double strength_ = 0.0;
 
   // gaussian_spot state. `laser_` holds laser edges from the first that
   // can still reach a pending crossing; `next_` indexes the first pending
