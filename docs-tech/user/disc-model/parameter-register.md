@@ -18,6 +18,18 @@ expose, or `—` for a limit used only in validation or later phases.
 IEC references are IEC 60857-1986 unless marked otherwise. "Amd" means an
 amendment to it.
 
+**PAL rows.** The rows without a suffix are NTSC's (IEC 60857), the values
+the stages use today. Where IEC 60856 (PAL) gives a different value,
+tolerance or source, a row with the same ID and the suffix `(PAL)` follows
+at the end of the stage's table; a quantity that exists only on PAL has a
+`(PAL)` row with no NTSC row. A row with no `(PAL)` row has the same value
+and tolerance on both standards, under the corresponding IEC 60856 clause
+or figure, as checked in the stage note's `PAL (IEC 60856)` section. PAL
+rows cite IEC 60856 explicitly. They are designed, not implemented
+([PAL plan](../pal-parity-plan.md)); their status is that of the value's
+source, as for NTSC rows. PAL video levels are in mV (blanking 0, white
+700, sync tip −300), NTSC's in IRE (plan Task 1.5, decision 1).
+
 ## Project-level keys
 
 | ID | Name | Value | Tolerance | Unit | Source | Status | Project key |
@@ -46,6 +58,18 @@ amendment to it.
 | S1.white_code | White level | 800 | exact (no `.meta` key overrides it) | 10-bit | SMPTE 244M-2003 §4.2.1 | sourced | fixed |
 | S1.ire_scale | IRE scale | 100 IRE = white − blanking | exact | IRE | §9.1.6 note | sourced | fixed |
 | S1.h_origin | 0H to stored sample 0 | 57/90 | exact | sample | CVBS spec, NTSC stored line alignment | sourced | fixed |
+| S1.fh (PAL) | Line frequency | 15 625 | exact | Hz | CVBS spec `PAL` preset | sourced | fixed |
+| S1.fsc (PAL) | Colour subcarrier | (1135/4 + 1/625) · fH = 4 433 618.75 | exact | Hz | CVBS spec `PAL` preset | sourced | fixed |
+| S1.sample_rate (PAL) | Input sample rate | 4 fsc = 709 379/625 · fH = 17 734 475 | exact | Hz | CVBS spec `PAL` preset | sourced | fixed |
+| S1.frame_rate (PAL) | Frame rate | fH / 625 = 25 | exact | Hz | CVBS spec `PAL` preset | sourced | fixed |
+| S1.line_samples (PAL) | Samples per line | no whole number: 1135.0064 on average (non-orthogonal lattice; the sync edge moves 4/625 sample per line) | exact | — | CVBS spec `PAL` preset; [S1](s01-cvbs-input.md#pal-iec-60856) | derived | fixed |
+| S1.frame_samples (PAL) | Samples per frame | 709 379 (1 418 758 bytes); S1 reads blocks by sample count | exact | — | CVBS spec `PAL` preset | sourced | fixed |
+| S1.blanking_code (PAL) | Blanking level | 256 | exact | 10-bit | EBU Tech. 3280-E, through the CVBS spec `PAL` preset | sourced | fixed |
+| S1.white_code (PAL) | White level | 844 | exact | 10-bit | EBU Tech. 3280-E, through the CVBS spec `PAL` preset | sourced | fixed |
+| S1.level_unit (PAL) | Video level unit (NTSC: S1.ire_scale) | mV: blanking 0, white 700, sync tip −300 (code 4); mV = (v − 256) · 25/21 | exact (within 2 × 10⁻¹³ mV for \|mV\| < 1024) | mV | Plan Task 1.5, decision 1; IEC 60856 §9.2.2, §9.2.3 (% = 30 + mV/10) | declared (decided with the user) | fixed |
+| S1.h_origin (PAL) | 0H to stored sample 0 | ½, at frame line 1 only: sample n at t = (n + ½)/4fsc | exact | sample | CVBS spec `PAL` preset (EBU Tech. 3280-E §1.2) | sourced | fixed |
+| S1.pilot_burst (PAL) | Pilot burst | carried in the input from videosynth: 240 fH on sync, 600 mV p-p about −300 mV (trough −600 mV, code −248); S1 neither adds nor checks it | 540–660 mV p-p (±10 %) | mV | IEC 60856 §9.1.1, §9.1.2, Figures 6, 6a | sourced | fixed |
+| S1.encodings (PAL) | Accepted sample encodings | `CVBS_U10_4FSC` and `CVBS_S16_4FSC` only; `CVBS_U16_4FSC` and `CVBS_TPG21_4FSC` are rejected (they clip the pilot trough at code −248 to sync) | — | — | IEC 60856 §9.1.2; CVBS spec sample-encoding presets; [S1](s01-cvbs-input.md#pal-iec-60856) | declared (decided with the user) | fixed |
 
 ## S2 — Video rate converter
 
@@ -54,6 +78,8 @@ amendment to it.
 | S2.modelling_rate | Modelling rate `Fm` | 24 fsc = 6 × 4fsc = 945/11 MHz ≈ 85 909 091 | exact | Hz | [S2](s02-video-rate-converter.md): cubic Hermite phase error ≤ 1.45 ps against the 4 ps budget | derived | fixed |
 | S2.kernel | Interpolation kernel | Kaiser-windowed sinc, cut-off 2fsc, ±20 input samples, β = 9; each phase scaled to unit DC gain | measured: ≤ 0.0005 dB, ≤ 0.08 ns to 6 MHz; images ≥ 91.5 dB down | — | [S2](s02-video-rate-converter.md) | declared | fixed |
 | S2.passband_error | Allowed interpolation error | ≤ 0.01 dB, ≤ 0.1 ns, 0–6 MHz | — | — | [S2](s02-video-rate-converter.md) (a tenth of S3's ±0.1 dB, a fifth of S4's 0.05 dB) | derived | fixed |
+| S2.modelling_rate (PAL) | Modelling rate `Fm` | 6 × 4fsc = 106 406 850 (4 256 274 per frame; phases u_m = (m − 3)/6) | exact | Hz | [S2](s02-video-rate-converter.md#pal-iec-60856): cubic Hermite phase error ≤ 1.49 ps, 57 % of the PAL 2.6 ps budget; plan Task 1.5, decision 2 | derived (decided with the user) | fixed |
+| S2.kernel (PAL) | Interpolation kernel | NTSC's, unchanged, on 6 PAL phases | computed: ≤ 0.0003 dB, ≤ 0.016 ns to 6 MHz; images ≥ 96.8 dB down from 11.73 MHz | — | [S2](s02-video-rate-converter.md#pal-iec-60856) | declared | fixed |
 
 ## S3 — Group-delay pre-distortion
 
@@ -66,6 +92,12 @@ amendment to it.
 | S3.filter_taps | Filter length | 48 taps at 4fsc spacing (3.28 µs) | — | — | [S3](s03-group-delay-predistorter.md) | declared | fixed |
 | S3.design_band | Least-squares fit | 0–6.8 MHz, 10 kHz grid; weight 1 to the last table point, 0.1 above; ridge 10⁻⁶ | — | — | [S3](s03-group-delay-predistorter.md) | declared | fixed |
 | S3.bulk_delay | Removed constant delay | the filter span's centre, rounded to whole Fm periods (150 = 1 746.03 ns for the §9.1.7 table) | exact | — | [S3](s03-group-delay-predistorter.md) | derived | fixed |
+| S3.enabled (PAL) | Pre-distortion applied | `true` | `false` is out of tolerance | — | IEC 60856 §9.1.6 "shall" | sourced | `group_delay_predistorter.enabled` |
+| S3.delay_points (PAL) | Delay table, relative to 0.5 MHz | 0.5: 0; 2: −10; 3: −35; 4: −85; 4.43: −135; 4.8: −200 | ±15 at 2, 3; ±20 at 4, 4.43; ±50 at 4.8 | MHz: ns | IEC 60856 §9.1.6, Figure 11 (unchanged by Amendments 1 and 2) | sourced | `group_delay_predistorter.delay_ns` |
+| S3.magnitude (PAL) | Magnitude response | flat | ±0.1 dB to 5.5 MHz (the PAL video band) | dB | IEC 60856 §9.1.6 (delay only); plan Task 1.5, decision 3 | declared | fixed |
+| S3.filter_taps (PAL) | Filter length | 58 taps at 4fsc spacing (3.21 µs, NTSC's span) | — | — | [S3](s03-group-delay-predistorter.md#pal-iec-60856) | declared | fixed |
+| S3.design_band (PAL) | Least-squares fit | 0–8.4 MHz (0.95 × 2fsc), 10 kHz grid; weight 1 to 5.5 MHz, 0.1 above; ridge 10⁻⁶ | — | — | [S3](s03-group-delay-predistorter.md#pal-iec-60856) | declared | fixed |
+| S3.bulk_delay (PAL) | Removed constant delay | 182 Fm periods = 1 710.42 ns for the §9.1.6 table | exact | — | [S3](s03-group-delay-predistorter.md#pal-iec-60856) | derived | fixed |
 
 ## S4 — Video pre-emphasis
 
@@ -76,6 +108,10 @@ amendment to it.
 | S4.hf_gain | High-frequency gain | t₁/t₂ = 2.667 (+8.52 dB) | from t₁, t₂ | — | [S4](s04-video-pre-emphasis.md) | derived | fixed |
 | S4.clipper | Overshoot clipping | none | — | — | Plan Task 1.6 decision | declared | fixed |
 | S4.discretisation | Discrete filter | bilinear transform at Fm, no pre-warping, high-pass form with DC gain exactly 1 | measured ≤ 0.0055 dB, 0.1–6 MHz | — | [S4](s04-video-pre-emphasis.md) | declared | fixed |
+| S4.t1 (PAL) | Zero time constant t₁ | 400 | ±8 | ns | IEC 60856 §9.2.4, Figure 12 | sourced | `video_pre_emphasis.t1_ns` |
+| S4.t2 (PAL) | Pole time constant t₂ | 100 | ±2 | ns | IEC 60856 §9.2.4, Figure 12 | sourced | `video_pre_emphasis.t2_ns` |
+| S4.hf_gain (PAL) | High-frequency gain | t₁/t₂ = 4 (+12.04 dB); 3.703 at 3.75 MHz | from t₁, t₂ (3.843–4.163 over the tolerances) | — | [S4](s04-video-pre-emphasis.md#pal-iec-60856) | derived | fixed |
+| S4.discretisation (PAL) | Discrete filter | NTSC's, at PAL Fm | computed ≤ 0.0056 dB, 0.1–6 MHz | — | [S4](s04-video-pre-emphasis.md#pal-iec-60856) | declared | fixed |
 
 ## S5 — FM phase modulator
 
@@ -89,6 +125,10 @@ amendment to it.
 | S5.initial_phase | Initial phase φ₀ | 0 | — | rad | [S5](s05-fm-phase-modulator.md) | declared | `fm_phase_modulator.initial_phase_rad` |
 | S5.integration_rule | Phase integration over one Fm interval | (11, −93, 802, 802, −93, 11)/1440 on samples m−2 … m+3 | response error ≤ 2.2 × 10⁻⁵ to 6 MHz | — | [S5](s05-fm-phase-modulator.md) | derived | fixed |
 | S5.phase_interpolant | φ between samples | cubic Hermite on φ and 2πf | ≤ 1.1 × 10⁻⁴ rad (S2 bound) | — | [S5](s05-fm-phase-modulator.md), [S2](s02-video-rate-converter.md) | declared | fixed |
+| S5.blanking_frequency (PAL) | Carrier at blanking | 7 100 000 | ±50 000 | Hz | IEC 60856 §9.2.2 | sourced | `fm_phase_modulator.blanking_hz` |
+| S5.deviation (PAL) | Blanking → white deviation | 800 000 | ±20 000 | Hz | IEC 60856 §9.2.3 | sourced | `fm_phase_modulator.deviation_hz` (its span follows the standard: sync tip → white on NTSC, blanking → white on PAL) |
+| S5.deviation_span (PAL) | Span of the deviation | 700 (0 to 700) | exact | mV | IEC 60856 §9.2.3 | sourced | fixed |
+| S5.slope (PAL) | Frequency per mV | 800 kHz / 700 = 8/7 kHz = 1 142.857 | from S5.deviation (PAL) | Hz/mV | [S5](s05-fm-phase-modulator.md#pal-iec-60856); plan Task 1.5, decision 1 | derived | fixed |
 
 ## A1 — Audio input
 
@@ -99,6 +139,8 @@ amendment to it.
 | A1.full_scale | Full scale | ±2²³ codes = ±1.0 | exact | — | [A1](a01-audio-input.md), decision 1 | declared | fixed |
 | A1.time_origin | Time of WAV sample m | (57/90)/4fsc + (m − 8008F/5)/48 000 | exact | s | CVBS spec audio–video synchronisation; [S1](s01-cvbs-input.md) | derived | fixed |
 | A1.outside_run | Samples outside the run | the file's own, 21 on each side (`kAudioContextSamples`, the A3 half-width + 1); 0 beyond the end of the file | — | — | [A1](a01-audio-input.md) | declared | fixed |
+| A1.sample_rate (PAL) | Audio sample rate | 48 000, synchronous (1920 per frame) | exact | Hz | CVBS spec, audio data | sourced | fixed |
+| A1.time_origin (PAL) | Time of WAV sample m | (1/2)/4fsc + (m − 1920F)/48 000 | exact | s | CVBS spec audio–video synchronisation; [S1](s01-cvbs-input.md#pal-iec-60856), [A1](a01-audio-input.md#pal-iec-60856) | derived | fixed |
 
 ## A2 — Audio compressor
 
@@ -132,6 +174,7 @@ amendment to it.
 | A3.kernel | Interpolation kernel | Kaiser-windowed sinc, β = 10.4, half-width 20 samples, normalised to Σκ = 1; held as a degree-13 polynomial per interval | within 7.8 × 10⁻⁶ of flat to 20 kHz, images ≤ −102.8 dB from 28 kHz; polynomials within 7 × 10⁻¹⁵ | — | [A3](a03-audio-pre-emphasis.md); Kaiser 1974 (β from a scan, see the note) | declared | fixed |
 | A3.integral | X in the phase pair | exact 64-bit prefix sum of the codes plus 2W kernel-integral terms | exact sum | — | [A3](a03-audio-pre-emphasis.md) | derived | fixed |
 | A3.pole | Pole above the audio band | none | ≤ 0.043 dB at 24 kHz for any pole ≥ 240 kHz | — | [A3](a03-audio-pre-emphasis.md) | declared | fixed |
+| A3.t1 (PAL) | Pre-emphasis time constant t₁ | 75 | ±1.5 | µs | IEC 60856 §8.3, Figure 5 (value and tolerance) | sourced | `audio_pre_emphasis.t1_us` |
 
 ## A4 — Audio subcarrier modulator
 
@@ -144,6 +187,9 @@ amendment to it.
 | A4.polarity | Modulation polarity | positive | `negative` out of tolerance with EFM | — | Amd 2 §13.5 with EFM; without EFM §8.2 allows either polarity and `positive` is decision 3 | sourced (with EFM), declared (without) | `audio_subcarrier_modulator.polarity` |
 | A4.initial_phase | θ_I(0), θ_II(0) | 0 | — | rad | [A4](a04-audio-subcarrier-modulator.md) | declared | fixed |
 | A4.validator_grid | Over-deviation scan | 16 × 48 kHz; A4 rechecks every Fm sample | 0.48 % between grid points | — | [A4](a04-audio-subcarrier-modulator.md) | declared | fixed |
+| A4.f1 (PAL) | Channel I subcarrier | 43.75 fH = 683 593.75; f/Fm = 109 375/17 025 096 | exact | Hz | IEC 60856 §8 | sourced | fixed |
+| A4.f2 (PAL) | Channel II subcarrier | 68.25 fH = 1 066 406.25; f/Fm = 56 875/5 675 032 | exact | Hz | IEC 60856 §8 | sourced | fixed |
+| A4.polarity (PAL) | Modulation polarity | positive | `negative` is within tolerance: IEC 60856 Amd 2 has no counterpart of IEC 60857 Amd 2 §13.5, and a PAL run with analogue audio has no EFM | — | IEC 60856 §8.2 allows either; `positive` is decision 3 | declared | `audio_subcarrier_modulator.polarity` |
 
 ## E1 — EFM input
 
@@ -156,6 +202,10 @@ amendment to it.
 | E1.frame_samples_44k | 44.1 kHz samples per video frame | 1472 (odd frame numbers) / 1471 (even, and 23, 47, 71), 147 147 per 100 frames | exact | samples | videosynth HLD, `.efm` timing contract rule 2 (pinned) | sourced | fixed |
 | E1.datum | Channel bit 0 | at video frame 0's first stored sample | — | — | videosynth HLD, `.efm` timing contract (pinned); CVBS audio–video rule | sourced | fixed |
 | E1.first_run_level | NRZ level of the first run of each stretch | +1 | — | — | [E1](e01-efm-input.md) | declared | fixed |
+| E1.sample_rate (PAL) | EFM audio sample rate Fs | 1764/625 fH = 44 100 | exact | Hz | IEC 60856 Amd 2 §13.2 | sourced | fixed |
+| E1.bit_rate (PAL) | Channel bit rate | 98 Fs = (172 872/625) fH = 4 321 800; f_bit/Fm = 28 812/709 379 | exact | bit/s | IEC 60856 Amd 2 §13.2; IEC 60908 | derived | fixed |
+| E1.frame_samples_44k (PAL) | 44.1 kHz samples per video frame | 1764 in every frame (294 EFM frames, 172 872 channel bits; A_k = 294k) | exact | samples | videosynth HLD, `.efm` timing contract (pinned `2241123`) | sourced | fixed |
+| E1.datum (PAL) | Channel bit 0 | at video frame 0's first stored sample, (1/2)/4fsc = 3/Fm after 0H | — | — | videosynth HLD, `.efm` timing contract (pinned); CVBS audio–video rule | sourced | fixed |
 
 ## E2 — EFM signal shaper
 
@@ -170,6 +220,8 @@ amendment to it.
 | E2.propagation | Discretisation | exact modal propagation (13 modes of H_E's partial fractions) between events on the 1/(18 865·Fm) grid | rounding, about 10⁻¹⁴ in e | — | [E2](e02-efm-signal-shaper.md) | declared | fixed |
 | E2.allpass_model | All-pass sections | constant-resistance, from each section's series coil and bridge (type A: T, C9; type B: L9, C17) | 7 × 10⁻⁵ in H against the drawn four-digit duals | — | [E2](e02-efm-signal-shaper.md) | declared | fixed |
 | E2.lead_in | Where the filters start | at rest 40 slowest time constants before t = 0 (3 ms at t₁ = 75 µs) | transient e⁻⁴⁰ | — | [E2](e02-efm-signal-shaper.md); decided with the user | declared | fixed |
+| E2.lowpass (PAL) | Low-pass and group-delay pre-distortion | IEC 60856 Amd 2 Figure 24 netlist: all 41 values equal to IEC 60857 Amd 2 Figure 23's (the same plate, IEC 434/97); high-pass and pre-emphasis in Figure 25 (IEC 60857 Amd 2 Figure 24) | IEC 60856 Amd 2 §13.1.2, the same table | — | IEC 60856 Amd 2 §13.1.2, Figures 24, 25; [E2](e02-efm-signal-shaper.md#pal-iec-60856) | sourced | fixed |
+| E2.propagation (PAL) | Discretisation | as NTSC, on the 1/(28 812·Fm) grid (0.326 ps) | rounding | — | [E2](e02-efm-signal-shaper.md#pal-iec-60856) | declared | fixed |
 
 ## S6 — Recording signal combiner
 
@@ -185,6 +237,12 @@ amendment to it.
 | S6.level_reference | Where a level is measured | line ratio on D4, carrier in the same spectrum | — | — | Decision 5; Philips Tech. Rev. 33 (1973) p. 182 ("10 : 2 : 1" before limiting, "20 : 2 : 1 after"); US 4,683,502 (set at one tenth before the limiter, 6 dB lower after); Bouwhuis et al. 1985 pp. 55, 233 (ε = 0.10, −20 dB, in the drive; −26 dB below the unmodulated carrier); Isailović 1987 p. 236 ("6 dB higher before limiting") ([S6](s06-recording-signal-combiner.md)) | sourced | fixed |
 | S6.efm_detector | EFM level reading | 30 kHz Gaussian RBW, rms power, peak over 400–500 kHz | — | — | Amd 2 Figure 25; [S6](s06-recording-signal-combiner.md). The detector is unstated; rms kept by the user after Phase 3 (outliers plan, accepted deviations). A peak or quasi-peak reading would record the EFM 2.2–2.5 dB lower (outliers plan R2); Immink, Hoogendijk & Kahlman 1983 (EFM "approximately -22 dB"), Bouwhuis et al. 1985 and the patents do not state it | declared | fixed |
 | S6.slice_limit | Largest \|s\| the level calibration admits | < 0.999 on the reference statistics (2a_A + a_E·max\|e\|); not a run-time limit, since S7 cuts past the peak | — | — | [S6](s06-recording-signal-combiner.md), "Bound on \|s\|" | declared | fixed |
+| S6.analogue_level (PAL) | Audio subcarrier level | −26; not recorded with EFM | ±1 | dB re carrier | IEC 60856 §7.2.2; IEC 60856 Amd 2 §13.4 | sourced | `recording_signal_combiner.analogue_level_db` |
+| S6.efm_level (PAL) | EFM level | −27 | ±1 | dB re carrier, 30 kHz RBW at 400–500 kHz | IEC 60856 Amd 2 §13.1.5, Figure 26 | sourced | `recording_signal_combiner.efm_level_db` |
+| S6.a_A (PAL) | Subcarrier amplitude in the slice level | 0.099367 (−26 dB), NTSC's solve; checked at PAL frequencies (−26.0000 dB) | solve to 10⁻¹⁴ | — | [S6](s06-recording-signal-combiner.md#pal-iec-60856) | derived | fixed |
+| S6.a_E (PAL) | EFM amplitude in the slice level | EFM alone: 1.835808 (−27 dB; G = 1.024486, C = 0.970471) | solve to 10⁻¹³ | — | [S6](s06-recording-signal-combiner.md#pal-iec-60856), on S6.efm_reference (PAL) | derived | fixed |
+| S6.efm_reference (PAL) | Reference digital-silence statistics | P_RBW = 1.062501 × 10⁻³ at 446 kHz; \|e\| in 64 equal-probability bins (peak 0.3593, rms 0.12999), from a PAL digital-silence stream. NTSC's cannot be reused: on the PAL stream it records the EFM 0.042 dB high, outside the ±0.02 dB acceptance | — | — | `scripts/audio_efm_derivations.py efm-statistics` on `pal_efm_digital_silence_videosynth.yaml`, committed as PAL constants by plan Task 5.4; [S6](s06-recording-signal-combiner.md#pal-iec-60856) | derived | fixed |
+| S6.exclusive_inputs (PAL) | Analogue audio or EFM | never both: `input.audio_pair` with `input.efm_path` is a validation error that `allow_out_of_tolerance` cannot waive | — | — | IEC 60856 Amd 2 §13.4 (status code 0010, Appendix C) | sourced | `input.audio_pair`, `input.efm_path` |
 
 ## S7 — Recording limiter
 
@@ -196,6 +254,8 @@ amendment to it.
 | S7.slice_branches | Edges with a slice level | φ = kπ + arccos(±s); monotone while \|s′\|/√(1 − s²) < φ′, bounded per interval; s Hermite on (s, s′), split at EFM transitions | ≤ 0.1 ps added (0.013 ps measured with the subcarriers) | — | [S7](s07-recording-limiter.md) | derived | fixed |
 | S7.monotone_slope_ratio | Largest end slope of a monotone Hermite segment, relative to its secant | 3 | — | — | Fritsch & Carlson 1980; [S7](s07-recording-limiter.md) | sourced | fixed |
 | S7.vanished_crossing | Cut past the carrier's peak | Where the branch check fails, the cut is the sign of cos φ − s, split at its turns (bounded per piece); a half-cycle whose pit or land never forms is counted as vanished, and its neighbours merge | edge δt ≤ 2δs/(\|F′\| + √(F′² + 2\|F″\|δs)): within 4 ps except at features shorter than 0.33 ns, worst 36 ps | — | [S7](s07-recording-limiter.md), "Past the carrier's peak" | derived (decided with the user) | fixed |
+| S7.edge_budget (PAL) | Edge-time error budget (S2 + S5 + S7) | 2.6 | — | ps | [S7](s07-recording-limiter.md#pal-iec-60856): δf = 2f²δt ≤ 0.7 mV (800 Hz) at 12.36 MHz, a tenth of the ±7 mV PAL level threshold, with Fm = 6 × 4fsc (plan Task 1.5) | derived (decided with the user) | fixed |
+| S7.vanished_crossing (PAL) | Cut past the carrier's peak | as NTSC, bounded at the 5.39 MHz pilot-burst trough | within 2.6 ps except at features shorter than 0.42 ns, worst 33 ps | — | [S7](s07-recording-limiter.md#pal-iec-60856) | derived | fixed |
 
 ## S8 — Disc cutter
 
@@ -215,6 +275,10 @@ amendment to it.
 | S8.corrector_delay | Corrector delay τ | 33 | 10–100 | ns | US 4,616,356: "a delay line having a period of approximately 33 ns" for an NTSC carrier of about 8 MHz | sourced | `disc_cutter.aperture_corrector_delay_ns` |
 | S8.exposure_reach | Exposure truncation | Φ replaced by its step beyond ±8σ (1 − Φ < 7·10⁻¹⁶); Φ tabulated at ≈ 2 nm, Hermite | crossing error < 2·10⁻¹⁵ m | — | [S8](s08-disc-cutter.md) | declared | fixed |
 | S8.length_bias | Pit length bias | 0 at `perfect_step`; with `gaussian_spot`, 2σ·Φ⁻¹(1 − θ) for long pits (0 at θ = ½) | acceptance bound ≈ ±0.13 µm at 55 mm, 8.1 MHz (40–60 % duty cycle) | m | [S8](s08-disc-cutter.md); Isailović 1985 §2.3.1.2, §2.3.1.6 | derived | fixed |
+| S8.cav_rotation (PAL) | CAV rotation | 1 revolution per frame = 25 rev/s | exact | — | IEC 60856 §4.7.1 | sourced | fixed |
+| S8.linear_velocity (PAL) | CLV linear velocity | required for CLV | 8.4–9.5 | m/s | IEC 60856 §4.7.2 (Figure 20) | sourced | `disc_cutter.linear_velocity_m_s` |
+| S8.corrector_delay (PAL) | Corrector delay τ | 37.65 (33 × 81/71 = 37.648: the phase of 33 ns at 8.1 MHz, at the 7.1 MHz blanking carrier) | 10–100 | ns | Plan Task 1.5, decision 4; US 4,616,356 gives the NTSC value only | declared (decided with the user) | `disc_cutter.aperture_corrector_delay_ns` |
+| S8.length_bias (PAL) | Pit length bias | as NTSC | acceptance bound ≈ ±0.12 µm at 55 mm, 7.1 MHz | m | [S8](s08-disc-cutter.md#pal-iec-60856) | derived | fixed |
 
 ## S9 — Disc replicator
 
@@ -239,6 +303,8 @@ amendment to it.
 | S9.video_snr_band | Predicted video SNR | 0–4.2 MHz, unweighted, de-emphasised (S4), flat receiver, 100 IRE signal | — | — | [S9](s09-disc-replicator.md); SMPTE 170M (4.2 MHz) | declared | — |
 | S9.video_snr_limit | Video signal-to-noise ratio at blanking | ≥ 30, unweighted | — | dB | §12.2.2 | sourced | — |
 | S9.dropout_length_limit | Maximum dropout length | 100 | — | µs | §12.2.1 | sourced | — |
+| S9.noise_reference (PAL) | Reference of the noise keys | NTSC's, unchanged (standard-neutral): one key is one disc surface on both standards. A PAL disc's blanking carrier at 802 pits/mm (8.853 m/s) reads the key − 0.57 dB | — | — | [S9](s09-disc-replicator.md#pal-iec-60856); decided with the user | declared (decided with the user) | fixed |
+| S9.video_snr_band (PAL) | Predicted video SNR | 0–5.5 MHz, unweighted, Figure 12 de-emphasis, flat receiver, 700 mV (800 kHz) signal on the 7.1 MHz carrier; also the S11 video band | — | — | [S9](s09-disc-replicator.md#pal-iec-60856), [S11](s11-optical-readout.md#pal-iec-60856); System I, plan Task 1.5, decision 3 | declared (decided with the user) | — |
 
 ## S10 — Playback mechanics
 
@@ -262,6 +328,12 @@ amendment to it.
 | S10.vertical_deviation_limit | Vertical deviation | ±2 µm above 1.1 kHz; 100 m/s² below | — | — | §4.16 | sourced | — |
 | S10.depth_of_focus | Information plane within depth of focus | CAV ±1.3 µm (110 mm dia) to ±2.5 µm (290 mm); CLV ±1.3 µm | — | µm | §11.3.2 | sourced | — |
 | S10.tilt_limit | Optical axis tilt | ≤ 10 | — | mrad | §11.3.1 | sourced | — |
+| S10.eccentricity (PAL) | Track centre to spindle axis | 0 | 2e ≤ 160 µm (IEC 60856 §4.18.1) and IEC 60856 §4.19.1 (51.84 µm at 55 mm CAV) | µm | [S10](s10-playback-mechanics.md#pal-iec-60856): law of sines at 25 rev/s | derived | `playback_mechanics.eccentricity_um` |
+| S10.time_base_error (PAL) | Sinusoidal time-base error | 0 µs p-p at 25 Hz (the IEC 60856 §4.19.1 corner at 55 mm), phase 0 | IEC 60856 §4.19.1. No PAL player measured; GGV1011 (plan Phase 9) | µs p-p, Hz, deg | [S10](s10-playback-mechanics.md#pal-iec-60856) | declared | `playback_mechanics.time_base_error_us_pp`, `.time_base_error_hz` (default 25), `.time_base_error_phase_deg` |
+| S10.time_base_weighting (PAL) | §4.19.1 reading | as NTSC, with corners 25 Hz (CAV at both radii, CLV at 55 mm) and 9 Hz (CLV at 145 mm), the CLV corner linear in radius | — | — | [S10](s10-playback-mechanics.md#pal-iec-60856) | declared | — |
+| S10.time_base_error_limit (PAL) | Time-base error | CAV: 12 µs p-p at 55 mm, 4.6 µs p-p at 145 mm (25 Hz); CLV: 12 µs p-p (25 Hz / 9 Hz) | — | µs p-p | IEC 60856 §4.19.1 | sourced | — |
+| S10.vertical_deviation_limit (PAL) | Vertical deviation | as NTSC (±2 µm above 1.1 kHz; 100 m/s² below), and a maximum vertical velocity of 0.18 m/s (not modelled) | — | — | IEC 60856 §4.16.2–§4.16.4 | sourced | — |
+| S10.tilt (PAL) | Static radial and tangential tilt | 0, 0 | total ≤ 10 mrad (IEC 60856 §11.3.1, as NTSC); the disc's own radial tilt, ±1°, is IEC 60856 Amd 2 §4.16.5 (IEC 60857 Amd 2 §4.16.4) | mrad | [S10](s10-playback-mechanics.md#pal-iec-60856) | declared | `playback_mechanics.radial_tilt_mrad`, `.tangential_tilt_mrad` |
 
 ## S11 — Optical readout
 
@@ -302,6 +374,7 @@ amendment to it.
 | S11.aberration_quadrature | Aberrated transfer quadrature | 40 points along (x = cos θ) × 32 across, per half lens | 2·10⁻⁷ against independent integration | — | [S11](s11-optical-readout.md) | declared | fixed |
 | S11.cross_track_quadrature | Pit cross-section integral | ν_y = Y(1 − t²), 32 points per half | 2·10⁻⁶ against the finite-width integral | — | [S11](s11-optical-readout.md) | declared | fixed |
 | S11.dc_gain | Readout DC gain G₀ | 1 for stripes; H_eff(0) with S9 geometry | — | — | [S11](s11-optical-readout.md), Pit cross-section | derived | fixed |
+| S11.player_readout_fit (PAL) | Real players' readout, as the IEC chain sees it | none: the NTSC fit's gain is centred on 8.1 MHz and scaled to 3.58 MHz from NTSC captures | — | — | [S11](s11-optical-readout.md#pal-iec-60856); to be refitted on the GGV1011 captures (plan Phase 9), centred on 7.1 MHz and scaled to 4.43 MHz | open | — |
 
 ## S12 — Player front end
 
@@ -351,6 +424,7 @@ DdD = DomesdayDuplicator repository, commit `0f015fa0c5d7`.
 |----|------|-------|-----------|------|--------|--------|-------------|
 | S14.ddd_word | 16-bit word of a 10-bit code | (c − 512) × 64 | exact | — | DdD `capture-files.md`; `test_sample_format.cpp` | sourced | fixed |
 | S14.format | File format | `.s16`, signed 16-bit little-endian mono, no header | — | — | ld-decode input interface | sourced | fixed |
+| S14.video_standard | Video standard of the run | `NTSC` or `PAL`, from the input `.meta` preset; a project cannot override it | — | — | CVBS spec `preset`; [S14](s14-rf-sample-writer.md#pal-iec-60856); designed, plan Task 2.6 | declared | output only: written to the resolved project as `video_standard`; a project that sets it is a validation error |
 
 ## Unsourced and open rows
 
@@ -367,6 +441,10 @@ DdD = DomesdayDuplicator repository, commit `0f015fa0c5d7`.
 | S13.sample_rate (oscillator tolerance) | The DE0-Nano's 50 MHz oscillator (Y1) is unidentified; about ±50 ppm is typical ([S13](s13-rf-capture.md#open-items)). Its marking on a board, or CLOCK_50 counted against a reference, would source it (outliers plan Task 5.4; no board available) |
 | S13 quantiser transition points | The ADS825 datasheet (TI SBAS069B) gives no per-code transitions, only DNL and INL bounds, so the declared `Q` stands; a measured ADC (code histogram) would resolve it |
 | S13.filter_fit (one board) | Fitted to one board's measurement; the physical cause of the nominal model's 0.5–2.9 dB gap is unknown. A network-analyser measurement of a second board would show whether the fit is typical; requested in outliers plan Task 5.4, no second board available |
+| S8.corrector_delay (PAL) | A declared scaling of the NTSC patent value; no PAL recorder's corrector is documented. With the 0.6 µm spot the corrector is refused below 8.482 m/s (k ≥ ½), so on the slowest PAL CLV discs. A PAL recorder's documentation would resolve it |
+| S9.noise_cnr (PAL discs) | No PAL disc's noise is sourced. At 60 dB the model predicts 27.4 dB video SNR at CAV 55 mm, below §12.2.2, so either PAL discs are smoother or §12.2.2's band or weighting is not the one declared. The GGV1011 captures (PAL plan Phase 9) measure the additive CNR |
+| S10.time_base_error (PAL) | The captured spectra are NTSC discs on NTSC players; the GGV1011 captures (PAL plan Phase 9; player not recorded) measure PAL's |
+| S11.player_readout_fit (PAL) | No PAL value; refitted on the GGV1011 captures (PAL plan Phase 9) |
 
 The candidate sources are described in
 [secondary-sources.md](secondary-sources.md).

@@ -6,6 +6,12 @@ work is planned in
 architecture is in
 [../../design/high-level-design.md](../../design/high-level-design.md) §3.
 
+PAL (IEC 60856) is designed in the
+[PAL plan](../pal-parity-plan.md): each note ends with a "PAL (IEC 60856)"
+section, and the constants both standards use are under
+[Standards](#standards). Until the HLD marks a stage implemented for PAL,
+its PAL section is a design only.
+
 Each pipeline stage has one note. A note states what the stage models, where
 each equation and value comes from, and what the stage's implementation must
 satisfy. Nothing in a note is *implemented* until the HLD marks that stage
@@ -54,7 +60,7 @@ Two time axes run through the model:
 
 - **Recording time `t`** (S1–S8): the time at which the mastering chain
   processes the signal. `t = 0` is 0H of frame line 1 of the first input
-  frame.
+  frame, on both standards.
 - **Playback time `τ`** (S10–S14): the time at which the player reads the
   disc. On the ideal disc the player is locked to the recorded syncs, so
   `τ = t` (S10). With eccentricity or a time-base error, `τ` differs from
@@ -62,8 +68,8 @@ Two time axes run through the model:
 
 | D | Produced by | Contents | Units | Representation |
 |---|-------------|----------|-------|----------------|
-| D1 | S1 | Composite video | IRE | `double` samples at 4fsc. Sample *n* is at `t = (n + 57/90) / 4fsc` (S1) |
-| D2 | S2–S4 | Composite video | IRE | `double` samples at the modelling rate `Fm`, same time origin |
+| D1 | S1 | Composite video | IRE (NTSC); mV (PAL) | `double` samples at 4fsc. Sample *n* is at `t = (n + 57/90) / 4fsc` on NTSC and `t = (n + ½) / 4fsc` on PAL (S1) |
+| D2 | S2–S4 | Composite video | IRE (NTSC); mV (PAL) | `double` samples at the modelling rate `Fm`, same time origin |
 | D3 | S5–S6 | Carrier phase φ, its frequency f = φ′/2π, slice level *s* and its slope s′ | rad; Hz; dimensionless; s⁻¹ | Four `double` sequences at `Fm`, one sample more than D2 (the end of the run). *s* ≡ s′ ≡ 0 for video only (S6). With EFM, s′ is the right-hand slope, and each EFM transition is a slice break: its interval and fraction, *s*, and the one-sided slopes |
 | DA1 | A1–A3 | Audio channels I and II | full scale = ±1 | `double` sample pairs at 48 kHz, indexed by WAV sample, at the times t_m (A1); A3's DA1′ is the pre-emphasised pair (X + t₁x, y) at any t |
 | DA2 | A4 | Subcarrier phases θ_I, θ_II and their slopes | turns in [0, 1); Hz (θ′/2π) | `double` at `Fm`, on the D3 grid, pulled by S6 for each D3 block |
@@ -81,6 +87,47 @@ Precision of the edge lists: a `double` resolves 4.5 × 10⁻¹³ s at
 `t` = 3600 s (a full CLV side), which is well inside the 4 ps edge-time
 budget of S7. Arc length on a full CLV side (≈ 41 km) is resolved to about
 10⁻¹¹ m.
+
+## Standards
+
+Every frequency and clock below is an exact rational multiple of the line
+frequency fH; none is a rounded constant. The NTSC column is what the
+stages use today. The PAL column is designed ([PAL plan](../pal-parity-plan.md)
+Task 1.2) and was checked with exact rational arithmetic.
+
+| Quantity | NTSC (IEC 60857) | PAL (IEC 60856) |
+|----------|------------------|-----------------|
+| fH | 4.5 MHz/286 = 15 734.27 Hz | 15 625 Hz |
+| Frame rate | fH/525 = 30000/1001 Hz | fH/625 = 25 Hz |
+| fsc | 455/2 fH = 315/88 MHz | (1135/4 + 1/625) fH = 4 433 618.75 Hz |
+| 4fsc | 910 fH = 14 318 181.8 Hz | 709 379/625 fH = 17 734 475 Hz |
+| 4fsc samples per line | 910, line-locked | 1135.0064 on average; not line-locked |
+| 4fsc samples per frame | 477 750 | 709 379 |
+| D1 sample origin | `t = (n + 57/90)/4fsc` | `t = (n + ½)/4fsc` |
+| Video level unit | IRE: blanking 0, white 100, sync −40 | mV: blanking 0, white 700, sync −300 |
+| CVBS codes, blanking and white | 240, 800 (the CVBS spec's NTSC preset; see S1) | 256, 844; 25/21 mV per code |
+| Fm = 6 × 4fsc | 945/11 MHz = 85 909 090.9 Hz | 106 406 850 Hz |
+| Fm samples per frame | 2 866 500 | 4 256 274 |
+| S2 phases, u_m in input samples | (15m − 57)/90 | (m − 3)/6 |
+| Fr/Fm (Fr = 80 MHz) | 176/189 | 1 600 000/2 128 137 |
+| 40 MHz/Fm | 88/189 | 800 000/2 128 137 |
+| Blanking carrier | 8.1 MHz (§9.2.2) | 7.1 MHz (§9.2.2) |
+| Deviation | 1.7 MHz from sync tip to white, 1.7/140 MHz = 12.14 kHz per IRE (§9.2.3) | 800 kHz from blanking to white, 8/7 kHz per mV (§9.2.3) |
+| Video pre-emphasis | Figure 9 | Figure 12: t₁ = 400 ns, t₂ = 100 ns |
+| Pilot burst | none | 240 fH = 3.75 MHz on sync, 600 mV p-p (§9.1.2) |
+| Video band (S2 passband, S9/S11 SNR) | 4.2 MHz (SMPTE 170M) | 5.5 MHz (System I) |
+| Audio channel I | 146.25 fH = 2.301 MHz | 43.75 fH = 683 593.75 Hz |
+| Audio channel II | 178.75 fH = 2.812 MHz | 68.25 fH = 1 066 406.25 Hz |
+| f_I/Fm, f_II/Fm | 3/112, 11/336 | 109 375/17 025 096, 56 875/5 675 032 |
+| WAV samples per frame (48 kHz) | 8008/5 = 1601.6 | 1920 |
+| EFM frames per frame (7350 Hz) | 245.245 | 294 |
+| Channel bits per frame (f_bit = 4.3218 MHz) | 144 204.06 | 172 872 |
+| Fm/f_bit | 75 000/3773 | 709 379/28 812 |
+| Analogue audio with EFM | both, analogue at −30 dB (§13.4) | never: analogue subcarriers not recorded (Amendment 2 §13.4) |
+| CAV rotation | 30000/1001 rev/s | 25 rev/s (§4.7) |
+
+Every int64 product the ratios need stays below 10¹⁸ over a 3600 s side;
+each stage note gives its own check.
 
 ## Stage-note template
 
@@ -175,3 +222,19 @@ Decisions taken with the user in plan Phase 8 (audio and EFM):
 | Question | Decision | Recorded in |
 |----------|----------|-------------|
 | How is the §13.1.2 low-pass swept, when Figure 23 gives no component tolerances? | A key `efm_signal_shaper.low_pass_cutoff_mhz` (default 1.75) scales the whole network in frequency; its tolerance, 1.7497–1.7578 MHz, is the range that keeps every §13.1.2 point the nominal network meets inside its limit | [E2](e02-efm-signal-shaper.md) |
+
+Decisions taken with the user before the PAL work
+([PAL plan](../pal-parity-plan.md), Task 1.5):
+
+| Question | Decision | Recorded in |
+|----------|----------|-------------|
+| What is the PAL video level unit? | mV: blanking 0, white 700, sync −300, at 25/21 mV per CVBS code. NTSC keeps IRE. Each stage takes its unit and its deviation per unit as standard data | [S1](s01-cvbs-input.md#pal-iec-60856), [S5](s05-fm-phase-modulator.md#pal-iec-60856) |
+| What is the PAL modelling rate? | Fm = 6 × 4fsc = 106 406 850 Hz; edge-time bound 1.49 ps | [S2](s02-video-rate-converter.md#pal-iec-60856) |
+| What is the PAL video band? | 5.5 MHz (System I), for S2's passband and the S9/S11 SNR band | [S2](s02-video-rate-converter.md#pal-iec-60856), [S9](s09-disc-replicator.md#pal-iec-60856), [S11](s11-optical-readout.md#pal-iec-60856) |
+| What is the aperture corrector's PAL delay? | 33 ns × 8.1/7.1 = 37.65 ns, the same phase at the blanking carrier; declared | [S8](s08-disc-cutter.md#pal-iec-60856) |
+| Can a PAL disc carry analogue audio and EFM? | No. Amendment 2 §13.4: a project with both is a validation error that `allow_out_of_tolerance` cannot waive | [S6](s06-recording-signal-combiner.md#pal-iec-60856) |
+| Which PAL VITS does the round trip measure? | Lines 19, 20, 332 and 333, with thresholds derived from IEC 60856 and the PAL predictions | [PAL metrics](../pal-round-trip-metrics.md) |
+| Which PAL captures are used? | GGV1011, both sides, only | [PAL plan](../pal-parity-plan.md) Phase 9 |
+| What is the PAL level threshold, and so the S7 edge budget? | ±7 mV (NTSC's ±1 IRE); budget 2.6 ps, met by 6 × 4fsc with 89–96 % used | [S7](s07-recording-limiter.md#pal-iec-60856), [S2](s02-video-rate-converter.md#pal-iec-60856) |
+| Which encodings does S1 accept on PAL? | `CVBS_U10_4FSC` and `CVBS_S16_4FSC`; the others clip the pilot burst | [S1](s01-cvbs-input.md#pal-iec-60856) |
+| Is the surface-noise reference per standard? | No: 802 pits/mm, 10.1 m/s, 30 kHz on both, so one key means one disc surface | [S9](s09-disc-replicator.md#pal-iec-60856) |

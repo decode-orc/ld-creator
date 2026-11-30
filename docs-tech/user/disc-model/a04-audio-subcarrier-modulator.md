@@ -213,3 +213,138 @@ written.
 ## Open items
 
 None.
+
+## PAL (IEC 60856)
+
+Designed, not implemented ([PAL plan](../pal-parity-plan.md) Phase 4,
+Task 4.2).
+
+### Physical process
+
+As NTSC. On PAL the subcarriers are never recorded with EFM (IEC 60856
+Amendment 2 §13.4), and Amendment 2 Figure 23 (PAL) has no audio I or II
+branch.
+
+### Sources
+
+- IEC 60856-1986 §8: channel I f = 43.75 fH = 683 593.75 Hz, channel II
+  f = 68.25 fH = 1 066 406.25 Hz (both "nominal"; both exact for
+  fH = 15 625 Hz).
+- §8.1: ±100 kHz for 100 % modulation; the instantaneous peak deviation
+  "shall be less than ±150 kHz". The same words as IEC 60857 §8.1.
+- §8.2: both subcarriers have the same polarity, "which may be positive or
+  negative". The same as IEC 60857 §8.2.
+- IEC 60856 Amendment 2 has no counterpart of IEC 60857 Amendment 2 §13.5
+  (the EFM MSB and the subcarriers' polarity): its §13.5 is the subcode,
+  and its §13.4 forbids the subcarriers on an EFM disc.
+- Fm = 6·4fsc = 106 406 850 Hz = (4 256 274/625)·fH.
+
+### Model and equations
+
+**Phase.** As NTSC, with the PAL f_c.
+
+**Exact carrier term.** Fm is not an integer multiple of fH on PAL
+(Fm/fH = 4 256 274/625), but both subcarriers are quarter-line multiples,
+f_c = (q/4)·fH with q = 175 and 273, so
+
+```
+f_c/Fm = q·625 / (4·4 256 274)
+
+channel I:  175·625/17 025 096 = 109 375/17 025 096
+channel II: 273·625/17 025 096 = 170 625/17 025 096 = 56 875/5 675 032
+```
+
+both in lowest terms (17 025 096 = 2³·3·11·64 489, 109 375 = 5⁶·7,
+56 875 = 5⁴·7·13). The carrier term is (109 375·n mod 17 025 096)/17 025 096
+and (56 875·n mod 5 675 032)/5 675 032 cycles. It repeats every
+17 025 096 Fm samples (4 frames) and 5 675 032 (4/3 of a frame).
+
+**int64 headroom.** Reducing n modulo the denominator first bounds the
+product by 109 375·17 025 096 = 1.86 × 10¹² for any run length. Without
+that reduction, the longest PAL side, 4809 s (CLV from 55 to 145 mm at 8.4 m/s; [S7](s07-recording-limiter.md#pal-iec-60856)) (n ≤ 5.12 × 10¹¹) gives
+109 375·n ≤ 5.60 × 10¹⁶ and 56 875·n ≤ 2.91 × 10¹⁶, factors 165 and 317
+below 2⁶³. Either form is exact.
+
+**Reference level and over-deviation.** As NTSC: §8.1 has the same limits,
+and t₁ is the same, so a full-scale sine gives ±110.5 kHz at 1 kHz and
+reaches ±150 kHz at 2.37 kHz.
+
+**The §8.1 scan at PAL.** The grid is 16 × 48 kHz over 0 ≤ t < T_run, as
+NTSC, with the peak between grid points within 1 − cos(π·24/768) = 0.48 %.
+From A3's PAL position (u = N/709 379, N = 320·(n − 3 + 4 256 274·F)), the
+time of a position u is 0H of file frame 0 plus (u + 960/709 379)/48 000 Hz,
+so grid point g/16 is in file frame
+
+```
+⌊(709 379·g + 16·960) / (16·1920·709 379)⌋ = ⌊(709 379·g + 15 360) / 21 792 122 880⌋
+```
+
+(checked against ⌊25·t⌋ at the frame boundaries). The check at every Fm
+sample during the run bounds the peak between samples by
+1 − cos(π·24 kHz/Fm) = 2.5 × 10⁻⁷ (NTSC 3.9 × 10⁻⁷).
+
+**Polarity.** `positive` (default) or `negative`, both within §8.2 on PAL.
+NTSC's rule that `negative` with EFM is out of tolerance has no PAL
+counterpart, and does not arise: a PAL run with analogue audio has no EFM.
+
+**Error budget.** As NTSC, ≤ −100 dB re 100 % modulation:
+
+| Source | PAL bound |
+|--------|-----------|
+| A3 kernel | as NTSC |
+| Phase rounding: ½ ulp ≤ 2.4 × 10⁻⁷ rad over a 3600 s side (one binade, 6 dB, more at most over the 4809 s side), white over Fm/2 = 53.2 MHz: 5.3 × 10⁻⁵ Hz rms in 20 kHz | −185 dB |
+| Carrier term | exact |
+| S7 edge-time error, at S7's NTSC rms of 0.006 ps (PAL to be measured): δs/a_A = 2π·7.1 MHz·0.006 ps/0.099367 = 2.7 × 10⁻⁶ rad per edge, white at 2f = 14.2 MHz: 1.7 × 10⁻³ Hz rms in 20 kHz | −156 dB |
+
+The S7 row uses a_A = 0.099367 (−26 dB), the PAL level ([S6](s06-recording-signal-combiner.md#pal-iec-60856)).
+
+### Parameters
+
+| Register row | NTSC | PAL |
+|--------------|------|-----|
+| `A4.f1` | 146.25 fH; f/Fm = 3/112 | 43.75 fH = 683 593.75 Hz; f/Fm = 109 375/17 025 096 |
+| `A4.f2` | 178.75 fH; f/Fm = 11/336 | 68.25 fH = 1 066 406.25 Hz; f/Fm = 56 875/5 675 032 |
+| `A4.deviation` | 100 kHz at full scale | the same (IEC 60856 §8.1) |
+| `A4.peak_limit` | ±150 kHz | the same (IEC 60856 §8.1) |
+| `A4.polarity` | positive; `negative` out of tolerance with EFM | positive; `negative` within tolerance (§8.2) |
+| `A4.initial_phase` | 0 (declared) | the same |
+
+### Assumptions and approximations
+
+As NTSC.
+
+### Input/output contract
+
+As NTSC, on the PAL Fm grid.
+
+### Project YAML block
+
+As NTSC. `polarity: negative` needs no `allow_out_of_tolerance` entry on
+PAL.
+
+### Ideal setting
+
+±100 kHz at full scale, positive polarity.
+
+### Verification
+
+The NTSC unit tests on the PAL constants (plan Task 4.2):
+
+- f_I/Fm = 109 375/17 025 096 and f_II/Fm = 56 875/5 675 032 exactly, and
+  f_I, f_II exact as rationals of fH;
+- with silence, the carrier term after 10⁷ samples equals the closed form
+  exactly, and so does it at the last n of a 4809 s run (int64 headroom);
+- the scan's frame mapping at the frame boundaries, and a ±150 kHz overrun
+  rejected (and accepted when allowed);
+- `negative` accepted without `allow_out_of_tolerance`.
+
+The independent frequency check (on frequency to 0.01 Hz, from the S7
+edges) is repeated on PAL (plan Task 6.4).
+
+### Diagnostic tap
+
+As NTSC.
+
+### Open items
+
+None.

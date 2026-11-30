@@ -184,3 +184,150 @@ filter's, which is the resolution of the ±50 kHz fit.
 - None for the specification. Whether a given decoder applies the matching
   playback equalisation is a measurement, made through the 12.5T pulse in the
   round trip ([metrics](../ntsc-round-trip-metrics.md)).
+
+## PAL (IEC 60856)
+
+Designed, not implemented ([PAL plan](../pal-parity-plan.md) Task 3.2).
+The method is NTSC's; the table, the tap spacing, the tap count and the
+fit band change, and the taps are re-fitted.
+
+### Physical process
+
+As NTSC. IEC 60856 §9.1.6 gives the same purpose, in the same words.
+
+### Sources
+
+- IEC 60856 §9.1.6, the table and Figure 11. Amendments 1 and 2 do not
+  change §9.1.6 or Figure 11.
+- Plan Task 1.5, decision 3: the PAL video band is 5.5 MHz.
+
+### Model and equations
+
+The §9.1.6 specification, with delay relative to 0.5 MHz:
+
+| f (MHz) | t_d (ns) | Tolerance (ns) | Middle third (ns) |
+|---------|----------|----------------|-------------------|
+| 0.5 | 0 (reference) | — | — |
+| 2.0 | −10 | ±15 | ±5 |
+| 3.0 | −35 | ±15 | ±5 |
+| 4.0 | −85 | ±20 | ±6.7 |
+| 4.43 | −135 | ±20 | ±6.7 |
+| 4.8 | −200 | ±50 | ±16.7 |
+
+Figure 11 draws a ±15 ns band below 0.5 MHz, narrowing to the reference
+at 0.5 MHz, and above it straight lines between the tolerance points
+(+5/−25 ns at 2 MHz to −150/−250 ns at 4.8 MHz).
+
+**Carried over from NTSC unchanged:** flat magnitude, group delay
+`τ_b + t_d(f)` with the bulk delay removed by an exact shift; the
+Fritsch–Butland target through (0, 0) and the table, zero slope at both
+ends, held at −200 ns above 4.8 MHz; taps one 4fsc period apart applied at
+Fm with stride 6 (y[m] = Σₖ cₖ·x[m + D − 6k]); the weighted least-squares
+fit on a 10 kHz grid by Cholesky with a 10⁻⁶ ridge; taps scaled to sum to
+1; bulk delay at the span centre, (N − 1)/2·T − min(t_d)/2, rounded to
+whole Fm periods; the design run when the stage is built.
+
+**Re-fitted for PAL:**
+
+| Item | NTSC | PAL | Why |
+|------|------|-----|-----|
+| Tap spacing T | 1/4fsc = 69.84 ns | 1/4fsc = 56.39 ns | 4fsc |
+| Taps N | 48 | 58 | The same span: 3.21 µs against 3.28 µs |
+| Fit band | 0–6.8 MHz | 0–8.4 MHz | 0.95 × 2fsc in both (2fsc = 7.16, 8.87 MHz) |
+| Weight 1 up to | 4.2 MHz (last table point, video band) | 5.5 MHz (video band) | Flat magnitude across the video band, which on PAL extends past the last table point |
+| Weight above | 0.1 | 0.1 | As NTSC |
+| Bulk delay D | 150 Fm periods (1 746.03 ns) | 182 Fm periods (1 710.42 ns) | Span centre: 28.5·T + 100 ns = 1 707.0 ns |
+
+**Predicted realised response,** computed in double precision from the
+design above (a Python model of the NTSC design that reproduces the NTSC
+note's realised values to 0.1 ns and 0.0001 dB), relative to 0.5 MHz:
+
+| f (MHz) | Nominal (ns) | Realised (ns) | Middle third |
+|---------|--------------|---------------|--------------|
+| 2.0 | −10 | −9.4 | ±5 |
+| 3.0 | −35 | −34.7 | ±5 |
+| 3.75 (pilot burst) | −68.4 (target curve) | −67.3 | — |
+| 4.0 | −85 | −86.1 | ±6.7 |
+| 4.43 | −135 | −136.4 | ±6.7 |
+| 4.8 | −200 | −198.4 | ±16.7 |
+
+- Every 10 kHz from 0.6 to 4.8 MHz the realised delay is at least
+  11.5 ns inside Figure 11's straight-line band (closest at 2.52 MHz);
+  below 0.5 MHz it is within ±0.35 ns of 0.
+- Magnitude within 0.0050 dB from 0 to 5.5 MHz, 0.0066 dB to 6 MHz,
+  0.078 dB to 8.4 MHz; −7.5 dB at 2fsc, where D2 has no content.
+- 48 taps (NTSC's count, a 2.65 µs span) would also meet the middle
+  thirds, but with 4.43 MHz at −138.9 ns (3.9 of the 6.7 ns allowed) and
+  0.0099 dB to 5.5 MHz.
+
+Cost: 58 multiply-adds per Fm sample against 48.
+
+**The pilot burst** (S1) passes the stage as video: it leaves 67 ns earlier
+than 0.5 MHz content. The player's low-pass that §9.1.6 equalises restores
+it, as for any 3.75 MHz video component.
+
+**Interaction with pre-emphasis.** As NTSC. The PAL Figure 12 network has
+−300 ns of group delay at DC, −64.1 ns at 0.5 MHz and +8.2 ns at fsc
+([S4](s04-video-pre-emphasis.md#pal-iec-60856)); the de-emphasis cancels it.
+
+**Above 4.8 MHz.** §9.1.6 is silent. The target holds −200 ns and the
+magnitude is flat through the 5.5 MHz video band, as NTSC holds −200 ns
+above 4.2 MHz.
+
+### Parameters
+
+| Register row | NTSC | PAL |
+|--------------|------|-----|
+| `S3.enabled` | `true` | `true` (§9.1.6 "shall") |
+| `S3.delay_points` | §9.1.7 table | §9.1.6 table |
+| `S3.target_curve` | Monotone cubic through the table | same |
+| `S3.filter_taps` | 48 at 4fsc spacing | 58 at 4fsc spacing |
+| `S3.design_band` | 0–6.8 MHz, weight 1 to 4.2 MHz | 0–8.4 MHz, weight 1 to 5.5 MHz |
+| `S3.bulk_delay` | Span centre, whole Fm periods | same |
+
+### Assumptions and approximations
+
+As NTSC, with Figure 11 for Figure 8. The magnitude requirement (≤ 0.1 dB)
+applies to 5.5 MHz.
+
+### Input/output contract
+
+As NTSC, in mV.
+
+### Project YAML block
+
+`group_delay_predistorter`, PAL defaults and ranges:
+
+| Key | Default | Range | IEC tolerance |
+|-----|---------|-------|---------------|
+| `enabled` | `true` | — | `false` is out of tolerance (§9.1.6 "shall") |
+| `delay_ns` | the §9.1.6 table | f in 0.5–4.8 MHz, ascending; first point `[0.5, 0]` | each point within its §9.1.6 tolerance |
+
+### Ideal setting
+
+As NTSC: on, with the nominal §9.1.6 curve.
+
+### Verification
+
+As NTSC, with the PAL values: the six table frequencies within the middle
+third; inside the Figure 11 band every 10 kHz from 0 to 4.8 MHz;
+magnitude within ±0.1 dB to 5.5 MHz, taps summing to 1; streamed 4.43 MHz
+and 3.75 MHz sinusoids with the designed gain and phase.
+
+Independent check (plan Task 6.2): H = P_xy/P_xx between the
+`video_rate_converter` and `group_delay_predistorter` taps of a PAL frame
+with the §9.1.3 VITS (line 20's 0.5–5.8 MHz bursts), group delay at the
+table frequencies against Figure 11.
+
+### Diagnostic tap
+
+As NTSC.
+
+### Open items
+
+1. The realised values above are predicted by the Python model; the C++
+   design (its own sines and cosines, `src/dsp/`) must reproduce them to
+   0.1 ns in plan Task 3.2.
+2. Where real mastering inserted the pilot burst relative to the
+   pre-distortion is unsourced. The model applies §9.1.6 to the whole
+   video signal, pilot included, since §9.1.1 makes the pilot part of it.

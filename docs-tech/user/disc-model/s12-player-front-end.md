@@ -384,3 +384,102 @@ tap.
   local LD-V4300D service guide), which has no RF data.
 - The detector noise's spectrum and level in a real player (BBC §3.3 gives
   only its level against the disc's).
+
+## PAL (IEC 60856)
+
+Designed, not implemented ([PAL plan](../pal-parity-plan.md) Task 3.4).
+S12 is standard-neutral: the preamplifier profiles are electrical
+responses in Hz, the detector noise is white with S9's shared reference,
+and the diagnostic equaliser inverts S11's H, which is the same on both
+standards. What depends on the standard is listed below.
+
+### Physical process
+
+As NTSC.
+
+### Sources
+
+- IEC 60856 §11.2: the same "adequate bandwidth" as IEC 60857 §11.2.
+- BBC RD 1986/01 §3.2.1: the VLP830 replays "a composite PAL signal" and
+  locks a fine time-base loop to "a 4 MHz burst in the bottom of the line
+  sync pulse" (the IEC 60856 §9.1.2 pilot burst). The player of Fig. 8 is
+  therefore a PAL player (§3.1: all tests on the VLP830).
+- ld-decode's command line (interface only): `--no_mtf_servo`, "Do not
+  adapt the MTF level from the 2T pulse", and `--mtf_servo_reference`,
+  "What the PAL MTF level servo holds". On PAL ld-decode adapts its MTF
+  compensation to the decoded ITS 2T pulse.
+
+### Model and equations
+
+Unchanged.
+
+**What `bbc_vlp830` means on each standard.** The profile is the measured
+electrical response of one player's photodiodes and preamplifier, taken
+with a modulated light source shone at the diodes (Fig. 8). It does not
+depend on the disc or the standard, so the same P(f) applies to both:
+
+- **PAL:** the response of a PAL player of the period, read at its own
+  standard: the nearest the model has to a sourced real PAL front end.
+- **NTSC:** the same response as a stand-in for a domestic player; no
+  NTSC player's front end has been measured.
+
+At PAL frequencies it attenuates by 0.18 dB at the sync tip (6.757 MHz),
+0.19 dB at blanking (7.1 MHz), 0.22 dB at white (7.9 MHz) and 0.71 dB at
+the 12.36 MHz pre-emphasis excursion, with a group delay of 21.4–27.3 ns
+(NTSC: 0.23 dB at 8.1 MHz). Across the PAL chroma sidebands of the
+blanking carrier (2.67 and 11.53 MHz) it tilts by 0.50 dB.
+`S11.vlp830_equivalent_optics`, fitted to BBC Fig. 6 at 25 rev/s, goes
+with it unchanged.
+
+**Detector noise.** The reference is S9's, kept standard-neutral (S9
+note, PAL), so `σ` at 60 dB is 3.5·10⁻³ on both standards.
+
+**Diagnostic equaliser.** Unchanged: `G = 1/H(f/v)` with the PAL track
+speed.
+
+### Decoder settings
+
+The NTSC table's principle holds: nothing compensated twice. ld-decode's
+PAL path adapts its MTF compensation from the 2T pulse unless
+`--no_mtf_servo` is given (Sources), so for `inverse` and the carrier
+diagnostic on PAL, `-m 0` alone may not give a flat channel. Whether it
+does, or `--no_mtf_servo` is also needed, is checked by the PAL
+carrier-diagnostic baseline (plan Phase 7; open items).
+
+### Parameters
+
+All S12 rows are the same on both standards.
+
+### Assumptions and approximations
+
+As NTSC.
+
+### Input/output contract
+
+As NTSC.
+
+### Project YAML block
+
+As NTSC. IEC 60856 sets no tolerance on the player's noise or response.
+
+### Ideal setting
+
+As NTSC.
+
+### Verification
+
+As NTSC: every test is in Hz or cycles/mm and holds for PAL unchanged.
+PAL case (plan Task 3.4): a 7.1 MHz tone through `bbc_vlp830` has
+amplitude `|P(7.1 MHz)|` (−0.19 dB) within 10⁻⁶.
+
+### Diagnostic tap
+
+As NTSC.
+
+### Open items
+
+- The ld-decode flags that make a PAL diagnostic run uncompensated
+  (`-m 0`, and possibly `--no_mtf_servo`); settled by the PAL
+  carrier-diagnostic baseline.
+- The GGV1011 player is not recorded, so no PAL capture can be tied to a
+  front-end response.

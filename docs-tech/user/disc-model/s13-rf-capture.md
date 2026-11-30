@@ -373,3 +373,100 @@ the samples the converter takes.
   DE0-Nano bill of materials naming Y1, and no board was available to read
   its marking or measure CLOCK_50. Reading the marking on a board, or
   counting CLOCK_50 against a reference, would source it.
+
+## PAL (IEC 60856)
+
+Designed, not implemented ([PAL plan](../pal-parity-plan.md) Task 3.5).
+The DomesdayDuplicator front end, its 40 MHz sampling, the level rule and
+the quantisers do not depend on the standard. Only the carrier
+diagnostic's grid ratio, the samples per frame and the test frequencies
+change.
+
+### Physical process
+
+As NTSC. The DdD captures PAL discs at the same 40 MHz.
+
+### Sources
+
+As NTSC. IEC 60856 sets nothing on the capture.
+
+### Model and equations
+
+**Front end.** Unchanged. The fitted chain at PAL frequencies, relative to
+1 MHz (`S13.filter_fit`, computed from the fitted components):
+
+| Signal | Frequency | Response |
+|--------|-----------|----------|
+| Lower chroma sidebands, sync tip to white | 2.32–3.47 MHz | −0.70 to −1.34 dB |
+| Carrier, sync tip to white | 6.757–7.9 MHz | −1.60 to −1.15 dB |
+| Upper chroma sidebands, sync tip to white | 11.19–12.33 MHz | −2.61 to −3.02 dB |
+| Pre-emphasis excursion | 12.36 MHz | −3.01 dB |
+
+The upper chroma sideband is 1.7–2.0 dB below the lower one at the same
+carrier (NTSC, 3.58 MHz chroma on 7.6–9.3 MHz: lower 4.02–5.72 MHz at
+−1.58 to −1.83 dB, upper 11.18–12.88 MHz at −2.48 to −2.96 dB, 0.6–1.2 dB
+apart). PAL's lower sidebands lie below the response's dip at 5.4 MHz,
+NTSC's around it. What this does to the chroma of a decoder that does not
+compensate the capture filter is a prediction for plan Phase 6 (NTSC:
+15.2 % low at 145 mm).
+
+**Sampling.** Unchanged: `D10[n] = Q(level·y(τ = n/40 MHz))`, every second
+Fr sample. A PAL frame is exactly 1 600 000 capture samples
+(40 MHz/25; NTSC 4 004 000/3, not an integer).
+
+**Carrier diagnostic.** Capture sample n falls at
+`n · Fm/40 MHz = n · 2 128 137/800 000` Fm samples (NTSC
+`n · 189/88`), with Fm = 106 406 850 Hz
+([S2](s02-video-rate-converter.md#pal-iec-60856)):
+
+```
+40 MHz / Fm = 40 000 000 / 106 406 850 = 800 000 / 2 128 137
+```
+
+2 128 137 is odd and not a multiple of 5, so the fraction is in lowest
+terms. Over a 2 h run n reaches 2.88·10¹¹ and `n · 2 128 137` reaches
+6.1·10¹⁷, inside int64's 9.2·10¹⁸. `u` is unchanged, with a_A = 0 when
+the run has EFM (IEC 60856 Amendment 2 §13.4: no analogue subcarriers with
+EFM).
+
+**`ideal` profile.** Unchanged. Its 0–15 MHz passband covers PAL's
+12.36 MHz excursion.
+
+### Parameters
+
+All S13 rows are the same on both standards.
+
+### Assumptions and approximations
+
+As NTSC.
+
+### Input/output contract
+
+As NTSC: D10 at 40 MHz, sample 0 at τ = 0. On PAL, τ = 0 is half a 4fsc
+period before D1 sample 0 ([S1](s01-cvbs-input.md#pal-iec-60856)).
+
+### Project YAML block
+
+As NTSC.
+
+### Ideal setting
+
+As NTSC.
+
+### Verification
+
+As NTSC, with PAL cases (plan Task 3.5):
+
+- No clipping for pit trains at 6.757, 7.1, 7.9 and 12.36 MHz at CAV 55
+  and 145 mm and CLV 8.4 and 9.5 m/s, with and without the equaliser.
+- The carrier diagnostic's index mapping is `n · 2 128 137/800 000`,
+  exact in int64.
+- A PAL disc run of N frames has 1 600 000 · N samples.
+
+### Diagnostic tap
+
+As NTSC.
+
+### Open items
+
+None for PAL.

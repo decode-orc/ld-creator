@@ -624,3 +624,238 @@ and in a carrier-diagnostic run.
   (outliers plan Task 3.1): within 0.1–1.1 dB of −30 dB on Bambi,
   Cinderella, The Great Pyramid and Dolby; about −28 to −29 dB on GGV1069
   (−26 dB specified), on all five captures.
+
+## PAL (IEC 60856)
+
+Designed, not implemented ([PAL plan](../pal-parity-plan.md) Phase 4,
+Task 4.4, and Phase 5, Tasks 5.1 and 5.4).
+
+### Physical process
+
+As NTSC, with one difference: a PAL disc carries the analogue subcarriers
+or the EFM, never both (IEC 60856 Amendment 2 §13.4).
+
+### Sources
+
+- IEC 60856-1986 §7.2.1: symmetrical double-edge pulse-width modulation,
+  citing Panter p. 542, as IEC 60857 §7.2.1.
+- §7.2.2: subcarrier level −26 ± 1 dB "in the recorded frequency
+  spectrum" re the unmodulated main carrier.
+- IEC 60856 Amendment 2:
+  - §13.1.5: EFM −27 ± 1 dB "when no audio signal [is] present during
+    digital silence (see figure 26)";
+  - §13.4: "The analogue audio subcarriers shall not be recorded (status
+    code 0010, see appendix C)". IEC 60857 Amendment 2 §13.4 instead sets
+    them to −30 ± 1 dB;
+  - Figure 23: video FM and the filtered EFM summed, then limited; no
+    audio branches;
+  - Figure 26: the EFM read at 400–500 kHz, RBW and VBW 30 kHz, against
+    the unmodulated carrier; no F.M. audio lines;
+  - C.1: mode 2 (X41–X44 = 0010) is "Audio subcarriers off" (IEC 60857
+    Amendment 2: "Future use").
+- IEC 60856 §9.2.2: the carrier at blanking is 7.1 MHz ± 50 kHz.
+
+### Model and equations
+
+**Slice level.** As NTSC, with at most one of the two terms:
+
+| PAL inputs | s(t) | Levels |
+|------------|------|--------|
+| Neither | 0 (the video-only pass-through) | — |
+| `input.audio_pair` only | −a_A·(cos θ_I + cos θ_II) | analogue −26 ± 1 dB |
+| `input.efm_path` only | −a_E·e(t) | EFM −27 ± 1 dB |
+| Both | refused at validation | — |
+
+**The exclusivity rule (Amendment 2 §13.4).** A PAL project that names
+both `input.audio_pair` and `input.efm_path` is a validation error,
+naming both keys and citing IEC 60856 Amendment 2 §13.4. It is not a
+tolerance: §13.4 sets no level whose edge a sweep could cross, it forbids
+a combination. `allow_out_of_tolerance` therefore cannot waive it,
+whatever it lists. NTSC keeps its rule (both inputs, analogue at −30 dB).
+Decision 4's "−30 dB if the run has EFM" never applies on PAL, and
+`analogue_level_db` defaults to −26 dB on every PAL run that has it.
+
+**The recorded waveform.** The Fourier series of b in φ and s is exact
+for any carrier waveform cos φ, so it holds at PAL's carrier unchanged.
+
+**Analogue level at PAL's carrier.** The closed form
+
+```
+L_A = 20·log₁₀( β₁(a_A) / (2·E[√(1 − s²)]) )
+```
+
+contains no frequency. It needs only that, over the measurement, the
+subcarrier phases are jointly uniform and independent of the carrier. On
+PAL, f_I : f_II = 43.75 : 68.25 = 25 : 39, so the first joint term that
+survives the time average is of order 25 + 39 = 64 in the phases
+(NTSC 9 : 11, order 20), negligible at a ≈ 0.1. With the carrier at
+blanking, 7.1 MHz = 454.4 fH, a harmonic n of the carrier coincides with
+the carrier line through the subcarriers only if
+(n − 1)·454.4 = k·43.75 + l·68.25; times 20, (n − 1)·9088 = 875k + 1365l,
+and gcd(875, 1365) = 35 does not divide 9088·(n − 1) below n = 36. So
+a_A for −26 dB is the NTSC value, **0.099367**.
+
+**Numerical check (plan Task 4.4 acceptance).** The NTSC check redone at
+PAL frequencies: carrier 454.4 fH = 7.1 MHz unmodulated, subcarriers
+43.75 fH and 68.25 fH at a_A = 0.099367, every edge from cos φ = s by
+Newton's method to 10⁻²² s, the lines integrated exactly from the edges
+over 20 lines (a common period: 9088 carrier cycles, 875 and 1365
+subcarrier cycles). Subcarrier I and II: **−26.0000 dB**, re the carrier
+line in the same spectrum.
+
+The same run gives the other lines at the NTSC levels, at PAL
+frequencies (re the carrier line):
+
+| Line | f (PAL) | Level |
+|------|---------|-------|
+| Subcarrier I, II | 0.683594, 1.066406 MHz | −26.0000 dB |
+| 2f_I − f_II, 2f_II − f_I | 0.300781, 1.449219 MHz | −84.0417 dB |
+| f_c ± 2f_I | 5.7328, 8.4672 MHz | −58.0420 dB |
+| f_c ± (f_I + f_II), f_c ± (f_II − f_I) | 5.3500, 8.8500, 6.7172, 7.4828 MHz | −52.0431 dB |
+| 2f_c ± f_I | 13.5164, 14.8836 MHz | −26.1302 dB |
+
+(2f_c − f_II is 13.1336 MHz.)
+
+**EFM-only level.** With a_A = 0 the closed forms of "Levels with EFM"
+reduce to x = x_E = a_E·e and
+
+```
+C = E[√(1 − x_E²)],   G = E[x_E·arcsin x_E] / E[x_E²]
+L_E = 20·log₁₀( a_E·G·√(P_RBW/2) / C )
+```
+
+solved for a_E alone. On the NTSC reference this gives 1.843791, the
+register's "no analogue audio" value. Figure 26's band, bandwidths and
+reference are Figure 25's, so the detector and the measurement are as
+NTSC (rms power, Gaussian 30 kHz, peak over 400–500 kHz; declared).
+
+**Can NTSC's reference statistics be reused?** P_RBW and the 64 bins of
+|e| are statistics of e(t) = (h_E ∗ u)(t), the shaped NRZ. Each input:
+
+- **The f_bit grid against Fm.** e is a continuous-time signal; the
+  statistics are computed by the script's own FFT shaper at 4 points per
+  bit, not on the Fm grid. f_bit is 4 321 800 bit/s exactly on both
+  standards (E1). Fm does not enter.
+- **The filters.** H_E is the same (E2, PAL: all 41 parts and t₁, t₂, t₃
+  equal).
+- **The carrier.** The closed forms hold no carrier frequency; the
+  carrier enters only as its own line, (4/π)·E[√(1 − s²)]. The carrier
+  term's sidebands lie at f_c minus the band of s² (up to 4.6 MHz), so
+  above 2.5 MHz on PAL with the carrier unmodulated, and 400–500 kHz
+  holds the EFM alone. No subcarrier is present to
+  add an a_A term.
+- **The stream.** Both references are 60 frames of silent pair 0 as EFM
+  audio in the programme area from the pinned videosynth. The audio
+  symbols are the same zeros; the streams differ in length (2.4 s against
+  2.002 s, 2 040 319 against 1 703 772 t-values), and so in the stretch
+  of subcode they carry and, through the DSV, in the merging bits.
+
+Only the stream differs, so the question is numerical. Measured with
+`scripts/audio_efm_derivations.py efm-statistics` on a PAL
+digital-silence stream from the pinned videosynth (the NTSC reference
+project with `video_standard_preset: PAL` and the 720×576 75 % bars;
+the script reproduces NTSC's committed P_RBW = 1.052320 × 10⁻³ exactly):
+
+| Statistic | NTSC reference | PAL reference |
+|-----------|----------------|---------------|
+| P_RBW (peak over 400–500 kHz) | 1.052320 × 10⁻³ at 446 kHz | 1.062501 × 10⁻³ at 446 kHz (+0.042 dB) |
+| peak \|e\|, rms e | 0.3593, 0.12989 | 0.3593, 0.12999 |
+| E[e²] | 1.687147 × 10⁻² | 1.689655 × 10⁻² (+0.15 %) |
+| E[e⁴]/E[e²]² | 2.372 | 2.367 |
+| 64 bins of \|e\| | — | within 1.45 % of NTSC's (bin 2 of 64), 0.68 % (bin 5), and 0.42 % or less from bin 9 up |
+| a_E, EFM alone, −27 dB | 1.843791 | **1.835808** (G = 1.024486, C = 0.970471) |
+
+NTSC's a_E on the PAL stream would record the EFM at −26.958 dB, 0.042 dB
+high. That is inside §13.1.5's ±1 dB but outside the plan's ±0.02 dB
+acceptance (Task 5.4). **The NTSC statistics are not reused**: PAL has its
+own reference stream, `pal_efm_digital_silence_videosynth.yaml`
+(Task 5.4 adds it), whose P_RBW and 64 bins are committed as PAL
+constants, and run setup solves a_E from them.
+
+**Bound on |s|.**
+
+- Analogue audio only: |s| ≤ 2·0.0994 = 0.20, as NTSC.
+- EFM only, digital silence: |s| ≤ 1.8358·0.3593 = 0.66.
+- EFM only, programme: NTSC's programme EFM peaks at |e| = 0.45–0.50
+  (above), which at the PAL a_E is |s| = 0.83–0.92, with no subcarrier
+  term; to be measured on the PAL discs (Phase 6).
+- The calibration limit `S6.slice_limit` (|s| < 0.999 on the reference's
+  bins) admits a_E ≤ 0.999/0.283984 = 3.5178 alone, so the highest EFM
+  level PAL can record is −19.44 dB (NTSC reference, EFM alone:
+  −19.50 dB). The analogue limit is NTSC's: a_A ≤ 0.4995, −9.25 dB.
+
+### Parameters
+
+| Register row | NTSC | PAL |
+|--------------|------|-----|
+| `S6.analogue_level` | −26 dB, or −30 dB with EFM; ±1 dB | −26 ± 1 dB; not recorded with EFM (Amendment 2 §13.4) |
+| `S6.efm_level` | −27 ± 1 dB | −27 ± 1 dB (Amendment 2 §13.1.5, Figure 26) |
+| `S6.a_A` | 0.099367 (−26 dB), 0.063025 (−30 dB), 0.059260 (−30 dB with EFM) | 0.099367 (−26 dB), derived; checked at PAL frequencies |
+| `S6.a_E` | 1.836891 with −30 dB analogue, 1.843791 alone | 1.835808 alone (derived, PAL reference) |
+| `S6.efm_reference` | P_RBW = 1.052320 × 10⁻³ and 64 bins, NTSC digital silence | P_RBW = 1.062501 × 10⁻³ and 64 bins, PAL digital silence (derived) |
+| `S6.exclusive_inputs` | — (both allowed) | `input.audio_pair` with `input.efm_path` is a validation error, not waivable (Amendment 2 §13.4) |
+
+`S6.slice_level`, `S6.level_reference`, `S6.efm_detector` and
+`S6.slice_limit` are the same on both standards.
+
+### Assumptions and approximations
+
+As NTSC. The PAL subcarrier phases are jointly uniform to order 64
+(above); the levels are calibrated on the PAL reference stream.
+
+### Input/output contract
+
+As NTSC, with at most one of DA2 and DE2. A slice break exists only on an
+EFM run.
+
+### Project YAML block
+
+`recording_signal_combiner`, on PAL:
+
+| Key | Type | Default | Range | IEC tolerance |
+|-----|------|---------|-------|---------------|
+| `analogue_level_db` | float | −26 | −60 to −10 | −27 to −25 |
+| `efm_level_db` | float | −27 | −60 to −10 | −28 to −26 |
+
+`analogue_level_db` needs `input.audio_pair` and `efm_level_db` needs
+`input.efm_path`, as NTSC; since a PAL project cannot name both inputs,
+at most one of the keys is valid on a PAL run.
+
+### Ideal setting
+
+As NTSC: the pass-through without inputs, otherwise the one level at its
+IEC nominal value.
+
+### Verification
+
+- Unit tests:
+  - the exclusivity error on PAL, with and without
+    `allow_out_of_tolerance` (listing either level key, or both); NTSC
+    with both inputs still accepted (plan Task 5.1);
+  - a_A for −26 dB on PAL equal to NTSC's to 10⁻¹⁵ (the same solve);
+  - a_E alone from the PAL constants: 1.835808, the level given back to
+    10⁻⁹ dB.
+- Functional: a PAL audio disc's subcarrier lines on the pit pattern
+  against the closed form to 10⁻⁴ dB (plan Task 4.4); a PAL EFM disc on
+  the cut pit pattern, the EFM at −27 ± 0.02 dB in Figure 26's bandwidth,
+  with no subcarrier line (plan Task 5.4); both deterministic, and the
+  NTSC hashes unchanged.
+- Independent (plan Task 6.4): `scripts/audio_efm_levels.py` reads −26 dB
+  and −27 dB on the PAL discs.
+
+### Diagnostic tap
+
+As NTSC.
+
+### Open items
+
+- **The programme status code.** §13.4 asks for mode 2 (0010) on a PAL
+  disc with EFM. The code is in the CVBS VBI, from videosynth, and
+  ld-creator does not decode the VBI, so the validator cannot check it.
+  The round trip reads the truth's code (Phase 7).
+- **The second-harmonic products on PAL.** 2f_c ± f_I and 2f_c ± f_II
+  lie at 13.13–15.27 MHz, at −26.13 dB re the carrier on an audio disc;
+  2f_c − f_II = 13.13 MHz is lower than NTSC's nearest, 13.90 MHz, so
+  deeper inside the readout's pass band. Their effect on the PAL video is
+  measured in Phase 6, as NTSC's open item on the pit pattern's effect.
+- **Programme EFM's |s| on PAL** (above): measured on the PAL EFM discs.

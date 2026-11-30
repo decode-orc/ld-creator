@@ -290,3 +290,162 @@ be longer than 255 bits. The tap holds the runs that overlap its frames.
 None. The datum, the gap and the end of the stream were raised as
 videosynth issues #35–#37 and are now stated in its timing contract
 (Sources).
+
+## PAL (IEC 60856)
+
+Designed, not implemented ([PAL plan](../pal-parity-plan.md) Phase 5,
+Task 5.2).
+
+### Physical process
+
+As NTSC. The bit rate is the same, 4.3218 Mbit/s, because both standards
+fix Fs at 44.1 kHz exactly.
+
+### Sources
+
+- [CVBS spec, EFM extension](../../cvbs-file-format-specification/docs/extensions/efm-extension-format.md):
+  standard-neutral. It defines the bytes, the `efm_frame` index and its
+  validity rules, and no timing; nothing in it names a standard. The
+  timing comes from the producer contract below.
+- IEC 60856 Amendment 2 §13.2: Fs = (1764/625)·fH (44.1 kHz nominal),
+  fH being the 625-line PAL line frequency.
+- IEC 60856 Amendment 2 §13.4: the analogue subcarriers are not recorded
+  on a disc with EFM (status code 0010, Appendix C).
+- IEC 60908-1999 clauses 13–15, as NTSC.
+- videosynth at the pinned revision (`2241123`), "`.efm` timing contract":
+  - **Datum:** channel bit 0 coincides with the first stored sample of
+    video frame 0; 0H falls `ZeroHOffsetSamples` before it, "½ of a 4fsc
+    period for PAL";
+  - **Per-frame span:** "PAL carries 1764 samples (294 F1 frames) in every
+    frame";
+  - row membership, gaps and the end of the stream: the same rules for
+    every standard;
+  - `projects/general/pal_efm_data.yaml` is its reference case for a gap,
+    and is a PAL project.
+
+### Model and equations
+
+#### Clocks
+
+```
+fH    = 15 625 Hz
+Fs    = (1764/625)·fH       = 44 100 Hz exactly
+f_bit = 98·Fs = (172 872/625)·fH = 4 321 800 bit/s exactly
+f_bit / Fm = 4 321 800/106 406 850 = 28 812/709 379
+```
+
+A video frame is 625 lines, so it carries 172 872 channel bits = 294 EFM
+frames = 1764 samples exactly (7350/25 = 294). There is no sequence: every
+frame is the same.
+
+#### Timing contract
+
+1. **Datum.** Channel bit 0 falls at the first stored sample of video
+   frame 0, the instant of WAV sample 0 (A1, PAL): ½ of a 4fsc period
+   (28.19 ns, exactly 3 Fm samples) after 0H.
+2. **Frame spans.** S_k = 1764·k, so A_k = ⌊S_k/6⌋ = **294·k**, and video
+   frame k spans channel bits [172 872·k, 172 872·(k + 1)).
+3. **Which frame a t-value belongs to.** As NTSC, with the bound
+
+   ```
+   172 872·(k + 1) − 11  ≤  C_k  ≤  172 872·(k + 1) − 1
+   ```
+
+   On a 60-frame PAL digital-silence stream from the pinned videosynth
+   (the S6 PAL reference, 2 040 319 t-values), every row k ≤ 58 meets it,
+   each 5 bits short of its span end (C_0 = 172 867), and row 59 ends
+   exactly at 172 872·60 = 10 372 320 (rule 5).
+4. **Gaps.** Restated for PAL: the stretch ends exactly at bit 172 872·g,
+   the span start of the first gap frame g, with an ordinary T3–T11 run
+   that is the only t-value of row g; rows g + 1 … r − 1 are empty; the
+   next stretch starts at bit 172 872·r with a new frame sync. Row g is
+   recognised as NTSC's is: its single t-value ends at its own span start,
+   172 872 bits before an ordinary row's end. On the pinned videosynth's
+   `pal_efm_data` (184 frames, gap at frames 105–108): row 105 holds one
+   t-value (T4) ending at 172 872·105 = 18 151 560, rows 106–108 are
+   empty, every row from 109 meets rule 3 when the second stretch is
+   placed from 172 872·109, and row 183 ends at 172 872·184 = 31 808 448.
+5. **End of the file.** As NTSC: the last row ends exactly at
+   172 872·N.
+
+#### Run times
+
+```
+t = t₀ + (172 872·k_seg + P)/f_bit,     t₀ = (1/2)/4fsc − F/25 s
+```
+
+for a run at bit P of a stretch that starts at frame k_seg. Over the
+denominator f_bit, the bit index less the run's first frame is an integer,
+b − 172 872·F, since F/25 s is 172 872·F bits exactly. NTSC needs the
+factor 50 (`EfmBitTimeS`) only because its frame is 144 204.06 bits. On
+the Fm grid, bit b falls at
+
+```
+n = 3 + (709 379/28 812)·(b − 172 872·F)
+```
+
+so every edge lies on a grid of 1/(28 812·Fm) = 0.326 ps, and the datum is
+on the Fm grid itself (NTSC: 19/5 samples, a 1/(18 865·Fm) grid). E2 uses
+this ([E2](e02-efm-signal-shaper.md#pal-iec-60856)).
+
+#### What is read
+
+As NTSC. The lead-in of 3 ms reaches back ⌈0.003 s·25 Hz⌉ = 1 frame, so
+E1 starts at the stretch holding row F − 2 at most. Row F − 2 ends at
+least 172 872·(F − 1) − 11 bits in, 40 ms before t = 0.
+
+#### Checks
+
+As NTSC, with A_k = 294k. On PAL a project with both `input.efm_path`
+and `input.audio_pair` is refused before E1 runs (Amendment 2 §13.4;
+[S6](s06-recording-signal-combiner.md#pal-iec-60856)).
+
+### Parameters
+
+| Register row | NTSC | PAL |
+|--------------|------|-----|
+| `E1.bit_rate` | (343 343/1250)·fH = 4 321 800 bit/s | (172 872/625)·fH = 4 321 800 bit/s (IEC 60856 Amendment 2 §13.2) |
+| `E1.frame_bits` | 588 | 588 |
+| `E1.frame_samples_44k` | n(j) sequence, 1471/1472 | 1764 per frame; A_k = 294k; 172 872 bits per frame |
+| `E1.datum` | bit 0 (57/90)/4fsc after 0H | bit 0 (1/2)/4fsc = 3/Fm after 0H (videosynth timing contract) |
+| `E1.first_run_level` | +1 (declared) | the same |
+
+### Assumptions and approximations
+
+As NTSC.
+
+### Input/output contract
+
+As NTSC; the starts are integer bits counted from the datum, and the
+level-0 run of a gap spans [172 872·g, 172 872·r).
+
+### Project YAML block
+
+As NTSC (`input.efm_path`). On PAL it excludes `input.audio_pair`.
+
+### Ideal setting
+
+No EFM.
+
+### Verification
+
+The NTSC unit tests on the PAL clocks (plan Task 5.2):
+
+- A_k = 294k and the span bounds for k = 0 … 200; 200 frames end at
+  34 574 400 bits;
+- run placement across frames and after a gap (restart at 172 872·r),
+  a one-frame gap and a gap at the start;
+- the run times and Fm-grid positions against the formulas above, exactly.
+
+Functional: the pinned videosynth's PAL digital silence and
+`pal_efm_data`-style gap projects are validated from several first frames,
+inside and after the gap (plan Task 5.5). The two streams above already
+pass rules 3–5 by an independent check.
+
+### Diagnostic tap
+
+As NTSC.
+
+### Open items
+
+None.

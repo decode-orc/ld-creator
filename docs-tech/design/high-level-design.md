@@ -97,7 +97,7 @@ S6's amplitudes for the levels.
   outside an IEC tolerance are errors unless their key path is listed in
   `allow_out_of_tolerance`.
 
-### 2.2 Inputs — *implemented for NTSC composite video, analogue audio and EFM*
+### 2.2 Inputs — *implemented for NTSC composite video, analogue audio and EFM; designed for PAL*
 
 All inputs follow the CVBS file format specification
 (`docs-tech/cvbs-file-format-specification/docs/index.md`).
@@ -113,6 +113,14 @@ All inputs follow the CVBS file format specification
   standard implemented: `src/cvbs_input/` reads the `.meta`
   (`cvbs_metadata.cpp`) and the samples (`cvbs_video_input.cpp`, S1), and
   accepts only NTSC composite at 4fsc with a time-base-stable signal state.
+- PAL input is designed ([PAL plan](../user/pal-parity-plan.md)). The PAL
+  preset's 4fsc is not line-locked: 709 379 samples per frame, 1135.0064 per
+  line on average, with sample n at `t = (n + ½)/4fsc`. S1 therefore reads
+  blocks by sample count, not by line. PAL levels are carried in mV
+  (blanking 0, white 700, sync −300). A PAL WAV pair has exactly 1920
+  samples per frame, and a PAL `.efm` exactly 294 EFM frames per frame. A
+  PAL project names `input.audio_pair` or `input.efm_path`, never both
+  (§3.4).
 - The audio and EFM inputs are read, checked and recorded (A1, E1; §3.3,
   §3.4). `src/audio_input/` reads the WAV pair (RIFF or RF64) and checks
   it holds offset(N) samples for the video's N frames. `src/efm_input/`
@@ -195,7 +203,7 @@ the limiter (§2.3).
 
 ---
 
-## 3. Signal model — *implemented for NTSC video, analogue audio and EFM on the ideal disc, with disc impairments, noise and crosstalk*
+## 3. Signal model — *implemented for NTSC video, analogue audio and EFM on the ideal disc, with disc impairments, noise and crosstalk; designed for PAL*
 
 ### 3.1 Pipeline
 
@@ -205,28 +213,36 @@ next. Each has a stage note under
 every equation and value, and a row in the parameter register for every
 parameter.
 
-| # | Stage (module) | Physical process | Status |
-|---|----------------|------------------|--------|
-| S1 | `cvbs_input` | Programme source: CVBS to IRE at 4fsc | implemented |
-| S2 | `video_rate_converter` | Resampling to the modelling rate Fm = 24 fsc ≈ 85.909 MHz | implemented |
-| S3 | `group_delay_predistorter` | §9.1.7 group-delay pre-distortion | implemented |
-| S4 | `video_pre_emphasis` | §9.2.4 pre-emphasis | implemented |
-| S5 | `fm_phase_modulator` | §9.2 FM: carrier phase | implemented |
-| A1 | `audio_input` | Programme sound: WAV pair to channels I and II at 48 kHz | implemented |
-| A2 | `audio_compressor` | §8.4 and Appendix B CX compression (optional; off by default) | implemented |
-| A3 | `audio_pre_emphasis` | §8.3 pre-emphasis, 1 + jωt₁, t₁ = 75 µs | implemented |
-| A4 | `audio_subcarrier_modulator` | §8 FM subcarriers at 146.25 fH and 178.75 fH | implemented |
-| E1 | `efm_input` | EFM t-values to runs on the 4.3218 Mbit/s grid | implemented |
-| E2 | `efm_signal_shaper` | Amd 2 §13.1.2 low-pass and Figure 24 high-pass and pre-emphasis | implemented |
-| S6 | `recording_signal_combiner` | §7.2.1 / Amd 2 §13.1.5 PWM of audio and EFM (video only: pass-through) | implemented |
-| S7 | `recording_limiter` | Binary cut: pit-edge times at cos φ = s | implemented |
-| S8 | `disc_cutter` | Laser beam recorder: time → track position (§4.7, §4.15); cutting exposure | implemented (perfect step; Gaussian-spot exposure) |
-| S9 | `disc_replicator` | Master → stamper → pressed disc | implemented (exact copy; optional pit cross-section) |
-| S10 | `playback_mechanics` | Spindle and tracking: playback time → track position; focus and tilt | implemented (locked; eccentricity, time-base error, static focus error and tilt) |
-| S11 | `optical_readout` | §11.1 reference optics: pits → photocurrent | implemented (linear model; phase-pit model with pit geometry; aberrated pupil; pit cross-section; crosstalk; surface noise) |
-| S12 | `player_front_end` | Photodiode, preamplifier (§11.2); diagnostic MTF equaliser | implemented (with detector noise and the `bbc_vlp830` profile) |
-| S13 | `rf_capture` | Capture device (DomesdayDuplicator by default) | implemented |
-| S14 | `rf_sample_writer` | `.s16` and resolved project | implemented |
+| # | Stage (module) | Physical process | NTSC | PAL |
+|---|----------------|------------------|------|-----|
+| S1 | `cvbs_input` | Programme source: CVBS to IRE (NTSC) or mV (PAL) at 4fsc | implemented | designed |
+| S2 | `video_rate_converter` | Resampling to the modelling rate Fm = 6 × 4fsc (NTSC 85.909 MHz, PAL 106.407 MHz) | implemented | designed |
+| S3 | `group_delay_predistorter` | Group-delay pre-distortion (NTSC §9.1.7, PAL §9.1.6) | implemented | designed |
+| S4 | `video_pre_emphasis` | §9.2.4 pre-emphasis | implemented | designed |
+| S5 | `fm_phase_modulator` | §9.2 FM: carrier phase | implemented | designed |
+| A1 | `audio_input` | Programme sound: WAV pair to channels I and II at 48 kHz | implemented | designed |
+| A2 | `audio_compressor` | §8.4 and Appendix B CX compression (optional; off by default) | implemented | designed |
+| A3 | `audio_pre_emphasis` | §8.3 pre-emphasis, 1 + jωt₁, t₁ = 75 µs | implemented | designed |
+| A4 | `audio_subcarrier_modulator` | §8 FM subcarriers (NTSC 146.25 fH and 178.75 fH, PAL 43.75 fH and 68.25 fH) | implemented | designed |
+| E1 | `efm_input` | EFM t-values to runs on the 4.3218 Mbit/s grid | implemented | designed |
+| E2 | `efm_signal_shaper` | Amd 2 §13.1.2 low-pass and high-pass and pre-emphasis (NTSC Figures 23–24, PAL Figures 24–25) | implemented | designed |
+| S6 | `recording_signal_combiner` | §7.2.1 / Amd 2 §13.1.5 PWM of audio and EFM (video only: pass-through) | implemented | designed |
+| S7 | `recording_limiter` | Binary cut: pit-edge times at cos φ = s | implemented | designed |
+| S8 | `disc_cutter` | Laser beam recorder: time → track position (§4.7, §4.15); cutting exposure | implemented (perfect step; Gaussian-spot exposure) | designed |
+| S9 | `disc_replicator` | Master → stamper → pressed disc | implemented (exact copy; optional pit cross-section) | designed |
+| S10 | `playback_mechanics` | Spindle and tracking: playback time → track position; focus and tilt | implemented (locked; eccentricity, time-base error, static focus error and tilt) | designed |
+| S11 | `optical_readout` | §11.1 reference optics: pits → photocurrent | implemented (linear model; phase-pit model with pit geometry; aberrated pupil; pit cross-section; crosstalk; surface noise) | designed |
+| S12 | `player_front_end` | Photodiode, preamplifier (§11.2); diagnostic MTF equaliser | implemented (with detector noise and the `bbc_vlp830` profile) | designed |
+| S13 | `rf_capture` | Capture device (DomesdayDuplicator by default) | implemented | designed |
+| S14 | `rf_sample_writer` | `.s16` and resolved project | implemented | designed |
+
+The pipeline is one pipeline for both standards. PAL is a set of values and
+exact ratios that the same stages take from a run-time standard timing
+object (§4), not a copy of the stages; the PAL column is designed in each
+stage note's "PAL (IEC 60856)" section and the
+[PAL plan](../user/pal-parity-plan.md). The standard is read from the
+`.meta` preset and recorded in the resolved project as `video_standard`;
+a project cannot set it.
 
 The A and E stages are two source branches that feed S6, numbered apart so
 that S1–S14 keep their numbers
@@ -295,11 +311,17 @@ S1 → S5. Parameters per standard:
 | Modulation | FM, positive (§9.2.1) | FM, positive (§9.2.1) |
 | Blanking-level carrier | 7.1 MHz ± 50 kHz (§9.2.2) | 8.1 MHz ± 50 kHz (§9.2.2) |
 | Deviation | Blanking → +100 % white: 800 ± 20 kHz (§9.2.3) | Sync tip (−40 IRE) → white (+100 IRE): 1.7 MHz ± 35 kHz (§9.2.3) |
-| Pre-emphasis | §9.2.4, Figure 12 | §9.2.4, Figure 9: (1 + jωt₁)/(1 + jωt₂), t₁ = 320 ± 8 ns, t₂ = 120 ± 2 ns |
+| Pre-emphasis | §9.2.4, Figure 12: (1 + jωt₁)/(1 + jωt₂), t₁ = 400 ± 8 ns, t₂ = 100 ± 2 ns | §9.2.4, Figure 9: (1 + jωt₁)/(1 + jωt₂), t₁ = 320 ± 8 ns, t₂ = 120 ± 2 ns |
 | Group-delay pre-distortion | §9.1.6, Figure 11 (0.5–4.8 MHz) | §9.1.7, Figure 8 (0.5–4.2 MHz) |
-| Pilot burst | 3.75 MHz (240 fH) on sync level (§9.1.2) — present in the CVBS from videosynth | — |
+| Pilot burst | 3.75 MHz (240 fH) on sync level, 6/7 of blanking-to-white p-p (§9.1.2) — carried in the CVBS input | — |
+| Level unit | mV: blanking 0, white 700, sync −300 | IRE: blanking 0, white 100, sync −40 |
+| 4fsc sampling | 17 734 475 Hz, 709 379 per frame, not line-locked | 14 318 181.8 Hz, 910 per line |
+| Modelling rate Fm | 6 × 4fsc = 106 406 850 Hz (designed) | 6 × 4fsc = 945/11 MHz |
+| Video band (S2 passband, S9/S11 SNR) | 5.5 MHz (System I) | 4.2 MHz (SMPTE 170M) |
 
-The NTSC values and their derivations are in the S3–S5 notes. Their
+The NTSC values and their derivations are in the S3–S5 notes, and the PAL
+values in their PAL sections; the constants of both standards are tabulated
+in [../user/disc-model/README.md](../user/disc-model/README.md#standards). Their
 discrete realisations, at the modelling rate Fm = 24 fsc, are chosen in the
 S2–S5 notes:
 
@@ -316,7 +338,7 @@ The carrier diagnostic (`src/carrier_diagnostic/`) renders `cos φ` at the
 capture rate from that interpolant, quantised by S13's rule. It is not a
 disc, and exists to place a fault before or after S7.
 
-### 3.3 Analogue audio path — *implemented (NTSC)*
+### 3.3 Analogue audio path — *implemented (NTSC); designed (PAL)*
 
 ```
 WAV (48 kHz) → A1 → A2 CX (optional, Appendix B) → A3 pre-emphasis (§8.3) → A4 FM subcarriers at Fm → PWM in S6
@@ -328,7 +350,8 @@ A3 needs no discrete filter. The phase is the integral of the deviation,
 ∝ X + t₁·x, where X is the integral of the WAV's band-limited interpolant,
 taken as an exact integer prefix sum plus a windowed-sinc kernel's
 integral. A4 forms the carrier term in integer arithmetic, since
-f_I/Fm = 3/112 and f_II/Fm = 11/336 exactly. A2, when enabled, is the
+f_I/Fm = 3/112 and f_II/Fm = 11/336 exactly on NTSC (on PAL,
+109 375/17 025 096 and 56 875/5 675 032, designed). A2, when enabled, is the
 Appendix B feedback compressor: y = x/V_c, with V_c from a control path
 (high-pass, rectifier with a knee, fast block, common capacitor with slow
 blocks and integrator, attack compensator) fed by y and stepped 8 times
@@ -353,7 +376,7 @@ subcarrier phases for each D3 block.
   "2 812 499 Hz (nominal)". The second is a rounding error: with
   fH = 4.5 MHz / 286, 178.75 fH is exactly 2 812 500 Hz.
 
-### 3.4 EFM path — *implemented (NTSC)*
+### 3.4 EFM path — *implemented (NTSC); designed (PAL)*
 
 ```
 .efm t-values → E1 runs at 4 321 800 bit/s → E2 low-pass + high-pass + pre-emphasis (Amendment 2 §13.1) → PWM in S6
@@ -378,16 +401,21 @@ subcarrier phases for each D3 block.
   at rest 40 slowest time constants (3 ms) before the run, from the EFM
   before the run's first frame. It outputs e and e′ at Fm and each
   transition with its value and one-sided slopes.
-- The EFM channel occupies the spectrum below ~1.75 MHz, which in PAL overlaps
-  the analogue audio subcarriers; a PAL disc carries either analogue or digital
-  audio on that band. The PAL rule must be confirmed against Amendment 2 before
-  implementation — **open question**.
+- **PAL: analogue audio or EFM, never both.** The EFM occupies the band below
+  about 1.75 MHz, which holds the PAL subcarriers (0.68 and 1.07 MHz). On a
+  PAL disc with EFM "the analogue audio subcarriers shall not be recorded"
+  (IEC 60856 Amendment 2 §13.4; programme status code mode 2, Appendix C).
+  A PAL project with both `input.audio_pair` and `input.efm_path` is a
+  validation error that `allow_out_of_tolerance` cannot waive. NTSC records
+  both, the analogue at −30 dB.
 - Channel-bit clock relationship to video: the EFM clock is locked to fH.
   Amendment 2 §13.2 sets the audio sample rate to Fs = 7007/2500 fH for NTSC
   and 1764/625 fH for PAL, both exactly 44 100 Hz. The channel-bit rate is
   98 Fs = 4 321 800 bit/s, which is (343 343/1 250) fH for NTSC. EFM frames
   do not align with video frames: NTSC has 245.245 EFM frames per video
   frame, so the pattern repeats every 200 video frames (49 049 EFM frames).
+  PAL has exactly 294 EFM frames (172 872 channel bits) per video frame, and
+  E2's event grid becomes Fm/f_bit = 709 379/28 812 (designed).
   The frame index in `.efm.meta` assigns t-values to video frames. Each
   run's position follows from the bit clock and the run lengths before it
   ([plan](../user/ntsc-audio-and-efm-plan.md), Task 1.4).
@@ -416,6 +444,10 @@ b = −(2/π)·arcsin s + Σ (4/(nπ))·sin(n·arccos s)·cos nφ
   reference digital-silence stream: 0.059260 and 1.836891 for −30 dB and
   −27 dB. On the cut pit pattern of that stream these read −30.0006 dB and
   −27.016 dB (Figure 25's 30 kHz bandwidth).
+
+On PAL (designed) only one of the two terms is present: a_A alone for
+−26 dB (§7.2.2), or a_E alone for −27 dB (Amendment 2 §13.1.5), solved
+on PAL statistics ([S6](../user/disc-model/s06-recording-signal-combiner.md#pal-iec-60856)).
 
 The levels are measured on the cut pit pattern (D4). With an audio or EFM
 source, S7 solves φ = 2πk ± arccos s on each branch.
@@ -486,13 +518,15 @@ The stages after the cut, from the S9–S14 notes:
 
 ## 4. Module layout
 
-Every module is implemented (✔).
+Every module is implemented (✔) for NTSC. PAL adds no module; it changes
+`standards` from compile-time constants to a run-time timing object
+(designed, [PAL plan](../user/pal-parity-plan.md) Phase 2).
 
 | Module | Directory | Responsibility |
 |--------|-----------|----------------|
 | ✔ cli | `src/cli/`, `include/ld_creator/cli/` | Command-line parsing and usage text |
 | ✔ project | `src/project/` | Project YAML loading, validation, ideal defaults, resolved-project writing |
-| ✔ standards | `include/ld_creator/standards/` | Exact NTSC timing constants (header only) |
+| ✔ standards | `include/ld_creator/standards/` | Exact NTSC timing constants (header only). Designed: a `VideoStandard` and a `StandardTiming` object built from the `.meta` preset, holding each standard's exact rationals (fH, 4fsc, Fm, the stage ratios, levels and IEC values) for IEC 60856 and 60857; the stages take it at construction |
 | ✔ cvbs_input | `src/cvbs_input/` | S1: read `.cvbs` and `.meta`, convert to IRE |
 | ✔ audio_input | `src/audio_input/` | A1: WAV channel-pair layout (RIFF, RF64), sample-count check, sample times, DA1 reader |
 | ✔ audio_compressor | `src/audio_compressor/` | A2: the CX control path, its calibration and the feedback compressor on DA1 |
@@ -558,7 +592,7 @@ See `scripts/README.md`.
 
 ---
 
-## 6. Round-trip harness — *implemented (NTSC video, audio and EFM)*
+## 6. Round-trip harness — *implemented (NTSC video, audio and EFM); designed (PAL)*
 
 `scripts/round_trip.py` drives the loop in §1 with the pinned tools, writing
 only beneath the build directory:
@@ -642,6 +676,14 @@ Results are in the metrics document, "Audio and EFM baselines", "CX",
 "Impairments and tolerances with audio and EFM" and "Audio and EFM levels
 on real captures".
 
+The PAL round trip is designed ([PAL plan](../user/pal-parity-plan.md)
+Phase 7; [PAL metrics](../user/pal-round-trip-metrics.md)):
+`round_trip.py --standard pal` runs PAL videosynth projects through
+ld-creator and `ld-decode --PAL`, and `cvbs_compare.py` aligns the
+non-orthogonal PAL frame and measures the VITS on lines 19, 20, 332 and 333
+against thresholds derived from IEC 60856. A PAL audio disc and a PAL EFM
+disc are separate runs, since no PAL disc carries both.
+
 ---
 
 ## 7. Open questions
@@ -659,7 +701,10 @@ on real captures".
   26 % low at the 8.15 MHz edge of the §9.2.2 blanking-carrier tolerance,
   where ld-decode does not; every other tolerance edge reads as predicted.
   The cause is open (outliers P12).
-- PAL analogue/digital audio coexistence on the low band (§3.4).
+- PAL (designed, [PAL plan](../user/pal-parity-plan.md)): what the pinned
+  videosynth produces for PAL (plan Task 1.6); and the open items in each
+  stage note's PAL section. Real-disc checks use only GGV1011 (CAV), so PAL
+  CLV and PAL EFM on a real disc stay untested unless GGV1011 carries EFM.
 - The EFM level detector behind Amendment 2 Figure 25 is not stated; rms
   power is declared ([S6 note](../user/disc-model/s06-recording-signal-combiner.md)).
 - The DomesdayDuplicator filter is fitted to one board's measurement,

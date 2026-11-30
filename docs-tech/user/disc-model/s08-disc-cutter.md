@@ -439,3 +439,213 @@ long pit, less for the shorter FM pits at sync).
   ([recorder aperture corrector](../ntsc-round-trip-metrics.md#recorder-aperture-corrector-outliers-plan-task-53)).
   No LaserVision recorder's corrector response, or confirmation that one
   was used, has been found.
+
+## PAL (IEC 60856)
+
+Designed, not implemented ([PAL plan](../pal-parity-plan.md) Task 3.3).
+The cutter, its equations and its exposure model are the same; the
+rotation rate, the CLV speeds and the aperture corrector's delay change.
+
+### Physical process
+
+As NTSC.
+
+### Sources
+
+IEC 60856 §4 against IEC 60857 §4, value by value. Only the rotation and
+the CLV speeds differ.
+
+| Clause | IEC 60857 (NTSC) | IEC 60856 (PAL) |
+|--------|------------------|-----------------|
+| §4.2 outer radius | 150 ± 0.5 mm (12-in) | same |
+| §4.5.2 clamping area outer radius | 41.5 mm | same |
+| §4.6 rotation seen from the read side | anticlockwise | same |
+| §4.7.1 CAV | 1 rotation per TV frame: 30000/1001 rev/s | 1 rotation per TV frame: 25 rev/s |
+| §4.7.2 CLV linear velocity | 10.1–11.4 m/s (Figure 19) | 8.4–9.5 m/s (Figure 20) |
+| §4.7.3 CLV angular acceleration | ≥ −0.32 rad/s² (Figure 19) | ≥ −0.32 rad/s² (Figure 20) |
+| §4.10 lead-in start | ≤ 53.5 mm | same |
+| §4.11, §4.11.1 programme start | ≥ 55 mm; ≥ 30 tracks | same |
+| §4.12 programme end | ≤ 145 mm (12-in), 96 mm (8-in) | same |
+| §4.14 lead-out | ≥ 2 mm, CAV and CLV | same |
+| §4.15 track pitch | 1.4–2.0 µm | same |
+| Spatial frequency formula | Figure 18: `V = f/(2πR·fr)`, 802 ± 26 pits/mm | Figure 19 (Amendment 2: `S_t`, same formula and band) |
+
+- BBC RD 1986/01 §2.4 and §3.6: the disc whose cutting spot "appears to
+  be about 0.6 µm" was mastered on Philips equipment at 1500 r.p.m.,
+  which is 25 rev/s, the PAL CAV rate. The default spot is therefore
+  sourced from a disc cut at PAL speed.
+- US 4,616,356 gives the corrector's 33 ns for "an NTSC carrier of about
+  8 MHz" only. No PAL value is published. The PAL delay is a declared
+  scaling (plan Task 1.5, decision 4).
+- CVBS specification, file-size table
+  ([index.md](../../cvbs-file-format-specification/docs/index.md)): a CAV
+  side is 36 min PAL, 54 000 frames, as on NTSC; a CLV side 64 min.
+
+### Model and equations
+
+**CAV.** The NTSC equations hold with `fr` = 25 Hz exactly (§4.7.1):
+
+```
+r(t) = r₀ + 25·p·t,   x(t) = 50π·(r₀·t + 25·p·t²/2)
+```
+
+At 55 mm the track speed is 2π · 25 · 0.055 = 8.6394 m/s (NTSC
+10.3569 m/s); at 145 mm 22.777 m/s; at the 150 mm disc edge 23.562 m/s.
+
+**CLV.** The NTSC equations hold with v in 8.4–9.5 m/s. The worst
+angular acceleration allowed by §4.7.2 and §4.15 is at v = 9.5 m/s,
+p = 2.0 µm, r = 53.5 mm: `−p·v²/(2π·r³)` = −0.188 rad/s², inside §4.7.3
+(NTSC −0.270 rad/s²). A pure CLV spiral always satisfies §4.7.3.
+
+**End radius (§4.12).** The run must end at ≤ 145 mm on both standards.
+In CAV the end radius is `r₀ + N·p` for N frames, the same in frames as
+NTSC: 54 000 frames at 1.6667 µm from 55 mm end at 145.0 mm, which is the
+derivation of the example pitch, unchanged. In CLV it is
+`√(r₀² + p·v·T/π)`: a 64 min side from 55 mm at 1.6667 µm ends at
+141.9 mm at 8.4 m/s and at 149.6 mm at 9.5 m/s, which the validator
+refuses.
+
+**Spatial frequency check.** The PAL blanking carrier is 7.1 MHz
+(IEC 60856 §9.2.2). Figure 19's band, 802 ± 26 pits/mm, is the CAV radius
+band 54.59–58.25 mm at 7.1 MHz (`R = f/(2π·V·25)`; NTSC 51.9–55.4 mm), with
+802 pits/mm at 56.36 mm. At 55 mm the blanking carrier is 821.82 pits/mm,
+inside the band. On CLV it is `7.1 MHz/v`: 845.2 pits/mm at 8.4 m/s, outside
+the band, and 747.4 pits/mm at 9.5 m/s. So on PAL the HFMI reference is
+the blanking carrier near the inner edge of a CAV programme, as on NTSC,
+but it is not the slowest CLV disc's blanking carrier (NTSC: 8.1 MHz at
+10.1 m/s is 801.98 pits/mm). See S9 for what this means for the noise
+reference.
+
+**Edge profile and cutting exposure.** Unchanged. The exposure is a
+function of arc length, the spot and the threshold, none of which depends
+on the standard. The PAL blanking carrier at 55 mm has the period
+P = 8.6394/7.1 MHz = 1.2168 µm (NTSC 1.2786 µm). With the 0.6 µm spot,
+computed from the Fourier series above:
+
+| θ | Pit length | Duty cycle | Long-pit bias | 2nd harmonic of the pattern |
+|---|------------|------------|---------------|-----------------------------|
+| 0.40 | 756.4 nm | 62.2 % | +129.1 nm | 0.220 |
+| 0.45 | 681.0 nm | 56.0 % | +64.0 nm | 0.117 |
+| 0.50 | 608.4 nm | 50.0 % | 0 | 0 |
+| 0.55 | 535.8 nm | 44.0 % | −64.0 nm | 0.117 |
+| 0.60 | 460.4 nm | 37.8 % | −129.1 nm | 0.220 |
+
+The long-pit bias is the spot's alone and is unchanged. The shorter
+period widens the duty-cycle spread a little, so Isailović's 40–60 % holds
+for about 0.42 ≲ θ ≲ 0.58 at 55 mm (NTSC 0.41–0.59). The pattern's 2nd
+harmonic, 2V = 14.2 MHz at 55 mm, lies above the readout cut-off
+(2NA/λ · 8.6394 m/s = 10.92 MHz) and is not read; at 145 mm (cut-off
+28.79 MHz) it is.
+
+**Aperture corrector.** The equations are unchanged. The delay is scaled
+to the carrier so that the taps have the same phase at blanking as
+NTSC's (plan Task 1.5, decision 4; declared):
+
+```
+τ = 33 ns · 8.1 MHz / 7.1 MHz = 33 · 81/71 ns = 37.648 ns
+2π · 7.1 MHz · τ = 2π · 8.1 MHz · 33 ns = 1.6795 rad
+```
+
+The crossover `f_c = 1/(4τ)` = 6.640 MHz, 117 kHz below the PAL sync tip
+(6.757 MHz; S5). On NTSC it is 7.576 MHz, 24 kHz below the 7.6 MHz sync
+tip. With `k = 4π·σ²·f_c²/v²`, for the 0.6 µm spot (σ = 0.2548 µm):
+
+| Track speed | k, PAL (37.648 ns) | Allowed θ, k < θ < 1 − k |
+|-------------|--------------------|--------------------------|
+| CAV 55 mm, 8.639 m/s | 0.4820 | 0.482–0.518 |
+| CAV 145 mm, 22.777 m/s | 0.0693 | 0.069–0.931 |
+| CLV 8.4 m/s | 0.5098 | none: k ≥ ½, refused |
+| CLV 9.5 m/s | 0.3986 | 0.399–0.601 |
+
+(NTSC: 0.4365 at CAV 55 mm, 0.4590 at 10.1 m/s.) k grows as `f_c²/v²`:
+PAL's crossover is 0.877 of NTSC's, its slowest speeds 0.834 (CAV) and
+0.832 (CLV) of NTSC's. So the PAL constraint binds harder. At 8.4 m/s
+the largest spot with k < ½ is 0.594 µm FWHM, and the 0.6 µm spot is
+refused below 8.482 m/s. The 0.8 µm spot is refused at every PAL
+inner radius (k = 0.857 at CAV 55 mm). Keeping 33 ns on PAL would make it
+worse (k = 0.627 at CAV 55 mm).
+
+Between the PAL chroma sidebands of the blanking carrier
+(7.1 ∓ 4.434 MHz = 2.666 and 11.534 MHz) the cosine rises 8.50× against
+the inverse MTF's 8.69× at CAV 55 mm (NTSC 3.4× against 4.0×). The upper
+sideband lies above the 10.92 MHz readout cut-off there, so the readout
+does not pass it whatever the corrector does (S11).
+
+**Bound on the length bias.** `|b| ≤ 0.1·v/f` gives 0.122 µm for the
+7.1 MHz carrier at CAV 55 mm and 0.118 µm at CLV 8.4 m/s (NTSC 0.13 µm).
+
+### Parameters
+
+| Register row | NTSC | PAL |
+|--------------|------|-----|
+| `S8.frame_rate` (`S8.cav_rotation`) | 30000/1001 Hz | 25 Hz (§4.7.1) |
+| `S8.linear_velocity` | 10.1–11.4 m/s | 8.4–9.5 m/s (§4.7.2) |
+| `S8.clv_acceleration_limit` | ≥ −0.32 rad/s², Figure 19 | ≥ −0.32 rad/s², Figure 20 |
+| `S8.corrector_delay` | 33 ns, sourced | 37.65 ns, declared (33 × 81/71) |
+| `S8.length_bias` acceptance bound | ≈ ±0.13 µm (55 mm, 8.1 MHz) | ≈ ±0.12 µm (55 mm, 7.1 MHz) |
+
+Every other row (radii, pitch, spot, threshold, exposure reach, the
+corrector's form) is the same on both standards.
+
+### Assumptions and approximations
+
+As NTSC. The aperture corrector's PAL delay is a declared scaling: no
+source gives a PAL recorder's corrector, or confirms that one was used.
+
+### Input/output contract
+
+As NTSC.
+
+### Project YAML block
+
+`disc_cutter`, with these standard-dependent entries (plan Task 2.6):
+
+| Key | NTSC | PAL |
+|-----|------|-----|
+| `linear_velocity_m_s` IEC tolerance | 10.1–11.4 (IEC 60857 §4.7.2) | 8.4–9.5 (IEC 60856 §4.7.2) |
+| `aperture_corrector_delay_ns` default | 33 | 37.65 |
+
+Ranges are unchanged (`linear_velocity_m_s` 5–20; delay 10–100 ns). The
+corrector's validation (k < θ < 1 − k, k < ½ at the run's slowest track
+speed) is unchanged in form and uses the PAL speeds and delay.
+
+### Ideal setting
+
+As NTSC.
+
+### Verification
+
+As NTSC, with PAL cases (plan Task 3.3):
+
+- CAV: the radius after N = 1, 100 and 54 000 revolutions is `r₀ + N·p`,
+  N revolutions take N/25 s, and each revolution's arc length is 2π times
+  its mean radius.
+- CLV at 8.4 and 9.5 m/s over 1800 s: revolutions counted as
+  ∫ v/(2πr) dt account for the radius gained.
+- A constant 7.1 MHz carrier cut at CAV 55 mm has 821.82 pits/mm at every
+  pit.
+- A CLV 64 min run from 55 mm at 1.6667 µm and 9.5 m/s is refused
+  (149.6 mm); at 8.4 m/s it is accepted (141.9 mm).
+- Exposure: the θ = 0.4 and 0.6 rows of the table above, within the NTSC
+  tolerances.
+- Corrector: k = 0.4820 for the 0.6 µm spot at CAV 55 mm with the PAL
+  default; a 50 % carrier at 6.640 MHz is cut where the laser switches;
+  the validator refuses the 0.6 µm spot at CLV 8.4 m/s and accepts it at
+  8.5 m/s.
+
+Independent check: `scripts/verify_stages.py` with T = 1/25 s, one frame at
+CAV 55, 80, 110 and 144.99 mm and CLV 8.4 and 9.5 m/s, against the same
+bounds as NTSC.
+
+### Diagnostic tap
+
+As NTSC.
+
+### Open items
+
+- The aperture corrector's PAL delay is a declared scaling of an NTSC
+  patent value; no PAL recorder's corrector is documented. With the
+  default spot it cannot be used on the slowest PAL CLV discs (k ≥ ½
+  below 8.482 m/s).
+- The PAL default is 37.65 ns, 33 × 81/71 = 37.648 ns to two decimals
+  (plan Task 1.5, decision 4).

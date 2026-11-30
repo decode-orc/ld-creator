@@ -409,3 +409,183 @@ with a descriptor.
 ## Open items
 
 None.
+
+## PAL (IEC 60856)
+
+Designed, not implemented ([PAL plan](../pal-parity-plan.md) Task 3.3).
+The limiter, its solvers and its checks are NTSC's. The edge-time budget,
+the error table and the bounds past the carrier's peak are re-derived at
+PAL's carriers, deviation and Fm.
+
+### Physical process
+
+As NTSC.
+
+### Sources
+
+- As NTSC, with IEC 60856 §7.2.1 for IEC 60857 §7.2.1.
+- IEC 60856 §4.7, §4.11, §4.12 and §4.15: the PAL speeds, radii and pitch.
+- IEC 60856 Amendment 2 §13.4: with EFM, no analogue subcarriers.
+
+### Model and equations
+
+The edges, the polarity, the bracketing, the monotonicity check, the
+solvers, the slice level and the cut past the carrier's peak are the same
+equations. Only the numbers below change.
+
+**Edge-time budget.** The NTSC derivation with PAL values. One IRE is 1 %
+of blanking-to-white; the PAL equivalent is 7 mV, and a tenth of it is
+0.7 mV, or 0.7 · 8/7 kHz = **800 Hz** of carrier (NTSC: 0.1 IRE,
+1 214 Hz). With δt = δf/(2f²):
+
+| Carrier | Allowed δt |
+|---------|-----------|
+| 5.39 MHz (pilot burst trough, S5) | 13.8 ps |
+| 7.1 MHz (blanking) | 7.9 ps |
+| 7.9 MHz (white) | 6.4 ps |
+| 11.73 MHz (step to white from a settled burst, S4) | 2.9 ps |
+| 12.36 MHz (step to white from the static pilot trough, S4) | 2.62 ps |
+
+The PAL budget for S2 + S5 + S7 together is therefore **2.6 ps** per edge,
+not NTSC's 4 ps: PAL's deviation per unit of the threshold is smaller
+(800 Hz against 1 214 Hz) and its worst carrier higher (12.36 MHz against
+12.15 MHz). It assumes the PAL round-trip level threshold is ±7 mV; the
+budget scales in proportion to that threshold (plan Task 1.5, decision 5;
+open item 1).
+
+**Edge-time error.** For a run up to the longest PAL side (CLV, 55 to
+145 mm at the 1.4 µm minimum pitch and 8.4 m/s: 4809 s), at the 12.36 MHz
+worst-case carrier:
+
+| Source | Bound |
+|--------|-------|
+| Hermite interpolant ([S2](s02-video-rate-converter.md#pal-iec-60856)), 1.16 × 10⁻⁴ rad | 1.49 ps |
+| D3 phase and target rounding: 2 × ½ ulp of φ ≈ 2.2 × 10¹¹ rad (3.05 × 10⁻⁵ rad) | 0.39 ps |
+| Edge time rounding: ½ ulp of t; 4809 s is past 4096 s | 0.45 ps (0.23 ps for runs up to 4096 s) |
+| Solver | < 10⁻²³ s |
+| **Total** | **2.34 ps**, 89 % of the 2.6 ps budget (2.11 ps up to 4096 s) |
+
+S2's bound alone is 57 % of the PAL budget (37 % of 4 ps).
+
+**With a slice level.** PAL records the analogue subcarriers or EFM, never
+both (Amendment 2 §13.4). The s-interpolation error scales with (ω·h)⁴:
+
+| Source | δs | Scaling from NTSC |
+|--------|----|-------------------|
+| Subcarriers (≤ 1.066 MHz) | 4.4 × 10⁻⁹ | (1.066/2.8125 · Fm,NTSC/Fm,PAL)⁴ |
+| EFM (same content, ≤ 2.3 MHz) | 6.4 × 10⁻⁷ | (Fm,NTSC/Fm,PAL)⁴ = 0.425 |
+
+These assume NTSC's amplitudes; the PAL a_A and a_E are S6's (open item
+2). δt = δs/(φ′·√(1 − s²)):
+
+| Source | Carrier | δt, \|s\| ≤ 0.78 | δt, \|s\| < 0.999 |
+|--------|---------|------------------|-------------------|
+| Subcarriers | 5.39 MHz | 0.0002 ps | 0.003 ps |
+| EFM | 5.39 MHz | 0.03 ps | 0.42 ps |
+| EFM | 12.36 MHz | 0.013 ps | 0.18 ps |
+
+At 12.36 MHz the total with EFM at its limit is 2.34 + 0.18 = 2.52 ps,
+inside 2.6 ps. At 5.39 MHz, where the slice term is largest, the allowed
+δt is 13.8 ps; there the Hermite bound converts to 3.4 ps and the phase
+rounding to 0.90 ps, so the total (5.2 ps with the 4809 s time rounding)
+is 38 % of what that carrier allows.
+NTSC's flat 4 ps covers both carriers; on PAL the budget is checked at each.
+
+**Monotone branches.** The slowest carrier is now the pilot burst's trough,
+φ′ ≥ 2π · 5.39 MHz = 3.39 × 10⁷ s⁻¹, against 4.8 × 10⁷ s⁻¹ at NTSC's sync
+tip. With NTSC's digital-silence |s′| ≈ 10⁷ s⁻¹ and |s| ≤ 0.78, the left
+side is 1.6 × 10⁷ s⁻¹, half of φ′ (NTSC: a third).
+
+**Past the carrier's peak, with the pilot burst's swing.** Every bound
+that the NTSC note evaluates at the 7.6 MHz sync tip is evaluated at the
+5.39 MHz pilot trough, where the carrier is slowest and the half-cycle
+longest; the shortest half-cycle is at 12.36 MHz.
+
+| Quantity | NTSC (7.61 MHz sync tip; 12.15 MHz) | PAL (5.39 MHz pilot trough; 12.36 MHz) |
+|----------|--------------------------------------|----------------------------------------|
+| r = s′/φ′ at \|s′\| ≈ 10⁷ s⁻¹ | 0.2 | 0.30 |
+| s above which a pit can vanish, √(1 − r²) | 0.98 | 0.96 |
+| Carrier phase per Fm interval (at the highest carrier) | 0.89 rad | 0.73 rad |
+| \|cos θ\| in a piece that holds a turn | ≥ 0.45 | ≥ 0.515 |
+| \|s″\| limit for the one-turn test, \|cos θ\|·φ′² | ≈ 10¹⁵ s⁻² | 5.9 × 10¹⁴ s⁻² |
+| \|s″\| of the subcarriers at a_A | 4 × 10¹³ s⁻² | 5.7 × 10¹² s⁻² (scaled by (1.066/2.8125)²) |
+| δt at a vanishing feature, √(2δs/\|F″\|), EFM | 36 ps; 23 ps | 33 ps; 15 ps |
+| Longest feature that may or may not be cut | 72 ps | 67 ps |
+| \|F′\| for which the budget holds, δs/budget | 3.8 × 10⁵ s⁻¹ | 2.4 × 10⁵ s⁻¹ |
+| Shortest feature with edges inside the budget, 2\|F′\|/φ′² | 0.33 ns (0.25 % of a period) | 0.42 ns (0.23 % of a period) |
+
+So, as on NTSC, the budget is exceeded only at the edges of pits and lands
+shorter than about 0.4 ns, about a quarter of a percent of a carrier
+period. The EFM slice level's own swing (S6) decides how many pits vanish;
+the pilot burst moves where they vanish to the slowest carrier, where r is
+largest and a pit vanishes at a lower |s|.
+
+**Pit and land lengths against the cutting spot.** At s = 0 a pit or land
+is half a carrier period long. At PAL's speeds (§4.7: CLV 8.4–9.5 m/s;
+CAV 25 rev/s, 8.64 m/s at 55 mm and 22.78 m/s at 145 mm):
+
+| Carrier | Half period | At 8.4 m/s | At 22.78 m/s |
+|---------|-------------|------------|--------------|
+| 12.36 MHz (shortest) | 40.5 ns | 0.34 µm | 0.92 µm |
+| 7.1 MHz (blanking) | 70.4 ns | 0.59 µm | 1.60 µm |
+| 5.39 MHz (longest) | 92.8 ns | 0.78 µm | 2.11 µm |
+
+NTSC's shortest is 0.42 µm (12.15 MHz at 10.1 m/s). PAL's slower speeds
+put blanking-carrier pits at about the 0.6 µm cutting-spot width
+([S8](s08-disc-cutter.md)) and the shortest well under it. The features
+that vanish or exceed the budget past the carrier's peak are 0.56 nm
+(67 ps) to 3.6 nm (0.42 ns) long at 8.4 m/s, far below any spot. As on
+NTSC, S7 cuts them and S8's Gaussian spot decides whether they survive.
+
+### Parameters
+
+| Register row | NTSC | PAL |
+|--------------|------|-----|
+| `S7.edge_budget` | 4 ps (derived) | 2.6 ps (derived, at a ±7 mV level threshold) |
+| `S7.pit_polarity` | pit where cos φ > s (declared) | same |
+| `S7.root_solver` | Newton, bisection fallback | same |
+| `S7.monotone_slope_ratio` | 3 | same |
+| `S7.vanished_crossing` | decided with the user | same |
+
+### Assumptions and approximations
+
+As NTSC.
+
+### Input/output contract
+
+As NTSC.
+
+### Project YAML block
+
+None, as NTSC.
+
+### Ideal setting
+
+As NTSC.
+
+### Verification
+
+As NTSC, with PAL carriers: constant carriers at 5.39, 6.757, 7.1, 7.9 and
+12.36 MHz give edge intervals of 1/(2f) within 2.6 ps; S5's output at
+−300, 0 and 700 mV likewise. Past the carrier's peak, the NTSC
+triangle-wave and subcarrier cases are repeated on a carrier that follows
+a pre-emphasised pilot burst (5.39–8.03 MHz), against the independent cut,
+and the vanished pits are counted (plan Task 3.3).
+
+Independent check (plan Task 6.2): as NTSC, on a PAL frame at CAV 55 and
+145 mm (25 rev/s) and CLV 8.4 and 9.5 m/s, with the 2.6 ps limit.
+
+### Diagnostic tap
+
+As NTSC.
+
+### Open items
+
+1. Settled with the user (plan Task 1.5): the PAL level threshold is
+   ±7 mV, so the budget is 2.6 ps, with Fm = 6 × 4fsc. IEC 60856
+   Figure 7a's ±0.5 % is a tolerance on the inserted test signal, checked
+   on the truth, not a decoder threshold.
+2. The slice-level rows use NTSC's subcarrier and EFM amplitudes and
+   NTSC's digital-silence |s| ≤ 0.78 and |s′| ≈ 10⁷ s⁻¹. S6's PAL section
+   gives a_A = 0.099367 alone, or a_E = 1.835808 alone; PAL programme |s|
+   is estimated at 0.83–0.92 and is measured in plan Task 6.2.

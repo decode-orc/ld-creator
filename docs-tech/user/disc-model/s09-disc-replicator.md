@@ -495,3 +495,173 @@ None: D6 equals D5. The geometry's and the noise's effects are in the
   length at 100 µs. A reference point for that choice: about 15 dropouts per
   frame as a background rate and about 50 per frame as "borderline" for a
   repaired poor stamper (US 4,500,392).
+
+## PAL (IEC 60856)
+
+Designed, not implemented ([PAL plan](../pal-parity-plan.md) Task 3.4).
+Replication, the pit geometry and the surface noise are properties of the
+disc in space, so they are the same on both standards. The noise key keeps
+its NTSC reference. The video SNR prediction changes: its carrier,
+deviation, de-emphasis, band and speeds are PAL's.
+
+### Physical process
+
+As NTSC.
+
+### Sources
+
+IEC 60856 against IEC 60857, value by value:
+
+| Item | IEC 60857 (NTSC) | IEC 60856 (PAL) |
+|------|------------------|-----------------|
+| Introduction: substrate, reflective coating, two substrates bonded, read through the substrate | as listed above | same |
+| Material build-up | Amendment 1 Figure 21 | Amendment 1 Figure 22 (same drawing, IEC 554/91) |
+| §5.1, Figure 1a: design point n = 1.525, 1.225 mm | same | same |
+| §5.3 reflectivity | ≥ 70 % | same |
+| §5.2 birefringence (double pass) | 20°; Amendment 2: 40° | same |
+| §12.1 RMI, RRI | Figures 14 (set-up), 15, 16 | Figures 15, 16, 17 (not in the transcription; open items) |
+| §12.2.1 dropouts | ≤ 100 µs; V₃/V₁ ≤ 0.1, Figure 17 | same values, Figure 18 |
+| §12.2.2 video SNR | ≥ 30 dB unweighted at blanking ("should be") | same |
+| §12.3.1 HFMI | Figure 18 (Amendment 2 replaces it), 802 ± 26 pits/mm | Figure 19 (Amendment 2 replaces it), 802 ± 26 pits/mm; same limits, same drawing (IEC 432/97) |
+
+- IEC 60856 §9.2.2–§9.2.4: 7.1 MHz at blanking, 800 kHz from blanking to
+  white (700 mV), Figure 12 pre-emphasis t₁ = 400 ns, t₂ = 100 ns
+  ([S4](s04-video-pre-emphasis.md#pal-iec-60856),
+  [S5](s05-fm-phase-modulator.md#pal-iec-60856)).
+- PAL video band 5.5 MHz (System I; plan Task 1.5, decision 3).
+- Badger & Allen's 58–63 dB are for "typical discs", with no standard
+  stated; the captures' 60.9–69.2 dB are NTSC discs. No PAL disc's noise
+  level is sourced.
+
+### Model and equations
+
+**Exact copy and pit geometry.** Unchanged. The cross-section, the depth
+contrast `m(φ)`, `Q`, `S` and `H_eff` depend only on the pit, the optics
+(identical, S11) and the spatial frequency. The predicted HFMI table above
+is at 802 pits/mm, the same reference on both standards (Figure 19), so it
+holds for PAL unchanged.
+
+**Surface noise.** The model `P(ν) = ρ·R(ν)` is spatial and unchanged.
+Read at track speed v, `S(f) = 2ρ·R(f/v)/v`. From 55 to 145 mm in CAV the
+noise density at a given spatial frequency falls by 10·log₁₀(145/55) =
+4.2 dB, as on NTSC. At the 7.1 MHz blanking carrier a key of 60 dB gives
+59.4 dB at 55 mm and 63.1 dB at 145 mm (NTSC 60.1 and 63.9 dB).
+
+**The key's reference (decision: standard-neutral).** `noise_cnr_db`
+keeps the NTSC reference: the ideal disc's carrier at 802 pits/mm, read at
+10.1 m/s, noise in 30 kHz (register `S9.noise_reference`, unchanged).
+Reasons:
+
+1. **One key means one disc.** ρ is the roughness of the disc's surface.
+   With one reference, the same key is the same surface on both standards,
+   and a PAL run can be set from the NTSC captures' measured
+   60.9–69.2 dB. A PAL reference would give the same key a different ρ:
+   8.4 m/s would make it 10·log₁₀(10.1/8.4) = 0.80 dB rougher, 8.853 m/s
+   (below) 0.57 dB.
+2. **PAL has no reference of the same kind.** NTSC's reference is two
+   things at once: the HFMI frequency and the slowest CLV disc's blanking
+   carrier (8.1 MHz/10.1 m/s = 801.98 pits/mm). On PAL these differ: the
+   slowest CLV blanking carrier is 845.2 pits/mm, outside 802 ± 26, and
+   802 pits/mm at 8.4 m/s is 6.737 MHz, below the sync tip. The nearest
+   PAL analogue, the blanking carrier at 802 pits/mm (CAV 56.36 mm,
+   v = 8.853 m/s), is a disc radius, not a speed the standard names.
+3. **The reference is a unit, not an operating point.** At a fixed
+   spatial frequency the CNR is proportional to v, so on a PAL disc the
+   blanking carrier at 802 pits/mm (v = 8.853 m/s) reads the key
+   − 0.57 dB, as the resolved project can state.
+
+ρ, the reference amplitude A = 0.13571 and the S12 detector-noise
+reference are therefore unchanged.
+
+### Video signal-to-noise ratio
+
+The NTSC formula holds with PAL values:
+
+| Symbol | NTSC | PAL |
+|--------|------|-----|
+| f_c (blanking carrier) | 8.1 MHz | 7.1 MHz (§9.2.2) |
+| D (de-emphasis) | t₁ = 320 ns, t₂ = 120 ns | t₁ = 400 ns, t₂ = 100 ns (Figure 12) |
+| Δ₁₀₀ (signal) | 100/140 · 1.7 MHz = 1.214 MHz (100 IRE) | 800 kHz (blanking to white, 700 mV; §9.2.3) |
+| B (band, register `S9.video_snr_band`) | 4.2 MHz (SMPTE 170M) | 5.5 MHz (System I; decision 3) |
+| A_c | `(2/π)·H(f_c/v)` on the ideal disc | same |
+
+Predicted on the ideal disc at `noise_cnr_db` = 60:
+
+| Disc | v (m/s) | Blanking (pits/mm) | Video SNR | White noise at the carrier's density | Key for 30 dB |
+|------|---------|--------------------|-----------|--------------------------------------|---------------|
+| CAV 55 mm | 8.639 | 821.8 | 27.4 dB | 36.0 dB | 62.6 dB |
+| CAV 145 mm | 22.777 | 311.7 | 39.7 dB | 39.7 dB | 50.3 dB |
+| CLV 8.4 m/s | 8.400 | 845.2 | 26.5 dB | 35.9 dB | 63.5 dB |
+| CLV 9.5 m/s | 9.500 | 747.4 | 30.0 dB | 36.2 dB | 60.0 dB |
+
+(The same calculation reproduces the NTSC table to 0.01 dB.) The PAL
+inner radius is 7.8 dB worse than NTSC's at the same key. Changing one
+term at a time from NTSC CAV 55 mm (35.2 dB): the 800 kHz signal −3.6 dB;
+the PAL de-emphasis +3.2 dB; the 5.5 MHz band −4.6 dB; the 7.1 MHz carrier
+(lower spatial frequency, larger A_c) +1.7 dB; 25 rev/s (slower, more noise
+per Hz) −4.5 dB. With the 5.0 MHz or 4.2 MHz band the CAV 55 mm figure
+would be 29.1 or 32.2 dB. The validator applies §12.2.2 at the run's
+slower end, as on NTSC, so a PAL inner-radius run needs a key of about
+63 dB, the upper end of Badger & Allen's range (open items).
+
+### Parameters
+
+| Register row | NTSC | PAL |
+|--------------|------|-----|
+| `S9.noise_reference` | ideal disc's carrier at 802 pits/mm read at 10.1 m/s, 30 kHz, A = 0.13571 | same (standard-neutral, declared above) |
+| `S9.video_snr_band` | 0–4.2 MHz, 100 IRE signal, S4 de-emphasis | 0–5.5 MHz, 700 mV (800 kHz) signal, Figure 12 de-emphasis |
+| `S9.video_snr_limit` | ≥ 30 dB (§12.2.2) | ≥ 30 dB (IEC 60856 §12.2.2) |
+| `S9.dropout_length_limit` | 100 µs (§12.2.1) | 100 µs (IEC 60856 §12.2.1) |
+
+Every other row is the same on both standards.
+
+### Assumptions and approximations
+
+As NTSC. The noise model's level on PAL discs is unsourced (open items).
+
+### Input/output contract
+
+As NTSC.
+
+### Project YAML block
+
+As NTSC. `noise_cnr_db`'s IEC tolerance, predicted video SNR ≥ 30 dB at the
+run's slower end, uses the PAL formula on a PAL run. `pit_width_um`'s
+tolerance (predicted HFMI inside Figure 19 at the configured pitch) has the
+same limits as NTSC's Figure 18.
+
+### Ideal setting
+
+As NTSC.
+
+### Verification
+
+As NTSC for the geometry and the noise calibration, which do not depend on
+the standard. PAL cases (plan Task 3.4):
+
+- ρ from a key is the same on both standards (the reference is shared).
+- The predicted video SNR equals the table above within 0.05 dB at CAV
+  55 and 145 mm and CLV 8.4 and 9.5 m/s, moves 1 dB per dB of the key, and
+  the validator applies §12.2.2 at the run's slower end with the PAL
+  formula.
+- Independent check: one PAL frame at CAV 55 and 145 mm with and without
+  `noise_cnr_db`; the noise density in 1 MHz bands and the video SNR
+  demodulated on a blank line (IEC 60856 Amendment 2 §9.1.3: lines 22 and
+  335 are blanked "to enable disk noise measurements") against
+  `rf_analysis` with the PAL band and de-emphasis.
+
+### Diagnostic tap
+
+As NTSC.
+
+### Open items
+
+- The noise level of PAL discs. Badger & Allen and the NTSC captures give
+  58–69 dB; at 60 dB the model predicts 27.4 dB video SNR at CAV 55 mm,
+  below §12.2.2. Either PAL discs are smoother, or §12.2.2's band or
+  weighting is not the one declared (5.5 MHz unweighted, flat receiver).
+  The GGV1011 captures (plan Phase 9) measure the additive CNR in 30 kHz
+  and settle which.
+- IEC 60856 Figures 15–17 (RMI set-up and RMI and RRI limits) are not in
+  the specification submodule's transcription or its images; that they
+  equal IEC 60857 Figures 14–16 is assumed. The model does not use them.

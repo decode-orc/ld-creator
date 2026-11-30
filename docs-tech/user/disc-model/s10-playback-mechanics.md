@@ -333,3 +333,149 @@ error there. Frames are selected by playback time.
   time) and a player with tangential correction, if a source gives their
   spectra. A static tracking offset is modelled; its typical size in a
   player is not sourced.
+
+## PAL (IEC 60856)
+
+Designed, not implemented ([PAL plan](../pal-parity-plan.md) Task 3.3).
+The trajectory, eccentricity, focus, tilt and tracking models are the
+same. The rotation rate, the §4.19.1 limits and corners, and the default
+time-base error frequency change.
+
+### Physical process
+
+As NTSC. BBC RD 1986/01 §3.2.1, cited above, describes a PAL player (the
+VLP830): its fine time-base loop locks "a 4 MHz burst in the bottom of the
+line sync pulse", the IEC 60856 §9.1.2 pilot burst (240 fH = 3.75 MHz).
+
+### Sources
+
+IEC 60856 against IEC 60857, value by value:
+
+| Clause | IEC 60857 (NTSC) | IEC 60856 (PAL) |
+|--------|------------------|-----------------|
+| §4.7 rotation | as S8 | as S8 (25 rev/s CAV; 8.4–9.5 m/s CLV) |
+| §4.16.1 static vertical position | +0.9 / −1.2 mm | same |
+| §4.16.2 vertical acceleration | 100 m/s² below 1.1 kHz | same |
+| §4.16.3 vertical deviation | ±2 µm above 1.1 kHz | same |
+| §4.16.4 maximum vertical velocity | — (no such clause) | 0.18 m/s |
+| Radial tilt (Amendment 2) | §4.16.4: ±1° | §4.16.5: ±1° |
+| §4.18.1–§4.18.3 radial deviation | 160 µm per revolution; ±0.1 µm above 2.2 kHz; 20 m/s² below | same |
+| §4.19.1 time-base error, CAV, 55 mm | 10 µs p-p, 30 Hz, 12 dB/octave | 12 µs p-p, 25 Hz, 12 dB/octave |
+| §4.19.1 CAV, 145 mm | 4 µs p-p, 30 Hz | 4.6 µs p-p, 25 Hz |
+| §4.19.1 CLV, 55 mm | 10 µs p-p, 30 Hz | 12 µs p-p, 25 Hz |
+| §4.19.1 CLV, 145 mm | 10 µs p-p, 10 Hz | 12 µs p-p, 9 Hz |
+| §4.19.2 adjacent CAV tracks | ±25 ns; CLV not applicable | same |
+| §11.3.1 tilt | ≤ 10 mrad | same |
+| §11.3.2 depth of focus | CAV ±1.3 µm (110 mm dia.) to ±2.5 µm (290 mm); CLV ±1.3 µm | same |
+| §12.1.3 RNR; Amendment 1 §12.1.4.5 | ≤ −28 dB; ≤ 0.03 µm, 2.2–100 kHz, servo 1.5 kHz | same |
+
+The §4.19.1 values were checked against the IEC 60856 transcription's
+table. §4.16.4's velocity limit is new on PAL; S10 leaves the vertical
+deviation to the focus servo, so it is recorded and not modelled.
+
+### Model and equations
+
+Unchanged, with the PAL rotation. In CAV, `fr` = 25 Hz and
+`TBE_pp ≈ e/(π·25·r)`: 50 µm at 55 mm gives 11.57 µs (NTSC 9.65 µs).
+
+**Carrier modulation.** `e/r` is the same; the carrier is 7.1 MHz and
+the deviation 8/7 kHz per mV (S5). At the §4.19.1 limit at 55 mm
+(e = 51.84 µm, `e/r` = 9.425·10⁻⁴) this is ±6.69 kHz on the blanking
+carrier, or ±5.86 mV.
+
+**Limits.** In CAV, §4.19.1 binds before §4.18.1's 80 µm, as on NTSC:
+
+| Case | Rotation rate | Limit | Eccentricity at the limit |
+|------|---------------|-------|---------------------------|
+| PAL CAV 55 mm | 25 Hz | 12 µs p-p | 51.84 µm |
+| PAL CAV 145 mm | 25 Hz | 4.6 µs p-p | 52.39 µm |
+| NTSC CAV 55 mm | 29.97 Hz | 10 µs p-p | 51.78 µm |
+| NTSC CAV 145 mm | 29.97 Hz | 4 µs p-p | 54.61 µm |
+
+In CLV the rotation rate `v/(2πr)` crosses the corner, so the weighting
+applies (with the NTSC reading of the corner, below):
+
+| Case | Rotation rate | Weight (corner/f)² | Eccentricity at the limit |
+|------|---------------|--------------------|---------------------------|
+| PAL CLV 55 mm, 8.4 m/s | 24.31 Hz | 1 | 50.40 µm |
+| PAL CLV 55 mm, 9.5 m/s | 27.49 Hz (corner 25 Hz) | 0.827 | 68.92 µm |
+| PAL CLV 145 mm, 8.4 m/s | 9.22 Hz (corner 9 Hz) | 0.953 | 52.89 µm |
+| PAL CLV 145 mm, 9.5 m/s | 10.43 Hz | 0.745 | 76.51 µm |
+
+The PAL values describe nearly the same eccentricity as NTSC's: 12 µs is
+10 µs × 30/25, and 12 µs × 55/145 = 4.55 µs against the 4.6 µs given, as
+NTSC's 10 µs × 55/145 = 3.79 µs against 4 µs. The A/B runs use 51.8 µm at
+55 mm (11.99 µs) and 52.3 µm at 145 mm (4.59 µs).
+
+**Time-base error.** Unchanged. The rate modulation `π·f_w·A` is
+9.35·10⁻⁴ for 11.9 µs at 25 Hz.
+
+**§4.19.1 as implemented (declared).** The NTSC reading, with the PAL
+corners: 25 Hz at both CAV radii and at 55 mm CLV, 9 Hz at 145 mm CLV,
+the CLV corner interpolated linearly in radius from 25 Hz to 9 Hz (NTSC
+30 Hz to 10 Hz), and the CLV limit 12 µs at both radii.
+
+**Focus, tilt and tracking offset.** Unchanged: §11.3.1, §11.3.2 and
+Amendment 1 §12.1.4.5 are identical. The tilt key's tolerance cites
+Amendment 2 §4.16.5 on PAL (§4.16.4 on NTSC).
+
+### Parameters
+
+| Register row | NTSC | PAL |
+|--------------|------|-----|
+| `S10.time_base_error` default frequency | 30 Hz | 25 Hz (the 55 mm corner, declared) |
+| `S10.time_base_error_limit` | CAV 10 / 4 µs p-p (30 Hz); CLV 10 µs p-p (30 / 10 Hz) | CAV 12 / 4.6 µs p-p (25 Hz); CLV 12 µs p-p (25 / 9 Hz) (IEC 60856 §4.19.1) |
+| `S10.eccentricity` limit at 55 mm CAV | 51.78 µm | 51.84 µm (derived) |
+| `S10.vertical_deviation_limit` | §4.16.2–§4.16.3 | §4.16.2–§4.16.4, with 0.18 m/s (not modelled) |
+| `S10.tilt` (disc radial tilt) | Amendment 2 §4.16.4 | Amendment 2 §4.16.5 |
+
+`S10.radial_deviation_limit`, `S10.radial_hf_limit`,
+`S10.adjacent_track_shift_limit`, `S10.depth_of_focus` and
+`S10.tilt_limit` are the same on both standards.
+
+### Assumptions and approximations
+
+As NTSC. The CLV corner's interpolation (25 → 9 Hz) is a declared reading,
+as NTSC's.
+
+### Input/output contract
+
+As NTSC.
+
+### Project YAML block
+
+As NTSC, except the default of `time_base_error_hz`: 25 on PAL (30 on
+NTSC), the §4.19.1 corner at 55 mm of the run's standard (plan Task 2.6).
+It matters only when `time_base_error_us_pp` is set. The ranges are
+unchanged.
+
+### Ideal setting
+
+As NTSC.
+
+### Verification
+
+As NTSC, with PAL cases (plan Task 3.3):
+
+- 50 µm at 55 mm CAV gives 11.57 µs p-p, equal to `2r·asin(e/r)/v` at
+  25 rev/s within 2 ns.
+- The carrier's read frequency has relative modulation `e/r` within 0.2 %
+  at 55 and 145 mm.
+- Each §4.19.1 limit at both radii: CAV 51.84 µm at 55 mm and 52.39 µm at
+  145 mm pass and are refused 0.1 µm above; CLV at 8.4 and 9.5 m/s at the
+  eccentricities in the table above, the same way.
+- The neighbour's arc length at 25 rev/s (S11) is `x(t ± 1/25)` in CAV.
+
+Independent check (`scripts/verify_stages.py`): one PAL frame at CAV 55 mm
+with e = 51.8 µm; the fitted modulation is `e/r` = 9.418·10⁻⁴ (±6.69 kHz,
+±5.85 mV at blanking) and the playback time error 11.99 µs p-p.
+
+### Diagnostic tap
+
+As NTSC.
+
+### Open items
+
+- Time-base error of PAL players. The captured spectra above are of NTSC
+  discs on NTSC players. The GGV1011 captures (plan Phase 9; the player is
+  not recorded) measure PAL's.

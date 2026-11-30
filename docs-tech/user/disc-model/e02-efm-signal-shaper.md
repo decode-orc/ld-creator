@@ -385,3 +385,191 @@ grid.
   3.1 × 10⁻⁴ (Cinderella), above the model's 8.6 × 10⁻⁵ on CLV. The recorder's J2
   compensation that would remove part of them is left out by the user's
   decision (S6 note).
+
+## PAL (IEC 60856)
+
+Designed, not implemented ([PAL plan](../pal-parity-plan.md) Phase 5,
+Task 5.3).
+
+### Physical process
+
+As NTSC. On PAL the low-pass keeps the EFM below a band that holds no
+analogue subcarriers, since they are not recorded with EFM (IEC 60856
+Amendment 2 §13.4); the filter is the same all the same.
+
+### Sources
+
+IEC 60856 Amendment 2 §13.1 and Figures 23–26. The figure numbers are
+IEC 60857 Amendment 2's plus one:
+
+| Content | IEC 60857 Amd 2 (NTSC) | IEC 60856 Amd 2 (PAL) |
+|---------|------------------------|-----------------------|
+| Signal processing encoding | Figure 22 (plate IEC 433/97) | Figure 23 (IEC 672/97) |
+| Recommended low-pass filter part values | Figure 23 (IEC 434/97) | Figure 24 (IEC 434/97) |
+| High-pass filter and pre-emphasis | Figure 24 (IEC 435/97) | Figure 25 (IEC 435/97) |
+| Level of EFM signal | Figure 25 (IEC 436/97) | Figure 26 (IEC 673/97) |
+
+The low-pass and the high-pass/pre-emphasis figures carry the same IEC
+plate numbers in both amendments: they are the same drawings. The other
+two are redrawn because PAL has no analogue audio with EFM: PAL Figure 23
+has no audio I and II branches (video FM and the EFM chain into the
+adder, then the limiter), and PAL Figure 26 has no "F.M. audio" lines.
+The EFM chain in Figure 23 is NTSC Figure 22's: digital encoder, low-pass,
+pre-emphasis, high-pass, adder.
+
+**§13.1, value by value.**
+
+| Clause | IEC 60857 Amd 2 | IEC 60856 Amd 2 |
+|--------|-----------------|-----------------|
+| §13.1.1 chain | low-pass (§13.1.2), high-pass and pre-emphasis (Figure 24), double-edge PWM (Figure 22) | the same, citing Figures 25 and 23 |
+| §13.1.2 a) magnitude, re 0.5 MHz | to 1.6 MHz ±0.5 dB; 1.75 MHz −3 ± 0.5 dB; 2 MHz −26 ± 2 dB; > 2.3 MHz < −50 dB | the same four values |
+| §13.1.2 b) group delay, re 0.5 MHz | < 0.5 MHz 0 ± 20 ns; 0.8 MHz −50 ± 20 ns; 1 MHz −100 ± 50 ns; 1.2 MHz −180 ± 50 ns; 1.4 MHz −350 ± 75 ns | the same five values, and the same note (a pre-distortion for the player's low-pass) |
+| §13.1.3, §13.1.4 | pre-emphasis and high-pass "according to figure 24" | "according to figure 25" |
+| §13.1.5 | double-edge PWM; −27 ± 1 dB re the unmodulated main carrier during digital silence (Figure 25) | the same (Figure 26) |
+| §13.1.6 | BLER over any 10 s ≤ 8 × 10⁻², recommended ≤ 3 × 10⁻²; burst errors per IEC 60908 Amendment 1 §11.1.3 | the same |
+
+**The low-pass, part by part** (PAL Figure 24 against NTSC Figure 23,
+both transcriptions, normalised values; the schematics are the same
+plate):
+
+| Part | NTSC | PAL | | Part | NTSC | PAL |
+|------|------|-----|-|------|------|-----|
+| C1 | 0.7436 | 0.7436 | | L1 | 1.3817 | 1.3817 |
+| C2 | 0.1272 | 0.1272 | | L2 | 1.3645 | 1.3645 |
+| C3 | 1.5438 | 1.5438 | | L3 | 0.7020 | 0.7020 |
+| C4 | 0.3534 | 0.3534 | | L4 | 15.201 | 15.201 |
+| C5 | 1.3275 | 1.3275 | | L5 | 1.248 | 1.248 |
+| C6 | 0.8921 | 0.8921 | | L6 | 1.2599 | 1.2599 |
+| C7 | 0.2969 | 0.2969 | | L7 | 1.2668 | 1.2668 |
+| C8 | 15.201 | 15.201 | | L8 | 1.2761 | 1.2761 |
+| C9 | 1.2480 | 1.2480 | | L9 | 1.5116 | 1.5116 |
+| C10 | 17.4938 | 17.4938 | | L10 | 1.3114 | 1.3114 |
+| C11 | 1.2598 | 1.2598 | | L11 | 0.9584 | 0.9584 |
+| C12 | 8.7066 | 8.7066 | | L12 | 1.4283 | 1.4283 |
+| C13 | 1.2668 | 1.2668 | | T1 | 17.4938 | 17.4938 |
+| C14 | 4.2967 | 4.2967 | | T2 | 8.7065 | 8.7065 |
+| C15 | 1.2761 | 1.2761 | | T3 | 4.2967 | 4.2967 |
+| C16 | 2.4248 | 2.4248 | | T4 | 2.4248 | 2.4248 |
+| C17 | 0.9335 | 0.9335 | | R1 | 0.0575 | 0.0575 |
+| C18 | 0.7558 | 0.7558 | | R2 | 0.0575 | 0.0575 |
+| C19 | 0.7558 | 0.7558 | | R3 | 8.266 | 8.266 |
+| C20 | 1.1887 | 1.1887 | | F_c | 1.75 MHz | 1.75 MHz |
+| C21 | 0.4792 | 0.4792 | | Note | C1–C7, L1–L3 for the player | the same |
+| C22 | 0.4792 | 0.4792 | | | | |
+
+All 41 values are equal, including the four-digit near-duals the NTSC
+note records (C11 1.2598 against L6 1.2599; C12 8.7066 against T2
+8.7065).
+
+**Figure 25 (PAL) against Figure 24 (NTSC).**
+
+| Value | NTSC Figure 24 | PAL Figure 25 |
+|-------|----------------|---------------|
+| High-pass | jωt₁/(1 + jωt₁), t₁ = 75 ± 5 µs | the same |
+| Pre-emphasis | (1 + jωt₃)/(1 + jωt₂), t₂ = 5 ± 0.1 µs | the same |
+| | t₃ = 318 ± 6 ns | the same |
+| Plot | rises at 1/t₁, flat, falls from 1/t₂, flat from 1/t₃ | the same plate |
+
+**Figure 26 (PAL) against Figure 25 (NTSC).** −27 dB EFM level, read in
+400–500 kHz against the unmodulated main carrier at 0 dB, with "RBW
+30 kHz, VBW 30 kHz", in both.
+
+So H_E is the same on both standards, and the PAL plan's premise holds:
+the filters are equal.
+
+### Model and equations
+
+**Transfer function, normalisation, realisation.** As NTSC: the Figure 24
+(PAL) netlist as drawn, ω = 1 at 1.7302 MHz, Figure 25's t₁, t₂, t₃, the
+13 modes and residues, g = 14 500.73 s⁻¹. None of it depends on Fm or the
+standard; only the event grid does.
+
+**The grid.** The datum is ½ of a 4fsc period = 3 Fm samples after 0H,
+an integer, and Fm/f_bit = 106 406 850/4 321 800 = 709 379/28 812 (E1,
+PAL). So every event lies on a grid of 1/(28 812·Fm) = 0.326 ps: bit b is
+at grid position
+
+```
+86 436 + 709 379·b − 28 812·4 256 274·F  =  28 812·3 + 709 379·(b − 172 872·F)
+```
+
+and Fm sample n at 28 812·n (28 812·4 256 274 = 709 379·172 872 =
+122 631 766 488 per frame). Each step's Δ is an exact integer, as NTSC.
+
+**int64 headroom.** On the longest PAL side, 4809 s (CLV from 55 to 145 mm at 8.4 m/s; [S7](s07-recording-limiter.md#pal-iec-60856)), b ≤ f_bit·4809 = 2.08 × 10¹⁰ and
+F ≤ 120 225, so each term is at most 709 379·2.08 × 10¹⁰ = 1.47 × 10¹⁶, a
+factor 626 below 2⁶³ (NTSC: 375 000·b ≤ 5.8 × 10¹⁵, factor 1580). Formed
+as 709 379·(b − 172 872·F), relative to the run, the product is bounded by
+the run's own length.
+
+**Before the run.** As NTSC: 40·t₁ = 3 ms, from E1's lead-in (one frame
+back at most on PAL).
+
+**The kink.** At a_E = 1.835808 (S6, PAL, EFM alone) the jump in s′ is
+2·g·a_E = 5.32 × 10⁴ s⁻¹. Over one Fm interval, h = 9.40 ns, a cubic
+Hermite interpolant errs by about Δs′·h/4 = 1.25 × 10⁻⁴ in s (NTSC
+1.55 × 10⁻⁴). As an edge time, δs/(2πf·√(1 − s²)): 2.8 ps at 7.1 MHz and
+s = 0, 3.9 ps at the 6.757 MHz sync tip with |s| = 0.66 (the PAL silence
+peak), 4.1 ps at the pilot burst's trough, 6.41 MHz. That exceeds the PAL
+S7 budget of 2.6 ps ([S7](s07-recording-limiter.md#pal-iec-60856)), so on
+PAL the transition list is required, not only kept as on NTSC. Runs are ≥ 3 bits
+= 694 ns = 73.9 Fm samples, so there is still at most one transition per Fm
+interval.
+
+**Bound on |e|.** On the PAL digital-silence reference (S6, PAL; the
+script's FFT shaper): peak |e| = 0.3593, rms 0.12999 (NTSC 0.3593,
+0.12989).
+
+### Parameters
+
+| Register row | NTSC | PAL |
+|--------------|------|-----|
+| `E2.lowpass` | IEC 60857 Amd 2 Figure 23 netlist, ω = 1 at 1.7302 MHz | IEC 60856 Amd 2 Figure 24 netlist: the same values, the same ω = 1 |
+| `E2.lp_cutoff` | 1.75 MHz, 1.7497–1.7578 MHz | the same (§13.1.2 is the same) |
+| `E2.hp_t1`, `E2.pe_t2`, `E2.pe_t3` | Figure 24: 75 ± 5 µs, 5 ± 0.1 µs, 318 ± 6 ns | Figure 25: the same |
+| `E2.propagation` | 13 modes on the 1/(18 865·Fm) grid | 13 modes on the 1/(28 812·Fm) grid (derived) |
+| `E2.lead_in` | 40 slowest time constants | the same |
+
+### Assumptions and approximations
+
+As NTSC.
+
+### Input/output contract
+
+As NTSC, on the PAL Fm grid.
+
+### Project YAML block
+
+As NTSC: the same keys, defaults and tolerances, since §13.1.2 and
+Figure 25 equal IEC 60857's.
+
+### Ideal setting
+
+The nominal Figure 24 and Figure 25 (PAL) responses.
+
+### Verification
+
+Plan Task 5.3:
+
+- the modal propagation exact on the PAL grid: a single step at bit 0
+  (grid position 86 436 = 28 812·3, on Fm sample 3: the end, fraction 1,
+  of interval 2) against its closed form, and identical output for blocks of 1, 7, 4096 and the whole run;
+- the response equals the NTSC response (the same H_E object), so the
+  NTSC netlist and §13.1.2 tests cover PAL;
+- int64 headroom: grid positions at the last bit of a 4809 s side.
+
+The independent checks (t-values from the pit pattern, the spectrum
+against |H_E|²) are repeated on PAL (plan Task 6.4).
+
+### Diagnostic tap
+
+As NTSC.
+
+### Open items
+
+As NTSC (the two marginal departures, no component tolerances). The
+video sidebands' effect on the eye is to be measured on PAL, where the
+carrier is lower (6.757–7.9 MHz) and the video band wider (5.5 MHz): the
+first-order lower sidebands reach down to about 6.757 − 5.5 = 1.26 MHz,
+inside the EFM band, against about 7.6 − 4.2 = 3.4 MHz on NTSC. Phase 7
+judges it through BLER (§13.1.6).

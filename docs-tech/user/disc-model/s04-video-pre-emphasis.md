@@ -173,3 +173,128 @@ corrected too.
   table had the wrong sign. The independent check (Verification) measured
   −200 ns at DC, and the row now gives −d(arg H)/dω. No code used the
   values.
+
+## PAL (IEC 60856)
+
+Designed, not implemented ([PAL plan](../pal-parity-plan.md) Task 3.2).
+The network, the discretisation and the decisions are NTSC's; t₁ and t₂
+change, and with them every derived value.
+
+### Physical process
+
+As NTSC.
+
+### Sources
+
+- IEC 60856 §9.2.4 and Figure 12: `A = (1 + jωt₁) / (1 + jωt₂)`,
+  t₁ = 400 ± 8 ns, t₂ = 100 ± 2 ns. Amendments 1 and 2 do not change it.
+- IEC 60856 §9.1.2: the pilot burst, which passes this stage as video
+  ([S1](s01-cvbs-input.md#pal-iec-60856)).
+
+### Model and equations
+
+H(s) = (1 + s·t₁)/(1 + s·t₂), as NTSC. Derived properties at nominal t₁
+and t₂, with NTSC's Figure 9 values for comparison:
+
+| Property | PAL (Figure 12) | NTSC (Figure 9) |
+|----------|-----------------|-----------------|
+| DC gain | 1 (0 dB) | 1 (0 dB) |
+| High-frequency gain t₁/t₂ | 4 (+12.04 dB) | 2.667 (+8.52 dB) |
+| Zero 1/(2πt₁) | 397.9 kHz | 497.4 kHz |
+| Pole 1/(2πt₂) | 1.592 MHz | 1.326 MHz |
+| Gain at 3.75 MHz (pilot) | 3.703 (+11.37 dB), +16.9° | — |
+| Gain at fsc | 3.780 (+11.55 dB) at 4.433 619 MHz, +14.6° | 2.525 (+8.04 dB) at 3.579 545 MHz, +12.4° |
+| Gain at the video band edge | 3.852 (+11.72 dB) at 5.5 MHz | 2.561 (+8.17 dB) at 4.2 MHz |
+| Group delay | −300 ns at DC; −64.1 ns at 0.5 MHz; +10.8 ns at 3.75 MHz; +8.2 ns at fsc; +5.6 ns at 5.5 MHz | −200 ns at DC; −54.1 ns at 0.5 MHz; +8.4 ns at fsc |
+
+Over the §9.2.4 tolerances, the high-frequency gain is 3.843–4.163 and the
+gain at 3.75 MHz 3.569–3.841.
+
+**Discretisation.** The NTSC bilinear form at PAL Fm (K = 2Fm,
+Fm = 106 406 850 Hz). The warp at 6 MHz is to 6.064 MHz (1.06 %); the
+realised magnitude is within **0.0056 dB** of |H(jω)| over 0.1–6 MHz
+(largest at 6 MHz), inside the 0.05 dB requirement. DC gain is exactly 1,
+as NTSC.
+
+**Deviation and pre-emphasis.** As NTSC: H(0) = 1, so the §9.2.2 and
+§9.2.3 static levels are the same before and after the stage.
+
+**Overshoot.** A step of Δ mV first appears with height 4Δ, then relaxes
+with time constant t₂ = 100 ns. With the S5 mapping (7.1 MHz + 8/7 kHz
+per mV):
+
+| Step | Initial peak | Instantaneous carrier |
+|------|--------------|-----------------------|
+| white (700) → sync tip (−300) | −3300 mV | 3.329 MHz |
+| sync tip (−300) → white (700) | +3700 mV | 11.329 MHz |
+| pilot trough (−600) → white (700) | +4600 mV | 12.357 MHz |
+| white (700) → pilot trough (−600) | −4500 mV | 1.957 MHz |
+
+The trough-to-white step is the bound S2 uses. These are limits for an
+instantaneous step: a 4fsc input is band-limited to 8.87 MHz, and in PAL
+video the pilot never meets white, since sync, burst and back porch lie
+between them. With the pilot's phase taken into account, a step to white
+from any point of a settled burst peaks at 4052 mV (11.73 MHz). The
+carrier stays positive in every case, so the FM modulator needs no
+limiting.
+
+**The pilot burst.** A settled 3.75 MHz burst of 600 mV p-p about −300 mV
+leaves the stage at 3.703 × 600 = 2222 mV p-p, from −1411 to +811 mV
+(5.488–8.027 MHz). At its onset, a burst switched on at the worst phase
+from a settled sync tip reaches −1496 mV (5.391 MHz), close to the
+−300 − 4·300 = −1500 mV of a 300 mV step; band-limited to 2fsc, −1464 mV.
+At the §9.1.2 maximum (660 mV p-p) these are −1522 mV settled and −1615 mV
+at onset (5.254 MHz). The values come from a simulation of H(s) at
+64 × 4fsc over 72 onset phases.
+
+**Decision: no clipper.** As NTSC.
+
+### Parameters
+
+| Register row | NTSC | PAL |
+|--------------|------|-----|
+| `S4.t1` | 320 ± 8 ns | 400 ± 8 ns |
+| `S4.t2` | 120 ± 2 ns | 100 ± 2 ns |
+| `S4.discretisation` | Bilinear at Fm, DC gain exactly 1 | same, at PAL Fm |
+
+### Assumptions and approximations
+
+As NTSC; realised discretisation error 0.0056 dB.
+
+### Input/output contract
+
+As NTSC, in mV.
+
+### Project YAML block
+
+`video_pre_emphasis`, PAL defaults:
+
+| Key | Default | Range | IEC tolerance |
+|-----|---------|-------|---------------|
+| `t1_ns` | 400 | 50–1000 | 392–408 |
+| `t2_ns` | 100 | 20–500 | 98–102 |
+
+### Ideal setting
+
+Nominal t₁ = 400 ns and t₂ = 100 ns; no bypass.
+
+### Verification
+
+As NTSC, with the PAL values: magnitude within 0.05 dB of |H(jω)| every
+10 kHz from 0.1 to 6 MHz; +11.37 dB at 3.75 MHz and +11.55 dB at fsc; a
+constant level passes exactly; a step's first output sample is
+1 + 3·g = 3.865 times the step, within 4 % of t₁/t₂ = 4 (the one-sample
+bandwidth at Fm, as NTSC's 2.590 against 2.667).
+
+Independent check (plan Task 6.2): H = P_xy/P_xx between the
+`group_delay_predistorter` and `video_pre_emphasis` taps of a PAL frame
+against the analytic Figure 12 response, and the pilot burst's amplitude
+on the `video_pre_emphasis` tap against 3.703 × its D1 amplitude.
+
+### Diagnostic tap
+
+As NTSC.
+
+### Open items
+
+None.

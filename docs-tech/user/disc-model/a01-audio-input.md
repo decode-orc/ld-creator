@@ -187,3 +187,135 @@ is not written: it follows from the index, exactly.
 ## Open items
 
 None.
+
+## PAL (IEC 60856)
+
+Designed, not implemented ([PAL plan](../pal-parity-plan.md) Phase 4,
+Task 4.1).
+
+### Physical process
+
+As NTSC.
+
+### Sources
+
+- [CVBS spec, audio data](../../cvbs-file-format-specification/docs/audio-data.md):
+  the WAV format and "Channel Assignment" are the same for every preset.
+  "Synchronous Audio": `PAL` carries **1920** samples per frame (exact,
+  constant), an audio frame sequence of 1 frame, so offset(n) = 1920·n
+  and a file of N frames holds 1920·N samples. "Audio–Video
+  Synchronisation" is the same rule as NTSC's.
+- [CVBS spec, video presets](../../cvbs-file-format-specification/docs/video-standard-presets.md),
+  `PAL`: the first stored sample of a frame is the first sampling instant
+  after 0H of frame line 1, and 0H falls midway between two samples
+  (EBU Tech. 3280-E §1.2), so that sample is ½ of a 4fsc period
+  (28.19 ns) after 0H. The lattice repeats every frame (709 379 samples),
+  so this holds for every frame.
+- IEC 60856-1986 §7.1 a): channel I is the left channel in stereo; §8:
+  channel I is 43.75 fH, channel II 68.25 fH.
+
+### Model and equations
+
+**Channel mapping and normalisation.** As NTSC.
+
+**Sample times.** With 4fsc = 17 734 475 Hz and the PAL origin above,
+WAV sample *m* is at
+
+```
+t_m = (1/2)/4fsc + (m − 1920·F) / 48 000 Hz
+```
+
+The frame period 1/25 s times 48 000 Hz is 1920 samples exactly, so every
+frame starts on a sample: offset(F) = 1920·F, with no fractional parts
+(NTSC's ±0.2 and ±0.4 do not arise). In audio samples the origin is
+
+```
+48 000 Hz · (1/2)/4fsc = 24 000/17 734 475 = 960/709 379 = 0.001353
+```
+
+**Extent.** The run's samples are those with 0 ≤ t_m < T_run, T_run = N/25 s:
+
+```
+m ∈ [1920·F, 1920·(F + N))
+```
+
+t_m ≥ 0 means m ≥ 1920F − 0.001353, and t_m < T_run means
+m < 1920(F + N) − 0.001353; m is an integer, so both bounds are exact. The
+first sample is always offset(F).
+
+**Context beyond the run.** The NTSC justification, redone. A3 evaluates
+interval m of its position u (that is, m ≤ u < m + 1) from samples
+m − W + 1 … m + W, W = 20, and the prefix sum of the samples up to m − W
+(A3 note, "Evaluation"). At t = 0, u = 1920F − 960/709 379, just below
+1920F, so the first interval is m = 1920F − 1. It reads back to
+1920F − 20 for the kernel, and its prefix sum ends at 1920F − 21. That is
+21 samples before the run: the half-width, plus one because the origin
+offset puts t = 0 in the interval before the run's first sample. At
+t = T_run, u = 1920(F + N) − 960/709 379, interval 1920(F + N) − 1, which
+reads to 1920(F + N) + 19: 20 samples past the run's last sample. So
+`kAudioContextSamples` = 21 holds for PAL. It holds for any origin offset
+in (0, 1) sample: NTSC's 0.0021 and PAL's 0.001353 both qualify. The rest
+is as NTSC: samples from the file where it has them, never before sample
+0, 0 beyond its end. The run's last sample, 1920(F + N) − 1, is always
+inside a file of F + N or more frames, so NTSC's case of one sample past
+the file's end (N_file mod 5 = 2 or 4) does not arise.
+
+**With CX (A2).** As NTSC: from WAV sample 0, to W samples past the run's
+end.
+
+**Checks.** As NTSC, with offset(n) = 1920·n:
+
+- the file holds fewer than 1920·(F + N) samples, so that a frame of the
+  run is short; the error names the first short frame;
+- the file does not hold exactly 1920·N_file samples for the video's
+  N_file frames.
+
+### Parameters
+
+| Register row | NTSC | PAL |
+|--------------|------|-----|
+| `A1.sample_rate` | 48 000 Hz, 8008/5 per frame | 48 000 Hz, 1920 per frame (exact) |
+| `A1.time_origin` | (57/90)/4fsc + (m − 8008F/5)/48 kHz | (1/2)/4fsc + (m − 1920F)/48 kHz (derived) |
+| `A1.outside_run` | 21 on each side | 21 on each side (derived above) |
+
+`A1.audio_pair` and `A1.full_scale` are the same for both standards.
+
+### Assumptions and approximations
+
+As NTSC. IEC 60856 gives no audio bandwidth either.
+
+### Input/output contract
+
+As NTSC, with the times t_m above.
+
+### Project YAML block
+
+As NTSC (`input.audio_pair`, 0–7). On PAL it cannot be combined with
+`input.efm_path` (IEC 60856 Amendment 2 §13.4; [S6](s06-recording-signal-combiner.md#pal-iec-60856)).
+
+### Ideal setting
+
+No analogue audio.
+
+### Verification
+
+The NTSC unit tests, on the PAL constants (plan Task 4.1):
+
+- t_m at F = 0, 1 and a large F against (1/2)/4fsc + (m − 1920F)/48 kHz,
+  formed exactly; the run's first sample is 1920F;
+- a short file is rejected, naming its first short frame, and a file of
+  other than 1920·N_file samples is rejected;
+- the context: 21 samples each side from the file, none before sample 0.
+
+The functional test checks the pinned videosynth's PAL WAV (1920 samples
+per frame, plan Task 1.6) against its video.
+
+### Diagnostic tap
+
+As NTSC. Its clock origin is −N(0)/709 379 samples, with
+N(0) = 1920·709 379·F − 960 (A3's PAL position of t = 0), and it covers
+[1920(F + f), 1920(F + f + n)).
+
+### Open items
+
+None.

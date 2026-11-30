@@ -212,8 +212,8 @@ settle these points:
 - **S1:**
   - the PAL preset;
   - codes 256 (blanking) and 844 (white);
-  - the internal level unit, % of blanking-to-white (sync −300/700 ≈
-    −42.86), so that 100 is white in both standards (Task 1.5);
+  - the PAL level unit, mV (blanking 0, white 700, sync −300), while NTSC
+    keeps IRE (Task 1.5);
   - the pilot burst carried as input;
   - blocks by sample count, not by line.
 - **S2:** Task 1.2.
@@ -240,8 +240,8 @@ settle these points:
     so state the PAL value or declare one.
 - **S9 and S11:**
   - the noise reference speed and carrier (today 10.1 m/s and 8.1 MHz);
-  - the video SNR band (today SMPTE 170M's 4.2 MHz; for PAL, 5.0 or
-    5.5 MHz: Task 1.5);
+  - the video SNR band (today SMPTE 170M's 4.2 MHz; for PAL, 5.5 MHz:
+    Task 1.5);
   - the §11 values against IEC 60857's.
 - **S10:**
   - the §4.19.1 PAL limits and corner frequencies;
@@ -284,17 +284,28 @@ settle these points:
 
 ### Task 1.5 — Decisions with the user
 
-Record each answer in this plan, the notes and the register:
+Record each answer in this plan, the notes and the register. The user
+answered all seven:
 
-1. The internal level unit (Task 1.3, S1).
-2. The PAL modelling rate (Task 1.2).
-3. The PAL video band for S2's passband and S9's SNR band: 5.0 MHz (B/G)
-   or 5.5 MHz (I).
-4. The aperture corrector's PAL delay.
-5. The PAL VITS the round trip measures (Amendment 2 §9.1.3 lines 19, 20,
-   332 and 333), and their thresholds.
-6. Which PAL captures Phase 9 uses.
-7. How each mastering-process page presents two standards (Task 1.7).
+| # | Question | Decision |
+|---|----------|----------|
+| 1 | The level unit (Task 1.3, S1) | NTSC keeps IRE. PAL uses mV: blanking 0, white 700, sync −300. Codes map at 25/21 mV per code (256 → 0, 844 → 700). Each stage takes its unit and its deviation per unit (NTSC 1.7 MHz/140 IRE = 12.14 kHz/IRE, PAL 8/7 kHz/mV) as standard data |
+| 2 | The PAL modelling rate (Task 1.2) | Fm = 6 × 4fsc = 106 406 850 Hz |
+| 3 | The PAL video band for S2's passband and S9's SNR band | 5.5 MHz (System I). NTSC keeps 4.2 MHz |
+| 4 | The aperture corrector's PAL delay | 33 ns × 8.1/7.1 = 37.65 ns, the same phase at the blanking carrier; `declared` |
+| 5 | The PAL VITS the round trip measures (§9.1.3 lines 19, 20, 332 and 333), and their thresholds | All four lines. Thresholds are new, derived from the IEC 60856 tolerances and the PAL predictions, not NTSC's rescaled |
+| 6 | Which PAL captures Phase 9 uses | GGV1011 (the PAL test disc, CAV, both sides) only |
+| 7 | How each mastering-process page presents two standards (Task 1.7) | One page per process, with NTSC and PAL columns where the standards differ |
+
+Four more questions came up while writing the PAL sections, and the user
+answered them:
+
+| # | Question | Decision |
+|---|----------|----------|
+| 8 | The PAL level threshold, which sets the S7 edge budget | ±7 mV, the equivalent of NTSC's ±1 IRE. The budget is then 2.6 ps (a tenth of the threshold, 800 Hz, at the 12.36 MHz peak carrier), which Fm = 6 × 4fsc meets with 89–96 % used. IEC 60856 Figure 7a's ±0.5 % is a tolerance on the inserted test signal, checked on the truth |
+| 9 | The PAL input encodings | `CVBS_U10_4FSC` and `CVBS_S16_4FSC` only; `CVBS_U16_4FSC` and `CVBS_TPG21_4FSC` would clip the pilot burst at sync (§9.1.2) |
+| 10 | Whether ld-decode's servos are switched off | Each PAL baseline is decoded twice: with the defaults, and with `--no_mtf_servo --no_chroma_dg --no_auto_chroma`. Rows those servos act on (F2k, C3a, C3p, chroma levels) are reported for both |
+| 11 | The surface-noise reference on PAL | Standard-neutral: 802 pits/mm, 10.1 m/s, 30 kHz, so one key means one disc surface on both standards. A PAL run at the inner CAV radius needs about 63 dB to clear §12.2.2's 30 dB |
 
 - **Acceptance:** each decision is answered and recorded.
 
@@ -316,6 +327,24 @@ then run each into the build tree:
 - **Acceptance:** a table of each capability, present or missing, at the
   pinned revision. A missing one blocks the phase that needs it, which
   says so.
+
+**Result.** At the pinned videosynth (`2241123`, 2026-11-28), every
+capability is present. Each was run for 7–13 frames into
+`build/pal_videosynth_check/` and measured. Levels are 10-bit codes:
+blanking 256, white 844, sync 4.
+
+| Capability | Present | Measured | Gap (upstream request) | Affects |
+|---|---|---|---|---|
+| PAL 4fsc CVBS and `.meta` | yes | Each file is exactly frames × 709 379 samples; `.meta` preset `PAL` | None. The pilot trough lies below code 4, so the inputs use `CVBS_S16_4FSC`, and the `.meta` sets `has_nonstandard_values = 1`, which S1 must accept | Phase 3 |
+| §9.1.2 pilot burst (`laserdisc.pilot_burst: true`) | partial | Triangle at 3.75 MHz, 599.9 mV p-p, centred on −300 mV (−600 to 0 mV), on every sync, broad and equalising pulse (Figure 6a shape) | It starts about 0.25 µs after the sync edge's mid-point, so t₁ ≈ 3.85 µs and t_e ≈ 1.86 µs, against Figure 6's p = 0.5 ± 0.1 µs, t₁ = 4.1 ± 0.1 µs and t_e = 2.1 ± 0.1 µs | Truth conformance only; Phase 7 if a check covers pilot timing |
+| §10 VBI codes | yes | Biphase decoded independently: lead-in, lead-out, CAV picture numbers, chapter, users code, CLV time code and CLV picture number, and status `8BA027` (mode 2) | (a) Mode 2 is not set automatically: `programme_status` is given by the project, so PAL EFM projects set `0x8BA027` (CX off) or `0x8DC027` (CX on). (b) A trailing 1 bit ends in an unshaped step that overshoots to code 880 (+43 mV above white), against Figure 14's 225 ± 25 ns edge | Phase 5 projects; the overshoot is noted in S5's peak-deviation check |
+| §9.1.3 VITS, lines 19, 20, 332, 333 | partial | `vits17` on 19 (bar 700 mV, staircase, 2T, 20T); `itu-multiburst` on 20; `itu-composite` on 332 (4.434 MHz at about 270 mV p-p); `itu-combination` on 333. Lines 22 and 335 blank | (a) Line 20's packets are at 0.5, 1.0, 2.0, 4.0, 4.8 and 5.8 MHz, against Figure 8's 0.5, 1.3, 2.3, 4.2, 4.8 and 5.8 MHz ± 2 %. (b) videosynth's docs seed `uk-national`/`vits20` as the PAL LaserDisc set; Figures 7–10 are the signals above | Phase 7: until (a) is fixed, line 20 is measured at videosynth's frequencies and recorded as a departure from Figure 8 |
+| PAL WAV pairs | yes | 48 kHz, 24-bit stereo, 1920.0 samples per frame | None | — |
+| EFM audio and data | yes | 294 × 588 channel bits per frame exactly; subcode Q CRC-good, ADR 4; TOC A0 PFRAME 22 (§13.5.2) | (a) PFRAME 23 (digital bilingual) cannot be produced. (b) videosynth enforces EFM-or-analogue only for `efm_data`, so ld-creator's validator is the only check of §13.4 for `efm_audio` | Phase 5 |
+
+No gap blocks a phase. The gaps are raised upstream as
+[decode-orc/videosynth#38](https://github.com/decode-orc/videosynth/issues/38).
+Taking the fixes needs a `flake.lock` bump, which is the user's decision.
 
 ### Task 1.7 — Metrics and documentation design
 
@@ -412,6 +441,11 @@ byte-identical.
   "IEC 60857" in each message.
 - `--validate` reads the `.meta` before validating stage values.
 - The resolved project writes `video_standard`.
+- The standard-dependent defaults include
+  `playback_mechanics.time_base_error_hz` (NTSC 30 Hz, PAL 25 Hz) and
+  `disc_cutter.aperture_corrector_delay_ns` (NTSC 33 ns, PAL 37.65 ns),
+  with every other key listed in
+  [project-file-schema.md](disc-model/project-file-schema.md).
 - **Acceptance:**
   - unit tests of each standard-dependent key's default and range;
   - the NTSC hashes match, except for the resolved project's new
@@ -424,9 +458,10 @@ byte-identical.
 
 ### Task 3.1 — PAL input (S1, S2)
 
-- Accept the PAL preset with the four 4fsc encodings: codes 256/844, the
-  709 379-sample frame, the ½-sample origin, and the pilot burst carried
-  below sync.
+- Accept the PAL preset in `CVBS_U10_4FSC` and `CVBS_S16_4FSC`, and reject
+  `CVBS_U16_4FSC` and `CVBS_TPG21_4FSC`, which clip the pilot burst at
+  sync (Task 1.5): codes 256/844, the 709 379-sample frame, the ½-sample
+  origin, and the pilot burst carried below sync.
 - S2 at PAL Fm.
 - **Acceptance:** unit tests:
   - levels;
@@ -434,7 +469,8 @@ byte-identical.
   - origin;
   - a frame-spanning block;
   - S2's gain within 0.01 dB and delay within 0.1 ns at 0.5, 4.43 and
-    5 MHz.
+    5.5 MHz;
+  - the rejected encodings' error.
 
 ### Task 3.2 — Video stages (S3–S5)
 
@@ -459,11 +495,14 @@ byte-identical.
 
 ### Task 3.4 — Readout, noise and the front end (S9, S11, S12)
 
-- The noise reference and video SNR band for PAL (Task 1.3).
+- The video SNR band for PAL (5.5 MHz). The noise reference stays
+  standard-neutral (802 pits/mm, 10.1 m/s, 30 kHz; Task 1.5), so one key
+  means one disc surface on both standards.
 - Confirm S11's phase-pit, crosstalk, focus, tilt and surface noise, and
   S12's profiles, at PAL's carrier and speeds.
-- **Acceptance:** unit tests of the noise calibration at PAL's reference;
-  the readout-invariant tests run on both standards.
+- **Acceptance:** unit tests that a key gives the same noise density on
+  both standards, and of the PAL video SNR against the S9 table; the
+  readout-invariant tests run on both standards.
 
 ### Task 3.5 — PAL runs and functional tests
 
@@ -713,7 +752,9 @@ The scripts take the standard from the CVBS `.meta`, or from a
 ### Task 7.3 — Runner, audio and EFM comparators
 
 - `scripts/round_trip.py --standard pal`:
-  - `ld-decode --PAL`;
+  - `ld-decode --PAL`, twice per baseline: with its defaults, and with
+    its servos off (`--no_mtf_servo --no_chroma_dg --no_auto_chroma`;
+    Task 1.5);
   - the `pal_round_trip_<baseline>.yaml` projects: carrier, CAV inner,
     CAV outer and CLV;
   - PAL status-code checks.
@@ -795,16 +836,21 @@ Captures stay outside the repository and are named by catalogue label
 
 ### Task 9.1 — PAL catalogue
 
+Phase 9 uses the GGV1011 PAL test disc, both sides, and no other PAL
+capture (Task 1.5). It is CAV, so it does not test CLV. EFM-only PAL is
+tested on real discs only if GGV1011 carries EFM. A gap left by that choice
+is recorded as an outliers-register row, not filled by other captures.
+
 - Extend `scripts/capture_catalogue.py`, which already detects 625 lines,
-  to classify each PAL capture from its RF:
+  to classify the GGV1011 captures from their RF:
   - analogue subcarriers at 0.68 and 1.07 MHz;
   - EFM;
   - CAV or CLV from the §10 VBI;
-  - picture numbers or time codes.
-- Record a disc carrying both subcarriers and EFM as a finding against
-  §13.4.
-- **Acceptance:** a PAL catalogue section in the real-disc plan, with
-  each entry confirmed from the RF.
+  - picture numbers;
+  - the VITS present on lines 19, 20, 332 and 333.
+- A capture carrying both subcarriers and EFM is a finding against §13.4.
+- **Acceptance:** a PAL catalogue section in the real-disc plan, with each
+  GGV1011 capture confirmed from the RF, and the CLV and EFM gaps stated.
 
 ### Task 9.2 — Measurement tools
 

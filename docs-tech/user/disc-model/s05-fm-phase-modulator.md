@@ -185,3 +185,164 @@ this representation after S6 (plan Task 3.5; audio and EFM plan Task 3.5).
 ## Open items
 
 None.
+
+## PAL (IEC 60856)
+
+Designed, not implemented ([PAL plan](../pal-parity-plan.md) Task 3.2).
+The frequency law, the integration rule, the accumulation and the
+interpolant are NTSC's; the two defining points, the unit and the span
+change.
+
+### Physical process
+
+As NTSC.
+
+### Sources
+
+- IEC 60856 §9.2.1: FM, positive modulation.
+- §9.2.2: the 30 % blanking level → 7.1 MHz ± 50 kHz.
+- §9.2.3: blanking (30 %) to white (100 %) deviation 800 ± 20 kHz; white
+  is the highest frequency. Unlike IEC 60857 §9.2.3, the span is
+  blanking-to-white, not sync-to-white.
+- Plan Task 1.5, decision 1: D2 in mV, blanking 0 and white 700.
+
+### Model and equations
+
+**Frequency law.** `f(t) = f_b + k·v(t)`, with the span fixed by §9.2.3 at
+blanking-to-white, 700 mV:
+
+```
+k = Δf_dev / 700 mV = 800 kHz / 700 mV = 8/7 kHz/mV = 1142.857… Hz/mV
+```
+
+against NTSC's 1.7 MHz / 140 IRE = 12 142.857 Hz/IRE. f_b, Δf_dev, the
+span and the unit are standard data; the per-sample loop is the same.
+
+| Level | mV | Carrier | f/Fm (turns per Fm sample) |
+|-------|----|---------|----------------------------|
+| Pilot trough, static | −600 | 6.414 286 MHz | 898 000/14 896 959 |
+| Sync tip | −300 | 6.757 143 MHz (7.1 − 0.3·8/7) | 86 000/1 354 269 |
+| Blanking | 0 | 7.100 000 MHz | 142 000/2 128 137 |
+| White | 700 | 7.900 000 MHz | 158 000/2 128 137 |
+| Peak (code 1019) | 908.333 | 8.138 095 MHz | — |
+
+**Tolerance windows.** Over f_b = 7.1 MHz ± 50 kHz and Δf_dev =
+800 ± 20 kHz, the sync tip lies in 6.698 571–6.815 714 MHz and white in
+7.830–7.970 MHz.
+
+**The pilot burst's lowest frequency.** After S4
+([S4](s04-video-pre-emphasis.md#pal-iec-60856)), a settled 600 mV p-p burst
+swings 5.488–8.027 MHz. At its onset it reaches 5.391 MHz (worst phase,
+unbounded bandwidth) or 5.427 MHz (band-limited to 2fsc). At the §9.1.2
+maximum of 660 mV p-p: 5.361 MHz settled, 5.254 MHz at onset. This is the
+lowest carrier frequency PAL video produces short of an instantaneous
+white-to-sync step (3.33 MHz, S4), and is the slowest carrier S7's
+slice-level bounds use. NTSC's lowest is the 7.614 MHz sync tip without
+overshoot.
+
+Pre-emphasis overshoot extends the instantaneous range to 1.96–12.36 MHz
+for instantaneous steps (S4).
+
+**Phase.** As NTSC. The S7 requirement is now 2π · 12.36 MHz · δt with
+the PAL budget δt = 2.6 ps ([S7](s07-recording-limiter.md#pal-iec-60856)):
+2.0 × 10⁻⁴ rad.
+
+**Integration rule.** As NTSC. Its gain error at PAL Fm (h = 1/Fm):
+
+| Frequency | Gain error |
+|-----------|------------|
+| 0.5 MHz | 2 × 10⁻¹² |
+| 3.75 MHz | 3.7 × 10⁻⁷ |
+| fsc (4.43 MHz) | 1.0 × 10⁻⁶ |
+| 5.5 MHz | 3.7 × 10⁻⁶ |
+| 6 MHz | 6.2 × 10⁻⁶ |
+
+The rule adds no phase (symmetric). A constant level gives an exact
+constant increment, as NTSC.
+
+**Accumulation.** As NTSC: whole cycles (64-bit) plus a fraction in
+[0, 1). None of the increments above is a binary fraction (2 128 137 is
+odd), so each addition rounds, at 10⁻¹⁶ turns, as on NTSC, whose
+increments (f_b/Fm = 33/350) are not binary fractions either. The output
+φ is rounded once: the longest PAL side is a CLV side from 55 to 145 mm at
+the 1.4 µm minimum pitch (§4.11, §4.12, §4.15) and 8.4 m/s (§4.7.2), 4809 s,
+where φ ≈ 2.2 × 10¹¹ rad lies in the same binade as NTSC's 1.8 × 10¹¹ rad.
+Half an ulp is 1.5 × 10⁻⁵ rad: 0.34 ps at 7.1 MHz.
+
+**Phase between samples.** As NTSC. The interpolant's bound at PAL Fm is
+1.16 × 10⁻⁴ rad, 1.49 ps at 12.36 MHz
+([S2](s02-video-rate-converter.md#pal-iec-60856)).
+
+The input is 0 mV outside the run, so f = 7.1 MHz there.
+
+### Parameters
+
+| Register row | NTSC | PAL |
+|--------------|------|-----|
+| `S5.blanking_frequency` | 8.1 MHz ± 50 kHz | 7.1 MHz ± 50 kHz (§9.2.2) |
+| `S5.deviation` | 1.7 MHz ± 35 kHz, sync tip → white | 800 ± 20 kHz, blanking → white (§9.2.3) |
+| `S5.deviation_span` | 140 IRE (−40 to +100) | 700 mV (0 to 700) |
+| `S5.deviation_per_unit` | 12 142.857 Hz/IRE | 8/7 kHz/mV (derived) |
+| `S5.initial_phase` | 0 rad | 0 rad |
+| `S5.integration_rule` | (11, −93, 802, 802, −93, 11)/1440 | same |
+| `S5.phase_interpolant` | Cubic Hermite on φ and 2πf | same |
+
+### Assumptions and approximations
+
+As NTSC.
+
+### Input/output contract
+
+- **In:** D2 (mV at Fm).
+- **Out:** D3, as NTSC.
+
+### Project YAML block
+
+`fm_phase_modulator`, PAL defaults. The meaning of `deviation_hz` follows
+the standard's §9.2.3 span (sync-to-white on NTSC, blanking-to-white on
+PAL), so its default and tolerance are per standard:
+
+| Key | Default | Range | IEC tolerance |
+|-----|---------|-------|---------------|
+| `blanking_hz` | 7 100 000 | 6 000 000–10 000 000 | 7 050 000–7 150 000 |
+| `deviation_hz` | 800 000 | 500 000–3 000 000 | 780 000–820 000 |
+| `initial_phase_rad` | 0.0 | −π to π | — |
+
+### Ideal setting
+
+The nominal frequencies, φ₀ = 0.
+
+### Verification
+
+Unit tests, as NTSC with PAL values: constant −600, −300, 0 and 700 mV
+give 6.414 286, 6.757 143, 7.1 and 7.9 MHz from the slope of φ, within
+1 Hz; a 5.5 MHz, 350 mV modulation matches the analytic phase within
+10⁻⁶ rad; output identical across block sizes.
+
+**Bessel null.** The NTSC test relies on f_b/Fm = 33/350. At PAL Fm the
+nominal f_b/Fm = 142 000/2 128 137, whose period is 2 128 137 samples
+(20 ms), too long for the test. The test sets `blanking_hz` to
+Fm/15 = 7 093 790 Hz, inside §9.2.2's ± 50 kHz, and a tone of
+Fm/435 = 244 613.448… Hz, so that φ is periodic in 435 samples
+(f_b · 435/Fm = 29) and each line `|c_n|` is an exact sum over 435
+samples. The null is at a tone amplitude of 2.4048·f_m/k = 514.72 mV, with
+the NTSC acceptance limits.
+
+Independent check (plan Task 6.2): as NTSC, on a PAL frame, the carrier
+from φ, the photocurrent and the captured RF in constant-level windows at
+sync tip (broad pulses, between pilot bursts), blanking and white (VITS
+line 19 bar), against `f_b + k·v`, limit ±5 kHz; and the pilot burst's
+lowest instantaneous frequency on the `fm_phase_modulator` tap against
+the S4 prediction for the burst's measured D1 amplitude.
+
+### Diagnostic tap
+
+As NTSC.
+
+### Open items
+
+1. The broad pulses carry a pilot burst too (Figure 6iii): 13.5 periods
+   (3.6 µs) from 0.5 µs after the edge, and up to 100 periods (26.7 µs)
+   at the producer's option. A sync-tip window for the independent check
+   is the rest of each broad pulse (about 23 µs), and does not exist if
+   videosynth uses 100 periods (plan Task 1.6).

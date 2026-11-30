@@ -405,3 +405,113 @@ A1's samples unchanged. The round trip takes the CX truth from it.
   the validator does not check it.
 - **Real-disc check.** Compare A2's output for a known programme with a CX
   disc's (Task 8.3).
+
+## PAL (IEC 60856)
+
+Designed, not implemented ([PAL plan](../pal-parity-plan.md) Phase 4,
+Task 4.3).
+
+### Physical process
+
+As NTSC. IEC 60856 §8.4 is word for word IEC 60857 §8.4: compression is
+optional, and when used is the Appendix B system.
+
+### Sources
+
+- IEC 60856-1986 §8.4, Appendix B (B1, B2 1)–8)), Figures B1, B2 and B3.
+- IEC 60856 Amendment 2: the replacement Figure B.3, and C.1 (programme
+  status code: CX on "DC", off "BA"; mode 2, X41–X44 = 0010, "Audio
+  subcarriers off").
+- US 4 376 916, as NTSC.
+
+**IEC 60856 Appendix B against IEC 60857 Appendix B.** Compared line by
+line on the two transcriptions, and figure by figure on the scans:
+
+| Item | IEC 60857 (NTSC) | IEC 60856 (PAL) |
+|------|------------------|-----------------|
+| B2 1) high-pass | 500 Hz ± 5 %, 6 dB/oct | 500 Hz ± 5 %, 6 dB/oct |
+| B2 2) rectifier and knee | full-wave; knee level fed to the following block | the same text |
+| B2 3) fast attack, fast release | 1 ms, 10 ms ± 5 % | 1 ms, 10 ms ± 5 % |
+| B2 4) slow attack, slow release, integrator | 30 ms, 200 ms, 2 s ± 5 % | 30 ms, 200 ms, 2 s ± 5 % |
+| B2 5) slow-block threshold | 0.26 V_CR ± 10 % | 0.26 V_CR ± 10 % |
+| B2 5) V_CR | steady control voltage at ±40 kHz, at the common capacitor | the same |
+| B2 6) attack compensator | 30 ms ± 5 %; above 0.52 V_CR ± 10 % | 30 ms ± 5 %; above 0.52 V_CR ± 10 % |
+| B2 7), 8) adder; attack and release | identical weights; attack raises the control voltage | the same |
+| Figure B1 | 0 dB = 100 % modulation, 100 kHz deviation; threshold at 8 kHz output; 2:1; f = 1 kHz | the same drawing, plate 155/86 in both |
+| Figure B2 | stereo encoder and "Detail control path" | the same drawings, plates 156/86 and 157/86 in both |
+| Figure B3 | bilingual encoder, "Detail control path 1 or 2" | the same drawings, plates 158/86 and 159/86 in both |
+
+The texts differ only in wording ("level(s)" against "levels", "The three
+blocks" against "These three blocks") and in the page numbers they cite.
+The 100 kHz of Figure B1 is the same §8.1 100 % deviation in both
+standards (IEC 60856 §8.1, IEC 60857 §8.1).
+
+**Amendment 2's Figure B.3.** IEC 60856 Amendment 2 replaces Figure B3
+with the same two drawings, relabelled: the control path's ports read
+"1 or 2" and "3 or 4" where the original reads "1,2" and "3,4". Each
+channel still has its own complete control path (rectifier, fast block,
+slow blocks, integrator, common capacitor, compensator and adder), as in
+IEC 60857 Amendment 2's Figure B.3 (plate IEC 437/97). Nothing in the
+model changes: bilingual mode is already one control path per channel.
+
+### Model and equations
+
+Every equation, constant and choice in this note applies to PAL
+unchanged:
+
+- The units (V_ref, V_CR = 0.4, V_K = 0.08, θ_s, θ_a) come from Figure B1
+  and B2 5)–6), which are the same, and from the 100 kHz full-scale
+  deviation (decision 1), which is the same on PAL (A4).
+- k = 1/0.786201 is calibrated on a 1 kHz sine at 48 kHz through the
+  high-pass and fast block; nothing in it depends on the standard.
+- The five modelling choices declared from US 4 376 916 (stereo max,
+  knee on the rectifier line, slow blocks passing the excess, the
+  compensator's threshold after its high-pass, start at rest at WAV
+  sample 0) settle points Appendix B leaves open; IEC 60856 leaves the
+  same points open in the same words, so the same choices stand.
+- The discretisation (M = 8 per 48 kHz sample), the rounding to 2⁻²³ and
+  the error bound are on the 48 kHz grid, which is the same on PAL.
+- Start: A1 reads from WAV sample 0 on PAL too, and A2 emits the run and
+  21 samples of context each side ([A1](a01-audio-input.md#pal-iec-60856)).
+
+The A2 constants are therefore not per-standard data.
+
+### Parameters
+
+As NTSC: every `A2.*` row has the same value and tolerance on PAL
+(IEC 60856 Appendix B).
+
+### Assumptions and approximations
+
+As NTSC.
+
+### Input/output contract
+
+As NTSC.
+
+### Project YAML block
+
+As NTSC. The block needs `input.audio_pair`; on PAL that excludes
+`input.efm_path` (Amendment 2 §13.4), so CX and EFM never meet on a PAL
+run.
+
+### Ideal setting
+
+Off.
+
+### Verification
+
+The NTSC unit tests, unchanged: nothing they check depends on the
+standard. Plan Task 4.3 runs them with A1 on the PAL constants
+(1920 samples per frame), and checks that a PAL run with CX gives the same
+A2 output as an NTSC run for the same WAV samples.
+
+### Diagnostic tap
+
+As NTSC.
+
+### Open items
+
+- As NTSC (the compensator's threshold, the status-code check, a real
+  disc). For PAL, the status-code check adds nothing: CX on "DC" is
+  coded the same way (Amendment 2 C.1).

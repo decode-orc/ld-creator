@@ -65,3 +65,65 @@ None: the output is the file.
 
 - Compressed `.ddd.flac` output (DdD's native format) is possible later; not
   needed for ld-decode.
+
+## PAL (IEC 60856)
+
+Designed, not implemented ([PAL plan](../pal-parity-plan.md) Task 2.6
+for the resolved project, Task 3.5 for PAL runs). The writer is
+standard-neutral: the `.s16` format and the DdD word mapping do not depend
+on the standard. ld-decode reads a PAL `.s16` at the same 40 MHz; the
+standard is given to it on its command line, not in the file.
+
+### Physical process
+
+As NTSC.
+
+### Sources
+
+As NTSC.
+
+### Model and equations
+
+The RF is unchanged. The **resolved project** records the run's standard:
+
+- `video_standard`: `NTSC` or `PAL`, as read from the input `.meta`
+  ([S1](s01-cvbs-input.md#pal-iec-60856)). It is output only: a project
+  that sets it is a validation error (plan Task 1.4).
+- Every omitted key's default, as resolved for that standard (plan
+  Task 2.6), so a rerun from the resolved project gives the same bytes on
+  either standard.
+
+### Parameters
+
+None beyond the output paths.
+
+### Assumptions and approximations
+
+None: the mapping is exact.
+
+### Input/output contract
+
+As NTSC. A PAL file holds 1 600 000 words per frame (S13).
+
+### Project YAML block
+
+As NTSC.
+
+### Ideal setting
+
+Not applicable.
+
+### Verification
+
+As NTSC, with PAL cases: the resolved project of a PAL run has
+`video_standard: PAL`, an NTSC run's `video_standard: NTSC`; a project
+that sets `video_standard` is refused; rerunning a PAL run from its
+resolved project gives the same bytes.
+
+### Diagnostic tap
+
+None.
+
+### Open items
+
+None for PAL.

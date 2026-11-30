@@ -1425,3 +1425,209 @@ or surface noise it carries them.
 - The walls' even part, neglected, raises the mean by up to 0.013 of land
   at 802 pits/mm ("Phase-pit readout"); a non-separable wall model would
   remove that error.
+
+## PAL (IEC 60856)
+
+Designed, not implemented ([PAL plan](../pal-parity-plan.md) Task 3.4).
+IEC 60856's playback measurement system is IEC 60857's, value by value, so
+the pupil, H, the kernels, the aberrations, the pit cross-section, the
+crosstalk transfer, the phase-pit model and the HFMI are unchanged: all
+are functions of the optics and of spatial frequency. What changes is
+where the PAL carrier sits in spatial frequency: 7.1 MHz read at
+8.4–23.6 m/s.
+
+### Physical process
+
+As NTSC.
+
+### Sources
+
+| Item | IEC 60857 (NTSC) | IEC 60856 (PAL) |
+|------|------------------|-----------------|
+| §11.1.1 wavelength | 632.8 nm | same |
+| §11.1.2 numerical aperture (Amendment 2 wording) | 0.40 ± 0.01 | same |
+| §11.1.3 readout beam | circular, Gaussian, rim 23 ± 1 % | same |
+| §11.1.4 first ring | < 2 % | same |
+| §11.2 measuring set-up | one photodiode, adequate bandwidth | same |
+| §11.3.1 tilt | ≤ 10 mrad | same |
+| §11.3.2 depth of focus | CAV ±1.3 to ±2.5 µm; CLV ±1.3 µm | same |
+| §12.1.1, §12.1.2 RMI, RRI | Figures 14–16 | Figures 15–17 (not transcribed; S9 open items) |
+| §12.1.3.1 RNR | ≤ −28 dB, 2.2–100 kHz, servo 1.5 kHz | same |
+| §12.2.1 dropouts | ≤ 100 µs, V₃/V₁ ≤ 0.1 (Figure 17) | same (Figure 18) |
+| §12.2.2 video SNR | ≥ 30 dB unweighted at blanking | same |
+| §12.3.1 HFMI | (V₂ − V₃)/V₁, Figure 17; limits Figure 18 | Figure 18; limits Figure 19 |
+| HFMI limits (Amendment 2 replacement) | 802 ± 26 pits/mm; drawing IEC 432/97 | same drawing, same limits |
+| Amendment 1 §12.1.4 push-pull RD signal | 780 ± 10 nm, circular polarisation, NA 0.50 ± 0.01, rim > 50 %, Maréchal; t = 1.8 µs low-pass; magnitude 0.04–0.11 at 0.1 µm, ±15 % per revolution; noise ≤ 0.03 µm, 2.2–100 kHz, servo 1.5 kHz; Figures 20, 21 | same values; Figures 21, 22 |
+
+- BBC RD 1986/01 Fig. 6 ("Calibration against measured data"): its disc
+  was mastered at 1500 r.p.m., 25 rev/s, and read on a VLP830, a PAL
+  player (S12). `S11.vlp830_equivalent_optics` is therefore a
+  measurement at PAL rotation, used unchanged.
+
+### Model and equations
+
+**Temporal cut-off** `fc·v`, fc = 1264.2 cycles/mm:
+
+| Case | v | Cut-off |
+|------|---|---------|
+| CAV, 55 mm | 8.639 m/s | 10.92 MHz |
+| CAV, 145 mm | 22.777 m/s | 28.79 MHz |
+| CLV | 8.4–9.5 m/s | 10.62–12.01 MHz |
+
+The PAL pre-emphasised excursion reaches 12.36 MHz (S2), beyond the
+cut-off on every CLV disc and at CAV radii below 62.2 mm. The sync tip to
+white at 55 mm spans 782.1–914.4 cycles/mm (NTSC 733.8–897.9).
+
+**Readout rate.** The largest PAL speed is CAV at 150 mm, 23.56 m/s, so D8
+is band-limited to 29.79 MHz, below the 40 MHz Nyquist frequency of
+Fr = 80 MHz. Fr is kept: 3 200 000 samples per PAL frame, Fr/Fm =
+1 600 000/2 128 137 ([S2](s02-video-rate-converter.md#pal-iec-60856)).
+
+**One chroma sideband at the inner radii.** A video component at f_m is
+read on both sidebands only while `f_c + f_m < fc·v`. At blanking that is
+f_m < 3.82 MHz at CAV 55 mm and < 3.52 MHz at CLV 8.4 m/s. The upper
+sideband of the 4.43 MHz chroma, 7.1 + 4.434 = 11.53 MHz, is beyond the
+cut-off at CAV radii below 58.08 mm and on CLV below 9.12 m/s (on white,
+7.9 MHz: below 62.11 mm and 9.76 m/s). There chroma is read on its lower
+sideband alone, and the narrow-band gain `(a + b)/2` is `a/2`. On NTSC the
+3.58 MHz chroma's upper sideband, 11.68 MHz, is inside the 13.09 MHz
+cut-off at 55 mm. Estimated demodulated gain on the ideal disc (blanking
+carrier, IEC 60856 Figure 8 multiburst frequencies, and 4.43 MHz):
+
+| f (MHz) | CAV 55 mm | CAV 144.99 mm | CLV 8.4 m/s |
+|---------|-----------|---------------|-------------|
+| 0.5 | +0.12 dB | −0.00 dB | +0.15 dB |
+| 1.3 | +0.80 dB | −0.02 dB | — |
+| 2.3 | +2.20 dB | −0.07 dB | — |
+| 4.2 | +5.33 dB | −0.23 dB | — |
+| 4.43 | +5.68 dB | −0.26 dB | +6.46 dB |
+| 4.8 | +6.17 dB | −0.30 dB | — |
+| 5.8 | +7.26 dB | −0.44 dB | — |
+
+(NTSC: +2.7 dB at 3.58 MHz on 8.1 MHz at 55 mm.) At 55 mm the 4.43 MHz
+gain is +8.24 dB on white and +4.73 dB on the sync tip. The estimate is
+for small modulation index; with one sideband it is not checked against a
+measurement (open items).
+
+**Aberrations** at the IEC limits, CAV 55 mm, the 7.1 MHz carrier, chroma
+at 4.43 MHz (computed as on NTSC; the chroma–luma delay is the group delay
+of `(b + ā)/2` at 4.43 MHz less that at 0.1 MHz):
+
+| Case | H at 7.1 MHz | Demodulated change at 4.43 MHz | Chroma–luma delay |
+|------|--------------|--------------------------------|-------------------|
+| Focus ±1.3 µm | −0.41 dB | +0.17 dB | 0 |
+| Focus 0.65 µm | −0.10 dB | +0.04 dB | 0 |
+| Radial tilt 10 mrad | −0.15 dB | −0.01 dB | 0 |
+| Tangential tilt 10 mrad | −0.30 dB | −0.13 dB | +23.9 ns |
+| Tilt 7.07 + 7.07 mrad | −0.22 dB | −0.07 dB | +17.2 ns |
+
+The same calculation gives the NTSC table's figures (+23.3 against
++23.2 ns). The tangential tilt advances the demodulated video as a whole by
+45.6 ns (NTSC about 39 ns). Focus error raises the chroma here, where it
+lowers it on NTSC: with the upper sideband cut off, the gain is the ratio
+of H at 2.67 MHz to H at the carrier, and defocus lowers H more at the
+carrier's higher spatial frequency.
+
+**Crosstalk** at the PAL blanking carrier, 0.8 µm pits, 45° walls, optimum
+depth (`|H(ν; p)/H(ν; 0)|`, linear model, as the NTSC table):
+
+| Disc | ν (cycles/mm) | p = 1.4 µm | 1.6667 µm | 2.0 µm |
+|------|---------------|-----------|-----------|--------|
+| CAV 55 mm | 821.8 | −43.9 dB | −60.8 dB | −56.3 dB |
+| CAV 145 mm | 311.7 | −50.9 dB | −52.8 dB | −75.6 dB |
+| CLV 8.4 m/s | 845.2 | −42.8 dB | −69.7 dB | −53.3 dB |
+| CLV 9.5 m/s | 747.4 | −48.0 dB | −55.4 dB | −72.4 dB |
+
+(The same calculation gives NTSC's −46.0, −56.6 and −62.8 dB at
+782 cycles/mm.) Not monotonic in pitch, as on NTSC. In CAV the neighbour
+is one frame, 1/25 s, away (`x(t ± 1/25)`), so PAL crosstalk is again
+line-locked; in CLV it slides.
+
+**Kernel below 110 cycles/mm.** PAL's audio subcarriers are 683.59 and
+1066.41 kHz (IEC 60856 §8), not NTSC's 2.3 and 2.8 MHz. Channel I lies
+below 110 cycles/mm at every PAL speed (79.1 cycles/mm at CAV 55 mm,
+30.0 at 145 mm), channel II from 9.69 m/s up (46.8 cycles/mm at 145 mm;
+123.4 at CAV 55 mm). K − H, computed from the kernel's definition (the same calculation
+gives the NTSC table's −0.026 dB and +0.0011 to +0.0014 dB):
+
+| Band | CAV 55 mm (8.64 m/s) | CAV 145 mm (22.78 m/s) | CLV 8.4–9.5 m/s |
+|------|----------------------|------------------------|-----------------|
+| EFM 2–20 kHz | −0.026 to −0.018 dB | −0.026 to −0.023 dB | −0.026 to −0.018 dB |
+| EFM 0.02–0.5 MHz | −0.018 to +0.009 dB | −0.023 to +0.009 dB | −0.019 to +0.009 dB |
+| EFM 0.5–1.75 MHz | −0.003 to +0.001 dB | −0.004 to +0.009 dB | −0.004 to +0.001 dB |
+| Subcarrier I, ±100 kHz | −0.001 to +0.001 dB | +0.003 to +0.008 dB | −0.003 to +0.001 dB |
+| Subcarrier II, ±100 kHz | −0.000 dB | −0.004 to −0.001 dB | −0.000 to +0.001 dB |
+
+Every entry is below a tenth of its threshold (±1 dB levels, ±0.5 dB EFM
+passband), so the window is kept. On PAL the EFM and the analogue
+subcarriers are never read together (IEC 60856 Amendment 2 §13.4).
+
+**HFMI, pit cross-section, phase-pit readout, noise.** Unchanged: the HFMI
+is defined at 802 pits/mm on both standards, and m = 1 gives 0.27142 inside
+Figure 19's band. The phase-pit tables are in cycles/mm and cover the PAL
+carrier's 782–914 cycles/mm at 55 mm and 297–347 cycles/mm at 145 mm.
+The surface noise is S9's, with its reference unchanged.
+
+### Parameters
+
+All S11 rows are the same on both standards, with the IEC 60856 clause
+and figure numbers above. `S11.player_readout_fit` is NTSC-only: its gain
+term is centred on 8.1 MHz and scaled to 3.58 MHz from NTSC captures, and
+has no PAL value (open items).
+
+### Assumptions and approximations
+
+As NTSC. The narrow-band demodulation estimate is for small modulation
+index and two sidebands; with one sideband (PAL inner radii) it is an
+estimate only.
+
+### Input/output contract
+
+As NTSC: D8 at Fr = 80 MHz, `τ = n/Fr` from the D1 origin, which on PAL is
+½ sample after D1 sample 0 ([S1](s01-cvbs-input.md#pal-iec-60856)).
+
+### Project YAML block
+
+As NTSC; the tolerances cite IEC 60856 §11.1.2, §11.1.3 and Figure 19.
+
+### Ideal setting
+
+As NTSC.
+
+### Verification
+
+As NTSC; the readout-invariant tests run on both standards (plan Task
+3.4). PAL cases:
+
+- Independent check at the PAL speeds: blanking fundamental
+  `(2/π)·m·H(V)` and 3rd harmonic:
+
+  | Run | v (m/s) | Blanking (cycles/mm) | ν/fc | Fundamental | 3rd harmonic |
+  |-----|---------|----------------------|------|-------------|--------------|
+  | CAV 55 mm | 8.639 | 821.8 | 0.650 | 0.12489 | 0 |
+  | CAV 80 mm | 12.566 | 565.0 | 0.447 | 0.29195 | 0 |
+  | CAV 110 mm | 17.279 | 410.9 | 0.325 | 0.40691 | 0.00046 |
+  | CAV 144.99 mm | 22.775 | 311.7 | 0.247 | 0.47801 | 0.02382 |
+  | CLV 8.4 m/s | 8.400 | 845.2 | 0.669 | 0.11266 | 0 |
+  | CLV 9.5 m/s | 9.500 | 747.4 | 0.591 | 0.16761 | 0 |
+
+- Demodulated video gain: the IEC 60856 Figure 8 multiburst (line 20,
+  0.5–5.8 MHz) fitted at its measured mean carrier against `(a + b)/2`,
+  at CAV 55 and 144.99 mm.
+- Bessel null after the disc: S5's PAL tone, through the readout at
+  CAV 55 and 145 mm, with each sideband scaled by `H((f_b + n·f_m)/v)`.
+- Aberrations and crosstalk: the two tables above, through
+  `rf_analysis`.
+
+### Diagnostic tap
+
+As NTSC.
+
+### Open items
+
+- The one-sideband chroma at the PAL inner radii: whether the narrow-band
+  estimate holds there is unchecked; the PAL multiburst through the
+  readout (Verification) measures it.
+- `S11.player_readout_fit` has no PAL value. Its form, an NA_eff and a
+  symmetric gain about the carrier, would be refitted on the GGV1011
+  captures (plan Phase 9), centred on 7.1 MHz and scaled to 4.43 MHz.

@@ -260,3 +260,117 @@ None of its own. The A4 tap writes the deviation y, which is A3's output.
   `V̄_in = 1 + jω₁`, stands above Figure 6a, where Figure 5's formula
   appears to have landed. And the third image under Figure 5 (160/86,
   "First field") is the first half of Figure 6a.
+
+## PAL (IEC 60856)
+
+Designed, not implemented ([PAL plan](../pal-parity-plan.md) Phase 4,
+Task 4.2).
+
+### Physical process
+
+As NTSC.
+
+### Sources
+
+- IEC 60856-1986 §8.3: "The audio signal prior to modulation shall have a
+  pre-emphasis according to Figure 5".
+- IEC 60856-1986 Figure 5, complete in the transcription: the block
+  diagram, the response curve (6 dB/octave above ω₁ = 1/t₁), and
+  A = V_out/V_in = 1 + jωt₁, t₁ = 75 ± 1.5 µs.
+
+**t₁ for PAL against NTSC.** The same value and tolerance. On PAL both are
+*sourced* from the standard's own figure; on NTSC the value is sourced
+(Isailović) and the tolerance is this figure's, declared. IEC 60856
+Amendments 1 and 2 do not change §8.3 or Figure 5.
+
+### Model and equations
+
+The transfer function, the closed-form integral, the kernel (β = 10.4,
+W = 20, degree 13), its images and the pole bound are on the 48 kHz grid
+and do not depend on the standard. They apply to PAL unchanged.
+
+**Position.** As for NTSC, u is the sample-index coordinate of A1's t_m,
+here inverted from the PAL t_m (A1, PAL):
+
+```
+u = 48 000 Hz · (t − (1/2)/4fsc) + 1920·F
+```
+
+On the Fm grid t_n = n/Fm, with Fm = 6·4fsc and 4fsc = 17 734 475 Hz =
+25·709 379 Hz:
+
+```
+48 000 Hz / Fm          = 48 000/(150·709 379)     = 320/709 379
+48 000 Hz · (1/2)/4fsc  = 24 000/(25·709 379)      = 960/709 379 = 3·320/709 379
+1920·F                  = 320·(6·709 379)·F/709 379 = 320·4 256 274·F/709 379
+```
+
+so
+
+```
+u_n = 320·(n − 3 + 4 256 274·F) / 709 379
+```
+
+an integer over D = 709 379, split exactly into the interval m and its
+fraction, with z rounded once. The −3 is the origin: ½ of a 4fsc period is
+exactly 3 Fm samples, and 4 256 274 is the number of Fm samples per frame.
+709 379 is odd and not a multiple of 5, so 320/709 379 is in lowest terms.
+About 2216.8 Fm samples share an interval (NTSC 1790).
+
+**int64 headroom.** The numerator N = 320·(n − 3 + 4 256 274·F) is
+largest at the end of a run that ends at the end of a full side. On
+the longest PAL side, 4809 s (CLV from 55 to 145 mm at 8.4 m/s; [S7](s07-recording-limiter.md#pal-iec-60856)), n ≤ Fm·4809 = 5.12 × 10¹¹ and F ≤ 25·4809 = 120 225
+frames, so N ≤ 320·(5.12 × 10¹¹ + 5.12 × 10¹¹) = 3.27 × 10¹⁴, a factor
+2.8 × 10⁴ below 2⁶³. A4's §8.1 scan forms 16·N: 5.2 × 10¹⁵, still a
+factor 1760 below. The prefix sum's bound (2²³·48 000·4809 < 2⁶³) is the
+same as NTSC's.
+
+**The band the WAV can carry.** As NTSC: the same t₁ gives the same
+|1 + jωt₁| table, and a full-scale sine reaches ±150 kHz at 2.37 kHz.
+
+### Parameters
+
+| Register row | NTSC | PAL |
+|--------------|------|-----|
+| `A3.t1` | 75 µs (Isailović) ± 1.5 µs (declared from the PAL figure) | 75 ± 1.5 µs (IEC 60856 Figure 5, sourced) |
+| `A3.kernel`, `A3.integral` | as above | the same |
+| `A3.position` | (22·(15n − 57) + 8008·118 125·F)/590 625 | 320·(n − 3 + 4 256 274·F)/709 379 (derived) |
+
+### Assumptions and approximations
+
+As NTSC.
+
+### Input/output contract
+
+As NTSC, with A1's PAL times; A4 evaluates DA1′ at t_n = n/Fm, PAL Fm.
+
+### Project YAML block
+
+As NTSC: `t1_us`, default 75, IEC tolerance 73.5–76.5 (IEC 60856
+Figure 5, sourced on PAL).
+
+### Ideal setting
+
+t₁ = 75 µs.
+
+### Verification
+
+The NTSC unit tests, with these on the PAL constants (plan Task 4.2):
+
+- u_n against 48 000 Hz·(n/Fm − (1/2)/4fsc) + 1920F, exactly as a
+  rational, at F = 0, 1 and 90 000, and at the last n of a 4809 s run;
+- the interval and fraction split at n = 3 (u = 1920F exactly, fraction
+  0) and at n = 2 (the interval before it).
+
+The response tests (A4's `DeviationFollowsThePreEmphasisResponse`) are
+repeated at PAL Fm. The independent check (plan Task 6.4) repeats the
+NTSC sweep and multitone on a PAL audio disc.
+
+### Diagnostic tap
+
+None of its own, as NTSC.
+
+### Open items
+
+None for PAL. The NTSC open item (the NTSC Figure 5 transcription) does
+not arise: the PAL figure is complete.
