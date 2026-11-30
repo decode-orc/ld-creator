@@ -1,0 +1,881 @@
+# PAL at parity with NTSC — implementation plan
+
+Bring PAL (IEC 60856) to the same level as NTSC (IEC 60857): the same
+stages, effects, verification, round trip, real-disc checks and user
+documentation. NTSC reached that level through the
+[video plan](ntsc-video-modulation-plan.md), the
+[audio and EFM plan](ntsc-audio-and-efm-plan.md), the
+[real-disc plan](real-disc-validation-plan.md) and the
+[outliers plan](ntsc-model-outliers-plan.md). This plan does the same for
+PAL, and makes the code standard-neutral first so that PAL does not
+duplicate it.
+
+Today no code has a video-standard type. Timing and IEC values are
+compile-time constants in `include/ld_creator/standards/ntsc_timing.h` and
+`iec_60857.h`, used at about 50 sites, and S1 rejects every preset except
+`NTSC` (`src/cvbs_input/cvbs_metadata.cpp`). Several stages also assume
+line-locked sampling, which PAL 4fsc does not have:
+
+| Assumption | Where | Why it fails for PAL |
+|------------|-------|----------------------|
+| Whole samples per line (910) and blocks of whole lines | S1 `ReadBlock`, `ICvbsInput` contract, `kLinesPerBlock` in the runs | PAL 4fsc is 1135.0064 samples per line on average. Only the frame is normative: 709 379 samples |
+| Fm = 6 · 910 · fH | A3 positions, A4 subcarrier ratios (3/112, 11/336), E2 event grid (Fm/f_bit = 75 000/3773), carrier diagnostic | For PAL, Fm/fH is not an integer |
+| Sample origin 57/90 | S2 phases u_m = (15m − 57)/90, A1, A3, E1 | The PAL origin is ½ sample (CVBS spec, PAL preset) |
+| Rates as rationals with NTSC denominators | `disc_run.cpp` (Fr/Fm = 176/189, 8 008 000 per 3 frames), S8 (fr = 30000/1001) | PAL has other numerators and denominators |
+| Sequences of 8008/5 audio samples and 245.245 EFM frames per frame | A1, A3, A4 scan, E1 | PAL has exactly 1920 audio samples and 294 EFM frames per frame |
+| `constexpr` defaults filled when `ProjectConfig` is built | `project_config.h`, `project_validator.cpp` | The standard is not known until the `.meta` has been read |
+
+Per-frame arithmetic stays exact for PAL, as the table below shows.
+
+| Per PAL frame (1/25 s) | Count |
+|---|---|
+| 4fsc samples | 709 379 |
+| 6 × 4fsc samples | 4 256 274 |
+| 80 MHz readout samples | 3 200 000 |
+| 48 kHz audio samples | 1920 |
+| EFM frames | 294 |
+| Channel bits | 172 872 |
+
+Scope:
+
+- **Everything implemented for NTSC:**
+  - video, analogue audio with CX, EFM digital audio and EFM data;
+  - the carrier diagnostic and the disc run;
+  - every disc impairment, the noise, crosstalk, phase-pit readout and
+    player profiles;
+  - the independent verification;
+  - the round trip;
+  - the real-disc checks.
+- **Analogue audio or EFM, never both.** On a PAL disc with EFM, "the
+  analogue audio subcarriers shall not be recorded" (IEC 60856
+  Amendment 2 §13.4; programme status code mode 2, Appendix C). NTSC
+  instead lowers them to −30 dB.
+- **Not in scope:** features NTSC does not yet have, namely
+  [dropouts](ntsc-disc-dropouts-plan.md) and the
+  [time-base spectrum](ntsc-time-base-plan.md). Each is built on the
+  standard-neutral core of Phase 2 and accepted on both standards when it
+  lands.
+- **No new outputs.** The output stays `.s16`, the resolved project and the
+  taps.
+
+---
+
+## Ground rules
+
+The ground rules of the
+[video plan](ntsc-video-modulation-plan.md#ground-rules), the
+[audio and EFM plan](ntsc-audio-and-efm-plan.md#ground-rules) and the
+[real-disc plan](real-disc-validation-plan.md#ground-rules) apply to PAL
+unchanged: no unexplained formulas; the project file is the complete
+description of a run; ld-decode is the instrument under test; the
+prediction comes first; the judge is the standard. In addition:
+
+- **NTSC does not move.** Every NTSC project gives byte-identical RF,
+  taps and resolved project before and after each phase. Phase 2 records
+  the hashes, and each later phase rechecks them. The NTSC round-trip
+  baselines reproduce unchanged.
+- **One pipeline.** PAL is a set of values and exact ratios passed to the
+  same stages, not a copy of them. Where a stage's realisation depends on
+  the standard (S2's phases, A4's ratios, E2's grid), the stage derives it
+  from the standard's rationals when it is built. No `if (pal)` branches
+  appear inside the per-sample loops.
+- **The standard comes from the input.** The video standard is read from
+  the `.meta` preset (HLD §2.2). A project cannot override it.
+- **Line lock is exact.** Every PAL frequency and clock is an exact
+  rational multiple of fH = 15 625 Hz, never a rounded constant:
+  - fsc = (1135/4 + 1/625) fH = 4 433 618.75 Hz;
+  - 4fsc = 17 734 475 Hz;
+  - audio channel I = 43.75 fH = 683 593.75 Hz;
+  - audio channel II = 68.25 fH = 1 066 406.25 Hz;
+  - Fs = 1764/625 fH = 44 100 Hz (Amendment 2 §13.2).
+- **Analogue audio with EFM is an error.** A PAL project that names both
+  `input.audio_pair` and `input.efm_path` fails validation, citing
+  Amendment 2 §13.4. It is not an IEC tolerance, so
+  `allow_out_of_tolerance` cannot waive it.
+- **Documentation ships with the code.** Each phase that changes
+  user-visible behaviour updates the published pages it names, in that
+  phase (AGENTS.md §9). A page never describes PAL behaviour before it is
+  implemented. Until then, it says what is not yet available.
+
+### Sources
+
+**Primary (normative):**
+
+- [IEC 60856-1986](../analogue-video-specifications/docs/laserdisc/IEC-60856-1986-Laservision-PAL/IEC-60856-1986-Laservision-PAL.md):
+  - §4: disc geometry. §4.7: CAV at one revolution per frame (25 rev/s),
+    CLV at 8.4–9.5 m/s. §4.15: pitch. §4.18.1: radial deviation 160 µm.
+    §4.19.1: time-base error, CAV 12 µs p-p at 55 mm and 4.6 µs p-p at
+    145 mm (25 Hz, 12 dB/octave); CLV 12 µs p-p at 55 mm (25 Hz) and at
+    145 mm (9 Hz). §4.19.2: adjacent tracks ±25 ns.
+  - §7.2: PWM and the subcarrier level, −26 ± 1 dB.
+  - §8: subcarriers at 43.75 fH and 68.25 fH. §8.1: deviation. §8.3 and
+    Figure 5: pre-emphasis, 1 + jωt₁, t₁ = 75 ± 1.5 µs. §8.4 and Appendix
+    B: CX.
+  - §9.1.2 and Figure 6: the 240 fH pilot burst. §9.1.3: VITS. §9.1.6 and
+    Figure 11: group-delay pre-distortion.
+  - §9.2.2: blanking at 7.1 MHz ± 50 kHz. §9.2.3: 800 ± 20 kHz from
+    blanking to white. §9.2.4 and Figure 12: pre-emphasis, t₁ = 400 ± 8 ns,
+    t₂ = 100 ± 2 ns.
+  - §10 and Appendix C: VBI codes and the programme status code.
+  - §11: reference readout. §12: disc noise and dropouts.
+- [IEC 60856 Amendment 1](../analogue-video-specifications/docs/laserdisc/IEC-60856-1986-Laservision-PAL-Amendment-1/IEC-60856-1986-Laservision-PAL-Amendment-1.md):
+  §12.1.4.
+- [IEC 60856 Amendment 2](../analogue-video-specifications/docs/laserdisc/IEC-60856-1986-Laservision-PAL-Amendment-2/IEC-60856-1986-Laservision-PAL-Amendment-2.md):
+  - §13.1.2 and Figure 24: the EFM low-pass;
+  - §13.1.3, §13.1.4 and Figure 25: the high-pass and pre-emphasis;
+  - §13.1.5 and Figure 26: the level, −27 ± 1 dB;
+  - §13.1.6: BLER;
+  - §13.2: Fs;
+  - §13.4: no analogue subcarriers;
+  - §13.5: polarity and the TOC;
+  - Appendix C: mode 2;
+  - Figure B.3, replaced.
+- [CVBS spec, PAL preset](../cvbs-file-format-specification/docs/video-standard-presets.md):
+  - 709 379 samples per frame, non-orthogonal;
+  - origin midway between EBU 3280-E samples 957 and 958;
+  - levels 4, 256, 844 and 1019.
+
+  Related pages: [signal states](../cvbs-file-format-specification/docs/signal-state-presets.md),
+  where PAL 4fsc cannot be line-locked;
+  [audio data](../cvbs-file-format-specification/docs/audio-data.md), 1920
+  samples per frame; and the
+  [EFM extension](../cvbs-file-format-specification/docs/extensions/efm-extension-format.md).
+- Video: [ITU-R BT.1700](../analogue-video-specifications/docs/video_formats/BT-1700-E/),
+  [CCIR Report 624](../analogue-video-specifications/docs/video_formats/BT-624-4-1990/) (cited by
+  §9.1.1), [EBU Tech 3280-E](../analogue-video-specifications/docs/video_formats/EBU-Tech-3280-E/),
+  and the [VITS](../analogue-video-specifications/docs/video_metadata/VITS/) definitions.
+- EFM: IEC 60908 and ECMA-130, as for NTSC.
+
+**Findings from the specifications that this plan relies on:**
+
+- **The EFM filters.** The PAL Figure 24 component values, and Figure 25's
+  t₁, t₂ and t₃, equal NTSC's Figures 23 and 24. E2's filters therefore
+  carry over; only its event grid changes. PAL's figure numbers are NTSC's
+  plus one.
+- **CX.** PAL has CX (IEC 60856 §8.4, Appendix B). Amendment 2 replaces
+  Figure B.3, the bilingual encoder.
+- **Figure 12.** The NTSC Figure 9 transcription lacks its constants, but
+  the PAL Figure 12 transcription gives them.
+
+---
+
+## Phase 1 — Design, decisions and stage notes
+
+Documentation only.
+
+### Task 1.1 — Design update
+
+- Update the [HLD](../design/high-level-design.md):
+  - §1–§3: the pipeline as standard-neutral, with PAL columns marked
+    *designed*.
+  - §3.4: replace the "PAL coexistence" open question with the §13.4
+    rule.
+  - §4: the standards module's runtime timing object.
+  - §6: the PAL round trip.
+  - §7: PAL open questions.
+- Add this plan to [README.md](README.md).
+- **Acceptance:** the HLD and this plan agree, and nothing in the HLD
+  describes PAL as implemented.
+
+### Task 1.2 — PAL timing and the modelling rate
+
+Derive and record in the S2 note and a new "Standards" section of
+[disc-model/README.md](disc-model/README.md):
+
+- **Every PAL constant as an exact rational of fH:** fsc, 4fsc, the frame
+  rate, the ½-sample origin, Fs and f_bit (172 872 bits per frame), and the
+  per-frame counts in the table above.
+- **The PAL modelling rate.** Redo the S2 edge-time bound with PAL's band
+  (2fsc = 8.87 MHz) and its largest deviation. That deviation is the
+  pre-emphasised sync-to-white step (t₁/t₂ = 4), and the pilot burst on
+  sync, whose peak-to-peak is 6/7 of blanking-to-white and so reaches about
+  −86 % of white. The candidate is 6 × 4fsc = 106 406 850 Hz: 4 256 274
+  samples per frame, with S2 phases u_m = (m − 3)/6.
+- **The exact ratios each stage needs at the chosen Fm, with an int64
+  headroom check for each:**
+  - Fr/Fm (1 600 000/2 128 137 at the candidate);
+  - 40 MHz/Fm;
+  - f_I/Fm = 109 375/17 025 096 and f_II/Fm = 56 875/5 675 032;
+  - Fm/f_bit = 709 379/28 812 (E2's event grid);
+  - the A3 position formula.
+- **Cost.** The run's cost per PAL frame against NTSC's (AGENTS.md §5).
+- **Acceptance:** each bound meets the S7 4 ps edge budget, or the note
+  gives the rate that does, and each ratio is checked by a short derivation
+  in the note.
+
+### Task 1.3 — Stage notes
+
+Add a PAL section, under the fixed headings of the video plan's Task 1.2,
+to each note in [disc-model/](disc-model/README.md). Each section must
+settle these points:
+
+- **S1:**
+  - the PAL preset;
+  - codes 256 (blanking) and 844 (white);
+  - the internal level unit, % of blanking-to-white (sync −300/700 ≈
+    −42.86), so that 100 is white in both standards (Task 1.5);
+  - the pilot burst carried as input;
+  - blocks by sample count, not by line.
+- **S2:** Task 1.2.
+- **S3:** the Figure 11 table (0.5–4.8 MHz, including 4.43 MHz) and its
+  tolerances; the tap count and design band redone for PAL's 4fsc and
+  band.
+- **S4:** Figure 12.
+- **S5:**
+  - 7.1 MHz at blanking;
+  - 8 kHz per % above it (800 kHz to white);
+  - sync tip at about 6.757 MHz;
+  - the pilot burst's lowest frequency.
+- **S6:**
+  - the −26 dB analogue solve at PAL's carrier;
+  - the −27 dB EFM-only solve (a_E alone, no a_A) on a PAL digital-silence
+    stream's statistics;
+  - why the NTSC reference statistics can or cannot be reused.
+- **S7:** the bound on vanished pits with the pilot burst's swing.
+- **S8:**
+  - CAV at 25 rev/s;
+  - CLV at 8.4–9.5 m/s;
+  - the §4.12 end radius;
+  - the aperture corrector's delay. The 33 ns is the patent's NTSC figure,
+    so state the PAL value or declare one.
+- **S9 and S11:**
+  - the noise reference speed and carrier (today 10.1 m/s and 8.1 MHz);
+  - the video SNR band (today SMPTE 170M's 4.2 MHz; for PAL, 5.0 or
+    5.5 MHz: Task 1.5);
+  - the §11 values against IEC 60857's.
+- **S10:**
+  - the §4.19.1 PAL limits and corner frequencies;
+  - §4.19.2;
+  - the §11.3.2 depth of focus.
+- **S12 and S13:** confirm they are standard-neutral. The `bbc_vlp830`
+  profile's source is the BBC's measurement of a PAL player, so state what
+  it means on each standard.
+- **A1:** 1920 samples per frame; the origin; the 21-sample context
+  re-justified.
+- **A2:** IEC 60856 Appendix B against IEC 60857's, value by value.
+- **A3:** t₁ = 75 ± 1.5 µs (the PAL Figure 5 is complete); the position
+  formula at PAL Fm.
+- **A4:** the PAL ratios and the §8.1 scan.
+- **E1:** A_k = 294k; the gap-restart rule; the PAL origin.
+- **E2:** the grid at PAL Fm; the filter equality checked value by value;
+  the figure numbers.
+- **Acceptance:** every PAL value is cited or derived, every unknown is an
+  open item, and no note claims an implementation.
+
+### Task 1.4 — Register and schema
+
+- Add PAL rows to the [parameter register](disc-model/parameter-register.md).
+  Every row with a standard-specific value gets a PAL value, source and
+  tolerance:
+  - S1: fsc, rate, origin, frame;
+  - S3–S5 values;
+  - A3, A4, E1;
+  - S6 levels, with "not recorded with EFM";
+  - S8 velocity and corrector;
+  - S9 noise reference and band;
+  - S10 limits.
+- In [project-file-schema.md](disc-model/project-file-schema.md), record:
+  - that the standard comes from the `.meta`;
+  - that omitted keys take the standard's ideal value;
+  - that the resolved project records `video_standard` (read-only; a
+    project that sets it is an error).
+- **Acceptance:** every key with a standard-dependent default or range
+  lists both standards.
+
+### Task 1.5 — Decisions with the user
+
+Record each answer in this plan, the notes and the register:
+
+1. The internal level unit (Task 1.3, S1).
+2. The PAL modelling rate (Task 1.2).
+3. The PAL video band for S2's passband and S9's SNR band: 5.0 MHz (B/G)
+   or 5.5 MHz (I).
+4. The aperture corrector's PAL delay.
+5. The PAL VITS the round trip measures (Amendment 2 §9.1.3 lines 19, 20,
+   332 and 333), and their thresholds.
+6. Which PAL captures Phase 9 uses.
+7. How each mastering-process page presents two standards (Task 1.7).
+
+- **Acceptance:** each decision is answered and recorded.
+
+### Task 1.6 — videosynth's PAL output
+
+Confirm from the pinned videosynth that it produces each of the following,
+then run each into the build tree:
+
+- PAL 4fsc CVBS with the §9.1.2 pilot burst;
+- the IEC 60856 §10 VBI codes (lead-in, picture numbers, CLV time code,
+  status code with mode 2 when EFM is present);
+- the §9.1.3 VITS;
+- PAL WAV pairs at 1920 samples per frame;
+- EFM audio and data at 294 EFM frames per frame with the PAL TOC
+  (§13.5.2).
+
+- Record each gap as an upstream request. A `flake.lock` bump needs the
+  user (AGENTS.md §6).
+- **Acceptance:** a table of each capability, present or missing, at the
+  pinned revision. A missing one blocks the phase that needs it, which
+  says so.
+
+### Task 1.7 — Metrics and documentation design
+
+- Write `pal-round-trip-metrics.md`, mirroring
+  [ntsc-round-trip-metrics.md](ntsc-round-trip-metrics.md):
+  - alignment for a non-orthogonal frame;
+  - the PAL measurements and thresholds (Task 1.5);
+  - the predictions, with results empty.
+- Settle the published layout:
+  - **Mastering-process pages:** one page per process, as now (AGENTS.md
+    §9.2.1). Where the standards differ, a PAL and NTSC column in the
+    tables and both values in the equations' symbol tables. Figures that
+    differ are drawn for both by `scripts/doc_diagrams.py`.
+  - **Reference pages:** `project-file.md` gives each key's default and
+    range per standard.
+- **Acceptance:** the metrics document exists, and the layout is recorded
+  in this task.
+
+---
+
+## Phase 2 — A standard-neutral core
+
+NTSC only. This is a refactor: no user-visible change, and NTSC output is
+byte-identical.
+
+### Task 2.1 — NTSC hashes
+
+- Before any change, record SHA-256 of the RF, every tap and the resolved
+  project for every committed NTSC project:
+  - `tests/functional/projects/`;
+  - `scripts/projects/`;
+  - `docs-tech/user/disc-model/examples/`.
+- Record them in the build tree, with a script that checks them.
+- **Acceptance:** the script passes on the unchanged tree. Later tasks run
+  it as their NTSC acceptance check.
+
+### Task 2.2 — Standard timing object
+
+- In `include/ld_creator/standards/`, add a runtime `VideoStandard` and a
+  `StandardTiming` value built from exact rationals:
+  - fH, fsc, 4fsc;
+  - origin;
+  - samples per frame;
+  - frame rate;
+  - Fm and its ratios;
+  - audio samples per frame (as a sequence);
+  - EFM bits per frame;
+  - subcarrier ratios;
+  - level codes.
+- Add the IEC values per standard: an `iec_60856.h` beside `iec_60857.h`,
+  and one accessor by standard.
+- The NTSC instance is built from today's constants and checked equal to
+  them.
+- **Acceptance:** unit tests for every field of the NTSC instance, against
+  today's constants, and for the PAL instance, against Task 1.2's values.
+  int64 headroom is asserted for the largest run the validator allows.
+
+### Task 2.3 — Detect the standard
+
+- `CheckNtscCompositeInput` becomes a composite-input check that returns
+  the standard and the encoding. `run_setup` carries the standard in
+  `PreparedRun`.
+- PAL is still rejected, now after detection, with a message that PAL is
+  not yet supported.
+- **Acceptance:** unit tests for detection and the rejection; the NTSC
+  hashes match.
+
+### Task 2.4 — Thread the timing through the stages
+
+- Replace `kModellingRateHz`, `kModellingSamplesPerFrame` and the `ntsc::`
+  uses with values from `StandardTiming`, passed by constructor in:
+  - S2–S8 and S10;
+  - A1–A4, E1 and E2;
+  - the carrier diagnostic;
+  - `disc_run`, `carrier_diagnostic_run` and `audio_chain`;
+  - `EndRadiusMm`.
+- S2's phases, A3's positions, A4's ratios and E2's grid are derived from
+  the rationals when the stage is built, replacing the `static_assert`ed
+  literals with run-time checks.
+- **Acceptance:** the NTSC hashes match; every existing test passes; NTSC
+  run time is within 5 % of before (AGENTS.md §5).
+
+### Task 2.5 — Sample-based S1 blocks
+
+- Drop the whole-line contract of `ICvbsInput`. S1 reads blocks of a
+  sample count within a frame. `kLinesPerBlock` becomes a sample count.
+- **Acceptance:** the NTSC hashes match; S1 is unit tested at block sizes
+  that split lines and frames.
+
+### Task 2.6 — Standard-dependent defaults and validation
+
+- Fill the project's omitted keys and check its ranges once the standard
+  is known. The validator takes the standard and cites "IEC 60856" or
+  "IEC 60857" in each message.
+- `--validate` reads the `.meta` before validating stage values.
+- The resolved project writes `video_standard`.
+- **Acceptance:**
+  - unit tests of each standard-dependent key's default and range;
+  - the NTSC hashes match, except for the resolved project's new
+    `video_standard` line, which is shown to be the only difference;
+  - the troubleshooting page has every new or changed message.
+
+---
+
+## Phase 3 — PAL video on the ideal disc (S1–S14)
+
+### Task 3.1 — PAL input (S1, S2)
+
+- Accept the PAL preset with the four 4fsc encodings: codes 256/844, the
+  709 379-sample frame, the ½-sample origin, and the pilot burst carried
+  below sync.
+- S2 at PAL Fm.
+- **Acceptance:** unit tests:
+  - levels;
+  - frame size;
+  - origin;
+  - a frame-spanning block;
+  - S2's gain within 0.01 dB and delay within 0.1 ns at 0.5, 4.43 and
+    5 MHz.
+
+### Task 3.2 — Video stages (S3–S5)
+
+- The Figure 11 table and tolerances, Figure 12, 7.1 MHz and 800 kHz as
+  PAL defaults, each validated against its IEC 60856 tolerance.
+- **Acceptance:** unit tests:
+  - S3 against Figure 11 within its tolerance;
+  - S4 against Figure 12;
+  - S5 at sync tip, blanking, white and the pilot burst's trough.
+
+### Task 3.3 — Mastering and mechanics (S7–S10)
+
+- S8: CAV at 25 rev/s, CLV at 8.4–9.5 m/s, the PAL end radius and the PAL
+  corrector delay.
+- S10: the §4.19.1 and §4.19.2 checks and the PAL corner frequencies.
+- S7: the vanished-pit count with the pilot burst.
+- **Acceptance:** unit tests:
+  - spiral radius and turns;
+  - neighbour arc length at 25 rev/s;
+  - each §4.19.1 limit at both radii;
+  - validator cases at each PAL tolerance edge.
+
+### Task 3.4 — Readout, noise and the front end (S9, S11, S12)
+
+- The noise reference and video SNR band for PAL (Task 1.3).
+- Confirm S11's phase-pit, crosstalk, focus, tilt and surface noise, and
+  S12's profiles, at PAL's carrier and speeds.
+- **Acceptance:** unit tests of the noise calibration at PAL's reference;
+  the readout-invariant tests run on both standards.
+
+### Task 3.5 — PAL runs and functional tests
+
+- Enable PAL for video-only projects: the carrier diagnostic and the disc
+  run.
+- Add these committed projects:
+  - `pal_bars_videosynth.yaml` and `pal_bars_disc.yaml`;
+  - a PAL carrier-diagnostic project;
+  - `docs-tech/user/disc-model/examples/ideal-pal-cav.yaml`.
+
+  Extend the functional tests (`test_disc_output.cpp`,
+  `test_carrier_diagnostic_output.cpp`, `test_example_projects.cpp`) to
+  run them.
+- **Acceptance:**
+  - the PAL RF is deterministic at 1, 2 and 8 threads;
+  - its sample count is 3 200 000 · N / 2 at 40 MHz;
+  - the NTSC hashes match.
+
+### Task 3.6 — User documentation: PAL video
+
+- **Reference:**
+  - `reference/input-files.md`: the PAL preset, frame size, levels and
+    origin.
+  - `reference/project-file.md`: PAL defaults and ranges for S3–S5 and
+    S8–S11.
+  - `reference/rf-output.md`: the PAL video column, no longer "planned".
+  - `reference/diagnostic-taps.md`: the time origin per standard.
+- **Mastering process:**
+  - pages to update: `programme-input.md`, `rate-conversion.md`,
+    `group-delay-predistortion.md`, `pre-emphasis.md`, `fm-modulation.md`,
+    `recording-limiter.md`, `disc-cutting.md`, `replication.md`,
+    `playback-mechanics.md`, `optical-readout.md`, `player-front-end.md`;
+  - each gets PAL values, equations, symbols and settings;
+  - the figures that differ are redrawn by `doc_diagrams.py`: group delay,
+    pre-emphasis, FM, the spiral;
+  - `mastering-flow.md`: PAL video implemented.
+- **User manual:**
+  - `user-manual/overview.md` and `user-manual/disc-model.md`: PAL video
+    implemented, audio and EFM not yet.
+  - `user-manual/cli.md`: the accepted inputs.
+  - `user-manual/carrier-diagnostic.md`: a PAL example.
+- **Getting started:** `index.md` and `getting-started/quick-start.md`, a
+  PAL example.
+- **Troubleshooting:** `misc/troubleshooting.md`, the PAL messages; the
+  "only NTSC" message becomes "PAL audio and EFM not yet supported".
+- **Acceptance:**
+  - `mkdocs build --strict` passes;
+  - `doc_diagrams.py --check` passes;
+  - each touched page is read against the code (AGENTS.md §9.2.1).
+
+---
+
+## Phase 4 — PAL analogue audio (A1–A4, S6)
+
+### Task 4.1 — Audio input (A1)
+
+- 1920 samples per frame, the PAL origin, and the WAV sample-count check.
+- **Acceptance:** unit tests of sample times at frames 0, 1 and F, and a
+  short WAV rejected.
+
+### Task 4.2 — Pre-emphasis and subcarriers (A3, A4)
+
+- A3's position formula, and A4's exact phases at 43.75 fH and 68.25 fH
+  at PAL Fm.
+- The §8.1 scan with PAL's frame mapping.
+- **Acceptance:** unit tests:
+  - subcarrier frequency exact to the rational;
+  - the phase after 10⁷ samples matches the closed form exactly;
+  - a ±150 kHz overrun rejected;
+  - int64 headroom at the longest run.
+
+### Task 4.3 — CX (A2)
+
+- Apply Task 1.3's comparison: shared values reused, any differing value
+  given by standard.
+- **Acceptance:** the A2 unit tests pass on both standards' constants.
+
+### Task 4.4 — Combiner and wiring (S6)
+
+- The −26 dB a_A at PAL's carrier, solved by run setup. Enable PAL with
+  `input.audio_pair`.
+- Add `pal_audio_disc.yaml` and its videosynth project, and extend
+  `test_audio_disc_output.cpp` and `test_audio_efm_inputs.cpp`.
+- **Acceptance:**
+  - a_A checked against a numerical pit-train spectrum to 10⁻⁴ dB;
+  - the PAL audio RF is deterministic;
+  - the NTSC hashes match.
+
+### Task 4.5 — User documentation: PAL analogue audio
+
+- **Mastering process:** `audio-input.md`, `cx-compression.md`,
+  `audio-pre-emphasis.md`, `audio-fm-modulation.md` and
+  `signal-combination.md`, with PAL frequencies, equations and settings.
+  The subcarrier and CX figures are redrawn where they differ.
+- **Reference:** `reference/input-files.md` (1920 samples per frame),
+  `reference/rf-output.md` and `reference/project-file.md`.
+- **User manual:** `user-manual/overview.md`.
+- **Acceptance:** the same as Task 3.6.
+
+---
+
+## Phase 5 — PAL EFM, exclusive of analogue audio (E1, E2, S6)
+
+### Task 5.1 — The exclusivity rule
+
+- The validator rejects a PAL project with both `input.audio_pair` and
+  `input.efm_path`, citing Amendment 2 §13.4, whatever
+  `allow_out_of_tolerance` holds.
+- **Acceptance:**
+  - unit tests: rejected with and without `allow_out_of_tolerance`;
+  - NTSC with both is still accepted;
+  - `misc/troubleshooting.md` has the message.
+
+### Task 5.2 — EFM input (E1)
+
+- A_k = 294k, 172 872 bits per frame, the PAL origin, and the restart
+  after a gap.
+- **Acceptance:** unit tests of run placement across frames and after a
+  gap; the frame-sum check against the PAL span.
+
+### Task 5.3 — EFM shaper (E2)
+
+- The event grid at PAL Fm. The filters are unchanged.
+- **Acceptance:**
+  - unit tests: the modal propagation is exact on the PAL grid;
+  - the response matches the NTSC response, because the filters are
+    equal;
+  - int64 headroom.
+
+### Task 5.4 — EFM-only combiner (S6)
+
+- Solve a_E alone for −27 dB on the statistics of a PAL digital-silence
+  stream from videosynth (Task 1.3).
+- Enable PAL with `input.efm_path`.
+- **Acceptance:** on the cut pit pattern, the EFM reads −27 ± 0.02 dB in
+  Figure 26's bandwidth, and no subcarrier appears.
+
+### Task 5.5 — Functional tests
+
+- Add PAL counterparts of the NTSC EFM projects: `pal_efm_disc`,
+  `pal_efm_data_gap`, `pal_efm_digital_silence` and the inputs project.
+- Extend `test_efm_disc_output.cpp` and `test_audio_efm_inputs.cpp`.
+- **Acceptance:** the tests pass and the NTSC hashes match.
+
+### Task 5.6 — User documentation: PAL EFM
+
+- **Mastering process:** `efm-input.md`, `efm-signal-shaping.md` and
+  `signal-combination.md`, with PAL timing, figure numbers and the
+  EFM-only level.
+- **Reference:** `reference/rf-output.md` corrects the "audio subcarrier
+  level with EFM" row for PAL: not recorded. `reference/project-file.md`
+  and `reference/input-files.md` are updated.
+- **User manual:** `user-manual/overview.md` states the rule in a
+  `!!! note`.
+- **Acceptance:** the same as Task 3.6.
+
+---
+
+## Phase 6 — Independent verification
+
+The scripts take the standard from the CVBS `.meta`, or from a
+`--standard` option, and share no code with ld-creator (TESTING.md).
+
+### Task 6.1 — Analysis tools
+
+- Parameterise `scripts/rf_analysis.py` by standard:
+  - carrier band;
+  - frame and line period;
+  - the CAV spiral;
+  - the video band;
+  - the HFMI reference.
+- Add PAL cases to `scripts/test_rf_analysis.py`.
+- **Acceptance:** the script tests pass on both standards.
+
+### Task 6.2 — Stage-by-stage checks
+
+- Give `scripts/verify_stages.py` PAL projects in `scripts/projects/`
+  (patterns and VITS), and checks written from IEC 60856:
+  - S3 against Figure 11;
+  - S4 against Figure 12;
+  - S5 at sync tip, blanking, white and the pilot burst;
+  - S7 and S8 at 25 rev/s;
+  - S11 against radius;
+  - each disc impairment, noise and crosstalk check.
+- **Acceptance:** every check passes, and the results are recorded in the
+  stage notes' PAL sections.
+
+### Task 6.3 — Reference demodulator
+
+- Extend `scripts/reference_demod.py` with a PAL path written from
+  IEC 60856 alone: 7.1 MHz and 800 kHz, Figure 12's de-emphasis, and the
+  subcarriers at 0.68 and 1.07 MHz.
+- **Acceptance:** the ideal PAL disc decodes to the truth within the
+  metrics document's thresholds.
+
+### Task 6.4 — Audio and EFM checks
+
+- Parameterise `scripts/audio_efm_checks.py`, `audio_efm_derivations.py`,
+  `audio_efm_test_media.py` and `audio_efm_levels.py` by standard: 1920
+  and 294 per frame, the PAL subcarriers, PAL's sync-to-white band and
+  noise lines.
+- **Acceptance:** the analogue level reads −26 dB and the EFM −27 dB on
+  the PAL discs, independently of ld-creator.
+
+### Task 6.5 — Occupancy and figures
+
+- Add a PAL section to [rf-occupancy.md](disc-model/rf-occupancy.md),
+  covering the instantaneous-frequency range, occupied bandwidth and
+  residual above the capture Nyquist frequency.
+- `scripts/doc_diagrams.py --check` covers every PAL figure.
+- **Acceptance:** the measured occupancy is recorded, and the figure check
+  passes.
+
+---
+
+## Phase 7 — The PAL round trip
+
+### Task 7.1 — videosynth projects
+
+- Add these videosynth projects:
+  - `pal_round_trip_videosynth.yaml`: 100 PAL CAV frames, lead-in,
+    numbered programme frames, the VITS and VBI, and no
+    `laserdisc.channel` impairments;
+  - an analogue audio programme on pair 0;
+  - an EFM digital-audio programme;
+  - an EFM data programme with a gap.
+
+  The analogue and EFM programmes are separate discs, by §13.4.
+- **Acceptance:** each runs with the pinned videosynth into the build
+  tree.
+
+### Task 7.2 — Video comparator
+
+- Extend `scripts/cvbs_compare.py` to PAL:
+  - the non-orthogonal 709 379-sample frame;
+  - EBU 3280 levels;
+  - IEC 60856 §10 VBI on lines 16–18 and 329–331;
+  - the chosen VITS measurements (Task 1.5);
+  - the CVBS spec's note on where ld-decode's PAL `.tbc` starts.
+- Port the PAL-relevant parts of `vits_measure.py`, `chroma_prediction.py`
+  and `standard_burst.py`, adding a PAL burst.
+- **Acceptance:**
+  - comparator self-check: the truth against itself is confirmed, and the
+    truth + 2 % is refuted;
+  - script unit tests pass.
+
+### Task 7.3 — Runner, audio and EFM comparators
+
+- `scripts/round_trip.py --standard pal`:
+  - `ld-decode --PAL`;
+  - the `pal_round_trip_<baseline>.yaml` projects: carrier, CAV inner,
+    CAV outer and CLV;
+  - PAL status-code checks.
+- `audio_compare.py` and `efm_compare.py` read PAL; the PAL TOC is P
+  frame 22 or 23.
+- The pinned decode-orc decodes the PAL `.efm`.
+- **Acceptance:** each baseline runs end to end and logs tool versions
+  and pins.
+
+### Task 7.4 — Functional test
+
+- Extend `tests/functional/test_round_trip.cpp` with the PAL
+  carrier-diagnostic baseline. It skips cleanly when a tool is missing.
+- **Acceptance:** it passes with the dev shell's tools, and skips without
+  them.
+
+### Task 7.5 — Baselines and triage
+
+- Run every baseline, with and without audio and with and without EFM.
+  Measure the effect of the audio or EFM on the video as an A/B against
+  the same disc without them.
+- Record the results in `pal-round-trip-metrics.md`. Classify each
+  discrepancy, as the NTSC metrics do. Decoder discrepancies go to
+  [ld-decode-findings.md](ld-decode-findings.md), labelled PAL.
+- **Acceptance:** every measurement is within its threshold or classified
+  with evidence.
+
+### Task 7.6 — User documentation: round trip
+
+- `user-manual/round-trip-testing.md`: the PAL runs, options and
+  baselines.
+- `getting-started/quick-start.md`: `ld-decode --PAL`.
+- `TESTING.md`: the PAL functional tests and round trip.
+- **Acceptance:** `mkdocs build --strict` passes, and the commands on the
+  pages run as written.
+
+---
+
+## Phase 8 — PAL impairments, noise and tolerances
+
+### Task 8.1 — A/B projects
+
+- Add `pal_round_trip_cav_inner_<effect>.yaml` for every NTSC effect
+  project:
+  - corrector, crosstalk, detector noise, eccentricity, equalised,
+    exposure, focus, impaired, noise, noisy;
+  - phase pit, phase pit with crosstalk, pit geometry, player, production
+    pits, tilt.
+- Add sweeps to the IEC 60856 limits: §4.19.1 at both radii, the §12.2.2
+  noise limit, and §4.18.1.
+- **Acceptance:** each pair differs only in the effect's keys, and runs
+  with `--variants` and `--sweep`.
+
+### Task 8.2 — Impairments with audio, and with EFM
+
+- Run the impaired discs with the analogue programme, then separately with
+  the EFM programme.
+- **Acceptance:** BLER is judged against §13.1.6, and the audio's level
+  and response by their change from the unimpaired disc.
+
+### Task 8.3 — Tolerance sweep
+
+- Run each toleranced IEC 60856 key at both tolerance edges: §9.2.2,
+  §9.2.3, Figures 11 and 12, §8.1, §8.3, and §7.2.2 / §13.1.5 levels.
+- **Acceptance:** each edge reads as predicted, or is a register row.
+
+### Task 8.4 — Results
+
+- Record the results in `pal-round-trip-metrics.md` and the findings.
+- **Acceptance:** the HLD §6 describes the PAL impairment runs as
+  implemented.
+
+---
+
+## Phase 9 — Real PAL discs and outliers
+
+Captures stay outside the repository and are named by catalogue label
+(real-disc plan ground rules).
+
+### Task 9.1 — PAL catalogue
+
+- Extend `scripts/capture_catalogue.py`, which already detects 625 lines,
+  to classify each PAL capture from its RF:
+  - analogue subcarriers at 0.68 and 1.07 MHz;
+  - EFM;
+  - CAV or CLV from the §10 VBI;
+  - picture numbers or time codes.
+- Record a disc carrying both subcarriers and EFM as a finding against
+  §13.4.
+- **Acceptance:** a PAL catalogue section in the real-disc plan, with
+  each entry confirmed from the RF.
+
+### Task 9.2 — Measurement tools
+
+- Make `scripts/line_lock.py` frame-locked for PAL, which cannot be
+  line-locked.
+- Give `capture_survey.py`, `timebase_spectrum.py`, `crosstalk_noise.py`,
+  `baseband_replica.py` and `audio_efm_levels.py` PAL geometry, carriers
+  and `ld-decode --PAL`.
+- **Acceptance:** each tool's unit tests pass with PAL cases.
+
+### Task 9.3 — Single effects on PAL captures
+
+- Repeat the real-disc plan's Phase 3 measurements where the prediction is
+  sharp, against the PAL model's prediction written first:
+  - the readout response against radius;
+  - the subcarrier or EFM levels;
+  - the video replica;
+  - crosstalk;
+  - surface noise;
+  - time base.
+- Test whether the NTSC-calibrated rows hold on PAL players held out from
+  their fits: `S11.player_readout_fit`, `S12.vlp830_fit`, and
+  `S10.eccentricity_captured`.
+- **Acceptance:** results are in `pal-round-trip-metrics.md`, and each
+  calibrated row is marked as holding or failing on PAL.
+
+### Task 9.4 — PAL outliers
+
+- Add a PAL section to the [outliers register](ntsc-model-outliers-plan.md#register),
+  in its M/P/R/G/D classes. It holds every PAL result that disagrees with
+  its prediction, the standard, a source or a real disc. Rows shared with
+  NTSC cite the NTSC row.
+- **Acceptance:** every PAL discrepancy from Phases 6–9 is a row with its
+  evidence and what would settle it.
+
+---
+
+## Phase 10 — Close-out
+
+### Task 10.1 — Design and developer documents
+
+- Update these documents:
+  - HLD: every PAL row marked *implemented*; §7 open questions current.
+  - Stage notes and register: no PAL item left *designed*.
+  - [disc-model/README.md](disc-model/README.md).
+  - `README.md`.
+  - `TESTING.md`.
+  - `scripts/README.md`.
+- Mark the scope lines of the dropout, time-base and real-disc plans that
+  say "NTSC only" as covering both standards, or as NTSC only with a
+  reason.
+- **Acceptance:** no developer document describes PAL as planned where it
+  is implemented.
+
+### Task 10.2 — Published site review
+
+- Read every page in `docs/` against the code for both standards
+  (AGENTS.md §9.2.1, "Check before finishing"):
+  - no remaining "NTSC only" or "PAL planned" wording where it no longer
+    holds;
+  - every PAL default and limit matches `project-file.md` and the
+    validator;
+  - `mastering-flow.md` lists the effects simulated on each standard, and
+    what is not modelled.
+- **Acceptance:**
+  - `mkdocs build --strict` passes;
+  - `doc_diagrams.py --check` passes;
+  - every mismatch found is fixed or reported to the user.
+
+### Task 10.3 — Final regression
+
+- Run the full unit and functional suites, the NTSC hash check, and both
+  standards' round-trip baselines.
+- **Acceptance:** all pass, and the NTSC baselines are unchanged.
