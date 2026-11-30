@@ -288,7 +288,8 @@ None open. Settled in Phase 1:
 - The pinned videosynth carries the §9.1.2 pilot in line, broad and
   equalising pulses, written in `CVBS_S16_4FSC` (plan Task 1.6). Its timing
   departs from Figure 6 (it starts about 0.25 µs after 0H, against
-  0.5 ± 0.1 µs). That departure is in the truth input, not in S1.
+  0.5 ± 0.1 µs). That departure is in the truth input, not in S1. It is
+  fixed in videosynth `657aff5`, now pinned (p = 0.50–0.54 µs measured).
 - PAL is accepted in `CVBS_U10_4FSC` and `CVBS_S16_4FSC` only;
   `CVBS_U16_4FSC` and `CVBS_TPG21_4FSC` are rejected, citing §9.1.2
   (decided with the user; plan Task 1.5).

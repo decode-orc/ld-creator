@@ -342,9 +342,23 @@ blanking 256, white 844, sync 4.
 | PAL WAV pairs | yes | 48 kHz, 24-bit stereo, 1920.0 samples per frame | None | — |
 | EFM audio and data | yes | 294 × 588 channel bits per frame exactly; subcode Q CRC-good, ADR 4; TOC A0 PFRAME 22 (§13.5.2) | (a) PFRAME 23 (digital bilingual) cannot be produced. (b) videosynth enforces EFM-or-analogue only for `efm_data`, so ld-creator's validator is the only check of §13.4 for `efm_audio` | Phase 5 |
 
-No gap blocks a phase. The gaps are raised upstream as
-[decode-orc/videosynth#38](https://github.com/decode-orc/videosynth/issues/38).
-Taking the fixes needs a `flake.lock` bump, which is the user's decision.
+No gap blocks a phase. The gaps were raised upstream as
+[decode-orc/videosynth#38](https://github.com/decode-orc/videosynth/issues/38)
+and fixed in videosynth `657aff5`. That revision, built outside the lock and
+run on the same projects, measures:
+
+| Gap | At `657aff5` |
+|---|---|
+| Pilot timing | p = 0.50–0.54 µs, t₁ = 4.11–4.13 µs, t_e = 2.09–2.11 µs |
+| Biphase trailing edge | Shaped like the other transitions; peak code 844 (white), none above |
+| Line 20 | New type `laserdisc-multiburst`: packets at 0.483 (window-limited), 1.300, 2.300, 4.200, 4.800 and 5.800 MHz, 419 mV p-p; bars 560 and 140 mV, pedestal 350 mV |
+| PAL LaserDisc VITS set | videosynth's docs seed `vits17`, `laserdisc-multiburst`, `itu-composite`, `itu-combination` on 19, 20, 332, 333 |
+| Status code with EFM | Warning on PAL when `efm_audio` or `efm_data` is set and a `programme_status` code's mode is not 2 |
+| PFRAME 23 | `laserdisc.efm_audio.sound: bilingual` gives TOC A0 PFRAME 23 (decoded) |
+
+`flake.lock` now pins `657aff5` (bumped 2026-11-30 at the user's request),
+so the gaps in the first table are closed. The PAL projects (Task 7.1) use
+`laserdisc-multiburst` on line 20.
 
 ### Task 1.7 — Metrics and documentation design
 

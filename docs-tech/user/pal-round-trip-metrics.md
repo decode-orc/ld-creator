@@ -67,12 +67,11 @@ disk noise measurements"):
 Amendment 2 replaces §9.1.3: ITU-R Rec. 473-5, on lines 19, 13 or 20, 332
 and 326 or 333. The round trip uses lines 19, 20, 332 and 333 (decision 5).
 
-**The truth as built** (pinned videosynth `2241123`, `placement: laserdisc`;
+**The truth as first checked** (videosynth `2241123`, `placement: laserdisc`;
 [plan Task 1.6](pal-parity-plan.md#task-16--videosynths-pal-output)):
 `vits17` on line 19, `itu-multiburst` on 20, `itu-composite` on 332 and
 `itu-combination` on 333, with lines 22 and 335 blank. Two departures from
-IEC 60856 are measured as built and recorded, not corrected, until an
-upstream change and a `flake.lock` bump (the user's decision):
+IEC 60856 were measured:
 
 - **Line 20's packets** are at 0.5, 1.0, 2.0, 4.0, 4.8 and 5.8 MHz (419 mV
   p-p on a 350 mV pedestal), against Figure 8's 0.5, 1.3, 2.3, 4.2, 4.8 and
@@ -80,6 +79,14 @@ upstream change and a `flake.lock` bump (the user's decision):
 - **The pilot burst** is a 600 mV p-p 3.75 MHz triangle centred on −300 mV
   that starts about 0.25 µs after the sync edge's mid-point (t₁ ≈ 3.85 µs),
   against Figure 6's p = 0.5 ± 0.1 µs and t₁ = 4.1 ± 0.1 µs.
+
+Both departures are fixed in videosynth `657aff5`
+([decode-orc/videosynth#38](https://github.com/decode-orc/videosynth/issues/38)),
+which `flake.lock` now pins. That revision gives line 20 the type
+`laserdisc-multiburst`, with packets measured at 1.300, 2.300, 4.200, 4.800
+and 5.800 MHz, and measures the pilot at p = 0.50–0.54 µs and
+t₁ = 4.11–4.13 µs. The round trip's line 20 is `laserdisc-multiburst`, and
+F1 is measured at Figure 8's frequencies.
 
 Line 332's subcarrier is about 270 mV p-p, inside Figure 9's 280 mV ± 5 %
 (266–294 mV). The truth files are `CVBS_S16_4FSC`, because the pilot's
@@ -471,12 +478,9 @@ tool versions, pins, resolved projects and RF hashes.
 
 ## Open items
 
-1. **videosynth's departures** (plan Task 1.6): line 20's packet
-   frequencies (the ITU-T J.63 multiburst of the
-   [PAL VITS definitions](../analogue-video-specifications/docs/video_metadata/VITS/PAL-VITS.md),
-   not Figure 8's) and the pilot's start. Both are measured as built until
-   an upstream fix and a `flake.lock` bump, which is the user's decision.
-   videosynth's SC/H (0° assumed by T2) is still to be confirmed.
+1. **videosynth's SC/H** (0° assumed by T2) is still to be confirmed. Its
+   line 20 and pilot departures (plan Task 1.6) are fixed in the pinned
+   `657aff5`.
 2. **Window table** (plan Task 7.2): the µs positions of every window, from
    the pinned videosynth's definitions, cited per figure.
 3. **L4i**: Figure 7d's "step inequality < 0.5 %" does not say relative to
