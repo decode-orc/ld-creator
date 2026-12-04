@@ -109,20 +109,27 @@ std::string MetadataPathFor(const std::string& video_path) {
   return video_path + ".meta";
 }
 
-InputFormatResult CheckNtscCompositeInput(const CvbsMetadata& metadata) {
+InputFormatResult CheckCompositeInput(const CvbsMetadata& metadata) {
   const auto failure = [](const std::string& message) {
-    return InputFormatResult{.encoding = std::nullopt, .error = message};
+    return InputFormatResult{
+        .standard = std::nullopt, .encoding = std::nullopt, .error = message};
   };
-  if (metadata.preset != "NTSC") {
+  VideoStandard standard = VideoStandard::kNtsc;
+  if (metadata.preset == "NTSC") {
+    standard = VideoStandard::kNtsc;
+  } else if (metadata.preset == "PAL") {
+    standard = VideoStandard::kPal;
+  } else {
     return failure("input video standard is '" + metadata.preset +
-                   "'; only NTSC is supported");
+                   "'; it must be NTSC or PAL");
   }
   if (metadata.signal_type != "composite") {
     return failure("input signal_type is '" + metadata.signal_type +
                    "'; a LaserVision disc records composite video");
   }
   // Time-base stable at the standard 4fsc rate: the stored-origin rule and
-  // the 477 750-sample frame then hold (CVBS spec, signal-state presets).
+  // the standard's frame size (477 750 or 709 379 samples) then hold (CVBS
+  // spec, signal-state presets).
   if (metadata.signal_state_preset != "STANDARD_STABLE_LOCKED" &&
       metadata.signal_state_preset != "STANDARD_STABLE_UNLOCKED") {
     return failure("input signal_state_preset is '" +
@@ -131,21 +138,33 @@ InputFormatResult CheckNtscCompositeInput(const CvbsMetadata& metadata) {
                    "STANDARD_STABLE_UNLOCKED (4fsc, time-base stable)");
   }
   const std::string& encoding = metadata.sample_encoding_preset;
+  const auto found = [standard](SampleEncoding value) {
+    return InputFormatResult{
+        .standard = standard, .encoding = value, .error = {}};
+  };
   if (encoding == "CVBS_U10_4FSC") {
-    return {.encoding = SampleEncoding::kU10, .error = {}};
+    return found(SampleEncoding::kU10);
   }
   if (encoding == "CVBS_U16_4FSC") {
-    return {.encoding = SampleEncoding::kU16, .error = {}};
+    return found(SampleEncoding::kU16);
   }
   if (encoding == "CVBS_S16_4FSC") {
-    return {.encoding = SampleEncoding::kS16, .error = {}};
+    return found(SampleEncoding::kS16);
   }
   if (encoding == "CVBS_TPG21_4FSC") {
-    return {.encoding = SampleEncoding::kTpg21, .error = {}};
+    return found(SampleEncoding::kTpg21);
   }
   return failure("input sample_encoding_preset is '" + encoding +
                  "'; it must be CVBS_U10_4FSC, CVBS_U16_4FSC, CVBS_S16_4FSC "
                  "or CVBS_TPG21_4FSC");
+}
+
+std::string UnsupportedStandardError(VideoStandard standard) {
+  if (standard == VideoStandard::kPal) {
+    return "input video standard is 'PAL'; PAL is detected but not yet "
+           "supported, only NTSC";
+  }
+  return {};
 }
 
 }  // namespace ld_creator

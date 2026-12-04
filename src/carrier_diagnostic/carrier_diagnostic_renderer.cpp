@@ -16,28 +16,30 @@
 #include "ld_creator/dsp/hermite_phase.h"
 #include "ld_creator/dsp/portable_math.h"
 #include "ld_creator/rf_capture/capture_quantiser.h"
-#include "ld_creator/standards/ntsc_timing.h"
-#include "ld_creator/video_rate_converter/video_rate_converter.h"
 
 namespace ld_creator {
 
-CaptureToModellingRatio CaptureToModellingRate() {
-  // Fm = 6 · 910 · fH = 6 · 910 · 4.5 MHz / 286.
-  const std::int64_t numerator = kModellingRateMultiple *
-                                 ntsc::kSamplesPerLine *
-                                 ntsc::kLineFrequencyNumeratorHz;
-  const std::int64_t denominator =
-      ntsc::kLineFrequencyDenominator * kCaptureRateHz;
-  const std::int64_t divisor = std::gcd(numerator, denominator);
-  return {.numerator = numerator / divisor,
-          .denominator = denominator / divisor};
+CaptureToModellingRatio CaptureToModellingRate(const StandardTiming& timing) {
+  // Fm / 40 MHz, in lowest terms.
+  const Rational ratio =
+      Divide(timing.modelling_rate_hz, MakeRational(kCaptureRateHz, 1));
+  // Headroom: n·P at the longest run's last capture sample, n = 40 MHz ×
+  // frames / frame rate.
+  const std::int64_t last_sample =
+      CheckedMultiply(CheckedMultiply(kCaptureRateHz, kMaximumRunFrames),
+                      timing.frame_rate_hz.denominator) /
+      timing.frame_rate_hz.numerator;
+  CheckedMultiply(ratio.numerator, last_sample);
+  return {.numerator = ratio.numerator, .denominator = ratio.denominator};
 }
 
 CarrierDiagnosticRenderer::CarrierDiagnosticRenderer(
-    const RfCaptureConfig& capture, double slice_peak)
+    const RfCaptureConfig& capture, double slice_peak,
+    const StandardTiming& timing)
     : profile_(capture.profile),
       scale_(capture.level_fraction / (1.0 + slice_peak)),
-      ratio_(CaptureToModellingRate()) {}
+      ratio_(CaptureToModellingRate(timing)),
+      modelling_interval_s_(1.0 / timing.modelling_rate_hz_value) {}
 
 void CarrierDiagnosticRenderer::Process(const CarrierPhaseBlock& input,
                                         RfCodeBlock* output) {
@@ -59,7 +61,7 @@ void CarrierDiagnosticRenderer::Finish(RfCodeBlock* output) { Emit(output); }
 void CarrierDiagnosticRenderer::Emit(RfCodeBlock* output) {
   output->first_sample = next_output_;
   output->codes.clear();
-  constexpr double kModellingIntervalS = 1.0 / kModellingRateHz;
+  const double modelling_interval_s = modelling_interval_s_;
   while (true) {
     const std::int64_t position = next_output_ * ratio_.numerator;
     const std::int64_t index = position / ratio_.denominator;
@@ -75,7 +77,7 @@ void CarrierDiagnosticRenderer::Emit(RfCodeBlock* output) {
         phase_[local] + HermitePhaseIncrement(phase_[local + 1] - phase_[local],
                                               frequency_[local],
                                               frequency_[local + 1],
-                                              kModellingIntervalS, u);
+                                              modelling_interval_s, u);
     // s between samples: the cubic Hermite interpolant on s and s′, in
     // two pieces either side of a break (an EFM transition) in the
     // interval, as S7 interpolates it.
@@ -93,12 +95,12 @@ void CarrierDiagnosticRenderer::Emit(RfCodeBlock* output) {
     if (slice_break != nullptr) {
       const double split = slice_break->fraction;
       if (u <= split) {
-        const double length = split * kModellingIntervalS;
+        const double length = split * modelling_interval_s;
         slice = HermiteValue(
             s0, slice_break->slice_level, length * slice_slope_[local],
             length * slice_break->slope_before_per_s, u / split);
       } else {
-        const double length = (1.0 - split) * kModellingIntervalS;
+        const double length = (1.0 - split) * modelling_interval_s;
         slice = HermiteValue(slice_break->slice_level, s1,
                              length * slice_break->slope_after_per_s,
                              length * slice_slope_[local + 1],
@@ -106,8 +108,8 @@ void CarrierDiagnosticRenderer::Emit(RfCodeBlock* output) {
       }
     } else if (s0 != 0.0 || s1 != 0.0 || slice_slope_[local] != 0.0 ||
                slice_slope_[local + 1] != 0.0) {
-      slice = HermiteValue(s0, s1, kModellingIntervalS * slice_slope_[local],
-                           kModellingIntervalS * slice_slope_[local + 1], u);
+      slice = HermiteValue(s0, s1, modelling_interval_s * slice_slope_[local],
+                           modelling_interval_s * slice_slope_[local + 1], u);
     }
     const QuantisedCode code = QuantiseCaptureInput(
         profile_, scale_ * (CosTurns(phase / kTwoPi) - slice));

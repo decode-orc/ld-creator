@@ -169,6 +169,7 @@ add_library(ld_creator_core
     src/rf_capture/capture_quantiser.cpp
     src/rf_capture/rf_capture.cpp
     src/rf_sample_writer/rf_sample_writer.cpp
+    src/standards/standard_timing.cpp
     src/video_pre_emphasis/video_pre_emphasis.cpp
     src/video_rate_converter/video_rate_converter.cpp
 )

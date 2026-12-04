@@ -14,6 +14,8 @@
 #include <string>
 #include <vector>
 
+#include "ld_creator/standards/standard_timing.h"
+
 namespace ld_creator {
 
 // The 4fsc sample encodings S1 decodes (CVBS spec, sample-encoding presets).
@@ -63,13 +65,20 @@ class SqliteCvbsMetadataReader final : public ICvbsMetadataReader {
 std::string MetadataPathFor(const std::string& video_path);
 
 struct InputFormatResult {
+  // Both set on success; neither on failure.
+  std::optional<VideoStandard> standard;
   std::optional<SampleEncoding> encoding;
   std::string error;
 };
 
-// S1 note: the input must be NTSC composite, sampled at 4fsc and time-base
-// stable, in one of the four 4fsc encodings. Returns the encoding, or an
-// error naming the offending field.
-InputFormatResult CheckNtscCompositeInput(const CvbsMetadata& metadata);
+// S1 note: the input must be NTSC or PAL composite (the .meta preset gives
+// the run's standard, HLD §2.2), sampled at 4fsc and time-base stable, in
+// one of the four 4fsc encodings. Returns the standard and the encoding, or
+// an error naming the offending field.
+InputFormatResult CheckCompositeInput(const CvbsMetadata& metadata);
+
+// Empty when ld-creator can model `standard`; otherwise the reason. PAL is
+// detected but not yet modelled (PAL parity plan, Phase 3).
+std::string UnsupportedStandardError(VideoStandard standard);
 
 }  // namespace ld_creator

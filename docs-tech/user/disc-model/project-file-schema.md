@@ -65,9 +65,16 @@ relates to the model, and the keys reserved for later phases.
 
 ## Video standard
 
-Designed, not implemented ([PAL plan](../pal-parity-plan.md) Tasks 1.4
-and 2.6). Today every run is NTSC and the published reference gives the
-NTSC values.
+The mechanism is implemented ([PAL plan](../pal-parity-plan.md) Task 2.6):
+the standard is read from the `.meta`, the defaults below are filled for
+it, the tolerances that are fixed intervals or tables (S3–S5, the CLV
+velocity, §4.19.1, the HFMI figure) are checked against it, and every
+message cites it. PAL input is still refused after detection (Phase 3), so
+every run is NTSC and the published reference gives the NTSC values. The
+PAL checks that depend on the model rather than a table (the §12.2.2
+signal-to-noise prediction on PAL's carrier and band, the corrector's
+speeds) and the §13.4 exclusivity rule land with the PAL phases that
+enable them (Tasks 3.3, 3.4 and 5.1).
 
 - **The standard comes from the input.** It is the `.meta` preset of
   `input.video_path`: `NTSC` (IEC 60857) or `PAL` (IEC 60856). `PAL_M` and
@@ -122,12 +129,14 @@ the same plates), `recording_signal_combiner.efm_level_db` (−27, −28 to
   whatever it lists. So at most one of `analogue_level_db` and
   `efm_level_db` is valid on a PAL run.
 - **The resolved project records the standard.** It writes
-  `video_standard: NTSC` or `video_standard: PAL`, as read from the
-  `.meta` ([S14](s14-rf-sample-writer.md#pal-iec-60856)), and every omitted
-  key at the default resolved for that standard, so a rerun from it gives
-  the same bytes. `video_standard` is output only: a project that sets it
-  is a validation error. For an NTSC project this line is the only change
-  to the resolved project (plan Task 2.6).
+  `video_standard: "NTSC"` or `video_standard: "PAL"` in its `resolved:`
+  block, beside `ld_creator_version`, as read from the `.meta`
+  ([S14](s14-rf-sample-writer.md#pal-iec-60856)), and every omitted key at
+  the default resolved for that standard, so a rerun from it gives the same
+  bytes. A rerun whose input is of the other standard is an error. A
+  top-level `video_standard` key is a validation error: the standard is
+  output only. For an NTSC project this line is the only change to the
+  resolved project (plan Task 2.6).
 
 ## Audio and EFM keys
 

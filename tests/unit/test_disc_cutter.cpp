@@ -20,8 +20,8 @@
 #include "ld_creator/disc_cutter/disc_cutter.h"
 #include "ld_creator/pipeline/sampled_signal.h"
 #include "ld_creator/recording_limiter/recording_limiter.h"
-#include "ld_creator/standards/ntsc_timing.h"
 #include "ld_creator/video_rate_converter/video_rate_converter.h"
+#include "ntsc_constants.h"
 
 namespace ld_creator {
 namespace {
@@ -47,7 +47,7 @@ DiscCutterConfig ClvConfig() {
 // Plan Task 4.3 acceptance: CAV turns once per frame (IEC 60857 §4.7.1), so
 // after N revolutions the radius has grown by N track pitches.
 TEST(CuttingTrajectoryTest, CavRadiusAfterNRevolutionsAddsNPitches) {
-  const CuttingTrajectory trajectory(CavConfig());
+  const CuttingTrajectory trajectory(CavConfig(), NtscTiming());
   EXPECT_DOUBLE_EQ(trajectory.RadiusAt(0.0), kStartRadiusM);
   for (const double revolutions : {1.0, 100.0, 54000.0}) {
     EXPECT_NEAR(trajectory.RadiusAt(revolutions / ntsc::kFrameRateHz),
@@ -59,7 +59,7 @@ TEST(CuttingTrajectoryTest, CavRadiusAfterNRevolutionsAddsNPitches) {
 // One CAV revolution is a circle at its mean radius: the arc length of
 // revolution N is 2π(r₀ + (N − ½)p).
 TEST(CuttingTrajectoryTest, CavArcLengthPerRevolutionIsTheMeanCircumference) {
-  const CuttingTrajectory trajectory(CavConfig());
+  const CuttingTrajectory trajectory(CavConfig(), NtscTiming());
   EXPECT_DOUBLE_EQ(trajectory.ArcLengthAt(0.0), 0.0);
   for (const double revolution : {1.0, 1000.0, 54000.0}) {
     const double length =
@@ -77,7 +77,7 @@ TEST(CuttingTrajectoryTest, CavArcLengthPerRevolutionIsTheMeanCircumference) {
 // independently as ∫ v/(2πr) dt, account for the radius gained at one
 // pitch per revolution, and the arc length is v·t (§4.7.2).
 TEST(CuttingTrajectoryTest, ClvRadiusGrowsOnePitchPerRevolution) {
-  const CuttingTrajectory trajectory(ClvConfig());
+  const CuttingTrajectory trajectory(ClvConfig(), NtscTiming());
   constexpr double kDurationS = 1800.0;
   constexpr int kSteps = 200000;  // even, for Simpson's rule
   const double h = kDurationS / kSteps;
@@ -106,7 +106,7 @@ RecordedEdgeBlock RecordConstantCarrier(double frequency,
     carrier.slice_level.push_back(0.0);
     carrier.slice_slope_per_s.push_back(0.0);
   }
-  RecordingLimiter limiter;
+  RecordingLimiter limiter(NtscTiming());
   RecordedEdgeBlock recorded;
   limiter.Process(carrier, &recorded);
   return recorded;
@@ -116,7 +116,7 @@ RecordedEdgeBlock RecordConstantCarrier(double frequency,
 std::vector<PitEdge> CutConstantCarrier(const DiscCutterConfig& config,
                                         double frequency) {
   const RecordedEdgeBlock recorded = RecordConstantCarrier(frequency);
-  DiscCutter cutter(config);
+  DiscCutter cutter(config, NtscTiming());
   PitEdgeBlock cut;
   cutter.Process(recorded, &cut);
   EXPECT_EQ(cut.edges.size(), recorded.edges.size());
@@ -136,7 +136,7 @@ std::vector<PitEdge> CutConstantCarrier(const DiscCutterConfig& config,
 std::vector<PitEdge> CutInBlocks(const DiscCutterConfig& config,
                                  const RecordedEdgeBlock& recorded,
                                  std::size_t block_edges) {
-  DiscCutter cutter(config);
+  DiscCutter cutter(config, NtscTiming());
   std::vector<PitEdge> edges;
   double watermark = -1.0;
   const auto take = [&](const PitEdgeBlock& block) {
@@ -371,7 +371,7 @@ TEST(DiscCutterTest, ExposureIsBlockSizeIndependent) {
     carrier.slice_slope_per_s.push_back(0.0);
     phase += 2.0 * std::numbers::pi * f / kModellingRateHz;
   }
-  RecordingLimiter limiter;
+  RecordingLimiter limiter(NtscTiming());
   RecordedEdgeBlock recorded;
   limiter.Process(carrier, &recorded);
   const DiscCutterConfig config = GaussianClv(0.45);
@@ -439,7 +439,7 @@ RecordedEdgeBlock RecordFmCarrier() {
     carrier.slice_slope_per_s.push_back(0.0);
     phase += 2.0 * std::numbers::pi * f / kModellingRateHz;
   }
-  RecordingLimiter limiter;
+  RecordingLimiter limiter(NtscTiming());
   RecordedEdgeBlock recorded;
   limiter.Process(carrier, &recorded);
   return recorded;
@@ -455,7 +455,7 @@ TEST(DiscCutterTest, ApertureCorrectorCutMatchesAnIndependentExposure) {
   constexpr double kThreshold = 0.5;
   const DiscCutterConfig config = CorrectedClv(kThreshold);
   const std::vector<PitEdge> edges = CutInBlocks(config, recorded, 50);
-  const CuttingTrajectory trajectory(config);
+  const CuttingTrajectory trajectory(config, NtscTiming());
 
   std::vector<double> laser;
   for (const RecordedEdge& edge : recorded.edges) {

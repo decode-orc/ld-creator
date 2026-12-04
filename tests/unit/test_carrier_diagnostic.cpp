@@ -19,6 +19,7 @@
 #include "ld_creator/carrier_diagnostic/carrier_diagnostic_renderer.h"
 #include "ld_creator/rf_capture/capture_quantiser.h"
 #include "ld_creator/video_rate_converter/video_rate_converter.h"
+#include "ntsc_constants.h"
 
 namespace ld_creator {
 namespace {
@@ -51,7 +52,7 @@ TEST(CaptureQuantiserTest, MapsTheIdealSixteenBitRange) {
 }
 
 TEST(CarrierDiagnosticTest, CaptureSamplesAdvance189Over88ModellingSamples) {
-  const CaptureToModellingRatio ratio = CaptureToModellingRate();
+  const CaptureToModellingRatio ratio = CaptureToModellingRate(NtscTiming());
   EXPECT_EQ(ratio.numerator, 189);
   EXPECT_EQ(ratio.denominator, 88);
   EXPECT_NEAR(kModellingRateHz / static_cast<double>(kCaptureRateHz),
@@ -74,7 +75,7 @@ CarrierPhaseBlock ConstantCarrier(double frequency_hz, std::int64_t samples) {
 std::vector<std::int32_t> Render(const RfCaptureConfig& capture,
                                  const CarrierPhaseBlock& all,
                                  std::size_t block, double slice_peak = 0.0) {
-  CarrierDiagnosticRenderer renderer(capture, slice_peak);
+  CarrierDiagnosticRenderer renderer(capture, slice_peak, NtscTiming());
   std::vector<std::int32_t> codes;
   RfCodeBlock out;
   for (std::size_t start = 0; start < all.phase_rad.size(); start += block) {

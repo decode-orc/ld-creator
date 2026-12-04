@@ -16,8 +16,8 @@
 #include <numbers>
 #include <vector>
 
-#include "ld_creator/standards/ntsc_timing.h"
 #include "ld_creator/video_rate_converter/video_rate_converter.h"
+#include "ntsc_constants.h"
 #include "sinusoid_fit.h"
 
 namespace ld_creator {
@@ -35,7 +35,7 @@ double InputTime(std::int64_t n) {
 // Converts `input` in blocks of `block` samples.
 std::vector<double> Convert(const std::vector<double>& input,
                             std::size_t block) {
-  VideoRateConverter converter;
+  VideoRateConverter converter(NtscTiming());
   std::vector<double> output;
   IreSampleBlock out;
   for (std::size_t start = 0; start < input.size(); start += block) {
@@ -107,7 +107,7 @@ TEST(VideoRateConverterTest, RunsAtTwentyFourTimesTheSubcarrier) {
 }
 
 TEST(VideoRateConverterTest, PhasesHaveUnitDcGain) {
-  for (const InterpolatorPhase& phase : InterpolatorPhases()) {
+  for (const InterpolatorPhase& phase : InterpolatorPhases(NtscTiming())) {
     double sum = 0.0;
     for (const double weight : phase) {
       sum += weight;

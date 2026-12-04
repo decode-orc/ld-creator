@@ -122,7 +122,8 @@ def build_probe():
             PROBE_SOURCE.stat().st_mtime, LIBRARY.stat().st_mtime):
         OUT.mkdir(parents=True, exist_ok=True)
         subprocess.run(["g++", "-O3", "-DNDEBUG", "-std=c++20", "-ffp-contract=off",
-                        f"-I{ROOT / 'include'}", f"-I{ROOT / 'src'}", str(PROBE_SOURCE),
+                        f"-I{ROOT / 'include'}", f"-I{ROOT / 'src'}",
+                        f"-I{ROOT / 'tests' / 'support'}", str(PROBE_SOURCE),
                         str(LIBRARY), "-o", str(PROBE), "-lpthread"], check=True)
         if CACHE.exists():
             CACHE.unlink()

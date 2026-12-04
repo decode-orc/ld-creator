@@ -47,31 +47,34 @@ class IAudioSubcarrierSource {
 };
 
 // A subcarrier frequency f_c as a fraction of Fm in lowest terms
-// (A4 note, "Exact carrier term"): channel I 3/112, channel II 11/336.
+// (A4 note, "Exact carrier term"): NTSC channel I 3/112, channel II 11/336;
+// PAL 109 375/17 025 096 and 56 875/5 675 032.
 struct SubcarrierCycleRatio {
   std::int64_t numerator = 0;
   std::int64_t denominator = 1;
 };
 SubcarrierCycleRatio SubcarrierCyclesPerModellingSample(
-    std::int64_t quarter_lines);
+    const StandardTiming& timing, std::int64_t quarter_lines);
 
-// f_c = quarter_lines/4 · fH in Hz: channel I 2 301 136.36… Hz, channel II
-// 2 812 500 Hz (registers A4.f1, A4.f2).
-double SubcarrierFrequencyHz(std::int64_t quarter_lines);
+// f_c = quarter_lines/4 · fH in Hz (registers A4.f1, A4.f2): NTSC channel I
+// 2 301 136.36… Hz, channel II 2 812 500 Hz; PAL 683 593.75 Hz and
+// 1 066 406.25 Hz.
+double SubcarrierFrequencyHz(const StandardTiming& timing,
+                             std::int64_t quarter_lines);
 
 // A4 audio_subcarrier_modulator: A3's output → DA2. For channel c, with
 // σ = +1 for positive polarity and −1 for negative and k_d the deviation at
-// full scale (IEC 60857-1986 8, 8.1, 8.2):
+// full scale (IEC 60857-1986 8, 8.1, 8.2; IEC 60856-1986 8, 8.1, 8.2):
 //   θ_c(t_n)/2π = f_c·t_n + σ·k_d·(P_c(t_n) − P_c(0))   (mod 1)
 //   θ′_c/2π     = f_c + σ·k_d·y_c(t_n)
 // where P = X + t₁·x and y come from A3, and θ_c(0) = 0 (register
-// A4.initial_phase). f_c·t_n is (3n mod 112)/112 or (11n mod 336)/336
-// turns, exact for any run length.
+// A4.initial_phase). f_c·t_n is (a·n mod b)/b turns for f_c/Fm = a/b
+// (NTSC (3n mod 112)/112 and (11n mod 336)/336), exact for any run length.
 //
-// Each sample's deviation |k_d·y| must be below the IEC 60857-1986 8.1
-// limit of 150 kHz (register A4.peak_limit), unless `allow_over_deviation`;
-// otherwise Render() throws std::runtime_error naming the channel, the time
-// and the frame. Nothing is ever clipped.
+// Each sample's deviation |k_d·y| must be below the §8.1 limit of 150 kHz
+// (register A4.peak_limit), unless `allow_over_deviation`; otherwise Render()
+// throws std::runtime_error naming the channel, the time and the frame. Nothing
+// is ever clipped.
 //
 // `taps` are audio_subcarrier_modulator taps: two channels, σ·k_d·y in Hz
 // for I and II, per Fm sample.
@@ -82,6 +85,7 @@ double SubcarrierFrequencyHz(std::int64_t quarter_lines);
 class AudioSubcarrierModulator final : public IAudioSubcarrierSource {
  public:
   AudioSubcarrierModulator(const AudioSubcarrierModulatorConfig& config,
+                           const StandardTiming& timing,
                            bool allow_over_deviation, std::int64_t first_frame,
                            AudioPreEmphasis* pre_emphasis,
                            std::vector<std::unique_ptr<SampledTapWriter>> taps);
@@ -91,6 +95,11 @@ class AudioSubcarrierModulator final : public IAudioSubcarrierSource {
   void Finish() override;
 
  private:
+  VideoStandard standard_;
+  double modelling_rate_hz_;
+  std::int64_t modelling_samples_per_frame_;
+  double peak_limit_hz_;
+  AudioPositionScale position_scale_;
   double sign_;
   double deviation_hz_;
   bool allow_over_deviation_;
@@ -125,7 +134,8 @@ inline constexpr std::int64_t kDeviationScanPointsPerSample = 16;
 // from `first_frame` on a grid of 16 points per 48 kHz sample, for the
 // times 0 ≤ t < T_run, reading DA1 from `source` (A1 with its context).
 // Pure apart from reading `source`. O(2W·D) per 48 kHz sample.
-AudioDeviationPeak ScanAudioDeviation(IAudioSampleSource* source, double t1_s,
+AudioDeviationPeak ScanAudioDeviation(const StandardTiming& timing,
+                                      IAudioSampleSource* source, double t1_s,
                                       double deviation_hz_at_full_scale,
                                       std::int64_t first_frame,
                                       std::int64_t frame_count);

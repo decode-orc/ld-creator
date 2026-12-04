@@ -18,9 +18,7 @@
 #include <utility>
 
 #include "ld_creator/project/number_format.h"
-#include "ld_creator/standards/iec_60857.h"
-#include "ld_creator/standards/ntsc_timing.h"
-#include "ld_creator/video_rate_converter/video_rate_converter.h"
+#include "ld_creator/standards/standard_timing.h"
 
 namespace ld_creator {
 
@@ -69,16 +67,19 @@ void TappedAudioSource::Finish() {
 std::unique_ptr<AudioInput> MakeRunAudioInput(IByteSource* wav,
                                               const PreparedRun& run) {
   const ProjectConfig& config = run.config;
+  const StandardTiming& timing = TimingFor(run.standard);
   if (!config.audio_compressor.enabled) {
     return std::make_unique<AudioInput>(
-        wav, run.audio_layout, config.input.first_frame, run.frame_count,
-        kAudioBlockSamples, kAudioContextSamples, kAudioContextSamples);
+        wav, run.audio_layout, timing, config.input.first_frame,
+        run.frame_count, kAudioBlockSamples, kAudioContextSamples,
+        kAudioContextSamples);
   }
   // A2 starts at rest at WAV sample 0 (A2 note, "Start") and looks W
   // samples beyond the last sample it emits.
   return std::make_unique<AudioInput>(
-      wav, run.audio_layout, config.input.first_frame, run.frame_count,
-      kAudioBlockSamples, AudioSampleAtFrameStart(config.input.first_frame),
+      wav, run.audio_layout, timing, config.input.first_frame, run.frame_count,
+      kAudioBlockSamples,
+      AudioSampleAtFrameStart(timing, config.input.first_frame),
       kAudioContextSamples + kAudioKernelHalfWidth);
 }
 
@@ -89,9 +90,11 @@ std::unique_ptr<AudioCompressor> MakeAudioCompressor(
     return nullptr;
   }
   // A2 emits what A1 would read without it: the run and its context.
-  const std::int64_t first = AudioSampleAtFrameStart(config.input.first_frame);
-  const std::int64_t end =
-      AudioSampleAtFrameStart(config.input.first_frame + run.frame_count);
+  const StandardTiming& timing = TimingFor(run.standard);
+  const std::int64_t first =
+      AudioSampleAtFrameStart(timing, config.input.first_frame);
+  const std::int64_t end = AudioSampleAtFrameStart(
+      timing, config.input.first_frame + run.frame_count);
   return std::make_unique<AudioCompressor>(
       config.audio_compressor.mode, source,
       std::max<std::int64_t>(0, first - kAudioContextSamples),
@@ -147,9 +150,10 @@ RecordingSignalStages::RecordingSignalStages(const PreparedRun& run,
       (config.HasEfm() && amplitudes.efm == 0.0)) {
     const RecordingSignalCombinerConfig& combiner =
         config.recording_signal_combiner;
+    const LaserVisionValues& values = LaserVisionValuesFor(run.standard);
     const double analogue_db = combiner.analogue_level_db.value_or(
-        config.HasEfm() ? iec60857::kAnalogueAudioLevelWithEfmDb
-                        : iec60857::kAnalogueAudioLevelDb);
+        config.HasEfm() ? values.analogue_audio_level_with_efm_db
+                        : values.analogue_audio_level_db);
     const std::optional<RecordingAmplitudes> solved = RecordingAmplitudesFor(
         config.HasAnalogueAudio() ? std::optional<double>(analogue_db)
                                   : std::nullopt,
@@ -172,26 +176,30 @@ RecordingSignalStages::RecordingSignalStages(const PreparedRun& run,
     BuildEfm(run, sources, sinks);
   }
   slice_peak_ = SlicePeakBound(amplitudes);
-  combiner_ = std::make_unique<SliceLevelCombiner>(amplitudes, modulator_.get(),
-                                                   shaper_.get());
+  combiner_ = std::make_unique<SliceLevelCombiner>(
+      amplitudes, modulator_.get(), shaper_.get(),
+      TimingFor(run.standard).modelling_rate_hz_value);
 }
 
 void RecordingSignalStages::BuildAudio(const PreparedRun& run,
                                        IByteSourceFactory* sources,
                                        IByteSinkFactory* sinks) {
   const ProjectConfig& config = run.config;
+  const StandardTiming& timing = TimingFor(run.standard);
   const std::int64_t first_frame = config.input.first_frame;
+  const std::int64_t frame_samples = timing.modelling_samples_per_frame;
   // A1, with the run's audio_input taps: WAV sample index m, at
   // t_m = (m − N(0)/D)/48 000 Hz (AudioPositionNumerator).
+  const AudioPositionScale position_scale = AudioPositionScaleFor(timing);
   const SampleClock audio_clock{
       .rate_hz = static_cast<double>(kAudioSampleRateHz),
-      .origin_samples =
-          -static_cast<double>(AudioPositionNumerator(0, first_frame)) /
-          static_cast<double>(kAudioPositionDenominator)};
+      .origin_samples = -static_cast<double>(AudioPositionNumerator(
+                            position_scale, 0, first_frame)) /
+                        static_cast<double>(position_scale.denominator)};
   std::vector<std::unique_ptr<SampledTapWriter>> input_taps;
   std::vector<std::unique_ptr<SampledTapWriter>> compressor_taps;
   std::vector<std::unique_ptr<SampledTapWriter>> modulator_taps;
-  const SampleClock fm_clock{.rate_hz = kModellingRateHz,
+  const SampleClock fm_clock{.rate_hz = timing.modelling_rate_hz_value,
                              .origin_samples = 0.0};
   for (const TapConfig& tap : config.taps) {
     if (tap.stage == "audio_input" || tap.stage == "audio_compressor") {
@@ -202,17 +210,17 @@ void RecordingSignalStages::BuildAudio(const PreparedRun& run,
               tap,
               tap.stage == "audio_input" ? "audio_input" : "audio_compressor",
               "DA1", "full scale = 1"),
-          audio_clock, AudioSampleAtFrameStart(first_frame + tap.first_frame),
-          AudioSampleAtFrameStart(first_frame + tap.first_frame +
-                                  tap.frame_count),
+          audio_clock,
+          AudioSampleAtFrameStart(timing, first_frame + tap.first_frame),
+          AudioSampleAtFrameStart(
+              timing, first_frame + tap.first_frame + tap.frame_count),
           ChannelNames()));
     } else if (tap.stage == "audio_subcarrier_modulator") {
       modulator_taps.push_back(std::make_unique<SampledTapWriter>(
           sinks, tap.path,
           IdentityOf(tap, "audio_subcarrier_modulator", "DA2", "Hz"), fm_clock,
-          tap.first_frame * kModellingSamplesPerFrame,
-          (tap.first_frame + tap.frame_count) * kModellingSamplesPerFrame,
-          ChannelNames()));
+          tap.first_frame * frame_samples,
+          (tap.first_frame + tap.frame_count) * frame_samples, ChannelNames()));
     }
   }
 
@@ -233,44 +241,46 @@ void RecordingSignalStages::BuildAudio(const PreparedRun& run,
                 config.allow_out_of_tolerance.end(),
                 kOverDeviationKey) != config.allow_out_of_tolerance.end();
   modulator_ = std::make_unique<AudioSubcarrierModulator>(
-      config.audio_subcarrier_modulator, allow_over_deviation, first_frame,
-      pre_emphasis_.get(), std::move(modulator_taps));
+      config.audio_subcarrier_modulator, timing, allow_over_deviation,
+      first_frame, pre_emphasis_.get(), std::move(modulator_taps));
 }
 
 void RecordingSignalStages::BuildEfm(const PreparedRun& run,
                                      IByteSourceFactory* sources,
                                      IByteSinkFactory* sinks) {
   const ProjectConfig& config = run.config;
+  const StandardTiming& timing = TimingFor(run.standard);
   const std::int64_t first_frame = config.input.first_frame;
+  const std::int64_t frame_samples = timing.modelling_samples_per_frame;
   std::vector<std::unique_ptr<EfmRunTapWriter>> input_taps;
   std::vector<std::unique_ptr<SampledTapWriter>> shaper_taps;
-  const SampleClock fm_clock{.rate_hz = kModellingRateHz,
+  const SampleClock fm_clock{.rate_hz = timing.modelling_rate_hz_value,
                              .origin_samples = 0.0};
   for (const TapConfig& tap : config.taps) {
     if (tap.stage == "efm_input") {
       input_taps.push_back(std::make_unique<EfmRunTapWriter>(
           sinks, tap.path, IdentityOf(tap, "efm_input", "DE1", "channel bits"),
-          first_frame,
-          static_cast<double>(tap.first_frame) / ntsc::kFrameRateHz,
+          timing, first_frame,
+          static_cast<double>(tap.first_frame) / timing.frame_rate_hz_value,
           static_cast<double>(tap.first_frame + tap.frame_count) /
-              ntsc::kFrameRateHz));
+              timing.frame_rate_hz_value));
     } else if (tap.stage == "efm_signal_shaper") {
       shaper_taps.push_back(std::make_unique<SampledTapWriter>(
           sinks, tap.path, IdentityOf(tap, "efm_signal_shaper", "DE2", "e"),
-          fm_clock, tap.first_frame * kModellingSamplesPerFrame,
-          (tap.first_frame + tap.frame_count) * kModellingSamplesPerFrame));
+          fm_clock, tap.first_frame * frame_samples,
+          (tap.first_frame + tap.frame_count) * frame_samples));
     }
   }
   shaper_response_ =
       std::make_unique<EfmShaperResponse>(config.efm_signal_shaper);
   efm_ = sources->Open(config.input.efm_path.value_or(""));
   efm_input_ = std::make_unique<EfmInput>(
-      efm_.get(), &run.efm_index, first_frame, run.frame_count,
+      efm_.get(), &run.efm_index, timing, first_frame, run.frame_count,
       kEfmLeadInTimeConstants * shaper_response_->SlowestTimeConstantS());
   tapped_efm_ = std::make_unique<TappedEfmRunSource>(efm_input_.get(),
                                                      std::move(input_taps));
-  shaper_ = std::make_unique<EfmSignalShaper>(*shaper_response_, first_frame,
-                                              tapped_efm_.get(),
+  shaper_ = std::make_unique<EfmSignalShaper>(*shaper_response_, timing,
+                                              first_frame, tapped_efm_.get(),
                                               std::move(shaper_taps));
 }
 

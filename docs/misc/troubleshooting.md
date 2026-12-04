@@ -48,6 +48,8 @@ The `--project` path could not be turned into an absolute path, for example beca
 
 Project errors start with `Project validation error:` and warnings with `Project validation warning:`. Every message names the key path it concerns, and all problems are reported in one run. Ranges and tolerances for every key are in the [project file reference](../reference/project-file.md).
 
+The file is read and parsed first. Its values are checked only after the input's `.meta` has been read, because the video standard it names sets the defaults and tolerances (see [Video standard](../reference/project-file.md#video-standard)). So a project whose input cannot be read reports that [input error](#input-errors) alone, and its value errors appear once the input is there.
+
 ### Reading the file
 
 #### `Cannot read project file: …`
@@ -90,6 +92,10 @@ The key takes one of a fixed set of words, which the message lists.
 
 Write these as YAML lists, one entry per line starting with `-`.
 
+#### `video_standard is output only: …`
+
+A project cannot set the video standard: it is read from the input's `.meta` preset. The resolved project records it as `resolved.video_standard`, for information. Remove the key.
+
 #### `… = '…' uses an unknown path root (only {project} and {output} exist)`
 
 A path starts with `{name}` for a name other than `project` or `output`.
@@ -116,7 +122,7 @@ The value is outside what the model can compute. `allow_out_of_tolerance` does n
 
 #### `… is outside the IEC 60857 … tolerance …` (or `… limit …`, `… requirement …`, `… band …`)
 
-The value is outside the standard's tolerance. If that is intended, for example in a sweep, list the key path in `allow_out_of_tolerance`. The sections below explain the tolerances that are not a plain interval.
+The value is outside the standard's tolerance. If that is intended, for example in a sweep, list the key path in `allow_out_of_tolerance`. The sections below explain the tolerances that are not a plain interval. Each message cites the input's standard: IEC 60857 for an NTSC input, IEC 60856 for PAL.
 
 #### `allow_out_of_tolerance lists …, which is within its IEC tolerance`
 
@@ -292,6 +298,10 @@ The `resolved` block was edited by hand, or copied into a project with different
 
 A resolved project names input that has changed since it was written, so it would not reproduce its RF. Regenerate the input with the same videosynth project, or run the original project instead.
 
+#### `resolved.video_standard = '…' must be NTSC or PAL` / `Input error: resolved.video_standard = '…' but the input is …`
+
+The resolved project records the standard of the input it was run on. It was edited by hand, or its input has been replaced by a recording of the other standard. Run the original project again.
+
 #### `resolved.ld_creator_version = '…' differs from this build`
 
 A warning: the resolved project was written by a different ld-creator build, so its RF may differ.
@@ -306,9 +316,13 @@ Input errors start with `Input error:`. The first one found stops the checks.
 
 The `.meta` beside the `.cvbs` is missing, is not an SQLite database, or does not describe exactly one recording. It must have the same base name as the `.cvbs`. If `--output-root` is relative, remember that it is relative to the project file's directory.
 
-#### `Input error: input video standard is '…'; only NTSC is supported`
+#### `Input error: input video standard is '…'; it must be NTSC or PAL`
 
-Only NTSC recordings are accepted so far.
+The `.meta` preset names a video standard LaserVision does not record. Only `NTSC` and `PAL` recordings can be put on a disc.
+
+#### `Input error: input video standard is 'PAL'; PAL is detected but not yet supported, only NTSC`
+
+ld-creator reads the standard from the `.meta` preset and recognises PAL, but models only NTSC so far. PAL support is planned.
 
 #### `Input error: input signal_type is …` / `signal_state_preset is …` / `sample_encoding_preset is …`
 

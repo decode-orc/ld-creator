@@ -15,8 +15,8 @@
 #include <vector>
 
 #include "ld_creator/audio_input/audio_input.h"
-#include "ld_creator/standards/ntsc_timing.h"
 #include "memory_io.h"
+#include "ntsc_constants.h"
 
 namespace ld_creator {
 namespace {
@@ -233,9 +233,10 @@ TEST(AudioInputTest, FrameOffsetsMatchTheCvbsSpecSequence) {
   const std::int64_t expected[] = {0,    1602,  3203,  4805,  6406, 8008,
                                    9610, 11211, 12813, 14414, 16016};
   for (std::int64_t frame = 0; frame <= 10; ++frame) {
-    EXPECT_EQ(AudioSamplesBefore(frame), expected[frame]) << frame;
+    EXPECT_EQ(AudioSamplesBefore(NtscTiming(), frame), expected[frame])
+        << frame;
   }
-  EXPECT_EQ(AudioSamplesBefore(60), 96096);
+  EXPECT_EQ(AudioSamplesBefore(NtscTiming(), 60), 96096);
 }
 
 TEST(AudioInputTest, FirstSampleOfAFrameIsTheFirstAtOrAfterItsStart) {
@@ -243,7 +244,8 @@ TEST(AudioInputTest, FirstSampleOfAFrameIsTheFirstAtOrAfterItsStart) {
   const std::int64_t expected[] = {0,    1602, 3204,  4805,  6407,
                                    8008, 9610, 11212, 12813, 14415};
   for (std::int64_t frame = 0; frame < 10; ++frame) {
-    EXPECT_EQ(AudioSampleAtFrameStart(frame), expected[frame]) << frame;
+    EXPECT_EQ(AudioSampleAtFrameStart(NtscTiming(), frame), expected[frame])
+        << frame;
   }
 }
 
@@ -254,32 +256,39 @@ TEST(AudioInputTest, SampleTimesFollowTheSynchronousClock) {
                                 8008.0, 9609.6, 11211.2, 12812.8, 14414.4};
   for (std::int64_t frame = 0; frame < 10; ++frame) {
     for (const std::int64_t sample :
-         {AudioSamplesBefore(frame), AudioSampleAtFrameStart(frame),
-          std::int64_t{123456}}) {
+         {AudioSamplesBefore(NtscTiming(), frame),
+          AudioSampleAtFrameStart(NtscTiming(), frame), std::int64_t{123456}}) {
       const double expected =
           origin +
           ((static_cast<double>(sample) - frame_start[frame]) / 48000.0);
-      EXPECT_NEAR(AudioSampleTimeS(sample, frame), expected, 1e-15)
+      EXPECT_NEAR(AudioSampleTimeS(NtscTiming(), sample, frame), expected,
+                  1e-15)
           << frame << " " << sample;
     }
     // The run's first sample is at or after t = 0, and the one before it
     // is not.
-    EXPECT_GE(AudioSampleTimeS(AudioSampleAtFrameStart(frame), frame), 0.0);
+    EXPECT_GE(
+        AudioSampleTimeS(NtscTiming(),
+                         AudioSampleAtFrameStart(NtscTiming(), frame), frame),
+        0.0);
     if (frame > 0) {
-      EXPECT_LT(AudioSampleTimeS(AudioSampleAtFrameStart(frame) - 1, frame),
+      EXPECT_LT(AudioSampleTimeS(
+                    NtscTiming(),
+                    AudioSampleAtFrameStart(NtscTiming(), frame) - 1, frame),
                 0.0);
     }
   }
 }
 
 TEST(AudioInputTest, AcceptsAWavOfOffsetNSamples) {
-  EXPECT_EQ(CheckAudioSampleCount(96096, 0, 60, 60), "");
-  EXPECT_EQ(CheckAudioSampleCount(96096, 7, 50, 60), "");
+  EXPECT_EQ(CheckAudioSampleCount(NtscTiming(), 96096, 0, 60, 60), "");
+  EXPECT_EQ(CheckAudioSampleCount(NtscTiming(), 96096, 7, 50, 60), "");
 }
 
 TEST(AudioInputTest, NamesTheFirstShortFrame) {
   // 4805 samples cover frames 0–2; frame 3 needs samples up to 6406.
-  const std::string error = CheckAudioSampleCount(4805 + 10, 0, 5, 5);
+  const std::string error =
+      CheckAudioSampleCount(NtscTiming(), 4805 + 10, 0, 5, 5);
 
   EXPECT_NE(error.find("frame 3 is short: it needs samples up to 6406"),
             std::string::npos)
@@ -287,7 +296,8 @@ TEST(AudioInputTest, NamesTheFirstShortFrame) {
 }
 
 TEST(AudioInputTest, RejectsAWavWhoseLengthIsNotTheVideosFrameCount) {
-  const std::string error = CheckAudioSampleCount(96096 + 1, 0, 60, 60);
+  const std::string error =
+      CheckAudioSampleCount(NtscTiming(), 96096 + 1, 0, 60, 60);
 
   EXPECT_NE(error.find("the CVBS spec requires offset(60) = 96096"),
             std::string::npos)
@@ -307,7 +317,7 @@ TEST(AudioInputTest, ReadsTheRunsSamplesInBlocks) {
   ASSERT_TRUE(read.layout.has_value());
   const WavLayout layout = read.layout.value_or(WavLayout{});
 
-  AudioInput input(&source, layout, 2, 2, 1000, 0, 0);
+  AudioInput input(&source, layout, NtscTiming(), 2, 2, 1000, 0, 0);
   EXPECT_EQ(input.FirstSample(), 3204);
   EXPECT_EQ(input.EndSample(), 6407);
   AudioSampleBlock block;
@@ -336,9 +346,10 @@ TEST(AudioInputTest, ReadsZeroPastTheEndOfTheFile) {
   const WavLayoutResult read = ReadWavLayout(&source);
   ASSERT_TRUE(read.layout.has_value());
   const WavLayout layout = read.layout.value_or(WavLayout{});
-  ASSERT_EQ(CheckAudioSampleCount(layout.sample_count, 0, 2, 2), "");
+  ASSERT_EQ(CheckAudioSampleCount(NtscTiming(), layout.sample_count, 0, 2, 2),
+            "");
 
-  AudioInput input(&source, layout, 0, 2, 4096, 0, 0);
+  AudioInput input(&source, layout, NtscTiming(), 0, 2, 4096, 0, 0);
   AudioSampleBlock block;
   ASSERT_TRUE(input.ReadBlock(&block));
   ASSERT_EQ(block.channel_i.size(), 3204U);
@@ -361,8 +372,8 @@ TEST(AudioInputTest, ReadsTheFilesSamplesOnEitherSideOfTheRun) {
   const WavLayoutResult read = ReadWavLayout(&source);
   ASSERT_TRUE(read.layout.has_value());
 
-  AudioInput input(&source, read.layout.value_or(WavLayout{}), 2, 2, 4096,
-                   kAudioContextSamples, kAudioContextSamples);
+  AudioInput input(&source, read.layout.value_or(WavLayout{}), NtscTiming(), 2,
+                   2, 4096, kAudioContextSamples, kAudioContextSamples);
   EXPECT_EQ(input.ReadBegin(), 3204 - 21);
   EXPECT_EQ(input.ReadEnd(), 6407 + 21);
   AudioSampleBlock block;
@@ -381,8 +392,8 @@ TEST(AudioInputTest, ReadsNoContextBeforeTheFirstSample) {
   const WavLayoutResult read = ReadWavLayout(&source);
   ASSERT_TRUE(read.layout.has_value());
 
-  AudioInput input(&source, read.layout.value_or(WavLayout{}), 0, 2, 4096,
-                   kAudioContextSamples, kAudioContextSamples);
+  AudioInput input(&source, read.layout.value_or(WavLayout{}), NtscTiming(), 0,
+                   2, 4096, kAudioContextSamples, kAudioContextSamples);
   EXPECT_EQ(input.ReadBegin(), 0);
   AudioSampleBlock block;
   ASSERT_TRUE(input.ReadBlock(&block));

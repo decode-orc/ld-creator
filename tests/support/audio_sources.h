@@ -19,7 +19,7 @@
 #include <vector>
 
 #include "ld_creator/audio_input/audio_input.h"
-#include "ld_creator/standards/ntsc_timing.h"
+#include "ntsc_constants.h"
 
 namespace ld_creator::test {
 

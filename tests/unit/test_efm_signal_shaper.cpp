@@ -26,6 +26,7 @@
 #include "ld_creator/efm_signal_shaper/efm_low_pass.h"
 #include "ld_creator/efm_signal_shaper/efm_signal_shaper.h"
 #include "ld_creator/video_rate_converter/video_rate_converter.h"
+#include "ntsc_constants.h"
 
 namespace ld_creator {
 namespace {
@@ -523,7 +524,7 @@ EfmSignalBlock RenderAll(const EfmShaperResponse& response,
                          std::vector<EfmRun> runs, std::int64_t samples,
                          std::int64_t block, std::size_t chunk = 64) {
   VectorRunSource source(std::move(runs), chunk);
-  EfmSignalShaper shaper(response, 0, &source);
+  EfmSignalShaper shaper(response, NtscTiming(), 0, &source);
   EfmSignalBlock all;
   EfmSignalBlock part;
   for (std::int64_t first = 0; first < samples; first += block) {

@@ -22,6 +22,7 @@
 #include "ld_creator/optical_readout/readout_transfer.h"
 #include "ld_creator/recording_limiter/recording_limiter.h"
 #include "ld_creator/video_rate_converter/video_rate_converter.h"
+#include "ntsc_constants.h"
 #include "pit_train.h"
 
 namespace ld_creator {
@@ -45,13 +46,30 @@ constexpr double kBesselNull = 2.404825557695773;
 constexpr std::size_t kTonePeriods = 4;
 constexpr std::size_t kAnalysedPeriod = 2;
 
+// The Bessel function of the first kind J_n(x), by its power series
+// sum_k (-1)^k (x/2)^(2k+n) / (k! (k+n)!). libc++ has no
+// std::cyl_bessel_j; at x <= 6 and n <= 4, 40 terms reach double precision.
+double BesselJ(int n, double x) {
+  const double half = x / 2.0;
+  double term = 1.0;
+  for (int i = 1; i <= n; ++i) {
+    term *= half / i;
+  }
+  double sum = term;
+  for (int k = 1; k < 40; ++k) {
+    term *= -(half * half) / (static_cast<double>(k) * (k + n));
+    sum += term;
+  }
+  return sum;
+}
+
 double ToneHz() {
   return kModellingRateHz / static_cast<double>(kSamplesPerTone);
 }
 
 CarrierPhaseBlock Modulate(double amplitude_ire,
                            std::size_t periods = kTonePeriods) {
-  FmPhaseModulator stage(FmPhaseModulatorConfig{});
+  FmPhaseModulator stage(FmPhaseModulatorConfig{}, NtscTiming());
   IreSampleBlock in;
   in.first_sample = 0;
   in.ire.resize(kSamplesPerTone * periods);
@@ -99,7 +117,7 @@ std::vector<double> ModulatorLines(const CarrierPhaseBlock& phase, int top) {
 // square wave's fundamental zone is (4/π)·cos φ), so an exact limiter gives
 // |J_n(β)| again. Each segment's integral of e^{−iωt} is exact.
 RecordedEdgeBlock Limit(const CarrierPhaseBlock& phase) {
-  RecordingLimiter limiter;
+  RecordingLimiter limiter(NtscTiming());
   RecordedEdgeBlock edges;
   RecordedEdgeBlock out;
   limiter.Process(phase, &out);
@@ -240,7 +258,7 @@ TEST(CarrierBesselNullTest, ModulatorPutsTheFirstNullAtTheIecDeviation) {
   // J_1 … J_4 within 0.05 dB.
   for (int n = 1; n <= 4; ++n) {
     EXPECT_NEAR(Db(lines[static_cast<std::size_t>(n)]),
-                Db(std::abs(std::cyl_bessel_j(n, kBesselNull))), 0.05)
+                Db(std::abs(BesselJ(n, kBesselNull))), 0.05)
         << n;
   }
 }
@@ -250,7 +268,7 @@ TEST(CarrierBesselNullTest, ModulatorSidebandsFollowTheBesselFunctions) {
     const std::vector<double> lines =
         ModulatorLines(Modulate(beta * ToneHz() / kHzPerIre), 4);
     for (int n = 0; n <= 4; ++n) {
-      const double expected = std::abs(std::cyl_bessel_j(n, beta));
+      const double expected = std::abs(BesselJ(n, beta));
       EXPECT_NEAR(Db(lines[static_cast<std::size_t>(n)]), Db(expected), 0.05)
           << beta << " " << n;
     }
@@ -266,7 +284,7 @@ TEST(CarrierBesselNullTest, LimiterKeepsTheNullAndTheSidebands) {
   EXPECT_LT(Db(lines[0]), -60.0);
   for (int n = 1; n <= 4; ++n) {
     EXPECT_NEAR(Db(lines[static_cast<std::size_t>(n)]),
-                Db(std::abs(std::cyl_bessel_j(n, kBesselNull))), 0.05)
+                Db(std::abs(BesselJ(n, kBesselNull))), 0.05)
         << n;
   }
   for (const double beta : {1.5, 5.0}) {
@@ -274,7 +292,7 @@ TEST(CarrierBesselNullTest, LimiterKeepsTheNullAndTheSidebands) {
         LimiterLines(Modulate(beta * ToneHz() / kHzPerIre), 4);
     for (int n = 0; n <= 4; ++n) {
       EXPECT_NEAR(Db(other[static_cast<std::size_t>(n)]),
-                  Db(std::abs(std::cyl_bessel_j(n, beta))), 0.05)
+                  Db(std::abs(BesselJ(n, beta))), 0.05)
           << beta << " " << n;
     }
   }
@@ -293,11 +311,10 @@ TEST(CarrierBesselNullTest, DiscWeightsEachSidebandByTheTransfer) {
     };
     // The line an unmodulated carrier would give, from J_1.
     const double unmodulated =
-        lines[1] / (std::abs(std::cyl_bessel_j(1, kBesselNull)) * transfer(1));
+        lines[1] / (std::abs(BesselJ(1, kBesselNull)) * transfer(1));
     EXPECT_LT(Db(lines[0] / (unmodulated * transfer(0))), -60.0) << speed;
     for (int n = 2; n <= 4; ++n) {
-      const double expected =
-          std::abs(std::cyl_bessel_j(n, kBesselNull)) * transfer(n);
+      const double expected = std::abs(BesselJ(n, kBesselNull)) * transfer(n);
       EXPECT_NEAR(Db(lines[static_cast<std::size_t>(n)] / unmodulated),
                   Db(expected), 0.05)
           << speed << " " << n;

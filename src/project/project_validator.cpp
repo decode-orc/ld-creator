@@ -29,7 +29,7 @@
 #include "ld_creator/project/number_format.h"
 #include "ld_creator/recording_signal_combiner/recording_signal_combiner.h"
 #include "ld_creator/standards/iec_60857.h"
-#include "ld_creator/standards/ntsc_timing.h"
+#include "ld_creator/standards/standard_timing.h"
 
 namespace ld_creator {
 
@@ -172,12 +172,119 @@ constexpr double kMaximumTiltMrad = 10.0;
 // blanking at least 30 dB.
 constexpr double kMinimumVideoSnrDb = 30.0;
 
+// The tolerances and clauses that depend on the video standard (project
+// file schema, "Video standard"). NTSC's are IEC 60857's, given above;
+// PAL's are IEC 60856's.
+struct StandardLimits {
+  VideoStandard standard;
+  Interval pre_emphasis_t1_tolerance;
+  Interval pre_emphasis_t2_tolerance;
+  Interval blanking_tolerance;
+  Interval deviation_tolerance;
+  Interval linear_velocity_tolerance;
+  // The group-delay table's clause, frequency range and tolerances.
+  const char* group_delay_clause;
+  const char* group_delay_tolerance_text;
+  Interval group_delay_frequency_range_mhz;
+  std::array<double, kIecGroupDelayTable.size()> group_delay_tolerance_ns;
+  // §4.19.1's time-base error limits and corners.
+  double cav_time_base_limit_inner_us;
+  double cav_time_base_limit_outer_us;
+  double clv_time_base_limit_us;
+  double time_base_corner_hz;
+  double clv_time_base_corner_outer_hz;
+  // The HFMI figure of Amendment 2.
+  const char* hfmi_figure;
+};
+
+// IEC 60856-1986 9.2.4, Figure 12: t1 = 400 ± 8 ns, t2 = 100 ± 2 ns.
+constexpr Interval kPalPreEmphasisT1Tolerance{392.0, 408.0};
+constexpr Interval kPalPreEmphasisT2Tolerance{98.0, 102.0};
+// IEC 60856-1986 9.2.2: 7.1 MHz ± 50 kHz at blanking.
+constexpr Interval kPalBlankingTolerance{7.05e6, 7.15e6};
+// IEC 60856-1986 9.2.3: 800 ± 20 kHz, blanking to white.
+constexpr Interval kPalDeviationTolerance{0.78e6, 0.82e6};
+// IEC 60856-1986 4.7.2: CLV linear velocity 8.4–9.5 m/s.
+constexpr Interval kPalLinearVelocityTolerance{8.4, 9.5};
+// IEC 60856-1986 9.1.6, Figure 11: 0.5–4.8 MHz, each delay within ±15 ns at
+// 2 and 3 MHz, ±20 ns at 4 and 4.43 MHz, ±50 ns at 4.8 MHz.
+constexpr Interval kPalGroupDelayFrequencyRangeMhz{0.5, 4.8};
+constexpr std::array<double, kIec60856GroupDelayTable.size()>
+    kPalGroupDelayToleranceNs = {0.0, 15.0, 15.0, 20.0, 20.0, 50.0};
+// IEC 60856-1986 4.19.1: CAV 12 µs p-p at 55 mm and 4.6 µs at 145 mm, with
+// the 25 Hz corner; CLV 12 µs p-p, corner 25 Hz at 55 mm and 9 Hz at
+// 145 mm.
+constexpr double kPalCavTimeBaseLimitInnerUs = 12.0;
+constexpr double kPalCavTimeBaseLimitOuterUs = 4.6;
+constexpr double kPalClvTimeBaseLimitUs = 12.0;
+constexpr double kPalTimeBaseCornerHz = 25.0;
+constexpr double kPalClvTimeBaseCornerOuterHz = 9.0;
+
+const StandardLimits& LimitsFor(VideoStandard standard) {
+  static const StandardLimits ntsc{
+      .standard = VideoStandard::kNtsc,
+      .pre_emphasis_t1_tolerance = kPreEmphasisT1Tolerance,
+      .pre_emphasis_t2_tolerance = kPreEmphasisT2Tolerance,
+      .blanking_tolerance = kBlankingTolerance,
+      .deviation_tolerance = kDeviationTolerance,
+      .linear_velocity_tolerance = kLinearVelocityTolerance,
+      .group_delay_clause = "§9.1.7",
+      .group_delay_tolerance_text =
+          "§9.1.7 Figure 8 tolerance (the six table frequencies, each delay "
+          "within ±15 ns at 2, 3 and 3.58 MHz, ±30 ns at 4 MHz and ±50 ns "
+          "at 4.2 MHz)",
+      .group_delay_frequency_range_mhz = kGroupDelayFrequencyRangeMhz,
+      .group_delay_tolerance_ns = {kGroupDelayToleranceNs[0],
+                                   kGroupDelayToleranceNs[1],
+                                   kGroupDelayToleranceNs[2],
+                                   kGroupDelayToleranceNs[3],
+                                   kGroupDelayToleranceNs[4],
+                                   kGroupDelayToleranceNs[5]},
+      .cav_time_base_limit_inner_us = kCavTimeBaseLimitInnerUs,
+      .cav_time_base_limit_outer_us = kCavTimeBaseLimitOuterUs,
+      .clv_time_base_limit_us = kClvTimeBaseLimitUs,
+      .time_base_corner_hz = kTimeBaseCornerHz,
+      .clv_time_base_corner_outer_hz = kClvTimeBaseCornerOuterHz,
+      .hfmi_figure = "Figure 18"};
+  static const StandardLimits pal{
+      .standard = VideoStandard::kPal,
+      .pre_emphasis_t1_tolerance = kPalPreEmphasisT1Tolerance,
+      .pre_emphasis_t2_tolerance = kPalPreEmphasisT2Tolerance,
+      .blanking_tolerance = kPalBlankingTolerance,
+      .deviation_tolerance = kPalDeviationTolerance,
+      .linear_velocity_tolerance = kPalLinearVelocityTolerance,
+      .group_delay_clause = "§9.1.6",
+      .group_delay_tolerance_text =
+          "§9.1.6 Figure 11 tolerance (the six table frequencies, each delay "
+          "within ±15 ns at 2 and 3 MHz, ±20 ns at 4 and 4.43 MHz and "
+          "±50 ns at 4.8 MHz)",
+      .group_delay_frequency_range_mhz = kPalGroupDelayFrequencyRangeMhz,
+      .group_delay_tolerance_ns = kPalGroupDelayToleranceNs,
+      .cav_time_base_limit_inner_us = kPalCavTimeBaseLimitInnerUs,
+      .cav_time_base_limit_outer_us = kPalCavTimeBaseLimitOuterUs,
+      .clv_time_base_limit_us = kPalClvTimeBaseLimitUs,
+      .time_base_corner_hz = kPalTimeBaseCornerHz,
+      .clv_time_base_corner_outer_hz = kPalClvTimeBaseCornerOuterHz,
+      .hfmi_figure = "Figure 19"};
+  return standard == VideoStandard::kPal ? pal : ntsc;
+}
+
 // Gathers range and tolerance outcomes for one validation pass.
 class Checker {
  public:
-  Checker(const std::vector<std::string>& allowed,
+  Checker(const std::vector<std::string>& allowed, VideoStandard standard,
           ProjectDiagnostics* diagnostics)
-      : allowed_(allowed.begin(), allowed.end()), diagnostics_(diagnostics) {}
+      : allowed_(allowed.begin(), allowed.end()),
+        limits_(&LimitsFor(standard)),
+        iec_(LaserVisionStandardName(standard)),
+        diagnostics_(diagnostics) {}
+
+  // The standard's tolerances, and "IEC 60857" or "IEC 60856" to cite.
+  [[nodiscard]] const StandardLimits& Limits() const { return *limits_; }
+  [[nodiscard]] const std::string& Iec() const { return iec_; }
+  [[nodiscard]] const StandardTiming& Timing() const {
+    return TimingFor(limits_->standard);
+  }
 
   void Error(const std::string& message) {
     diagnostics_->errors.push_back(kErrorPrefix + message);
@@ -223,6 +330,8 @@ class Checker {
 
  private:
   std::set<std::string> allowed_;
+  const StandardLimits* limits_;
+  std::string iec_;
   ProjectDiagnostics* diagnostics_;
 };
 
@@ -272,9 +381,12 @@ void ValidateAudioSettings(const ProjectConfig& config, Checker* checker) {
   const std::string t1 = "audio_pre_emphasis.t1_us";
   if (checker->Range(t1, config.audio_pre_emphasis.t1_us,
                      kAudioPreEmphasisT1RangeUs)) {
-    checker->NumericTolerance(t1, config.audio_pre_emphasis.t1_us,
-                              kAudioPreEmphasisT1ToleranceUs,
-                              "IEC 60857 §8.3 Figure 5 (IEC 60856 Figure 5)");
+    checker->NumericTolerance(
+        t1, config.audio_pre_emphasis.t1_us, kAudioPreEmphasisT1ToleranceUs,
+        checker->Iec() + " §8.3 Figure 5" +
+            (checker->Limits().standard == VideoStandard::kNtsc
+                 ? " (IEC 60856 Figure 5)"
+                 : ""));
   }
   const AudioSubcarrierModulatorConfig& modulator =
       config.audio_subcarrier_modulator;
@@ -288,8 +400,9 @@ void ValidateAudioSettings(const ProjectConfig& config, Checker* checker) {
       polarity,
       modulator.polarity == AudioPolarity::kPositive || !config.HasEfm(),
       polarity + " = negative on a disc with EFM",
-      "IEC 60857 Amendment 2 §13.5 requirement that MSB = 0 of the EFM data "
-      "words corresponds with a positive deviation of the subcarriers");
+      checker->Iec() +
+          " Amendment 2 §13.5 requirement that MSB = 0 of the EFM data "
+          "words corresponds with a positive deviation of the subcarriers");
 }
 
 void ValidateEfmSettings(const EfmSignalShaperConfig& config,
@@ -297,7 +410,11 @@ void ValidateEfmSettings(const EfmSignalShaperConfig& config,
   const std::string t1 = "efm_signal_shaper.high_pass_t1_us";
   const std::string t2 = "efm_signal_shaper.pre_emphasis_t2_us";
   const std::string t3 = "efm_signal_shaper.pre_emphasis_t3_ns";
-  const std::string clause = "IEC 60857 Amendment 2 Figure 24";
+  // IEC 60857 Amendment 2 Figure 24 is IEC 60856 Amendment 2 Figure 25.
+  const std::string clause =
+      checker->Iec() + (checker->Limits().standard == VideoStandard::kPal
+                            ? " Amendment 2 Figure 25"
+                            : " Amendment 2 Figure 24");
   if (checker->Range(t1, config.high_pass_t1_us, kEfmHighPassT1RangeUs)) {
     checker->NumericTolerance(t1, config.high_pass_t1_us,
                               kEfmHighPassT1ToleranceUs, clause);
@@ -319,7 +436,7 @@ void ValidateEfmSettings(const EfmSignalShaperConfig& config,
                      kEfmLowPassCutoffRangeMhz)) {
     checker->NumericTolerance(cutoff, config.low_pass_cutoff_mhz,
                               kEfmLowPassCutoffToleranceMhz,
-                              "IEC 60857 Amendment 2 §13.1.2");
+                              checker->Iec() + " Amendment 2 §13.1.2");
   }
   // Figure 24 boosts between 1/t2 and 1/t3, so the pole is the lower
   // frequency.
@@ -335,9 +452,11 @@ void ValidateEfmSettings(const EfmSignalShaperConfig& config,
 void ValidateCombiner(ProjectConfig* config, Checker* checker) {
   RecordingSignalCombinerConfig& combiner = config->recording_signal_combiner;
   if (config->HasAnalogueAudio()) {
+    const LaserVisionValues& values =
+        LaserVisionValuesFor(checker->Limits().standard);
     const double nominal = config->HasEfm()
-                               ? iec60857::kAnalogueAudioLevelWithEfmDb
-                               : iec60857::kAnalogueAudioLevelDb;
+                               ? values.analogue_audio_level_with_efm_db
+                               : values.analogue_audio_level_db;
     if (!combiner.analogue_level_db) {
       combiner.analogue_level_db = nominal;
     }
@@ -348,56 +467,59 @@ void ValidateCombiner(ProjectConfig* config, Checker* checker) {
       // without EFM; with EFM, run setup's solve checks the pair of levels.
       checker->NumericTolerance(
           path, *combiner.analogue_level_db,
-          Interval{nominal - iec60857::kAnalogueAudioLevelToleranceDb,
-                   nominal + iec60857::kAnalogueAudioLevelToleranceDb},
-          config->HasEfm() ? "IEC 60857 Amendment 2 §13.4 (a disc with EFM)"
-                           : "IEC 60857 §7.2.2");
+          Interval{nominal - values.analogue_audio_level_tolerance_db,
+                   nominal + values.analogue_audio_level_tolerance_db},
+          checker->Iec() + (config->HasEfm()
+                                ? " Amendment 2 §13.4 (a disc with EFM)"
+                                : " §7.2.2"));
     }
   }
   const std::string efm = "recording_signal_combiner.efm_level_db";
   if (checker->Range(efm, combiner.efm_level_db, kSignalLevelRangeDb)) {
     checker->NumericTolerance(efm, combiner.efm_level_db, kEfmLevelToleranceDb,
-                              "IEC 60857 Amendment 2 §13.1.5");
+                              checker->Iec() + " Amendment 2 §13.1.5");
   }
 }
 
 void ValidateGroupDelay(const GroupDelayPredistorterConfig& config,
                         Checker* checker) {
   const std::string path = "group_delay_predistorter.delay_ns";
+  const StandardLimits& limits = checker->Limits();
   checker->Tolerance("group_delay_predistorter.enabled", config.enabled,
                      "group_delay_predistorter.enabled = false",
-                     "IEC 60857 §9.1.7 requirement that pre-distortion "
-                     "\"shall\" be applied");
+                     checker->Iec() + " " + limits.group_delay_clause +
+                         " requirement that pre-distortion \"shall\" be "
+                         "applied");
 
   const std::vector<GroupDelayPoint>& table = config.delay_table;
   bool in_range = table.size() >= 2 && table.front().frequency_mhz == 0.5 &&
                   table.front().delay_ns == 0.0;
   for (std::size_t index = 0; in_range && index < table.size(); ++index) {
-    in_range =
-        kGroupDelayFrequencyRangeMhz.Contains(table[index].frequency_mhz) &&
-        (index == 0 ||
-         table[index].frequency_mhz > table[index - 1].frequency_mhz);
+    in_range = limits.group_delay_frequency_range_mhz.Contains(
+                   table[index].frequency_mhz) &&
+               (index == 0 ||
+                table[index].frequency_mhz > table[index - 1].frequency_mhz);
   }
   if (!in_range) {
     checker->Error(path +
                    " must start at [0.5, 0] and have at least two points, "
-                   "with frequencies ascending within 0.5–4.2 MHz");
+                   "with frequencies ascending within " +
+                   limits.group_delay_frequency_range_mhz.Text() + " MHz");
     return;
   }
 
-  const std::vector<GroupDelayPoint> reference = DefaultGroupDelayTable();
+  const std::vector<GroupDelayPoint> reference =
+      DefaultGroupDelayTable(limits.standard);
   bool in_tolerance = table.size() == reference.size();
   for (std::size_t index = 0; in_tolerance && index < table.size(); ++index) {
     in_tolerance =
         std::abs(table[index].frequency_mhz - reference[index].frequency_mhz) <=
             kFrequencyMatchMhz &&
         std::abs(table[index].delay_ns - reference[index].delay_ns) <=
-            kGroupDelayToleranceNs[index];
+            limits.group_delay_tolerance_ns[index];
   }
   checker->Tolerance(path, in_tolerance, path,
-                     "IEC 60857 §9.1.7 Figure 8 tolerance (the six table "
-                     "frequencies, each delay within ±15 ns at 2, 3 and "
-                     "3.58 MHz, ±30 ns at 4 MHz and ±50 ns at 4.2 MHz)");
+                     checker->Iec() + " " + limits.group_delay_tolerance_text);
 }
 
 void ValidatePreEmphasis(const VideoPreEmphasisConfig& config,
@@ -412,12 +534,14 @@ void ValidatePreEmphasis(const VideoPreEmphasisConfig& config,
                    FormatDouble(config.t2_ns));
   }
   if (t1_ok) {
-    checker->NumericTolerance(t1, config.t1_ns, kPreEmphasisT1Tolerance,
-                              "IEC 60857 §9.2.4");
+    checker->NumericTolerance(t1, config.t1_ns,
+                              checker->Limits().pre_emphasis_t1_tolerance,
+                              checker->Iec() + " §9.2.4");
   }
   if (t2_ok) {
-    checker->NumericTolerance(t2, config.t2_ns, kPreEmphasisT2Tolerance,
-                              "IEC 60857 §9.2.4");
+    checker->NumericTolerance(t2, config.t2_ns,
+                              checker->Limits().pre_emphasis_t2_tolerance,
+                              checker->Iec() + " §9.2.4");
   }
 }
 
@@ -426,12 +550,14 @@ void ValidateFmModulator(const FmPhaseModulatorConfig& config,
   const std::string blanking = "fm_phase_modulator.blanking_hz";
   const std::string deviation = "fm_phase_modulator.deviation_hz";
   if (checker->Range(blanking, config.blanking_hz, kBlankingRange)) {
-    checker->NumericTolerance(blanking, config.blanking_hz, kBlankingTolerance,
-                              "IEC 60857 §9.2.2");
+    checker->NumericTolerance(blanking, config.blanking_hz,
+                              checker->Limits().blanking_tolerance,
+                              checker->Iec() + " §9.2.2");
   }
   if (checker->Range(deviation, config.deviation_hz, kDeviationRange)) {
     checker->NumericTolerance(deviation, config.deviation_hz,
-                              kDeviationTolerance, "IEC 60857 §9.2.3");
+                              checker->Limits().deviation_tolerance,
+                              checker->Iec() + " §9.2.3");
   }
   checker->Range("fm_phase_modulator.initial_phase_rad",
                  config.initial_phase_rad, kInitialPhaseRange);
@@ -461,10 +587,10 @@ void ValidateApertureCorrector(const DiscCutterConfig& config,
     return;
   }
   constexpr double kMetresPerMm = 1e-3;
-  const double speed =
-      config.format == DiscFormat::kCav
-          ? kTwoPi * ntsc::kFrameRateHz * config.start_radius_mm * kMetresPerMm
-          : config.linear_velocity_m_s.value_or(0.0);
+  const double speed = config.format == DiscFormat::kCav
+                           ? kTwoPi * checker->Timing().frame_rate_hz_value *
+                                 config.start_radius_mm * kMetresPerMm
+                           : config.linear_velocity_m_s.value_or(0.0);
   if (!(speed > 0.0)) {
     return;
   }
@@ -488,7 +614,7 @@ void ValidateDiscCutter(const DiscCutterConfig& config, Checker* checker) {
   const std::string pitch = "disc_cutter.track_pitch_um";
   if (checker->Range(pitch, config.track_pitch_um, kTrackPitchRange)) {
     checker->NumericTolerance(pitch, config.track_pitch_um,
-                              kTrackPitchTolerance, "IEC 60857 §4.15");
+                              kTrackPitchTolerance, checker->Iec() + " §4.15");
   }
   checker->Range("disc_cutter.cutting_spot_fwhm_um",
                  config.cutting_spot_fwhm_um, kCuttingSpotRangeUm);
@@ -500,7 +626,8 @@ void ValidateDiscCutter(const DiscCutterConfig& config, Checker* checker) {
     if (config.linear_velocity_m_s) {
       checker->Error(velocity +
                      " applies to clv only; a CAV disc turns once per frame "
-                     "(IEC 60857 §4.7.1)");
+                     "(" +
+                     checker->Iec() + " §4.7.1)");
     }
     return;
   }
@@ -511,7 +638,8 @@ void ValidateDiscCutter(const DiscCutterConfig& config, Checker* checker) {
   if (checker->Range(velocity, *config.linear_velocity_m_s,
                      kLinearVelocityRange)) {
     checker->NumericTolerance(velocity, *config.linear_velocity_m_s,
-                              kLinearVelocityTolerance, "IEC 60857 §4.7.2");
+                              checker->Limits().linear_velocity_tolerance,
+                              checker->Iec() + " §4.7.2");
   }
 }
 
@@ -536,16 +664,16 @@ void Figure18Tolerance(const std::string& path, const std::string& what,
   const std::optional<Interval> band = Figure18Band(track_pitch_um);
   if (!band) {
     checker->Tolerance(path, false, what,
-                       "IEC 60857 Figure 18 band, which is defined only for "
-                       "track pitches 1.4–2.0 µm (disc_cutter.track_pitch_um "
-                       "= " +
+                       checker->Iec() + " " + checker->Limits().hfmi_figure +
+                           " band, which is defined only for track pitches "
+                           "1.4–2.0 µm (disc_cutter.track_pitch_um = " +
                            FormatDouble(track_pitch_um) + ")");
     return;
   }
   checker->Tolerance(path, band->Contains(hfmi), what,
-                     "IEC 60857 Figure 18 band " + band->Text() +
-                         " at track pitch " + FormatDouble(track_pitch_um) +
-                         " µm");
+                     checker->Iec() + " " + checker->Limits().hfmi_figure +
+                         " band " + band->Text() + " at track pitch " +
+                         FormatDouble(track_pitch_um) + " µm");
 }
 
 void ValidateDiscReplicator(const DiscReplicatorConfig& config,
@@ -598,12 +726,14 @@ void ValidateDiscReplicator(const DiscReplicatorConfig& config,
   // IEC 60857-1986 12.3: the HFMI is a property of the disc, measured on the
   // 11 reference system, so it is predicted with the reference optics, not
   // the player's (S9 note, "Predicted HFMI").
+  const LaserVisionValues& reference =
+      LaserVisionValuesFor(checker->Limits().standard);
   const double hfmi =
       readout.model == ReadoutModel::kLinear
-          ? PredictedHfmi(iec60857::kReadoutNumericalAperture,
-                          iec60857::kReadoutRimIntensity, pit)
-          : PredictedPhasePitHfmi(iec60857::kReadoutNumericalAperture,
-                                  iec60857::kReadoutRimIntensity, pit);
+          ? PredictedHfmi(reference.readout_numerical_aperture,
+                          reference.readout_rim_intensity, pit)
+          : PredictedPhasePitHfmi(reference.readout_numerical_aperture,
+                                  reference.readout_rim_intensity, pit);
   Figure18Tolerance(
       width,
       "the HFMI predicted from the pit geometry, " + FormatDouble(hfmi) + ",",
@@ -660,7 +790,7 @@ void ValidatePlaybackMechanics(const ProjectConfig& project, Checker* checker) {
       checker->Tolerance(path, value == 0.0 || in_tolerance,
                          path + " = " + FormatDouble(value) + " (total tilt " +
                              FormatDouble(tilt) + " mrad)",
-                         "IEC 60857 §11.3.1 limit of 10 mrad");
+                         checker->Iec() + " §11.3.1 limit of 10 mrad");
     }
   }
   const std::string offset = "playback_mechanics.tracking_offset_um";
@@ -706,11 +836,13 @@ void ValidateOpticalReadout(OpticalReadoutConfig* config, double track_pitch_um,
       checker->Range(rim, config->rim_intensity, kRimIntensityRange);
   if (na_ok) {
     checker->NumericTolerance(na, config->numerical_aperture,
-                              kNumericalApertureTolerance, "IEC 60857 §11.1.2");
+                              kNumericalApertureTolerance,
+                              checker->Iec() + " §11.1.2");
   }
   if (rim_ok) {
     checker->NumericTolerance(rim, config->rim_intensity,
-                              kRimIntensityTolerance, "IEC 60857 §11.1.3");
+                              kRimIntensityTolerance,
+                              checker->Iec() + " §11.1.3");
   }
   if (!config->model) {
     config->model =
@@ -890,8 +1022,41 @@ const std::vector<std::string>& ToleranceKeyPaths() {
   return paths;
 }
 
-void ValidateProject(ProjectConfig* config, ProjectDiagnostics* diagnostics) {
-  Checker checker(config->allow_out_of_tolerance, diagnostics);
+void ApplyStandardDefaults(VideoStandard standard, ProjectConfig* config) {
+  const LaserVisionValues& values = LaserVisionValuesFor(standard);
+  const auto omitted = [config](const char* path) {
+    return config->specified_keys.find(path) == config->specified_keys.end();
+  };
+  if (omitted("group_delay_predistorter.delay_ns")) {
+    config->group_delay_predistorter.delay_table =
+        DefaultGroupDelayTable(standard);
+  }
+  if (omitted("video_pre_emphasis.t1_ns")) {
+    config->video_pre_emphasis.t1_ns = values.pre_emphasis_t1_ns;
+  }
+  if (omitted("video_pre_emphasis.t2_ns")) {
+    config->video_pre_emphasis.t2_ns = values.pre_emphasis_t2_ns;
+  }
+  if (omitted("fm_phase_modulator.blanking_hz")) {
+    config->fm_phase_modulator.blanking_hz = values.blanking_carrier_hz;
+  }
+  if (omitted("fm_phase_modulator.deviation_hz")) {
+    config->fm_phase_modulator.deviation_hz = values.deviation_hz;
+  }
+  if (omitted("disc_cutter.aperture_corrector_delay_ns")) {
+    config->disc_cutter.aperture_corrector_delay_ns =
+        standard == VideoStandard::kPal ? kPalCorrectorDelayNs
+                                        : kOdcCorrectorDelayNs;
+  }
+  if (omitted("playback_mechanics.time_base_error_hz")) {
+    config->playback_mechanics.time_base_error_hz =
+        values.time_base_error_corner_hz;
+  }
+}
+
+void ValidateProject(ProjectConfig* config, VideoStandard standard,
+                     ProjectDiagnostics* diagnostics) {
+  Checker checker(config->allow_out_of_tolerance, standard, diagnostics);
   ValidateAllowList(config->allow_out_of_tolerance, &checker);
   ValidateInput(config->input, &checker);
   ValidateGroupDelay(config->group_delay_predistorter, &checker);
@@ -972,29 +1137,31 @@ struct TimeBaseLimit {
   }
 };
 
-TimeBaseLimit TimeBaseLimitAt(DiscFormat format, double radius_mm) {
+TimeBaseLimit TimeBaseLimitAt(const StandardLimits& limits, DiscFormat format,
+                              double radius_mm) {
   if (format == DiscFormat::kCav) {
-    return {.limit_us = RadialLimit(radius_mm, kCavTimeBaseLimitInnerUs,
-                                    kCavTimeBaseLimitOuterUs),
-            .corner_hz = kTimeBaseCornerHz};
+    return {
+        .limit_us = RadialLimit(radius_mm, limits.cav_time_base_limit_inner_us,
+                                limits.cav_time_base_limit_outer_us),
+        .corner_hz = limits.time_base_corner_hz};
   }
-  return {.limit_us = kClvTimeBaseLimitUs,
-          .corner_hz = RadialLimit(radius_mm, kTimeBaseCornerHz,
-                                   kClvTimeBaseCornerOuterHz)};
+  return {.limit_us = limits.clv_time_base_limit_us,
+          .corner_hz = RadialLimit(radius_mm, limits.time_base_corner_hz,
+                                   limits.clv_time_base_corner_outer_hz)};
 }
 
 // The peak-to-peak time-base error of eccentricity e at radius r: the arc
 // offset r·asin((e/r)·sin ψ) swings by 2r·asin(e/r) and is crossed at the
 // track speed v (S10 note). Returns µs.
 double EccentricityTimeBaseErrorUs(const DiscCutterConfig& cutter,
-                                   double eccentricity_um, double radius_mm,
-                                   double* rotation_hz) {
+                                   double frame_rate_hz, double eccentricity_um,
+                                   double radius_mm, double* rotation_hz) {
   constexpr double kMetresPerMm = 1e-3;
   constexpr double kMetresPerUm = 1e-6;
   constexpr double kUsPerSecond = 1e6;
   const double radius = radius_mm * kMetresPerMm;
   const double speed = cutter.format == DiscFormat::kCav
-                           ? kTwoPi * ntsc::kFrameRateHz * radius
+                           ? kTwoPi * frame_rate_hz * radius
                            : cutter.linear_velocity_m_s.value_or(0.0);
   *rotation_hz = speed / (kTwoPi * radius);
   const double ratio = eccentricity_um * kMetresPerUm / radius;
@@ -1020,13 +1187,13 @@ void ValidateMechanicsAgainstRun(const ProjectConfig& config,
   double worst_limit_us = 0.0;
   double focus_limit_um = std::numeric_limits<double>::infinity();
   for (const double radius_mm : {start_radius_mm, end_radius_mm}) {
-    const TimeBaseLimit limit =
-        TimeBaseLimitAt(config.disc_cutter.format, radius_mm);
+    const TimeBaseLimit limit = TimeBaseLimitAt(
+        checker->Limits(), config.disc_cutter.format, radius_mm);
     double rotation_hz = 0.0;
     const double eccentric_us =
-        EccentricityTimeBaseErrorUs(config.disc_cutter,
-                                    mechanics.eccentricity_um, radius_mm,
-                                    &rotation_hz) *
+        EccentricityTimeBaseErrorUs(
+            config.disc_cutter, checker->Timing().frame_rate_hz_value,
+            mechanics.eccentricity_um, radius_mm, &rotation_hz) *
         limit.Weight(rotation_hz);
     const double total_us =
         eccentric_us + (mechanics.time_base_error_us_pp *
@@ -1058,22 +1225,23 @@ void ValidateMechanicsAgainstRun(const ProjectConfig& config,
           FormatDouble(2.0 * mechanics.eccentricity_um) +
           " µm per revolution; weighted time-base error " +
           FormatDouble(worst_eccentric_us) + " µs p-p)",
-      "IEC 60857 §4.18.1 limit of 160 µm per revolution or the §4.19.1 "
-      "time-base error limit over the run's radii");
+      checker->Iec() +
+          " §4.18.1 limit of 160 µm per revolution or the §4.19.1 "
+          "time-base error limit over the run's radii");
   const std::string time_base = "playback_mechanics.time_base_error_us_pp";
   checker->Tolerance(
       time_base, mechanics.time_base_error_us_pp == 0.0 || total_ratio <= 1.0,
       time_base + " = " + FormatDouble(mechanics.time_base_error_us_pp) +
           " (weighted time-base error with the eccentricity " +
           FormatDouble(worst_total_us) + " µs p-p)",
-      "IEC 60857 §4.19.1 limit of " + FormatDouble(worst_limit_us) +
+      checker->Iec() + " §4.19.1 limit of " + FormatDouble(worst_limit_us) +
           " µs p-p over the run's radii");
   const std::string focus = "playback_mechanics.focus_error_um";
   checker->Tolerance(
       focus, std::abs(mechanics.focus_error_um) <= focus_limit_um,
       focus + " = " + FormatDouble(mechanics.focus_error_um),
-      "IEC 60857 §11.3.2 depth of focus ±" + FormatDouble(focus_limit_um) +
-          " µm over the run's radii");
+      checker->Iec() + " §11.3.2 depth of focus ±" +
+          FormatDouble(focus_limit_um) + " µm over the run's radii");
 }
 
 // IEC 60857-1986 12.2.2 for the surface noise: the predicted video
@@ -1084,9 +1252,9 @@ void ValidateNoiseAgainstRun(const ProjectConfig& config,
   if (!config.disc_replicator.noise_cnr_db) {
     return;
   }
-  const CuttingTrajectory cutting(config.disc_cutter);
+  const CuttingTrajectory cutting(config.disc_cutter, checker->Timing());
   const double duration_s =
-      static_cast<double>(frame_count) / ntsc::kFrameRateHz;
+      static_cast<double>(frame_count) / checker->Timing().frame_rate_hz_value;
   const double speed =
       std::min(cutting.SpeedAt(0.0), cutting.SpeedAt(duration_s));
   const double snr = PredictedVideoSnrDb(config, speed);
@@ -1101,26 +1269,27 @@ void ValidateNoiseAgainstRun(const ProjectConfig& config,
           FormatDouble(std::round(speed * kSpeedMessageStepsPerMS) /
                        kSpeedMessageStepsPerMS) +
           " m/s)",
-      "IEC 60857 §12.2.2 minimum of 30 dB");
+      checker->Iec() + " §12.2.2 minimum of 30 dB");
 }
 
 }  // namespace
 
 // The radius at the end of the run, from the S8 cutting trajectory.
-double EndRadiusMm(const DiscCutterConfig& cutter, std::int64_t frame_count) {
+double EndRadiusMm(const DiscCutterConfig& cutter, const StandardTiming& timing,
+                   std::int64_t frame_count) {
   constexpr double kMmPerMetre = 1e3;
   const double duration_s =
-      static_cast<double>(frame_count) / ntsc::kFrameRateHz;
-  return CuttingTrajectory(cutter).RadiusAt(duration_s) * kMmPerMetre;
+      static_cast<double>(frame_count) / timing.frame_rate_hz_value;
+  return CuttingTrajectory(cutter, timing).RadiusAt(duration_s) * kMmPerMetre;
 }
 
 constexpr double kHzPerKhz = 1000.0;
 
-void ValidateAudioDeviation(const ProjectConfig& config, double peak_hz,
-                            const std::string& peak_channel,
+void ValidateAudioDeviation(const ProjectConfig& config, VideoStandard standard,
+                            double peak_hz, const std::string& peak_channel,
                             std::optional<std::int64_t> first_frame_beyond,
                             ProjectDiagnostics* diagnostics) {
-  Checker checker(config.allow_out_of_tolerance, diagnostics);
+  Checker checker(config.allow_out_of_tolerance, standard, diagnostics);
   const std::string path =
       "audio_subcarrier_modulator.deviation_khz_at_full_scale";
   checker.Tolerance(
@@ -1133,13 +1302,13 @@ void ValidateAudioDeviation(const ProjectConfig& config, double peak_hz,
           peak_channel + ", and first reaches ±150 kHz at frame " +
           std::to_string(first_frame_beyond.value_or(0)) + " (" +
           config.input.video_path + ")",
-      "IEC 60857 §8.1 limit of ±150 kHz");
+      checker.Iec() + " §8.1 limit of ±150 kHz");
 }
 
-void ValidateAgainstInput(const ProjectConfig& config,
+void ValidateAgainstInput(const ProjectConfig& config, VideoStandard standard,
                           std::int64_t file_frame_count,
                           ProjectDiagnostics* diagnostics) {
-  Checker checker(config.allow_out_of_tolerance, diagnostics);
+  Checker checker(config.allow_out_of_tolerance, standard, diagnostics);
   const InputConfig& input = config.input;
   if (input.first_frame >= file_frame_count) {
     checker.Error("input.first_frame = " + std::to_string(input.first_frame) +
@@ -1168,14 +1337,15 @@ void ValidateAgainstInput(const ProjectConfig& config,
     }
   }
 
-  const double end_radius = EndRadiusMm(config.disc_cutter, frames);
+  const double end_radius =
+      EndRadiusMm(config.disc_cutter, checker.Timing(), frames);
   checker.Tolerance(
       "disc_cutter.start_radius_mm", end_radius <= kMaximumEndRadiusMm,
       "disc_cutter.start_radius_mm = " +
           FormatDouble(config.disc_cutter.start_radius_mm) + ": the run of " +
           std::to_string(frames) + " frames ends at radius " +
           FormatDouble(end_radius) + " mm, which",
-      "IEC 60857 §4.12 limit of 145 mm");
+      checker.Iec() + " §4.12 limit of 145 mm");
   ValidateMechanicsAgainstRun(config, config.disc_cutter.start_radius_mm,
                               end_radius, &checker);
   ValidateNoiseAgainstRun(config, frames, &checker);

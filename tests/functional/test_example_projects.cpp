@@ -22,6 +22,7 @@
 #include "audio_efm_fixtures.h"
 #include "fixture_paths.h"
 #include "ld_creator/audio_input/audio_input.h"
+#include "ntsc_constants.h"
 
 namespace ld_creator {
 namespace {
@@ -112,7 +113,7 @@ void WriteInputMedia(const fs::path& dir, std::int64_t frames) {
   fs::resize_file(video, static_cast<std::uintmax_t>(frames * kFrameBytes));
   WriteMetadata(dir / "ntsc_cav.meta", frames);
   WriteBytes(dir / "ntsc_cav_audio_0.wav",
-             test::SilentWav(AudioSamplesBefore(frames)));
+             test::SilentWav(AudioSamplesBefore(NtscTiming(), frames)));
   const test::Stream stream = test::MakeStream(frames);
   WriteBytes(dir / "ntsc_cav.efm", stream.bytes);
   WriteEfmIndex(dir / "ntsc_cav.efm.meta", stream);

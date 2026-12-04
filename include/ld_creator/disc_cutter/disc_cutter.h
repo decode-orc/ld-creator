@@ -74,7 +74,7 @@ inline constexpr double kExposureTableSpacingM = 2.0e-9;
 // affect it is known. Thread safety: one thread at a time.
 class DiscCutter final : public IDiscCutter {
  public:
-  explicit DiscCutter(const DiscCutterConfig& config);
+  DiscCutter(const DiscCutterConfig& config, const StandardTiming& timing);
 
   void Process(const RecordedEdgeBlock& input, PitEdgeBlock* output) override;
   void Finish(PitEdgeBlock* output) override;

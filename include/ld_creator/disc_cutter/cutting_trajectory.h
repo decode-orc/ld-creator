@@ -10,6 +10,7 @@
 #pragma once
 
 #include "ld_creator/project/project_config.h"
+#include "ld_creator/standards/standard_timing.h"
 
 namespace ld_creator {
 
@@ -28,7 +29,9 @@ namespace ld_creator {
 // between threads.
 class CuttingTrajectory {
  public:
-  explicit CuttingTrajectory(const DiscCutterConfig& config);
+  // CAV turns once per frame of `timing` (NTSC 30000/1001 rev/s, PAL 25).
+  CuttingTrajectory(const DiscCutterConfig& config,
+                    const StandardTiming& timing);
 
   [[nodiscard]] double RadiusAt(double time_s) const;
   [[nodiscard]] double ArcLengthAt(double time_s) const;
@@ -62,6 +65,8 @@ class CuttingTrajectory {
 
  private:
   DiscFormat format_;
+  // Frames, and so CAV revolutions, per second.
+  double frame_rate_hz_;
   double start_radius_m_;
   double track_pitch_m_;
   double linear_velocity_m_s_;

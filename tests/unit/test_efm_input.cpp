@@ -18,8 +18,8 @@
 #include "audio_efm_fixtures.h"
 #include "ld_creator/efm_input/efm_index.h"
 #include "ld_creator/efm_input/efm_input.h"
-#include "ld_creator/standards/ntsc_timing.h"
 #include "memory_io.h"
+#include "ntsc_constants.h"
 
 namespace ld_creator {
 namespace {
@@ -30,12 +30,12 @@ using test::Stream;
 
 std::string Check(const Stream& stream) {
   test::MemoryByteSource source(stream.bytes);
-  return CheckEfmStream(&source, stream.index);
+  return CheckEfmStream(NtscTiming(), &source, stream.index);
 }
 
 // Every run placed from frame 0.
 std::vector<EfmRun> PlaceAll(const Stream& stream) {
-  EfmRunPlacer placer(0);
+  EfmRunPlacer placer(NtscTiming(), 0);
   std::vector<EfmRun> runs;
   for (const EfmFrameRow& row : stream.index.rows) {
     const std::span<const std::byte> bytes(
@@ -55,28 +55,29 @@ bool Contains(const std::string& text, const std::string& fragment) {
 TEST(EfmInputTest, FrameSpansFollowTheFortyFourKilohertzSequence) {
   std::int64_t samples = 0;
   for (std::int64_t frame = 0; frame <= 200; ++frame) {
-    EXPECT_EQ(EfmSamplesBefore(frame), samples) << frame;
-    EXPECT_EQ(EfmFramesBefore(frame), samples / 6) << frame;
+    EXPECT_EQ(EfmSamplesBefore(NtscTiming(), frame), samples) << frame;
+    EXPECT_EQ(EfmFramesBefore(NtscTiming(), frame), samples / 6) << frame;
     const std::int64_t number = (frame % 100) + 1;
     const bool short_frame =
         number % 2 == 0 || number == 23 || number == 47 || number == 71;
     samples += short_frame ? 1471 : 1472;
   }
-  EXPECT_EQ(EfmSamplesBefore(100), 147147);
+  EXPECT_EQ(EfmSamplesBefore(NtscTiming(), 100), 147147);
   // E1 note: frame 0 spans 245 EFM frames, and 200 frames span 49 049
   // (28 840 812 channel bits).
-  EXPECT_EQ(EfmFramesBefore(1), 245);
-  EXPECT_EQ(EfmFramesBefore(200), 49049);
+  EXPECT_EQ(EfmFramesBefore(NtscTiming(), 1), 245);
+  EXPECT_EQ(EfmFramesBefore(NtscTiming(), 200), 49049);
   EXPECT_EQ(Boundary(200), 28840812);
 }
 
 TEST(EfmInputTest, BitTimesAreOnTheExactChannelClock) {
   const double origin = (57.0 / 90.0) / ntsc::kSampleRateHz;
-  EXPECT_EQ(EfmBitTimeS(0, 0), origin);
+  EXPECT_EQ(EfmBitTimeS(NtscTiming(), 0, 0), origin);
   // 50 video frames are exactly 7 210 203 channel bits.
-  EXPECT_EQ(EfmBitTimeS(7210203, 50), origin);
-  EXPECT_NEAR(EfmBitTimeS(4321800, 0), origin + 1.0, 1e-15);
-  EXPECT_NEAR(EfmBitTimeS(0, 30), origin - (30.0 * 1001.0 / 30000.0), 1e-15);
+  EXPECT_EQ(EfmBitTimeS(NtscTiming(), 7210203, 50), origin);
+  EXPECT_NEAR(EfmBitTimeS(NtscTiming(), 4321800, 0), origin + 1.0, 1e-15);
+  EXPECT_NEAR(EfmBitTimeS(NtscTiming(), 0, 30),
+              origin - (30.0 * 1001.0 / 30000.0), 1e-15);
 }
 
 TEST(EfmInputTest, AcceptsAnIndexThatFollowsTheExtensionRules) {
@@ -277,7 +278,7 @@ TEST(EfmInputTest, AlternatesThePolarityAcrossAStretch) {
 std::vector<EfmRun> ReadInput(const Stream& stream, std::int64_t first,
                               std::int64_t count, double lead_in_s = 0.0) {
   test::MemoryByteSource source(stream.bytes);
-  EfmInput input(&source, &stream.index, first, count, lead_in_s);
+  EfmInput input(&source, &stream.index, NtscTiming(), first, count, lead_in_s);
   std::vector<EfmRun> all;
   std::vector<EfmRun> runs;
   while (input.ReadRuns(&runs)) {
@@ -294,8 +295,9 @@ TEST(EfmInputTest, GivesTheRunsThatOverlapTheRunFromAnyFirstFrame) {
     const double end = static_cast<double>(count) / ntsc::kFrameRateHz;
     std::vector<EfmRun> expected;
     for (const EfmRun& run : placed) {
-      if (EfmBitTimeS(run.start_bit, first) < end &&
-          EfmBitTimeS(run.start_bit + run.length_bits, first) > 0.0) {
+      if (EfmBitTimeS(NtscTiming(), run.start_bit, first) < end &&
+          EfmBitTimeS(NtscTiming(), run.start_bit + run.length_bits, first) >
+              0.0) {
         expected.push_back(run);
       }
     }
@@ -305,7 +307,8 @@ TEST(EfmInputTest, GivesTheRunsThatOverlapTheRunFromAnyFirstFrame) {
     if (first != 0 && first != 7) {
       // A continuous stretch covers t = 0: the first run spans it. (From
       // frame 0, bit 0 is at the first stored sample, 44 ns after t = 0.)
-      EXPECT_LE(EfmBitTimeS(runs.front().start_bit, first), 0.0) << first;
+      EXPECT_LE(EfmBitTimeS(NtscTiming(), runs.front().start_bit, first), 0.0)
+          << first;
     }
   }
 }
@@ -322,8 +325,9 @@ TEST(EfmInputTest, GivesTheRunsOfTheLeadInBeforeTheRun) {
       const double end = static_cast<double>(count) / ntsc::kFrameRateHz;
       std::vector<EfmRun> expected;
       for (const EfmRun& run : placed) {
-        if (EfmBitTimeS(run.start_bit, first) < end &&
-            EfmBitTimeS(run.start_bit + run.length_bits, first) > -lead_in_s) {
+        if (EfmBitTimeS(NtscTiming(), run.start_bit, first) < end &&
+            EfmBitTimeS(NtscTiming(), run.start_bit + run.length_bits, first) >
+                -lead_in_s) {
           expected.push_back(run);
         }
       }

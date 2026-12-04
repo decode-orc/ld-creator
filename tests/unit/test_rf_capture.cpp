@@ -26,6 +26,7 @@
 #include "ld_creator/player_front_end/player_front_end.h"
 #include "ld_creator/rf_capture/capture_filter.h"
 #include "ld_creator/rf_capture/rf_capture.h"
+#include "ntsc_constants.h"
 #include "pit_train.h"
 #include "sinusoid_fit.h"
 
@@ -415,12 +416,13 @@ TEST(RfCaptureTest, OutputDoesNotDependOnBlockSizeAndDecimatesByTwo) {
 
 // The run length matches the carrier diagnostic's: n / rate < the run.
 TEST(DiscRunLengthTest, CountsSamplesBeforeTheEndOfTheRun) {
-  EXPECT_EQ(CaptureSampleCount(2), 2669334);
-  EXPECT_EQ(CaptureSampleCount(3), 4004000);
-  EXPECT_EQ(ReadoutSampleCount(3), 8008000);
-  EXPECT_EQ(ReadoutSampleCount(1), 2669334);
+  EXPECT_EQ(CaptureSampleCount(NtscTiming(), 2), 2669334);
+  EXPECT_EQ(CaptureSampleCount(NtscTiming(), 3), 4004000);
+  EXPECT_EQ(ReadoutSampleCount(NtscTiming(), 3), 8008000);
+  EXPECT_EQ(ReadoutSampleCount(NtscTiming(), 1), 2669334);
   for (std::int64_t frames = 1; frames < 40; ++frames) {
-    EXPECT_EQ(CaptureSampleCount(frames), (ReadoutSampleCount(frames) + 1) / 2);
+    EXPECT_EQ(CaptureSampleCount(NtscTiming(), frames),
+              (ReadoutSampleCount(NtscTiming(), frames) + 1) / 2);
   }
 }
 

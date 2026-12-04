@@ -20,6 +20,7 @@
 
 #include "ld_creator/recording_signal_combiner/recording_signal_combiner.h"
 #include "ld_creator/video_rate_converter/video_rate_converter.h"
+#include "ntsc_constants.h"
 
 namespace ld_creator {
 namespace {
@@ -86,7 +87,8 @@ CarrierPhaseBlock VideoBlock(std::int64_t first, std::size_t size) {
 TEST(RecordingSignalCombinerTest, SliceLevelIsTheNegatedSubcarrierSum) {
   const double a = 0.099367;
   FixedSubcarriers audio(0.1, 0.7);
-  SliceLevelCombiner combiner({.subcarrier = a, .efm = 0.0}, &audio, nullptr);
+  SliceLevelCombiner combiner({.subcarrier = a, .efm = 0.0}, &audio, nullptr,
+                              kModellingRateHz);
   const CarrierPhaseBlock input = VideoBlock(40, 5);
   CarrierPhaseBlock output;
   combiner.Process(input, &output);
@@ -115,7 +117,8 @@ TEST(RecordingSignalCombinerTest, SliceLevelIsTheNegatedSubcarrierSum) {
 TEST(RecordingSignalCombinerTest, PassesASliceLevelBeyondThePeak) {
   // Both subcarriers at phase 0 with a = 0.6: s = −1.2.
   FixedSubcarriers audio(0.0, 0.0);
-  SliceLevelCombiner combiner({.subcarrier = 0.6, .efm = 0.0}, &audio, nullptr);
+  SliceLevelCombiner combiner({.subcarrier = 0.6, .efm = 0.0}, &audio, nullptr,
+                              kModellingRateHz);
   CarrierPhaseBlock output;
   combiner.Process(VideoBlock(0, 3), &output);
   ASSERT_EQ(output.slice_level.size(), 3U);
@@ -213,7 +216,8 @@ TEST(RecordingSignalCombinerTest, AddsTheEfmTermAndItsBreaks) {
   const double efm_gain = 1.8;
   FixedSubcarriers audio(0.1, 0.7);
   RampEfm efm;
-  SliceLevelCombiner combiner({.subcarrier = a, .efm = efm_gain}, &audio, &efm);
+  SliceLevelCombiner combiner({.subcarrier = a, .efm = efm_gain}, &audio, &efm,
+                              kModellingRateHz);
   const double two_pi = 2.0 * std::numbers::pi;
   const double subcarrier =
       -a * (std::cos(two_pi * 0.1) + std::cos(two_pi * 0.7));

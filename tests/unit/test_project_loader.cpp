@@ -60,7 +60,7 @@ TEST(ProjectLoaderTest, RejectsUnknownPathRoots) {
   EXPECT_FALSE(ResolveProjectPath("{output/a.cvbs", kWithOutput).has_value());
 }
 
-TEST(ProjectLoaderTest, LoadsResolvesAndValidatesAProject) {
+TEST(ProjectLoaderTest, LoadsAndResolvesAProjectWithoutValidatingIt) {
   FakeTextReader reader;
   reader.files["/work/projects/p.yaml"] =
       "input: {video_path: \"{project}/in.cvbs\"}\n"
@@ -81,7 +81,9 @@ TEST(ProjectLoaderTest, LoadsResolvesAndValidatesAProject) {
   EXPECT_EQ(config.input.video_path, "/work/projects/in.cvbs");
   EXPECT_EQ(config.output.rf_path, "/scratch/out/out.s16");
   EXPECT_EQ(config.taps[0].path, "/scratch/out/t");
-  EXPECT_TRUE(config.optical_readout.hfmi.has_value());
+  // Validation waits for the input's standard (PAL parity plan Task 2.6):
+  // the computed defaults are not filled yet.
+  EXPECT_FALSE(config.optical_readout.hfmi.has_value());
 }
 
 TEST(ProjectLoaderTest, ReportsUnreadableProjectFile) {

@@ -9,10 +9,13 @@
 
 #include <gtest/gtest.h>
 
+#include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
 #include "ld_creator/project/project_parser.h"
+#include "ntsc_constants.h"
 
 namespace ld_creator {
 namespace {
@@ -59,7 +62,7 @@ TEST(ProjectParserTest, AppliesIdealDefaultsWhenOnlyRequiredBlocksAreGiven) {
   EXPECT_FALSE(config.input.frame_count.has_value());
   EXPECT_TRUE(config.group_delay_predistorter.enabled);
   EXPECT_EQ(config.group_delay_predistorter.delay_table,
-            DefaultGroupDelayTable());
+            DefaultGroupDelayTable(VideoStandard::kNtsc));
   EXPECT_EQ(config.video_pre_emphasis.t1_ns, 320.0);
   EXPECT_EQ(config.video_pre_emphasis.t2_ns, 120.0);
   EXPECT_EQ(config.fm_phase_modulator.blanking_hz, 8.1e6);
@@ -482,6 +485,46 @@ TEST(ProjectParserTest, ReadsResolvedBlock) {
   }
   EXPECT_EQ(config.resolved.value().ld_creator_version, "abc123");
   EXPECT_EQ(config.resolved.value().cvbs_sha256, hash);
+}
+
+TEST(ProjectParserTest, RecordsTheStandardDependentKeysAProjectSets) {
+  const ProjectConfig omitted = ParseValid(kRequired);
+  EXPECT_TRUE(omitted.specified_keys.empty());
+  const ProjectConfig set =
+      ParseValid(kRequired +
+                 "video_pre_emphasis: {t1_ns: 320}\n"
+                 "playback_mechanics: {time_base_error_hz: 30}\n");
+  EXPECT_EQ(set.specified_keys,
+            (std::set<std::string>{"video_pre_emphasis.t1_ns",
+                                   "playback_mechanics.time_base_error_hz"}));
+}
+
+TEST(ProjectParserTest, RejectsAVideoStandardKey) {
+  const ProjectParseResult result =
+      ParseProjectText(kRequired + "video_standard: PAL\n");
+  EXPECT_FALSE(result.config.has_value());
+  EXPECT_TRUE(HasError(result, "video_standard is output only"));
+}
+
+TEST(ProjectParserTest, ReadsTheResolvedVideoStandard) {
+  const std::string resolved =
+      "resolved:\n"
+      "  ld_creator_version: v\n"
+      "  video_standard: NTSC\n"
+      "  cvbs_sha256: a\n"
+      "  meta_sha256: b\n"
+      "  rf_sha256: c\n";
+  const ProjectConfig config = ParseValid(kRequired + resolved);
+  if (!config.resolved.has_value()) {
+    FAIL() << "no resolved block";
+  }
+  EXPECT_EQ(config.resolved.value().video_standard,
+            std::optional<std::string>("NTSC"));
+  std::string bad = resolved;
+  bad.replace(bad.find("NTSC"), 4, "SECAM");
+  EXPECT_TRUE(HasError(ParseProjectText(kRequired + bad),
+                       "resolved.video_standard = 'SECAM' must be NTSC or "
+                       "PAL"));
 }
 
 }  // namespace

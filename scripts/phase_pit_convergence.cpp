@@ -14,7 +14,7 @@
 // tracks carrying the same pattern). The keys override the discretisations
 // (defaults are the model's):
 //
-//   theta, across, splits, grid, modefloor, trackfloor   PhasePitSpectraSettings
+//   theta, across, splits, grid, modefloor, trackfloor PhasePitSpectraSettings
 //   chord, qtable                                        PhasePitFieldSettings
 //   ipp, core, taper                                     PhasePitKernelSettings
 //   train_theta, train_across                            PhasePitTrainSettings
@@ -46,7 +46,7 @@
 #include "ld_creator/optical_readout/phase_pit_renderer.h"
 #include "ld_creator/optical_readout/readout_kernel.h"
 #include "ld_creator/playback_mechanics/spot_trajectory.h"
-#include "ld_creator/standards/ntsc_timing.h"
+#include "ntsc_constants.h"
 
 using namespace ld_creator;
 
@@ -90,26 +90,41 @@ Settings Parse(int argc, char** argv) {
     const std::string value = arg.substr(eq + 1);
     const double v = std::stod(value);
     const auto n = static_cast<std::size_t>(std::llround(v));
-    if (key == "theta") s.spectra.panel_order = n;
-    else if (key == "across") s.spectra.across_order = n;
-    else if (key == "splits") s.spectra.panel_splits = static_cast<int>(n);
-    else if (key == "grid") s.spectra.grid_per_unit = static_cast<int>(n);
-    else if (key == "modefloor") s.spectra.mode_floor = v;
-    else if (key == "trackfloor") s.spectra.track_part_floor = v;
-    else if (key == "chord") s.field.chord_order = n;
-    else if (key == "qtable") s.field.spectrum_per_unit = static_cast<int>(n);
-    else if (key == "ipp") s.kernel.intervals_per_period = n;
-    else if (key == "core") s.kernel.window_core_intervals = n;
-    else if (key == "taper") s.kernel.window_taper_intervals = n;
-    else if (key == "train_theta") s.train.panel_order = n;
-    else if (key == "train_across") s.train.across_order = n;
-    else throw std::invalid_argument("unknown key: " + key);
+    if (key == "theta")
+      s.spectra.panel_order = n;
+    else if (key == "across")
+      s.spectra.across_order = n;
+    else if (key == "splits")
+      s.spectra.panel_splits = static_cast<int>(n);
+    else if (key == "grid")
+      s.spectra.grid_per_unit = static_cast<int>(n);
+    else if (key == "modefloor")
+      s.spectra.mode_floor = v;
+    else if (key == "trackfloor")
+      s.spectra.track_part_floor = v;
+    else if (key == "chord")
+      s.field.chord_order = n;
+    else if (key == "qtable")
+      s.field.spectrum_per_unit = static_cast<int>(n);
+    else if (key == "ipp")
+      s.kernel.intervals_per_period = n;
+    else if (key == "core")
+      s.kernel.window_core_intervals = n;
+    else if (key == "taper")
+      s.kernel.window_taper_intervals = n;
+    else if (key == "train_theta")
+      s.train.panel_order = n;
+    else if (key == "train_across")
+      s.train.across_order = n;
+    else
+      throw std::invalid_argument("unknown key: " + key);
   }
   return s;
 }
 
 PitCrossSection Pit(double width_um, double wall_run_um) {
-  return {.width_m = width_um * 1e-6, .wall_run_m = wall_run_um * 1e-6,
+  return {.width_m = width_um * 1e-6,
+          .wall_run_m = wall_run_um * 1e-6,
           .floor_phase_rad = std::numbers::pi};
 }
 
@@ -140,16 +155,17 @@ struct Readout {
   }
 };
 
-std::vector<double> Render(const Readout& readout, const CuttingTrajectory& cutting,
-                           double speed, double length,
+std::vector<double> Render(const Readout& readout,
+                           const CuttingTrajectory& cutting, double speed,
+                           double length,
                            const std::vector<ScanBlock>& blocks) {
   const ConstantSpeed spot(speed);
   const auto samples =
       static_cast<std::int64_t>(std::floor(length / speed * kReadoutRateHz));
-  PhasePitRenderer renderer(readout.tracks, readout.spectra.modes.size(),
-                            readout.spectra.contrast, &cutting, &spot,
-                            {.sample_count = samples, .end_arc_length_m = length},
-                            std::nullopt, kThreads);
+  PhasePitRenderer renderer(
+      readout.tracks, readout.spectra.modes.size(), readout.spectra.contrast,
+      &cutting, &spot, {.sample_count = samples, .end_arc_length_m = length},
+      std::nullopt, kThreads);
   std::vector<double> levels;
   PhotocurrentBlock out;
   for (const ScanBlock& block : blocks) {
@@ -210,7 +226,8 @@ std::vector<double> FitHarmonics(const std::vector<double>& y,
     for (std::size_t r = col + 1; r < n; ++r) {
       if (std::abs(a[r * n + col]) > std::abs(a[pivot * n + col])) pivot = r;
     }
-    for (std::size_t c = 0; c < n; ++c) std::swap(a[col * n + c], a[pivot * n + c]);
+    for (std::size_t c = 0; c < n; ++c)
+      std::swap(a[col * n + c], a[pivot * n + c]);
     std::swap(rhs[col], rhs[pivot]);
     for (std::size_t r = col + 1; r < n; ++r) {
       const double f = a[r * n + col] / a[col * n + col];
@@ -227,13 +244,14 @@ std::vector<double> FitHarmonics(const std::vector<double>& y,
   return x;
 }
 
-void PrintHarmonic(const char* name, ComplexValue amplitude, bool comma = true) {
+void PrintHarmonic(const char* name, ComplexValue amplitude,
+                   bool comma = true) {
   std::printf("\"%s\": [%.17g, %.17g]%s", name, amplitude.re, amplitude.im,
               comma ? ", " : "");
 }
 
 void SingleTrack(const PhasePitOptics& optics, const Settings& s) {
-  const CuttingTrajectory cutting(Cutter(55.0));
+  const CuttingTrajectory cutting(Cutter(55.0), NtscTiming());
   const PhasePitPupilField field(optics, {0.0}, s.field);
   const Readout readout(field, {0}, s);
   std::printf("{\"modes\": %zu, \"trains\": [", readout.spectra.modes.size());
@@ -264,8 +282,8 @@ void SingleTrack(const PhasePitOptics& optics, const Settings& s) {
       return n < response.harmonics.size() ? 2.0 * response.harmonics[n]
                                            : ComplexValue{};
     };
-    std::printf("%s{\"pits_per_mm\": %.0f, \"mean\": %.17g, ", first ? "" : ", ",
-                pits_per_mm, fit[0]);
+    std::printf("%s{\"pits_per_mm\": %.0f, \"mean\": %.17g, ",
+                first ? "" : ", ", pits_per_mm, fit[0]);
     PrintHarmonic("first", {.re = fit[1], .im = fit[2]});
     PrintHarmonic("second", {.re = fit[3], .im = fit[4]});
     std::printf("\"ref_mean\": %.17g, ", response.mean);
@@ -283,7 +301,7 @@ void Neighbours(const PhasePitOptics& optics, const Settings& s) {
   constexpr double kRadiusMm = 2.0;
   constexpr int kPeriodsPerTurn = 8796;
   constexpr double kSpeed = 50.0;
-  const CuttingTrajectory cutting(Cutter(kRadiusMm));
+  const CuttingTrajectory cutting(Cutter(kRadiusMm), NtscTiming());
   const double turns = 3.0;
   std::vector<ScanBlock> blocks;
   {
@@ -338,7 +356,8 @@ void Neighbours(const PhasePitOptics& optics, const Settings& s) {
   for (const double value : difference) mean += value;
   mean /= static_cast<double>(difference.size());
   const std::vector<double> fit = FitHarmonics(difference, positions, 1);
-  const std::vector<double> alone_fit = FitHarmonics(alone_middle, positions, 1);
+  const std::vector<double> alone_fit =
+      FitHarmonics(alone_middle, positions, 1);
   const double frequency = kPeriodsPerTurn / revolution;
   const PhasePitTrainResponse one =
       PhasePitPeriodicResponse(alone_field, frequency, s.train);
@@ -365,7 +384,8 @@ int main(int argc, char** argv) {
   try {
     const Settings s = Parse(argc, argv);
     const std::string name = argv[1];
-    const auto optics = [](PitCrossSection pit, ReadoutAberration aberration = {}) {
+    const auto optics = [](PitCrossSection pit,
+                           ReadoutAberration aberration = {}) {
       return PhasePitOptics{.numerical_aperture = kNa,
                             .rim_intensity = kRim,
                             .pit = pit,

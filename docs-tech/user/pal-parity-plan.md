@@ -466,6 +466,82 @@ byte-identical.
     `video_standard` line, which is shown to be the only difference;
   - the troubleshooting page has every new or changed message.
 
+### Phase 2 result
+
+Done 2026-12-04, on top of `c1304fe`. The NTSC output is unchanged: every
+hash matches, and run time is within 0.5 %.
+
+**NTSC hashes (Tasks 2.1, 2.3–2.6).** `scripts/ntsc_hashes.py` runs each
+committed NTSC project twice:
+
+- as committed: the RF and the resolved project;
+- as a 2-frame run with every stage the validator accepts tapped: each
+  tap and its resolved project.
+
+Each run's input comes from the videosynth project that writes it. The
+record is `build/ntsc_hashes/hashes.json`, written with the `c1304fe`
+binary.
+
+| Check | Result |
+|---|---|
+| `check --ignore-video-standard`, all 34 projects | 34 of 34 match, 994 files (RF, taps, resolved projects); 3 h 16 m |
+| `check` without the flag, `ntsc_bars_disc` | The only difference is the added `video_standard: "NTSC"` line in each resolved project |
+| Unit tests | 482 of 482 pass |
+| Functional tests | 33 of 33 pass |
+
+**Run time (Task 2.4).** User CPU seconds, alternating the `c1304fe` and
+Phase 2 binaries on the same input:
+
+| Run | `c1304fe` | Phase 2 | Change |
+|---|---|---|---|
+| `ntsc_audio_efm_round_trip`, 30 frames, 1 thread (2 runs each) | 92.32 | 92.74 | +0.46 % |
+| `ntsc_audio_efm_round_trip`, 4 frames, 1 thread (6 runs each) | 13.47 | 13.53 | +0.4 % |
+| `ntsc_round_trip_cav_inner`, whole run, 8 threads (2 runs each) | 261.1 | 263.1 | +0.8 % |
+| `ntsc_audio_efm_round_trip`, whole run, 8 threads (2 runs each) | 1169.7 | 1231.6 | +5.3 % |
+
+The single-threaded runs are the measure:
+
+- Each binary varies by under 1 % between them.
+- The 8-thread runs of the same binary differ by up to 3 %.
+- A profile of both binaries, from 60 s into the 8-thread audio and EFM
+  run for 120 s, shows the same functions in the same proportions.
+- The stages whose per-sample code changed (A3's position and A4's
+  render) take about 0.3 % of the samples in each binary.
+
+Wall-clock times on this laptop are unusable: macOS idle sleep paused
+two runs, by 8 and 25 minutes.
+
+**Departures from the task list.**
+
+- **S2 at an input sample.** S2's sinc returned NaN at x = 0. NTSC's
+  phases never fall there; PAL's phase 3 does. It now returns 1, and the
+  NTSC output is unchanged.
+- **A3's integers.** A3 reduces the stored origin to lowest terms, 19/30
+  in place of 57/90. NTSC's position is now 22·(5n − 19) + 8008·F·39 375
+  over 196 875, in place of 22·(15n − 57) + … over 590 625. The ratio is
+  unchanged, and so are the hashes.
+- **Where `video_standard` is written.** It is in the resolved project's
+  `resolved:` block, beside the other output-only values:
+  - a top-level `video_standard` key is an error;
+  - a rerun whose `resolved.video_standard` differs from the input's
+    standard is an input error.
+- **Checks deferred to later phases.** These are model-based rather than
+  table-based: §12.2.2's SNR prediction on PAL's carrier and band, the
+  corrector's speeds, and §13.4's no-analogue-with-EFM rule. They land
+  with Tasks 3.3, 3.4 and 5.1
+  ([project-file-schema.md](disc-model/project-file-schema.md)). Until
+  then PAL is refused after detection, so none can be reached.
+- **Test constants.** `include/ld_creator/standards/ntsc_timing.h` is
+  gone: no stage uses a fixed NTSC constant. The tests' NTSC constants
+  moved to `tests/support/ntsc_constants.h`.
+- **macOS build.** Two fixes were needed to build `c1304fe` on macOS:
+  - `phase_pit_renderer.cpp` gained an explicit int64 cast for
+    clang-tidy; the value is unchanged.
+  - `test_carrier_bessel_null.cpp` uses a local Bessel series, as macOS
+    libc++ has no `std::cyl_bessel_j`.
+
+  The baseline binary has the first fix.
+
 ---
 
 ## Phase 3 — PAL video on the ideal disc (S1–S14)

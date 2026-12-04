@@ -46,10 +46,11 @@ struct VideoInputStream {
   std::int64_t frame_count = 0;
 };
 
-// S1 cvbs_input: produces D1. Each block holds whole lines and never crosses
-// a frame boundary, so every frame starts on a block boundary (an NTSC field
-// boundary falls mid-line 263, so line-aligned blocks cannot end exactly on
-// one; frames are the finest unit both fields align to).
+// S1 cvbs_input: produces D1. Each block holds a run of samples within one
+// frame and never crosses a frame boundary, so every frame starts on a block
+// boundary. Blocks need not hold whole lines: a PAL 4fsc line is not a whole
+// number of samples, and an NTSC field boundary falls mid-line 263; frames
+// are the finest unit both standards' fields align to.
 class ICvbsInput {
  public:
   virtual ~ICvbsInput() = default;

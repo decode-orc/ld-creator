@@ -19,9 +19,9 @@
 
 #include "ld_creator/pipeline/carrier_diagnostic_run.h"
 #include "ld_creator/project/sha256.h"
-#include "ld_creator/standards/ntsc_timing.h"
 #include "ld_creator/video_rate_converter/video_rate_converter.h"
 #include "memory_io.h"
+#include "ntsc_constants.h"
 
 namespace ld_creator {
 namespace {

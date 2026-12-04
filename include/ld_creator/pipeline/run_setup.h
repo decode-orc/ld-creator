@@ -45,6 +45,8 @@ std::string HashByteSource(IByteSource* source);
 struct PreparedRun {
   ProjectConfig config;
   std::string meta_path;
+  // The video standard, from the .meta preset (CheckCompositeInput).
+  VideoStandard standard = VideoStandard::kNtsc;
   SampleEncoding encoding = SampleEncoding::kU10;
   std::int64_t file_frame_count = 0;
   // Frames the run reads (EffectiveFrameCount).

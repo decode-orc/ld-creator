@@ -18,8 +18,8 @@
 #include <vector>
 
 #include "ld_creator/group_delay_predistorter/group_delay_predistorter.h"
-#include "ld_creator/standards/ntsc_timing.h"
 #include "ld_creator/video_rate_converter/video_rate_converter.h"
+#include "ntsc_constants.h"
 #include "sinusoid_fit.h"
 
 namespace ld_creator {
@@ -37,7 +37,7 @@ double RelativeDelayNs(const GroupDelayFilter& filter, double frequency_hz) {
 std::vector<double> RunStage(const GroupDelayPredistorterConfig& config,
                              const std::vector<double>& input,
                              std::size_t block) {
-  GroupDelayPredistorter stage(config);
+  GroupDelayPredistorter stage(config, NtscTiming());
   std::vector<double> output;
   IreSampleBlock out;
   for (std::size_t start = 0; start < input.size(); start += block) {
@@ -57,8 +57,9 @@ std::vector<double> RunStage(const GroupDelayPredistorterConfig& config,
 
 // Plan Task 3.2 acceptance.
 TEST(GroupDelayPredistorterTest, DelayIsInTheMiddleThirdAtEveryTableFrequency) {
-  const std::vector<GroupDelayPoint> table = DefaultGroupDelayTable();
-  const GroupDelayFilter filter = DesignGroupDelayFilter(table);
+  const std::vector<GroupDelayPoint> table =
+      DefaultGroupDelayTable(VideoStandard::kNtsc);
+  const GroupDelayFilter filter = DesignGroupDelayFilter(table, NtscTiming());
   for (std::size_t i = 1; i < table.size(); ++i) {
     const double realised =
         RelativeDelayNs(filter, table[i].frequency_mhz * 1e6);
@@ -70,8 +71,9 @@ TEST(GroupDelayPredistorterTest, DelayIsInTheMiddleThirdAtEveryTableFrequency) {
 TEST(GroupDelayPredistorterTest, DelayStaysInsideTheFigureEightBand) {
   // Figure 8: ±15 ns below 0.5 MHz; above it, nominal and tolerance are
   // straight lines between the table points.
-  const std::vector<GroupDelayPoint> table = DefaultGroupDelayTable();
-  const GroupDelayFilter filter = DesignGroupDelayFilter(table);
+  const std::vector<GroupDelayPoint> table =
+      DefaultGroupDelayTable(VideoStandard::kNtsc);
+  const GroupDelayFilter filter = DesignGroupDelayFilter(table, NtscTiming());
   for (double f = 0.01e6; f <= 4.2e6; f += 0.01e6) {
     double nominal = 0.0;
     double tolerance = 15.0;
@@ -93,8 +95,8 @@ TEST(GroupDelayPredistorterTest, DelayStaysInsideTheFigureEightBand) {
 }
 
 TEST(GroupDelayPredistorterTest, MagnitudeIsFlatToFourPointTwoMegahertz) {
-  const GroupDelayFilter filter =
-      DesignGroupDelayFilter(DefaultGroupDelayTable());
+  const GroupDelayFilter filter = DesignGroupDelayFilter(
+      DefaultGroupDelayTable(VideoStandard::kNtsc), NtscTiming());
   for (double f = 0.0; f <= 4.2e6; f += 0.01e6) {
     EXPECT_LT(std::abs(20.0 * std::log10(RealisedMagnitude(filter, f))), 0.1)
         << f / 1e6 << " MHz";
@@ -107,7 +109,8 @@ TEST(GroupDelayPredistorterTest, MagnitudeIsFlatToFourPointTwoMegahertz) {
 }
 
 TEST(GroupDelayPredistorterTest, FollowsTheTargetCurveBetweenTablePoints) {
-  const std::vector<GroupDelayPoint> table = DefaultGroupDelayTable();
+  const std::vector<GroupDelayPoint> table =
+      DefaultGroupDelayTable(VideoStandard::kNtsc);
   EXPECT_EQ(TargetGroupDelayNs(table, 0.2e6), 0.0);
   EXPECT_EQ(TargetGroupDelayNs(table, 3.58e6), -80.0);
   EXPECT_EQ(TargetGroupDelayNs(table, 5.0e6), -200.0);
@@ -138,8 +141,8 @@ TEST(GroupDelayPredistorterTest, StreamedSignalHasTheDesignedPhaseResponse) {
       std::span<const double>(times).subspan(kEdge, kSamples - (2 * kEdge)),
       kFrequency);
 
-  const GroupDelayFilter filter =
-      DesignGroupDelayFilter(DefaultGroupDelayTable());
+  const GroupDelayFilter filter = DesignGroupDelayFilter(
+      DefaultGroupDelayTable(VideoStandard::kNtsc), NtscTiming());
   double re = 0.0;
   double im = 0.0;
   for (std::size_t k = 0; k < filter.taps.size(); ++k) {

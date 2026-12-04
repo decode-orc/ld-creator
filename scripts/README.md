@@ -64,6 +64,7 @@ keeps Python's bytecode cache out of the source tree.
 | `level_decomposition.py` | Splits GGV1069's subcarrier levels, capture minus model, into a constant, a readout term estimated from each capture's own sync tip → blanking ratio, and a per-player term, fitted on some radii and checked on the rest (outliers plan Task 3.2) |
 | `cx_model.py` | A second model of the CX compressor (A2), written from the A2 note alone: the steady state of a tone, for the static curve. It draws the CX figure and checks A2 (A2 note, Verification) |
 | `audio_efm_derivations.py` | The derivations behind the audio and EFM stage notes (audio and EFM plan, Phase 1): the Figure 23 EFM low-pass by nodal analysis against the Amendment 2 §13.1.2 table (`lowpass`); the analogue subcarrier level in closed form against an exact pit-train spectrum (`levels`); the EFM level from a digital-silence `.efm`, as Figure 25 measures it (`efm-level`); the tolerance of `efm_signal_shaper.low_pass_cutoff_mhz` and the §13.1.2 table at its edges (`lowpass-cutoff`); and the reference statistics S6 calibrates its levels on, P_RBW and the distribution of \|e\| (`efm-statistics`). Both run on the output of `tests/functional/projects/ntsc_efm_digital_silence_videosynth.yaml`, the reference digital-silence stream, whose EFM and WAV are both silent. `audio-floor` derives the AU4 noise floor with EFM from the `.efm` of `ntsc_audio_efm_round_trip_videosynth.yaml` (its Silence section: each subcarrier amplitude-modulated by 1/√(1 − x_E²), whose frame-rate lines at f_II − f_I fall in the other channel's band), at the nominal levels and the Task 8.2 edges, against the reference demodulator; `audio-floor-measure` splits a reference-demodulator WAV's AU4 into those lines and the rest (outliers plan Task 2.6); `level-readings` gives the recorded levels under each reading of "in the recorded frequency spectrum" and the Figure 25 EFM level as rms, sample, peak and quasi-peak detectors read it (outliers plan Task 3.1) |
+| `ntsc_hashes.py` | The NTSC regression check of the PAL plan (Task 2.1): `record` runs every committed NTSC ld-creator project (in `tests/functional/projects/`, `scripts/projects/` and `docs-tech/user/disc-model/examples/`) on its videosynth input, as committed and as a two-frame run with every stage it has tapped, and keeps the SHA-256 of the RF, each tap file and the resolved project (without its build version) in `build/ntsc_hashes/hashes.json`; `check` reruns them and reports each difference, resolved projects line by line. `--only` limits either mode to some projects, `--ld-creator` runs another binary, and `check --ignore-video-standard` drops the `resolved.video_standard` line Task 2.6 adds |
 | `doc_diagrams.py` | Draws the SVG figures of the published site's Mastering Process pages (`docs/mastering-process/images/`) from the stage notes' equations, the readout functions in `rf_analysis.py`, the EFM filters of `audio_efm_derivations.py` and the CX model of `cx_model.py`; `--check` fails if a committed figure is stale. The one script that writes into the source tree: its output is documentation, not generated media |
 
 ## Independence
@@ -76,6 +77,24 @@ but its output files. For example, the
 readout transfer is integrated by adaptive quadrature rather than the
 implementation's Gauss–Legendre rule, and the S7 reference edges come from
 φ alone rather than from the Hermite interpolant on φ and f.
+
+## NTSC regression hashes
+
+The standard-neutral core (PAL plan, Phase 2) and every later PAL phase
+must leave NTSC byte-identical. Record the hashes once, on the unchanged
+tree, and check them after each change:
+
+```bash
+nix develop "git+file://$PWD" --command python3 -E -B scripts/ntsc_hashes.py record
+nix develop "git+file://$PWD" --command python3 -E -B scripts/ntsc_hashes.py check --ignore-video-standard
+```
+
+`record` with `--ld-creator <copy>` runs a saved binary, so the build can
+change while it runs. The example projects read `{output}/ntsc_cav.cvbs`,
+which no videosynth project writes: the script links the audio and EFM
+round-trip programme under that name. The full set takes a few hours, most
+of it in the round-trip impairment projects; `--only <text>` limits a check
+to the projects whose path contains it.
 
 ## Self-tests
 

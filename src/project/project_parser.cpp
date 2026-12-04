@@ -92,6 +92,18 @@ const std::vector<std::string>& TapStageNames() {
   return names;
 }
 
+const std::vector<std::string>& StandardDependentKeyPaths() {
+  static const std::vector<std::string> paths = {
+      "group_delay_predistorter.delay_ns",
+      "video_pre_emphasis.t1_ns",
+      "video_pre_emphasis.t2_ns",
+      "fm_phase_modulator.blanking_hz",
+      "fm_phase_modulator.deviation_hz",
+      "disc_cutter.aperture_corrector_delay_ns",
+      "playback_mechanics.time_base_error_hz"};
+  return paths;
+}
+
 bool IsAudioTapStage(const std::string& stage) {
   return stage == "audio_input" || stage == "audio_compressor" ||
          stage == "audio_subcarrier_modulator";
@@ -742,9 +754,9 @@ void ParseResolved(const YAML::Node& node, NodeReader* reader,
   const std::string path = "resolved";
   if (!reader->CheckMap(
           node, path,
-          {"ld_creator_version", "cvbs_sha256", "meta_sha256", "audio_sha256",
-           "efm_sha256", "efm_meta_sha256", "rf_sha256", "capture_peak_to_peak",
-           "capture_scale"})) {
+          {"ld_creator_version", "video_standard", "cvbs_sha256", "meta_sha256",
+           "audio_sha256", "efm_sha256", "efm_meta_sha256", "rf_sha256",
+           "capture_peak_to_peak", "capture_scale"})) {
     return;
   }
   for (const char* key :
@@ -757,6 +769,15 @@ void ParseResolved(const YAML::Node& node, NodeReader* reader,
   ResolvedRecord record;
   reader->ReadString(node, path, "ld_creator_version",
                      &record.ld_creator_version);
+  if (node["video_standard"]) {
+    std::string standard;
+    reader->ReadString(node, path, "video_standard", &standard);
+    if (standard != "NTSC" && standard != "PAL") {
+      reader->Error(path + ".video_standard = '" + standard +
+                    "' must be NTSC or PAL");
+    }
+    record.video_standard = standard;
+  }
   reader->ReadString(node, path, "cvbs_sha256", &record.cvbs_sha256);
   reader->ReadString(node, path, "meta_sha256", &record.meta_sha256);
   for (const auto& [key, target] :
@@ -818,8 +839,15 @@ ProjectParseResult ParseProjectText(std::string_view text) {
                                         "output",
                                         "diagnostics",
                                         "allow_out_of_tolerance",
-                                        "resolved"};
+                                        "resolved",
+                                        "video_standard"};
   reader.CheckMap(root, "project file", blocks);
+  if (root["video_standard"]) {
+    reader.Error(
+        "video_standard is output only: the standard comes from the input "
+        ".meta preset, and the resolved project records it as "
+        "resolved.video_standard");
+  }
 
   ProjectConfig config;
   for (const char* required : {"input", "disc_cutter", "output"}) {
@@ -892,6 +920,15 @@ ProjectParseResult ParseProjectText(std::string_view text) {
       ParseResolved(node, &reader, &config.resolved);
     }
     CheckSettingsHaveTheirInput(root, config, &reader);
+    // The standard-dependent keys the file sets; the rest take the
+    // standard's default once the .meta has been read.
+    for (const std::string& key_path : StandardDependentKeyPaths()) {
+      const std::size_t dot = key_path.find('.');
+      const YAML::Node block = root[key_path.substr(0, dot)];
+      if (block && block.IsMap() && block[key_path.substr(dot + 1)]) {
+        config.specified_keys.insert(key_path);
+      }
+    }
   } catch (const YAML::Exception& error) {
     result.diagnostics.errors.push_back(std::string("Project parse error: ") +
                                         error.what());

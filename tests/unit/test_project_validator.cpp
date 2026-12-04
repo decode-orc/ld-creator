@@ -18,6 +18,7 @@
 #include "ld_creator/optical_readout/readout_noise.h"
 #include "ld_creator/optical_readout/readout_transfer.h"
 #include "ld_creator/project/project_validator.h"
+#include "ntsc_constants.h"
 
 namespace ld_creator {
 namespace {
@@ -35,7 +36,7 @@ ProjectConfig IdealCav() {
 
 ProjectDiagnostics Validate(ProjectConfig config) {
   ProjectDiagnostics diagnostics;
-  ValidateProject(&config, &diagnostics);
+  ValidateProject(&config, VideoStandard::kNtsc, &diagnostics);
   return diagnostics;
 }
 
@@ -59,7 +60,7 @@ TEST(ProjectValidatorTest, AcceptsTheIdealDiscWithNoMessages) {
 TEST(ProjectValidatorTest, ComputesDefaultHfmiAsTheLargestWithUnitContrast) {
   ProjectConfig config = IdealCav();
   ProjectDiagnostics diagnostics;
-  ValidateProject(&config, &diagnostics);
+  ValidateProject(&config, VideoStandard::kNtsc, &diagnostics);
 
   if (!config.optical_readout.hfmi.has_value()) {
     FAIL();
@@ -338,7 +339,8 @@ TEST(ProjectValidatorTest, ComputesCavEndRadiusAsOnePitchPerFrame) {
                           .start_radius_mm = 55.0,
                           .track_pitch_um = 1.6667};
 
-  EXPECT_DOUBLE_EQ(EndRadiusMm(cutter, 54000), 55.0 + 54000 * 1.6667e-3);
+  EXPECT_DOUBLE_EQ(EndRadiusMm(cutter, NtscTiming(), 54000),
+                   55.0 + 54000 * 1.6667e-3);
 }
 
 TEST(ProjectValidatorTest, ComputesClvEndRadiusFromSweptArea) {
@@ -351,7 +353,7 @@ TEST(ProjectValidatorTest, ComputesClvEndRadiusFromSweptArea) {
   const double expected =
       std::sqrt(0.054 * 0.054 + 1.6e-6 * 11.0 * t / std::numbers::pi) * 1e3;
 
-  EXPECT_NEAR(EndRadiusMm(cutter, frames), expected, 1e-9);
+  EXPECT_NEAR(EndRadiusMm(cutter, NtscTiming(), frames), expected, 1e-9);
 }
 
 TEST(ProjectValidatorTest, ChecksRunAgainstInputFrameCount) {
@@ -359,12 +361,12 @@ TEST(ProjectValidatorTest, ChecksRunAgainstInputFrameCount) {
   config.input.first_frame = 5;
   config.input.frame_count = 10;
   ProjectDiagnostics diagnostics;
-  ValidateAgainstInput(config, 12, &diagnostics);
+  ValidateAgainstInput(config, VideoStandard::kNtsc, 12, &diagnostics);
   EXPECT_TRUE(Contains(diagnostics.errors, "runs beyond the input's 12"));
 
   config.input.first_frame = 12;
   diagnostics = {};
-  ValidateAgainstInput(config, 12, &diagnostics);
+  ValidateAgainstInput(config, VideoStandard::kNtsc, 12, &diagnostics);
   EXPECT_TRUE(Contains(diagnostics.errors,
                        "input.first_frame = 12 is beyond the input's 12"));
 }
@@ -376,7 +378,7 @@ TEST(ProjectValidatorTest, ChecksTapFramesAgainstTheRun) {
                   .first_frame = 8,
                   .frame_count = 3}};
   ProjectDiagnostics diagnostics;
-  ValidateAgainstInput(config, 10, &diagnostics);
+  ValidateAgainstInput(config, VideoStandard::kNtsc, 10, &diagnostics);
 
   EXPECT_TRUE(Contains(diagnostics.errors,
                        "diagnostics.taps[0] frames 8–10 are beyond the run's "
@@ -388,16 +390,16 @@ TEST(ProjectValidatorTest, ChecksEndRadiusAgainstSection412Limit) {
   config.disc_cutter.start_radius_mm = 144.0;
   ProjectDiagnostics diagnostics;
   // 1000 frames at 1.6667 µm add 1.67 mm: the run ends at 145.67 mm.
-  ValidateAgainstInput(config, 1000, &diagnostics);
+  ValidateAgainstInput(config, VideoStandard::kNtsc, 1000, &diagnostics);
   EXPECT_TRUE(Contains(diagnostics.errors, "IEC 60857 §4.12 limit of 145 mm"));
 
   config.allow_out_of_tolerance = {"disc_cutter.start_radius_mm"};
   diagnostics = {};
-  ValidateAgainstInput(config, 1000, &diagnostics);
+  ValidateAgainstInput(config, VideoStandard::kNtsc, 1000, &diagnostics);
   EXPECT_TRUE(diagnostics.errors.empty());
 
   diagnostics = {};
-  ValidateAgainstInput(config, 100, &diagnostics);
+  ValidateAgainstInput(config, VideoStandard::kNtsc, 100, &diagnostics);
   EXPECT_TRUE(Contains(diagnostics.warnings,
                        "lists disc_cutter.start_radius_mm, which is within"));
 }
@@ -457,7 +459,7 @@ TEST(ProjectValidatorTest, PitGeometryNeedsAWidthAndReplacesTheHfmiKey) {
 
   config.optical_readout.hfmi.reset();
   ProjectDiagnostics diagnostics;
-  ValidateProject(&config, &diagnostics);
+  ValidateProject(&config, VideoStandard::kNtsc, &diagnostics);
   EXPECT_TRUE(diagnostics.errors.empty());
   // The HFMI is predicted, not filled in.
   EXPECT_FALSE(config.optical_readout.hfmi.has_value());
@@ -506,11 +508,11 @@ TEST(ProjectValidatorTest, PredictedHfmiUsesTheReferenceOptics) {
 TEST(ProjectValidatorTest, ReadoutModelDefaultsFromThePitGeometry) {
   ProjectDiagnostics ignored;
   ProjectConfig ideal = IdealCav();
-  ValidateProject(&ideal, &ignored);
+  ValidateProject(&ideal, VideoStandard::kNtsc, &ignored);
   EXPECT_EQ(ideal.optical_readout.model, ReadoutModel::kLinear);
   ProjectConfig pits = IdealCav();
   pits.disc_replicator.pit_width_um = 0.6;
-  ValidateProject(&pits, &ignored);
+  ValidateProject(&pits, VideoStandard::kNtsc, &ignored);
   EXPECT_EQ(pits.optical_readout.model, ReadoutModel::kPhasePit);
   // A phase pit read as a stripe has no fundamental at 50 % duty.
   ProjectConfig phase_stripes = IdealCav();
@@ -552,7 +554,7 @@ TEST(ProjectValidatorTest, RejectsTheInverseEqualiserWithReadoutImpairments) {
 ProjectDiagnostics ValidateRun(const ProjectConfig& config,
                                std::int64_t frames) {
   ProjectDiagnostics diagnostics;
-  ValidateAgainstInput(config, frames, &diagnostics);
+  ValidateAgainstInput(config, VideoStandard::kNtsc, frames, &diagnostics);
   return diagnostics;
 }
 
@@ -711,14 +713,14 @@ TEST(ProjectValidatorTest, AnalogueLevelDefaultsByWhetherTheRunHasEfm) {
   for (const bool efm : {false, true}) {
     ProjectConfig config = WithAudio(efm);
     ProjectDiagnostics diagnostics;
-    ValidateProject(&config, &diagnostics);
+    ValidateProject(&config, VideoStandard::kNtsc, &diagnostics);
     EXPECT_EQ(config.recording_signal_combiner.analogue_level_db,
               efm ? -30.0 : -26.0);
   }
   // Without analogue audio there is no level to fill.
   ProjectConfig video = IdealCav();
   ProjectDiagnostics diagnostics;
-  ValidateProject(&video, &diagnostics);
+  ValidateProject(&video, VideoStandard::kNtsc, &diagnostics);
   EXPECT_FALSE(video.recording_signal_combiner.analogue_level_db);
 }
 
@@ -798,11 +800,13 @@ TEST(ProjectValidatorTest, EfmTapsNeedEfm) {
 TEST(ProjectValidatorTest, ReportsAProgrammeBeyondTheSection81Limit) {
   ProjectConfig config = WithAudio(false);
   ProjectDiagnostics within;
-  ValidateAudioDeviation(config, 140e3, "I", std::nullopt, &within);
+  ValidateAudioDeviation(config, VideoStandard::kNtsc, 140e3, "I", std::nullopt,
+                         &within);
   EXPECT_TRUE(within.errors.empty());
 
   ProjectDiagnostics beyond;
-  ValidateAudioDeviation(config, 172.5e3, "II", 12, &beyond);
+  ValidateAudioDeviation(config, VideoStandard::kNtsc, 172.5e3, "II", 12,
+                         &beyond);
   EXPECT_TRUE(Contains(beyond.errors,
                        "audio_subcarrier_modulator.deviation_khz_at_full_scale "
                        "= 100: the pre-emphasised programme peaks at ±172.5 "
@@ -813,7 +817,8 @@ TEST(ProjectValidatorTest, ReportsAProgrammeBeyondTheSection81Limit) {
   config.allow_out_of_tolerance = {
       "audio_subcarrier_modulator.deviation_khz_at_full_scale"};
   ProjectDiagnostics allowed;
-  ValidateAudioDeviation(config, 172.5e3, "II", 12, &allowed);
+  ValidateAudioDeviation(config, VideoStandard::kNtsc, 172.5e3, "II", 12,
+                         &allowed);
   EXPECT_TRUE(allowed.errors.empty());
 }
 
@@ -922,6 +927,140 @@ TEST(ProjectValidatorTest, RequiresAnInputHashExactlyWhenTheRunHasTheInput) {
   video.resolved = config.resolved;
   EXPECT_TRUE(Contains(Validate(video).errors,
                        "resolved.audio_sha256 needs input.audio_pair"));
+}
+
+// PAL parity plan Task 2.6: the standard-dependent keys a project omits take
+// the standard's default, and the keys it sets keep their value.
+TEST(StandardDefaultsTest, FillsEachOmittedKeyWithTheStandardsDefault) {
+  ProjectConfig ntsc = IdealCav();
+  ApplyStandardDefaults(VideoStandard::kNtsc, &ntsc);
+  EXPECT_EQ(ntsc.group_delay_predistorter.delay_table.back().frequency_mhz,
+            4.2);
+  EXPECT_EQ(ntsc.video_pre_emphasis.t1_ns, 320.0);
+  EXPECT_EQ(ntsc.video_pre_emphasis.t2_ns, 120.0);
+  EXPECT_EQ(ntsc.fm_phase_modulator.blanking_hz, 8.1e6);
+  EXPECT_EQ(ntsc.fm_phase_modulator.deviation_hz, 1.7e6);
+  EXPECT_EQ(ntsc.disc_cutter.aperture_corrector_delay_ns, 33.0);
+  EXPECT_EQ(ntsc.playback_mechanics.time_base_error_hz, 30.0);
+
+  ProjectConfig pal = IdealCav();
+  ApplyStandardDefaults(VideoStandard::kPal, &pal);
+  const std::vector<GroupDelayPoint>& table =
+      pal.group_delay_predistorter.delay_table;
+  ASSERT_EQ(table.size(), 6U);
+  EXPECT_EQ(table[4].frequency_mhz, 4.43);
+  EXPECT_EQ(table[4].delay_ns, -135.0);
+  EXPECT_EQ(table[5].frequency_mhz, 4.8);
+  EXPECT_EQ(pal.video_pre_emphasis.t1_ns, 400.0);
+  EXPECT_EQ(pal.video_pre_emphasis.t2_ns, 100.0);
+  EXPECT_EQ(pal.fm_phase_modulator.blanking_hz, 7.1e6);
+  EXPECT_EQ(pal.fm_phase_modulator.deviation_hz, 0.8e6);
+  EXPECT_EQ(pal.disc_cutter.aperture_corrector_delay_ns, 37.65);
+  EXPECT_EQ(pal.playback_mechanics.time_base_error_hz, 25.0);
+}
+
+TEST(StandardDefaultsTest, KeepsTheKeysAProjectSets) {
+  ProjectConfig config = IdealCav();
+  for (const std::string& path : StandardDependentKeyPaths()) {
+    config.specified_keys.insert(path);
+  }
+  config.video_pre_emphasis.t1_ns = 330.0;
+  config.fm_phase_modulator.blanking_hz = 8.12e6;
+  config.playback_mechanics.time_base_error_hz = 12.0;
+  ApplyStandardDefaults(VideoStandard::kPal, &config);
+  EXPECT_EQ(config.video_pre_emphasis.t1_ns, 330.0);
+  EXPECT_EQ(config.fm_phase_modulator.blanking_hz, 8.12e6);
+  EXPECT_EQ(config.playback_mechanics.time_base_error_hz, 12.0);
+  EXPECT_EQ(config.group_delay_predistorter.delay_table.back().frequency_mhz,
+            4.2);
+}
+
+ProjectDiagnostics ValidateAs(VideoStandard standard, ProjectConfig config) {
+  ApplyStandardDefaults(standard, &config);
+  ProjectDiagnostics diagnostics;
+  ValidateProject(&config, standard, &diagnostics);
+  return diagnostics;
+}
+
+TEST(StandardDefaultsTest, EachStandardsDefaultsPassItsOwnTolerances) {
+  const ProjectDiagnostics ntsc = ValidateAs(VideoStandard::kNtsc, IdealCav());
+  EXPECT_TRUE(ntsc.errors.empty()) << ntsc.errors.front();
+  const ProjectDiagnostics pal = ValidateAs(VideoStandard::kPal, IdealCav());
+  EXPECT_TRUE(pal.errors.empty()) << pal.errors.front();
+}
+
+TEST(StandardDefaultsTest, ToleranceMessagesCiteTheStandard) {
+  // NTSC's default is outside the PAL tolerances, and the messages say so
+  // under IEC 60856.
+  ProjectConfig config = IdealCav();
+  config.specified_keys = {"video_pre_emphasis.t1_ns",
+                           "fm_phase_modulator.blanking_hz",
+                           "group_delay_predistorter.delay_ns"};
+  const ProjectDiagnostics pal = ValidateAs(VideoStandard::kPal, config);
+  EXPECT_TRUE(Contains(pal.errors,
+                       "video_pre_emphasis.t1_ns = 320 is outside the IEC "
+                       "60856 §9.2.4 tolerance 392–408"));
+  EXPECT_TRUE(Contains(pal.errors,
+                       "fm_phase_modulator.blanking_hz = 8100000 is outside "
+                       "the IEC 60856 §9.2.2 tolerance 7050000–7150000"));
+  EXPECT_TRUE(Contains(pal.errors, "IEC 60856 §9.1.6 Figure 11 tolerance"));
+  EXPECT_FALSE(Contains(pal.errors, "IEC 60857"));
+
+  config.video_pre_emphasis.t1_ns = 400.0;
+  const ProjectDiagnostics ntsc = ValidateAs(VideoStandard::kNtsc, config);
+  EXPECT_TRUE(Contains(ntsc.errors,
+                       "video_pre_emphasis.t1_ns = 400 is outside the IEC "
+                       "60857 §9.2.4 tolerance 312–328"));
+}
+
+TEST(StandardDefaultsTest, RangesDoNotDependOnTheStandard) {
+  // The values the model can compute are the same on both standards
+  // (project file schema, "Video standard"); only the delay table's
+  // frequencies reach further on PAL (Figure 11, 4.8 MHz).
+  for (const VideoStandard standard :
+       {VideoStandard::kNtsc, VideoStandard::kPal}) {
+    ProjectConfig config = IdealCav();
+    config.specified_keys = {"video_pre_emphasis.t1_ns",
+                             "fm_phase_modulator.deviation_hz"};
+    config.video_pre_emphasis.t1_ns = 1500.0;
+    config.fm_phase_modulator.deviation_hz = 5e6;
+    const ProjectDiagnostics diagnostics = ValidateAs(standard, config);
+    EXPECT_TRUE(Contains(diagnostics.errors,
+                         "video_pre_emphasis.t1_ns = 1500 is outside the "
+                         "range 50–1000"));
+    bool deviation_range = false;
+    for (const std::string& error : diagnostics.errors) {
+      deviation_range =
+          deviation_range ||
+          (error.find("fm_phase_modulator.deviation_hz") != std::string::npos &&
+           error.find("is outside the range") != std::string::npos);
+    }
+    EXPECT_TRUE(deviation_range);
+  }
+  ProjectConfig pal_table = IdealCav();
+  pal_table.specified_keys = {"group_delay_predistorter.delay_ns"};
+  pal_table.group_delay_predistorter.delay_table =
+      DefaultGroupDelayTable(VideoStandard::kPal);
+  EXPECT_TRUE(Contains(ValidateAs(VideoStandard::kNtsc, pal_table).errors,
+                       "ascending within 0.5–4.2 MHz"));
+  EXPECT_TRUE(ValidateAs(VideoStandard::kPal, pal_table).errors.empty());
+}
+
+TEST(StandardDefaultsTest, TheStandardSetsTheFrameRateOfTheEndRadius) {
+  DiscCutterConfig clv;
+  clv.format = DiscFormat::kClv;
+  clv.start_radius_mm = 55.0;
+  clv.track_pitch_um = 1.6667;
+  clv.linear_velocity_m_s = 10.1;
+  // 25 frames are one second on PAL, 25·1001/30000 s on NTSC.
+  const double pal = EndRadiusMm(clv, PalTiming(), 25);
+  const double ntsc = EndRadiusMm(clv, NtscTiming(), 30);
+  EXPECT_NEAR(pal, ntsc, 1e-3);
+  DiscCutterConfig cav = clv;
+  cav.format = DiscFormat::kCav;
+  cav.linear_velocity_m_s.reset();
+  EXPECT_DOUBLE_EQ(EndRadiusMm(cav, PalTiming(), 100),
+                   EndRadiusMm(cav, NtscTiming(), 100));
 }
 
 }  // namespace

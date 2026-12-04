@@ -1,0 +1,376 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Simon Inns
+"""NTSC regression hashes: SHA-256 of every committed NTSC project's output.
+
+PAL parity plan, Task 2.1. The standard-neutral refactor (Phase 2) and every
+later phase must leave NTSC byte-identical: the same RF, taps and resolved
+project for every committed NTSC project. This script records those hashes
+once, on the unchanged tree, and checks them after each change.
+
+    nix develop "git+file://$PWD" --command python3 -E -B scripts/ntsc_hashes.py record
+    nix develop "git+file://$PWD" --command python3 -E -B scripts/ntsc_hashes.py check
+
+Projects: every ld-creator project in tests/functional/projects/,
+scripts/projects/ (and its subdirectories) and
+docs-tech/user/disc-model/examples/. Each one's input is made by the
+committed videosynth project whose output.video_path has the same file name,
+run once into <build>/ntsc_hashes/<input>/. The example projects read
+{output}/ntsc_cav.cvbs, which no videosynth project writes: it is the
+audio and EFM round-trip programme (ntsc_audio_efm_round_trip_videosynth),
+linked under that name, so all-keys.yaml has its audio pair and EFM.
+
+Each project is run twice:
+
+- as committed, hashing its RF and its resolved project;
+- as a tap run: the same project limited to two frames, with a tap on every
+  stage the run has (as ld-creator's validator lists them) for its second
+  frame, hashing the RF, the resolved project and every tap file.
+
+The resolved project's `ld_creator_version` line is the build's version
+string, which changes with every commit, so it is removed before hashing.
+The record also keeps each resolved project's text. `check` compares
+resolved projects as text, with the work root of their absolute paths
+normalised, and shows any difference line by line. Task 2.6 adds one line,
+`resolved.video_standard`; `check --ignore-video-standard` drops it before
+comparing, so that it is shown to be the only difference.
+
+The record lives in <build>/ntsc_hashes/hashes.json, never in the source
+tree. `check` exits 0 when every hash matches, 1 when one differs, 2 when a
+tool fails or no record exists. `--only` limits either mode to projects
+whose name contains a given string; `check --only` compares just those.
+"""
+
+from __future__ import annotations
+
+import argparse
+import difflib
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+PROJECT_DIRS = [
+    REPO / "tests" / "functional" / "projects",
+    REPO / "scripts" / "projects",
+    REPO / "docs-tech" / "user" / "disc-model" / "examples",
+]
+# Inputs that no videosynth project writes, and the programme that stands in
+# for them (see the module docstring).
+INPUT_ALIASES = {"ntsc_cav": "audio_efm_round_trip"}
+# The tap run: frames read, and the frame tapped within them.
+TAP_RUN_FRAMES = 2
+TAP_FRAME = 1
+# Tap stages, in the order of TapStageNames() in src/project/project_parser.cpp.
+TAP_STAGES = [
+    "cvbs_input", "video_rate_converter", "group_delay_predistorter",
+    "video_pre_emphasis", "fm_phase_modulator", "audio_input",
+    "audio_compressor", "audio_subcarrier_modulator", "efm_input",
+    "efm_signal_shaper", "recording_signal_combiner", "recording_limiter",
+    "disc_cutter", "playback_mechanics", "optical_readout", "player_front_end",
+    "rf_capture",
+]
+VERSION_LINE = re.compile(r"^\s*ld_creator_version:.*\n", re.MULTILINE)
+STANDARD_LINE = re.compile(r"^\s*video_standard:.*\n", re.MULTILINE)
+# The work root inside an absolute path, wherever the build tree is.
+WORK_ROOT = re.compile(r'"[^"\n]*/ntsc_hashes/')
+
+
+class ToolError(Exception):
+    pass
+
+
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 22), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def block(text: str, name: str) -> str:
+    """The body of a top-level YAML block, as text (empty if absent)."""
+    match = re.search(rf"^{name}:[^\n]*\n((?:[ \t]+[^\n]*\n|[ \t]*\n)*)", text, re.MULTILINE)
+    return match.group(1) if match else ""
+
+
+def output_file(body: str, key: str) -> str | None:
+    match = re.search(rf"^\s+{key}:\s*\"?\{{output\}}/([^\"\n]+)\"?", body, re.MULTILINE)
+    return match.group(1) if match else None
+
+
+def is_videosynth(text: str) -> bool:
+    return "cvbs_presets:" in text
+
+
+def find_projects():
+    videosynth = {}
+    creator = []
+    for directory in PROJECT_DIRS:
+        for path in sorted(directory.rglob("*.yaml")):
+            text = path.read_text()
+            if is_videosynth(text):
+                video = output_file(block(text, "output"), "video_path")
+                if video is None:
+                    raise ToolError(f"{path}: no output.video_path")
+                videosynth[Path(video).stem] = path
+            else:
+                creator.append(path)
+    return videosynth, creator
+
+
+def project_name(path: Path) -> str:
+    return str(path.relative_to(REPO).with_suffix(""))
+
+
+def run(command, log):
+    log.write("$ " + " ".join(str(c) for c in command) + "\n")
+    log.flush()
+    result = subprocess.run([str(c) for c in command], stdout=log, stderr=subprocess.STDOUT)
+    if result.returncode != 0:
+        raise ToolError(f"exit {result.returncode}: {' '.join(str(c) for c in command)}")
+
+
+def prepare_input(stem: str, videosynth, root: Path, log) -> Path:
+    """Runs the videosynth project that writes <stem>.cvbs, once, and returns
+    the directory that holds it."""
+    source = INPUT_ALIASES.get(stem, stem)
+    if source not in videosynth:
+        raise ToolError(f"no videosynth project writes {stem}.cvbs")
+    out = root / "inputs" / source
+    done = out / ".done"
+    if not done.exists():
+        out.mkdir(parents=True, exist_ok=True)
+        text = videosynth[source].read_text()
+        if "audio_efm_test_media.py" in text:
+            run([sys.executable, "-E", "-B", REPO / "scripts" / "audio_efm_test_media.py", out], log)
+        run(["videosynth", "--project", videosynth[source], "--output-root", out], log)
+        done.write_text("")
+    if source != stem:
+        for path in list(out.iterdir()):
+            if path.name.startswith(source + ".") or path.name.startswith(source + "_"):
+                alias = out / (stem + path.name[len(source):])
+                if not alias.exists():
+                    alias.symlink_to(path.name)
+    return out
+
+
+def set_input_frame_count(text: str, frames: int) -> str:
+    match = re.search(r"^input:[^\n]*\n", text, re.MULTILINE)
+    body = block(text, "input")
+    if re.search(r"^\s+frame_count:", body, re.MULTILINE):
+        new_body = re.sub(r"^(\s+frame_count:).*$", rf"\g<1> {frames}", body, count=1,
+                          flags=re.MULTILINE)
+    else:
+        new_body = body + f"  frame_count: {frames}\n"
+    start = match.end()
+    return text[:start] + new_body + text[start + len(body):]
+
+
+def remove_block(text: str, name: str) -> str:
+    return re.sub(rf"^{name}:[^\n]*\n(?:[ \t]+[^\n]*\n|[ \t]*\n)*", "", text, flags=re.MULTILINE)
+
+
+def tap_project(text: str, name: str, stages) -> str:
+    """The tap run of a project: two frames, each of `stages` tapped."""
+    text = set_input_frame_count(text, TAP_RUN_FRAMES)
+    text = remove_block(text, "diagnostics")
+    text = re.sub(r"^(\s+rf_path:).*$", rf'\g<1> "{{output}}/taps/{name}/rf.s16"', text,
+                  count=1, flags=re.MULTILINE)
+    text += "\ndiagnostics:\n  taps:\n"
+    for stage in stages:
+        text += (f"    - stage: {stage}\n"
+                 f"      path: \"{{output}}/taps/{name}/{stage}\"\n"
+                 f"      first_frame: {TAP_FRAME}\n"
+                 f"      frame_count: 1\n")
+    return text
+
+
+def tappable_stages(text: str, name: str, path: Path, out: Path, ld_creator: Path):
+    """The stages this run can tap, as ld-creator's validator decides: each
+    tap it rejects (a stage the run lacks, or one needing audio or EFM the
+    run has not) is dropped, until it accepts the rest."""
+    stages = list(TAP_STAGES)
+    for _ in range(len(TAP_STAGES)):
+        path.write_text(tap_project(text, name, stages))
+        result = subprocess.run([str(ld_creator), "--project", str(path), "--output-root",
+                                 str(out), "--validate"], capture_output=True, text=True)
+        if result.returncode == 0:
+            return stages
+        rejected = set(re.findall(r"diagnostics\.taps\[\d+\]\.stage = '([a-z_]+)'",
+                                  result.stdout + result.stderr))
+        if not rejected:
+            raise ToolError(f"{path}: --validate failed:\n{result.stdout}{result.stderr}")
+        stages = [s for s in stages if s not in rejected]
+    raise ToolError(f"{path}: no tap set validates")
+
+
+def resolved_path(rf: Path) -> Path:
+    return rf.with_name(rf.stem + ".resolved.yaml")
+
+
+def normalised(text: str) -> str:
+    """A resolved project without its build version, with the work root of
+    its absolute paths replaced by {work}."""
+    return WORK_ROOT.sub('"{work}/', VERSION_LINE.sub("", text))
+
+
+def normalised_resolved(path: Path) -> str:
+    return normalised(path.read_text())
+
+
+def run_project(project: Path, out: Path, ld_creator: Path, threads: str, log):
+    """Runs one project; returns {file: hash} and {file: resolved text}."""
+    text = project.read_text()
+    rf_name = output_file(block(text, "output"), "rf_path")
+    if rf_name is None:
+        raise ToolError(f"{project}: no output.rf_path under {{output}}")
+    rf = out / rf_name
+    run([ld_creator, "--project", project, "--output-root", out, "--threads", threads], log)
+    resolved = resolved_path(rf)
+    hashes = {"rf": sha256(rf), "resolved": hashlib.sha256(
+        normalised_resolved(resolved).encode()).hexdigest()}
+    texts = {"resolved": normalised_resolved(resolved)}
+    rf.unlink()
+
+    name = project.stem
+    tap_dir = out / "taps" / name
+    if tap_dir.exists():
+        shutil.rmtree(tap_dir)
+    tap_dir.mkdir(parents=True)
+    tap_yaml = tap_dir.parent / f"{name}.yaml"
+    stages = tappable_stages(text, name, tap_yaml, out, ld_creator)
+    tap_yaml.write_text(tap_project(text, name, stages))
+    run([ld_creator, "--project", tap_yaml, "--output-root", out, "--threads", threads], log)
+    for path in sorted(tap_dir.iterdir()):
+        key = f"taps/{path.name}"
+        if path.name.endswith(".resolved.yaml"):
+            texts[key] = normalised_resolved(path)
+            hashes[key] = hashlib.sha256(texts[key].encode()).hexdigest()
+        else:
+            hashes[key] = sha256(path)
+    shutil.rmtree(tap_dir)
+    return hashes, texts
+
+
+def compute(args, log):
+    videosynth, creator = find_projects()
+    root = args.build_dir / "ntsc_hashes"
+    results = {}
+    for project in creator:
+        name = project_name(project)
+        if args.only and not any(o in name for o in args.only):
+            continue
+        video = output_file(block(project.read_text(), "input"), "video_path")
+        if video is None:
+            raise ToolError(f"{project}: no input.video_path under {{output}}")
+        out = prepare_input(Path(video).stem, videosynth, root, log)
+        print(f"{name} ...", flush=True)
+        hashes, texts = run_project(project, out, args.ld_creator, args.threads, log)
+        results[name] = {"hashes": hashes, "resolved_text": texts}
+    return results
+
+
+def tree_state() -> str:
+    commit = subprocess.run(["git", "-C", REPO, "rev-parse", "--short", "HEAD"],
+                            capture_output=True, text=True).stdout.strip()
+    dirty = subprocess.run(["git", "-C", REPO, "status", "--porcelain", "--", "src", "include"],
+                           capture_output=True, text=True).stdout.strip()
+    return commit + ("-dirty" if dirty else "")
+
+
+def check(record, results, ignore_video_standard) -> int:
+    failures = 0
+    for name, current in results.items():
+        if name not in record["projects"]:
+            print(f"NEW   {name}: not in the record")
+            failures += 1
+            continue
+        expected = record["projects"][name]
+        keys = sorted(set(expected["hashes"]) | set(current["hashes"]))
+
+        def same(key):
+            # Resolved projects are compared as normalised text, so the
+            # record holds wherever its build tree was.
+            if key in expected["resolved_text"] and key in current["resolved_text"]:
+                old = normalised(expected["resolved_text"][key])
+                new = normalised(current["resolved_text"][key])
+                if ignore_video_standard:
+                    new = STANDARD_LINE.sub("", new)
+                return old == new
+            return expected["hashes"].get(key) == current["hashes"].get(key)
+
+        bad = [k for k in keys if not same(k)]
+        if not bad:
+            print(f"OK    {name} ({len(keys)} files)")
+            continue
+        failures += 1
+        print(f"DIFF  {name}: {', '.join(bad)}")
+        for key in bad:
+            if key in expected["resolved_text"] and key in current["resolved_text"]:
+                diff = difflib.unified_diff(
+                    normalised(expected["resolved_text"][key]).splitlines(),
+                    normalised(current["resolved_text"][key]).splitlines(),
+                    "recorded/" + key, "current/" + key, lineterm="", n=0)
+                for line in diff:
+                    print("      " + line)
+    missing = [n for n in record["projects"] if n not in results]
+    print(f"{len(results) - failures} of {len(results)} projects match"
+          + (f"; {len(missing)} recorded projects not run" if missing else ""))
+    return 1 if failures else 0
+
+
+def main(argv) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("mode", choices=("record", "check"))
+    parser.add_argument("--build-dir", type=Path, default=REPO / "build")
+    parser.add_argument("--only", action="append", default=[],
+                        help="run only projects whose name contains this (repeatable)")
+    parser.add_argument("--threads", default="auto")
+    parser.add_argument("--ignore-video-standard", action="store_true",
+                        help="check: drop the resolved project's video_standard line "
+                        "(PAL parity plan Task 2.6) before comparing")
+    parser.add_argument("--ld-creator", type=Path,
+                        help="the binary to run (default: <build>/ld-creator)")
+    args = parser.parse_args(argv[1:])
+    args.build_dir = args.build_dir.resolve()
+    args.ld_creator = (args.ld_creator or args.build_dir / "ld-creator").resolve()
+    if not args.ld_creator.exists():
+        print(f"{args.ld_creator} not found; build first", file=sys.stderr)
+        return 2
+    if shutil.which("videosynth") is None:
+        print("videosynth is not on PATH (use the dev shell)", file=sys.stderr)
+        return 2
+    root = args.build_dir / "ntsc_hashes"
+    root.mkdir(parents=True, exist_ok=True)
+    record_path = root / "hashes.json"
+    if args.mode == "check" and not record_path.exists():
+        print(f"no record at {record_path}; run `record` on the unchanged tree first",
+              file=sys.stderr)
+        return 2
+    with (root / f"{args.mode}.log").open("w") as log:
+        try:
+            results = compute(args, log)
+        except ToolError as error:
+            print(f"error: {error} (log: {root / (args.mode + '.log')})", file=sys.stderr)
+            return 2
+    if args.mode == "record":
+        record = {"tree": tree_state(), "projects": {}}
+        if args.only and record_path.exists():
+            record = json.loads(record_path.read_text())
+        record["projects"].update(results)
+        record_path.write_text(json.dumps(record, indent=1, sort_keys=True) + "\n")
+        print(f"recorded {len(results)} projects at {record['tree']} → {record_path}")
+        return 0
+    record = json.loads(record_path.read_text())
+    print(f"checking against the record of {record['tree']}")
+    return check(record, results, args.ignore_video_standard)
+
+
+if __name__ == "__main__":
+    os.environ.setdefault("PYTHONDONTWRITEBYTECODE", "1")
+    sys.exit(main(sys.argv))

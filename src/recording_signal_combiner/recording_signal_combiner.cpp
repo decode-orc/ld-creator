@@ -19,7 +19,6 @@
 
 #include "ld_creator/dsp/hermite_phase.h"
 #include "ld_creator/dsp/portable_math.h"
-#include "ld_creator/video_rate_converter/video_rate_converter.h"
 
 namespace ld_creator {
 
@@ -353,8 +352,12 @@ void PassThroughSignalCombiner::Finish(CarrierPhaseBlock* output) {
 
 SliceLevelCombiner::SliceLevelCombiner(const RecordingAmplitudes& amplitudes,
                                        IAudioSubcarrierSource* audio,
-                                       IEfmSignalSource* efm)
-    : amplitudes_(amplitudes), audio_(audio), efm_(efm) {
+                                       IEfmSignalSource* efm,
+                                       double modelling_rate_hz)
+    : amplitudes_(amplitudes),
+      audio_(audio),
+      efm_(efm),
+      interval_s_(1.0 / modelling_rate_hz) {
   assert(audio_ != nullptr || efm_ != nullptr);
 }
 
@@ -413,7 +416,7 @@ void SliceLevelCombiner::Process(const CarrierPhaseBlock& input,
       const double s1 = subcarrier_slice_[static_cast<std::size_t>(start + 1)];
       const double slope1 =
           subcarrier_slope_per_s_[static_cast<std::size_t>(start + 1)];
-      const double h = 1.0 / kModellingRateHz;
+      const double h = interval_s_;
       const double u = transition.fraction;
       const double subcarrier = HermiteValue(s0, s1, h * slope0, h * slope1, u);
       const double subcarrier_slope =

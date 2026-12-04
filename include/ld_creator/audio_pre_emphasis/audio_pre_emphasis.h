@@ -16,7 +16,7 @@
 #include <vector>
 
 #include "ld_creator/audio_input/audio_input.h"
-#include "ld_creator/standards/ntsc_timing.h"
+#include "ld_creator/standards/standard_timing.h"
 
 namespace ld_creator {
 
@@ -53,26 +53,32 @@ AudioInterpolationKernel();
 
 // The WAV sample position of Fm sample n on a run from frame F (A3 note,
 // "The band-limited signal"):
-//   u_n = 48 000 Hz·(n/Fm − (57/90)/4fsc) + 8008·F/5
-//       = 48 000 Hz/4fsc · (15n − 57)/90 + 8008·F/5
-//       = AudioPositionNumerator(n, F) / kAudioPositionDenominator
-// exactly: 48 000 Hz/4fsc = 48 000·286/(910·4.5 MHz) and Fm = 6·4fsc, so
-// the numerator is 22·(15n − 57) + 8008·F·118 125 over 590 625.
-inline constexpr std::int64_t kFmPositionPerSample = 15;
-inline constexpr std::int64_t kFmPositionOrigin = 57;
-inline constexpr std::int64_t kFmPositionDenominator = 90;
-inline constexpr std::int64_t kAudioPositionCommon =
-    std::gcd(kAudioSampleRateHz * ntsc::kLineFrequencyDenominator,
-             kFmPositionDenominator* ntsc::kSamplesPerLine*
-                 ntsc::kLineFrequencyNumeratorHz);
-inline constexpr std::int64_t kAudioPositionScale =
-    kAudioSampleRateHz * ntsc::kLineFrequencyDenominator / kAudioPositionCommon;
-inline constexpr std::int64_t kAudioPositionDenominator =
-    kFmPositionDenominator * ntsc::kSamplesPerLine *
-    ntsc::kLineFrequencyNumeratorHz / kAudioPositionCommon;
-static_assert(kAudioPositionDenominator % kAudioFramesPerSequence == 0);
+//   u_n = 48 000 Hz·(n/Fm − o/4fsc) + A·F/S
+//       = 48 000 Hz/(D₀·4fsc) · (p·n − q) + A·F/S
+//       = AudioPositionNumerator(n, F) / denominator
+// exactly, with (p·n − q)/D₀ the S2 position of Fm sample n in 4fsc samples
+// (OutputPositionRatioFor), o the stored origin and A/S the audio samples
+// per frame as a sequence (NTSC 8008/5, PAL 1920/1). scale/denominator is
+// 48 000 Hz/(D₀·4fsc) in lowest terms, the denominator raised to a
+// multiple of S when it is not one:
+//   NTSC: 22·(5n − 19) + 8008·F·39 375 over 196 875 (the A3 note's
+//         22·(15n − 57) + 8008·F·118 125 over 590 625, in lowest terms);
+//   PAL:  320·(n − 3) + 1920·F·709 379 over 709 379.
+struct AudioPositionScale {
+  std::int64_t scale = 0;
+  std::int64_t per_sample = 0;
+  std::int64_t origin = 0;
+  std::int64_t denominator = 1;
+  // A·denominator/S: the numerator's step per frame of F.
+  std::int64_t frame_step = 0;
+};
 
-std::int64_t AudioPositionNumerator(std::int64_t modelling_sample,
+// The scale for a standard, from its exact rationals. Throws
+// std::overflow_error if the longest run's numerators leave int64.
+AudioPositionScale AudioPositionScaleFor(const StandardTiming& timing);
+
+std::int64_t AudioPositionNumerator(const AudioPositionScale& scale,
+                                    std::int64_t modelling_sample,
                                     std::int64_t first_frame);
 
 // A position u = interval + f, f ∈ [0, 1), as the interval and z = 2f − 1.
@@ -81,9 +87,10 @@ struct AudioPosition {
   double z = -1.0;
 };
 
-// The position numerator / kAudioPositionDenominator split exactly into its
-// whole part and its fraction; z is rounded once.
-AudioPosition AudioPositionOf(std::int64_t numerator);
+// The position numerator / scale.denominator split exactly into its whole
+// part and its fraction; z is rounded once.
+AudioPosition AudioPositionOf(const AudioPositionScale& scale,
+                              std::int64_t numerator);
 
 // One channel of A3's output at one instant (A3 note, "Realisation"):
 // `integral_s` = X(t) + t₁·x(t), where X is the integral of x from the
@@ -100,7 +107,8 @@ struct PreEmphasisedPair {
 };
 
 // A3 audio_pre_emphasis: DA1 → the pair (X + t₁·x, y) per channel, for
-// y = x + t₁·x′ (IEC 60857-1986 8.3, Figure 5: A = 1 + jωt₁), where x is
+// y = x + t₁·x′ (IEC 60857-1986 8.3 and IEC 60856-1986 8.3, Figure 5:
+// A = 1 + jωt₁), where x is
 // the band-limited interpolant Σ_m x_m·κ(u − m) of the samples.
 //
 // Samples before the first one `source` delivers, and after its last, are 0.

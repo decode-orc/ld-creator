@@ -14,7 +14,6 @@
 #include <cstddef>
 
 #include "ld_creator/dsp/portable_math.h"
-#include "ld_creator/video_rate_converter/video_rate_converter.h"
 
 namespace ld_creator {
 
@@ -26,13 +25,16 @@ constexpr std::int64_t kRuleForward = 3;
 
 }  // namespace
 
-FmPhaseModulator::FmPhaseModulator(const FmPhaseModulatorConfig& config)
+FmPhaseModulator::FmPhaseModulator(const FmPhaseModulatorConfig& config,
+                                   const StandardTiming& timing)
     : blanking_hz_(config.blanking_hz),
-      hz_per_ire_(config.deviation_hz / kDeviationSpanIre),
+      hz_per_level_(config.deviation_hz /
+                    LaserVisionValuesFor(timing.standard).deviation_span),
       initial_phase_rad_(config.initial_phase_rad),
-      blanking_turns_(config.blanking_hz / kModellingRateHz),
-      turns_per_ire_(config.deviation_hz / kDeviationSpanIre /
-                     kModellingRateHz / kIntegrationDivisor) {}
+      blanking_turns_(config.blanking_hz / timing.modelling_rate_hz_value),
+      turns_per_level_(config.deviation_hz /
+                       LaserVisionValuesFor(timing.standard).deviation_span /
+                       timing.modelling_rate_hz_value / kIntegrationDivisor) {}
 
 void FmPhaseModulator::Process(const IreSampleBlock& input,
                                CarrierPhaseBlock* output) {
@@ -76,7 +78,7 @@ void FmPhaseModulator::Emit(bool at_end, CarrierPhaseBlock* output) {
         weighted += kIntegrationWeights[static_cast<std::size_t>(j)] *
                     InputAt(start - kRuleBack + j);
       }
-      fraction_ += blanking_turns_ + (turns_per_ire_ * weighted);
+      fraction_ += blanking_turns_ + (turns_per_level_ * weighted);
       const double whole = std::floor(fraction_);
       cycles_ += static_cast<std::int64_t>(whole);
       fraction_ -= whole;
@@ -89,7 +91,7 @@ void FmPhaseModulator::Emit(bool at_end, CarrierPhaseBlock* output) {
         initial_phase_rad_ +
         (kTwoPi * (static_cast<double>(cycles_) + fraction_)));
     output->frequency_hz.push_back(blanking_hz_ +
-                                   (hz_per_ire_ * InputAt(next_output_)));
+                                   (hz_per_level_ * InputAt(next_output_)));
     output->slice_level.push_back(0.0);
     output->slice_slope_per_s.push_back(0.0);
     ++next_output_;

@@ -51,8 +51,9 @@ double ApertureCorrectorStrength(double spot_fwhm_um, double delay_ns,
   return 4.0 * std::numbers::pi * ratio * ratio;
 }
 
-DiscCutter::DiscCutter(const DiscCutterConfig& config)
-    : trajectory_(config),
+DiscCutter::DiscCutter(const DiscCutterConfig& config,
+                       const StandardTiming& timing)
+    : trajectory_(config, timing),
       model_(config.exposure_model),
       sigma_m_(config.cutting_spot_fwhm_um * kMetresPerUm / kFwhmPerSigma),
       reach_m_(kExposureReachSigmas * sigma_m_),

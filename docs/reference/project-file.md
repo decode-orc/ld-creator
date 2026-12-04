@@ -36,6 +36,13 @@ These follow videosynth's project file.
 - **Range and tolerance.** Each numeric key has a **range**, the values the model can compute; outside it is always an error. Where the standard sets one, it also has an **IEC tolerance**; outside it is an error unless the key path is listed in [`allow_out_of_tolerance`](#allow_out_of_tolerance).
 - **Sources.** The *Source* column names where each default comes from, with the labels of [Where the numbers come from](../mastering-process/mastering-flow.md#where-the-numbers-come-from). Every range is a **Model choice**, wide enough for experiments and narrow enough that the model stays valid, unless its Source cell names a document. Every IEC tolerance names its clause. IEC references are to IEC 60857 unless stated otherwise.
 
+### Video standard
+
+The video standard is not a key: it is the preset of the input's `.meta`, `NTSC` (IEC 60857) or `PAL` (IEC 60856). A project that sets `video_standard` is an error. ld-creator reads the `.meta` before it checks the stage values, fills each key the project omits with the standard's ideal value, and checks every value against that standard's tolerances, citing it in each message. The resolved project records the standard as [`resolved.video_standard`](#the-resolved-project).
+
+!!! warning "PAL not yet supported"
+    A PAL input is recognised and refused: `Input error: input video standard is 'PAL'; PAL is detected but not yet supported, only NTSC`. The defaults and tolerances on this page are NTSC's.
+
 ### Paths
 
 A path may start with a root:
@@ -377,6 +384,7 @@ Each run writes `<rf_path>` with `.s16` replaced by `.resolved.yaml`. It is a va
 | Key | Description |
 |-----|-------------|
 | `resolved.ld_creator_version` | The ld-creator build that wrote it |
+| `resolved.video_standard` | The input's video standard, `NTSC` or `PAL`, from its `.meta`. A rerun on input of another standard is an error |
 | `resolved.cvbs_sha256` | SHA-256 of the `.cvbs` |
 | `resolved.meta_sha256` | SHA-256 of the `.meta` |
 | `resolved.audio_sha256` | With `input.audio_pair` only: SHA-256 of the WAV |

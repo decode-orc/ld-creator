@@ -317,6 +317,9 @@ std::string EmitResolvedProject(const ProjectConfig& config,
 
   yaml.Block("resolved");
   yaml.Key("ld_creator_version", Quote(record.ld_creator_version));
+  if (record.video_standard) {
+    yaml.Key("video_standard", Quote(*record.video_standard));
+  }
   yaml.Key("cvbs_sha256", Quote(record.cvbs_sha256));
   yaml.Key("meta_sha256", Quote(record.meta_sha256));
   if (record.audio_sha256) {

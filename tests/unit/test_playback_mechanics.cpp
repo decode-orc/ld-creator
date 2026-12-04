@@ -17,7 +17,7 @@
 
 #include "ld_creator/disc_cutter/cutting_trajectory.h"
 #include "ld_creator/playback_mechanics/playback_mechanics.h"
-#include "ld_creator/standards/ntsc_timing.h"
+#include "ntsc_constants.h"
 
 namespace ld_creator {
 namespace {
@@ -58,7 +58,7 @@ double GeometricOffset(double r, double e, double theta, double beta) {
 }
 
 TEST(PlaybackMechanicsTest, WithoutTimingErrorTheTrajectoryIsLocked) {
-  const CuttingTrajectory cutting(Cav(55.0));
+  const CuttingTrajectory cutting(Cav(55.0), NtscTiming());
   const auto spot = MakeSpotTrajectory(cutting, PlaybackMechanicsConfig{});
   for (const double t : {0.0, 0.01, 1.7, 3600.0}) {
     EXPECT_EQ(spot->ArcLengthAt(t), cutting.ArcLengthAt(t));
@@ -67,7 +67,7 @@ TEST(PlaybackMechanicsTest, WithoutTimingErrorTheTrajectoryIsLocked) {
 
 TEST(PlaybackMechanicsTest, EccentricOffsetMatchesTheGeometry) {
   for (const DiscCutterConfig& config : {Cav(55.0), Cav(144.0), Clv()}) {
-    const CuttingTrajectory cutting(config);
+    const CuttingTrajectory cutting(config, NtscTiming());
     const ImpairedSpotTrajectory spot(cutting, Eccentric(80.0, 37.0));
     for (double t = 0.0; t < 0.2; t += 0.00731) {
       const double r = cutting.RadiusAt(t);
@@ -83,7 +83,7 @@ TEST(PlaybackMechanicsTest, EccentricOffsetMatchesTheGeometry) {
 
 TEST(PlaybackMechanicsTest, TurnsGainOnePitchOfRadiusEach) {
   for (const DiscCutterConfig& config : {Cav(55.0), Clv()}) {
-    const CuttingTrajectory cutting(config);
+    const CuttingTrajectory cutting(config, NtscTiming());
     for (const double t : {0.001, 10.0, 1000.0}) {
       EXPECT_NEAR(cutting.TurnsAt(t), (cutting.RadiusAt(t) - 55e-3) / 1.6667e-6,
                   1e-9 * cutting.TurnsAt(t));
@@ -101,7 +101,8 @@ TEST(PlaybackMechanicsTest, SpeedIsTheDerivativeAndTheInverseIsExact) {
   config.time_base_error_hz = 60.0;
   config.time_base_error_phase_deg = -20.0;
   for (const DiscCutterConfig& cutter : {Cav(55.0), Cav(140.0), Clv()}) {
-    const ImpairedSpotTrajectory spot(CuttingTrajectory(cutter), config);
+    const ImpairedSpotTrajectory spot(CuttingTrajectory(cutter, NtscTiming()),
+                                      config);
     for (double tau = 0.0005; tau < 0.1; tau += 0.00377) {
       const double h = 1e-7;
       const double numeric =
@@ -117,7 +118,7 @@ TEST(PlaybackMechanicsTest, SpeedIsTheDerivativeAndTheInverseIsExact) {
 // is 2r·asin(e/r)/v: 9.7 µs for 50 µm at 55 mm (CAV), Isailović's "10 µs"
 // for 100 µm p-p radial deviation.
 TEST(PlaybackMechanicsTest, EccentricityGivesTheDerivedTimeBaseError) {
-  const CuttingTrajectory cutting(Cav(55.0));
+  const CuttingTrajectory cutting(Cav(55.0), NtscTiming());
   const ImpairedSpotTrajectory spot(cutting, Eccentric(50.0));
   double low = 0.0;
   double high = 0.0;
@@ -138,7 +139,7 @@ TEST(PlaybackMechanicsTest, TimeBaseErrorShiftsPlaybackTimeSinusoidally) {
   PlaybackMechanicsConfig config;
   config.time_base_error_us_pp = 10.0;
   config.time_base_error_hz = 30.0;
-  const CuttingTrajectory cutting(Clv());
+  const CuttingTrajectory cutting(Clv(), NtscTiming());
   const ImpairedSpotTrajectory spot(cutting, config);
   for (double tau = 0.0; tau < 0.05; tau += 0.0011) {
     EXPECT_NEAR(spot.DiscTimeAt(tau) - tau,
@@ -156,7 +157,7 @@ TEST(PlaybackMechanicsTest, TimeBaseErrorShiftsPlaybackTimeSinusoidally) {
 TEST(PlaybackMechanicsTest, CarrierModulationAtTheRotationRateIsEOverR) {
   constexpr double kFrequencyHz = 8.1e6;
   for (const double radius_mm : {55.0, 145.0}) {
-    const CuttingTrajectory cutting(Cav(radius_mm));
+    const CuttingTrajectory cutting(Cav(radius_mm), NtscTiming());
     const double e = 51.8e-6;
     const ImpairedSpotTrajectory spot(cutting, Eccentric(51.8));
     const double revolution = 1.0 / ntsc::kFrameRateHz;
@@ -182,7 +183,7 @@ TEST(PlaybackMechanicsTest, CarrierModulationAtTheRotationRateIsEOverR) {
 }
 
 TEST(PlaybackMechanicsTest, StageConvertsTheWatermarkThroughTheTrajectory) {
-  const CuttingTrajectory cutting(Cav(55.0));
+  const CuttingTrajectory cutting(Cav(55.0), NtscTiming());
   PlaybackMechanics mechanics(cutting, Eccentric(40.0, 90.0));
   PitEdgeBlock block;
   block.edges = {{.arc_length_m = 1e-3,

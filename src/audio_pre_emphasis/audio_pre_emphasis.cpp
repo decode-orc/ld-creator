@@ -12,9 +12,11 @@
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
+#include <numeric>
 
 #include "ld_creator/dsp/kaiser_window.h"
 #include "ld_creator/dsp/portable_math.h"
+#include "ld_creator/video_rate_converter/video_rate_converter.h"
 
 namespace ld_creator {
 
@@ -136,23 +138,51 @@ AudioInterpolationKernel() {
   return kernel;
 }
 
-std::int64_t AudioPositionNumerator(std::int64_t modelling_sample,
-                                    std::int64_t first_frame) {
-  return (kAudioPositionScale *
-          ((kFmPositionPerSample * modelling_sample) - kFmPositionOrigin)) +
-         (kAudioSamplesPerSequence * first_frame *
-          (kAudioPositionDenominator / kAudioFramesPerSequence));
+AudioPositionScale AudioPositionScaleFor(const StandardTiming& timing) {
+  const OutputPositionRatio fm = OutputPositionRatioFor(timing);
+  // 48 000 Hz/(D₀·4fsc), in lowest terms.
+  const Rational ratio =
+      Divide(MakeRational(kAudioSampleRateHz, 1),
+             Multiply(MakeRational(fm.denominator, 1), timing.sample_rate_hz));
+  const std::int64_t frames = timing.audio_frames_per_sequence;
+  // Raise the denominator to a multiple of S, so that A·F·denominator/S is
+  // whole.
+  const std::int64_t raise = frames / std::gcd(ratio.denominator, frames);
+  AudioPositionScale scale;
+  scale.scale = CheckedMultiply(ratio.numerator, raise);
+  scale.per_sample = fm.per_output;
+  scale.origin = fm.offset;
+  scale.denominator = CheckedMultiply(ratio.denominator, raise);
+  scale.frame_step = CheckedMultiply(timing.audio_samples_per_sequence,
+                                     scale.denominator / frames);
+  // Headroom: twice the longest run's last numerator (AudioPositionOf
+  // forms 2·remainder), from its last frame.
+  const std::int64_t last_sample =
+      CheckedMultiply(timing.modelling_samples_per_frame, kMaximumRunFrames);
+  CheckedMultiply(
+      2,
+      CheckedAdd(CheckedMultiply(scale.scale, CheckedMultiply(scale.per_sample,
+                                                              last_sample)),
+                 CheckedMultiply(scale.frame_step, kMaximumRunFrames)));
+  return scale;
 }
 
-AudioPosition AudioPositionOf(std::int64_t numerator) {
-  const std::int64_t interval =
-      FloorDivide(numerator, kAudioPositionDenominator);
-  const std::int64_t remainder =
-      numerator - (interval * kAudioPositionDenominator);
-  return {
-      .interval = interval,
-      .z = static_cast<double>((2 * remainder) - kAudioPositionDenominator) /
-           static_cast<double>(kAudioPositionDenominator)};
+std::int64_t AudioPositionNumerator(const AudioPositionScale& scale,
+                                    std::int64_t modelling_sample,
+                                    std::int64_t first_frame) {
+  return (scale.scale *
+          ((scale.per_sample * modelling_sample) - scale.origin)) +
+         (scale.frame_step * first_frame);
+}
+
+AudioPosition AudioPositionOf(const AudioPositionScale& scale,
+                              std::int64_t numerator) {
+  const std::int64_t denominator = scale.denominator;
+  const std::int64_t interval = FloorDivide(numerator, denominator);
+  const std::int64_t remainder = numerator - (interval * denominator);
+  return {.interval = interval,
+          .z = static_cast<double>((2 * remainder) - denominator) /
+               static_cast<double>(denominator)};
 }
 
 AudioPreEmphasis::AudioPreEmphasis(double t1_s, IAudioSampleSource* source)

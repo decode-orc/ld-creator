@@ -19,6 +19,7 @@
 
 #include "ld_creator/video_pre_emphasis/video_pre_emphasis.h"
 #include "ld_creator/video_rate_converter/video_rate_converter.h"
+#include "ntsc_constants.h"
 #include "sinusoid_fit.h"
 
 namespace ld_creator {
@@ -26,7 +27,7 @@ namespace {
 
 std::vector<double> RunStage(const std::vector<double>& input,
                              std::size_t block) {
-  VideoPreEmphasis stage{VideoPreEmphasisConfig{}};
+  VideoPreEmphasis stage{VideoPreEmphasisConfig{}, NtscTiming()};
   std::vector<double> output;
   IreSampleBlock out;
   for (std::size_t start = 0; start < input.size(); start += block) {
@@ -47,7 +48,8 @@ std::vector<double> RunStage(const std::vector<double>& input,
 // Plan Task 3.3 acceptance: within 0.05 dB of |H(jω)| from 0.1 to 6 MHz.
 TEST(VideoPreEmphasisTest, MagnitudeMatchesTheAnalogueShelf) {
   const VideoPreEmphasisConfig config;
-  const PreEmphasisCoefficients coefficients = DesignPreEmphasis(config);
+  const PreEmphasisCoefficients coefficients =
+      DesignPreEmphasis(config, NtscTiming());
   for (double f = 0.1e6; f <= 6.0e6; f += 0.01e6) {
     const double error_db =
         20.0 * std::log10(DiscretePreEmphasisMagnitude(coefficients, f) /
@@ -70,7 +72,7 @@ TEST(VideoPreEmphasisTest, PassesAConstantLevelExactly) {
       RunStage(std::vector<double>(4000, 100.0), 512);
   EXPECT_EQ(output.back(), 100.0);
   EXPECT_EQ(DiscretePreEmphasisMagnitude(
-                DesignPreEmphasis(VideoPreEmphasisConfig{}), 0.0),
+                DesignPreEmphasis(VideoPreEmphasisConfig{}, NtscTiming()), 0.0),
             1.0);
 }
 
@@ -98,7 +100,8 @@ TEST(VideoPreEmphasisTest, StreamedSubcarrierHasTheDesignedGain) {
       std::span<const double>(times).subspan(5000), kFrequency);
   EXPECT_NEAR(fit.amplitude / 20.0,
               DiscretePreEmphasisMagnitude(
-                  DesignPreEmphasis(VideoPreEmphasisConfig{}), kFrequency),
+                  DesignPreEmphasis(VideoPreEmphasisConfig{}, NtscTiming()),
+                  kFrequency),
               1e-9);
 }
 

@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "ld_creator/cvbs_input/cvbs_video_input.h"
+#include "ld_creator/standards/standard_timing.h"
 
 namespace ld_creator {
 
@@ -28,9 +29,9 @@ inline constexpr std::int64_t kAudioSampleRateHz = 48'000;
 inline constexpr std::int64_t kAudioChannels = 2;
 inline constexpr std::int64_t kAudioBitsPerSample = 24;
 inline constexpr std::int64_t kAudioBytesPerSampleFrame = 6;
-// CVBS spec, "Synchronous Audio": 8008 samples every 5 NTSC frames.
-inline constexpr std::int64_t kAudioSamplesPerSequence = 8008;
-inline constexpr std::int64_t kAudioFramesPerSequence = 5;
+// CVBS spec, "Synchronous Audio": the samples per frame are the standard's
+// (StandardTiming::audio_samples_per_sequence): 8008 every 5 NTSC frames,
+// 1920 every PAL frame.
 // A1 note, "Normalisation": full scale ±2²³ codes = ±1.0 (register
 // A1.full_scale).
 inline constexpr double kAudioFullScaleCodes = 8'388'608.0;
@@ -66,31 +67,37 @@ WavLayoutResult ReadWavLayout(IByteSource* source);
 std::string AudioPathFor(const std::string& video_path, std::int64_t pair);
 
 // CVBS spec, "Synchronous Audio": offset(n), the samples before stored frame
-// n: 8008·⌊n/5⌋ plus 0, 1602, 3203, 4805 or 6406 for n mod 5. n ≥ 0.
-std::int64_t AudioSamplesBefore(std::int64_t frame);
+// n. NTSC: 8008·⌊n/5⌋ plus 0, 1602, 3203, 4805 or 6406 for n mod 5 (8008·n/5
+// to the nearest sample); PAL: 1920·n. n ≥ 0.
+std::int64_t AudioSamplesBefore(const StandardTiming& timing,
+                                std::int64_t frame);
 
 // Checks that a WAV of `sample_count` samples belongs to a recording of
 // `file_frame_count` frames: it must hold offset(file_frame_count) samples
 // (CVBS spec), and so every sample of the run's frames. Returns an error
 // naming the first short frame, or an empty string.
-std::string CheckAudioSampleCount(std::int64_t sample_count,
+std::string CheckAudioSampleCount(const StandardTiming& timing,
+                                  std::int64_t sample_count,
                                   std::int64_t first_frame,
                                   std::int64_t frame_count,
                                   std::int64_t file_frame_count);
 
-// The first WAV sample at or after the start of stored frame n,
-// ⌈8008·n/5⌉. It is offset(n) for n mod 5 = 0, 1 and 3, and offset(n) + 1
+// The first WAV sample at or after the start of stored frame n, ⌈A·n/S⌉.
+// NTSC (⌈8008·n/5⌉): offset(n) for n mod 5 = 0, 1 and 3, and offset(n) + 1
 // for n mod 5 = 2 and 4, where offset(n) lies 0.2 or 0.4 of a sample period
 // before the frame starts (8008·n/5 − offset(n) = 0, −0.4, +0.2, −0.2,
-// +0.4 for n mod 5 = 0 … 4).
-std::int64_t AudioSampleAtFrameStart(std::int64_t frame);
+// +0.4 for n mod 5 = 0 … 4). PAL: 1920·n = offset(n).
+std::int64_t AudioSampleAtFrameStart(const StandardTiming& timing,
+                                     std::int64_t frame);
 
 // A1 note, "Sample times": the time of WAV sample m on a run from frame F,
-//   t_m = (57/90)/4fsc + (m − 8008·F/5) / 48 000 Hz,
-// with t = 0 at 0H of frame line 1 of frame F. The numerator 5m − 8008F is
-// formed exactly, so the time is rounded twice: in the division and in the
-// sum.
-double AudioSampleTimeS(std::int64_t sample, std::int64_t first_frame);
+//   t_m = o/4fsc + (m − A·F/S) / 48 000 Hz,
+// with o the stored origin and t = 0 at 0H of frame line 1 of frame F
+// (NTSC: (57/90)/4fsc + (m − 8008·F/5)/48 000 Hz). The numerator S·m − A·F
+// is formed exactly, so the time is rounded twice: in the division and in
+// the sum.
+double AudioSampleTimeS(const StandardTiming& timing, std::int64_t sample,
+                        std::int64_t first_frame);
 
 // Decodes interleaved little-endian 24-bit two's-complement sample frames to
 // x = code / 2²³ (A1 note, "Normalisation"); the first channel is channel I,
@@ -139,9 +146,9 @@ class AudioInput final : public IAudioSampleSource {
   // `layout` must come from ReadWavLayout(source), and the WAV must have
   // passed CheckAudioSampleCount().
   AudioInput(IByteSource* source, const WavLayout& layout,
-             std::int64_t first_frame, std::int64_t frame_count,
-             std::int64_t block_samples, std::int64_t context_before,
-             std::int64_t context_after);
+             const StandardTiming& timing, std::int64_t first_frame,
+             std::int64_t frame_count, std::int64_t block_samples,
+             std::int64_t context_before, std::int64_t context_after);
 
   // The first and one-past-last WAV sample of the run.
   [[nodiscard]] std::int64_t FirstSample() const { return first_sample_; }

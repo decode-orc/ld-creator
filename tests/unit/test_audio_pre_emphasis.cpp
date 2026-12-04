@@ -21,8 +21,8 @@
 #include "ld_creator/audio_pre_emphasis/audio_pre_emphasis.h"
 #include "ld_creator/dsp/gauss_legendre.h"
 #include "ld_creator/dsp/kaiser_window.h"
-#include "ld_creator/standards/ntsc_timing.h"
 #include "ld_creator/video_rate_converter/video_rate_converter.h"
+#include "ntsc_constants.h"
 
 namespace ld_creator {
 namespace {
@@ -57,7 +57,7 @@ double NormalisedKernel(double v) {
 // u = position as a double, from its exact numerator.
 double PositionValue(std::int64_t numerator) {
   return static_cast<double>(numerator) /
-         static_cast<double>(kAudioPositionDenominator);
+         static_cast<double>(NtscAudioPositions().denominator);
 }
 
 TEST(AudioPreEmphasisTest, KernelPolynomialsInterpolateTheWindowedSinc) {
@@ -130,8 +130,14 @@ TEST(AudioPreEmphasisTest, KernelMeetsItsPassbandAndImageTargets) {
 }
 
 TEST(AudioPreEmphasisTest, PositionsFollowTheSynchronousClock) {
-  static_assert(kAudioPositionScale == 22);
-  static_assert(kAudioPositionDenominator == 590'625);
+  // 22·(5n − 19) + 8008·F·39 375 over 196 875: the A3 note's
+  // 22·(15n − 57) + 8008·F·118 125 over 590 625 in lowest terms.
+  const AudioPositionScale& scale = NtscAudioPositions();
+  EXPECT_EQ(scale.scale, 22);
+  EXPECT_EQ(scale.per_sample, 5);
+  EXPECT_EQ(scale.origin, 19);
+  EXPECT_EQ(scale.denominator, 196'875);
+  EXPECT_EQ(scale.frame_step, 8008 * 39'375);
   const double origin_s = ntsc::kStoredOriginSamples / ntsc::kSampleRateHz;
   for (const std::int64_t frame : {0, 1, 2, 3, 4, 7, 1000}) {
     for (const std::int64_t sample : {0, 1, 1789, 1790, 2'866'500, 9'999'999}) {
@@ -139,9 +145,11 @@ TEST(AudioPreEmphasisTest, PositionsFollowTheSynchronousClock) {
           (48000.0 *
            ((static_cast<double>(sample) / kModellingRateHz) - origin_s)) +
           (8008.0 * static_cast<double>(frame) / 5.0);
-      const std::int64_t numerator = AudioPositionNumerator(sample, frame);
+      const std::int64_t numerator =
+          AudioPositionNumerator(NtscAudioPositions(), sample, frame);
       EXPECT_NEAR(PositionValue(numerator), expected, 1e-8);
-      const AudioPosition position = AudioPositionOf(numerator);
+      const AudioPosition position =
+          AudioPositionOf(NtscAudioPositions(), numerator);
       EXPECT_GE(position.z, -1.0);
       EXPECT_LT(position.z, 1.0);
       EXPECT_NEAR(
@@ -150,9 +158,10 @@ TEST(AudioPreEmphasisTest, PositionsFollowTheSynchronousClock) {
     }
   }
   // Each frame start is 8008/5 samples on: Fm sample 2 866 500·k.
-  EXPECT_EQ(AudioPositionNumerator(5 * kModellingSamplesPerFrame, 0) -
-                AudioPositionNumerator(0, 0),
-            8008 * kAudioPositionDenominator);
+  EXPECT_EQ(AudioPositionNumerator(NtscAudioPositions(),
+                                   5 * kModellingSamplesPerFrame, 0) -
+                AudioPositionNumerator(NtscAudioPositions(), 0, 0),
+            8008 * NtscAudioPositions().denominator);
 }
 
 TEST(AudioPreEmphasisTest, ConstantInputGivesItsValueAndAStraightIntegral) {
@@ -160,10 +169,12 @@ TEST(AudioPreEmphasisTest, ConstantInputGivesItsValueAndAStraightIntegral) {
   test::VectorAudioSource source(std::vector<double>(4000, x),
                                  std::vector<double>(4000, -x), 0, 4000);
   AudioPreEmphasis pre_emphasis(kT1, &source);
-  const AudioPosition first =
-      AudioPositionOf(AudioPositionNumerator(1'000'000, 0));
-  const AudioPosition second =
-      AudioPositionOf(AudioPositionNumerator(2'000'000, 0));
+  const AudioPosition first = AudioPositionOf(
+      NtscAudioPositions(),
+      AudioPositionNumerator(NtscAudioPositions(), 1'000'000, 0));
+  const AudioPosition second = AudioPositionOf(
+      NtscAudioPositions(),
+      AudioPositionNumerator(NtscAudioPositions(), 2'000'000, 0));
   const PreEmphasisedPair a = pre_emphasis.At(first);
   const PreEmphasisedPair b = pre_emphasis.At(second);
   // The kernel sums to 1 to within 10⁻¹⁴ (polynomial rounding).
@@ -196,8 +207,9 @@ TEST(AudioPreEmphasisTest, SineMatchesOnePlusJOmegaTOne) {
     for (int step = 0; step < 300; ++step) {
       const std::int64_t sample = 3'000'000 + (step * 12'347);
       const double t = static_cast<double>(sample) / kModellingRateHz;
-      const PreEmphasisedPair value =
-          pre_emphasis.At(AudioPositionOf(AudioPositionNumerator(sample, 0)));
+      const PreEmphasisedPair value = pre_emphasis.At(AudioPositionOf(
+          NtscAudioPositions(),
+          AudioPositionNumerator(NtscAudioPositions(), sample, 0)));
       const double expected_y =
           amplitude *
           (std::sin(omega * t) + (omega * kT1 * std::cos(omega * t)));
@@ -229,8 +241,9 @@ TEST(AudioPreEmphasisTest, OutputDoesNotDependOnTheSourceBlockSize) {
     AudioPreEmphasis pre_emphasis(kT1, &source);
     std::vector<double> values;
     for (std::int64_t sample = 0; sample < 4'000'000; sample += 9'973) {
-      const PreEmphasisedPair value =
-          pre_emphasis.At(AudioPositionOf(AudioPositionNumerator(sample, 0)));
+      const PreEmphasisedPair value = pre_emphasis.At(AudioPositionOf(
+          NtscAudioPositions(),
+          AudioPositionNumerator(NtscAudioPositions(), sample, 0)));
       values.push_back(value.channel_i.integral_s);
       values.push_back(value.channel_i.deviation);
       values.push_back(value.channel_ii.integral_s);
@@ -251,8 +264,9 @@ TEST(AudioPreEmphasisTest, DeviationAloneMatchesTheFullOutput) {
   AudioPreEmphasis full(kT1, &full_source);
   AudioPreEmphasis scan(kT1, &scan_source);
   for (std::int64_t sample = 0; sample < 4'000'000; sample += 77'777) {
-    const AudioPosition position =
-        AudioPositionOf(AudioPositionNumerator(sample, 0));
+    const AudioPosition position = AudioPositionOf(
+        NtscAudioPositions(),
+        AudioPositionNumerator(NtscAudioPositions(), sample, 0));
     double y_i = 0.0;
     double y_ii = 0.0;
     scan.DeviationAt(position, &y_i, &y_ii);

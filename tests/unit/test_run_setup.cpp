@@ -21,8 +21,8 @@
 
 #include "audio_efm_fixtures.h"
 #include "ld_creator/pipeline/run_setup.h"
-#include "ld_creator/standards/ntsc_timing.h"
 #include "memory_io.h"
+#include "ntsc_constants.h"
 
 namespace ld_creator {
 namespace {
@@ -40,7 +40,7 @@ class FakeTextReader final : public ITextFileReader {
 class FakeMetadataReader final : public ICvbsMetadataReader {
  public:
   CvbsMetadataResult Read(const std::string& meta_path) override {
-    if (meta_path != "/m/in.meta") {
+    if (fail || meta_path != "/m/in.meta") {
       return {.metadata = std::nullopt, .error = "no metadata " + meta_path};
     }
     return {.metadata = metadata, .error = {}};
@@ -50,6 +50,8 @@ class FakeMetadataReader final : public ICvbsMetadataReader {
                         .signal_state_preset = "STANDARD_STABLE_LOCKED",
                         .signal_type = "composite",
                         .number_of_sequential_frames = 3};
+  // Set to make every read fail, as a missing .meta would.
+  bool fail = false;
 };
 
 class FakeByteSources final : public IByteSourceFactory {
@@ -151,14 +153,24 @@ TEST_F(RunSetupTest, PreparesAValidRunWithEncodingAndFrameCounts) {
   EXPECT_EQ(result.run.value().config.output.rf_path, "/o/out.s16");
 }
 
-TEST_F(RunSetupTest, ReportsInputThatIsNotNtsc) {
+TEST_F(RunSetupTest, RejectsPalAfterDetectingIt) {
   metadata_.metadata.preset = "PAL";
 
   const RunSetupResult result = Prepare();
 
   EXPECT_FALSE(result.run.has_value());
   EXPECT_TRUE(Contains(result.diagnostics.errors,
-                       "Input error: input video standard is 'PAL'"));
+                       "Input error: input video standard is 'PAL'; PAL is "
+                       "detected but not yet supported"));
+}
+
+TEST_F(RunSetupTest, CarriesTheDetectedStandard) {
+  const RunSetupResult result = Prepare();
+
+  if (!result.run.has_value()) {
+    FAIL() << "the NTSC run was not prepared";
+  }
+  EXPECT_EQ(result.run.value().standard, VideoStandard::kNtsc);
 }
 
 TEST_F(RunSetupTest, ReportsMissingVideoFile) {
@@ -425,6 +437,44 @@ TEST_F(AudioEfmRunSetupTest, ChecksTheAudioAndEfmHashesOfAResolvedProject) {
   EXPECT_TRUE(Contains(result.diagnostics.errors,
                        "/m/in_audio_1.wav does not match "
                        "resolved.audio_sha256"));
+}
+
+TEST_F(RunSetupTest, FillsTheStandardsDefaultsBeforeValidating) {
+  // PAL parity plan Task 2.6: omitted keys take the detected standard's
+  // value, and the stage values are checked only after the .meta is read.
+  const RunSetupResult result = Prepare();
+  if (!result.run.has_value()) {
+    FAIL() << result.diagnostics.errors.front();
+  }
+  EXPECT_EQ(result.run.value().config.video_pre_emphasis.t1_ns, 320.0);
+  EXPECT_TRUE(result.run.value().config.optical_readout.hfmi.has_value());
+
+  // An out-of-tolerance value and a missing .meta: the input is read first.
+  metadata_.fail = true;
+  const RunSetupResult missing = Prepare("video_pre_emphasis: {t1_ns: 400}\n");
+  EXPECT_FALSE(missing.run.has_value());
+  EXPECT_TRUE(Contains(missing.diagnostics.errors, "Input error:"));
+  EXPECT_FALSE(Contains(missing.diagnostics.errors, "t1_ns"));
+}
+
+TEST_F(RunSetupTest, ChecksTheResolvedVideoStandardAgainstTheInput) {
+  const std::string resolved =
+      "resolved:\n"
+      "  ld_creator_version: build1\n"
+      "  video_standard: PAL\n"
+      "  cvbs_sha256: \"" +
+      ZeroHash(3 * kFrameBytes) +
+      "\"\n"
+      "  meta_sha256: \"" +
+      ZeroHash(16) +
+      "\"\n"
+      "  rf_sha256: \"" +
+      std::string(64, '0') + "\"\n";
+  const RunSetupResult result = Prepare(resolved);
+  EXPECT_FALSE(result.run.has_value());
+  EXPECT_TRUE(Contains(result.diagnostics.errors,
+                       "resolved.video_standard = 'PAL' but the input is "
+                       "NTSC"));
 }
 
 }  // namespace

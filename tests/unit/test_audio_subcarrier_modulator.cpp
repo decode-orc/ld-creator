@@ -23,6 +23,7 @@
 #include "ld_creator/audio_subcarrier_modulator/audio_subcarrier_modulator.h"
 #include "ld_creator/standards/iec_60857.h"
 #include "ld_creator/video_rate_converter/video_rate_converter.h"
+#include "ntsc_constants.h"
 #include "sinusoid_fit.h"
 
 namespace ld_creator {
@@ -46,25 +47,27 @@ struct Modulator {
             std::size_t block = 4096)
       : source(channel_i, channel_ii, 0, block),
         pre_emphasis(kT1, &source),
-        modulator(config, allow, 0, &pre_emphasis, {}) {}
+        modulator(config, NtscTiming(), allow, 0, &pre_emphasis, {}) {}
   test::VectorAudioSource source;
   AudioPreEmphasis pre_emphasis;
   AudioSubcarrierModulator modulator;
 };
 
 TEST(AudioSubcarrierModulatorTest, CarrierFrequenciesAreExactMultiplesOfFh) {
-  const SubcarrierCycleRatio first =
-      SubcarrierCyclesPerModellingSample(iec60857::kAudioChannelIQuarterLines);
-  const SubcarrierCycleRatio second =
-      SubcarrierCyclesPerModellingSample(iec60857::kAudioChannelIIQuarterLines);
+  const SubcarrierCycleRatio first = SubcarrierCyclesPerModellingSample(
+      NtscTiming(), iec60857::kAudioChannelIQuarterLines);
+  const SubcarrierCycleRatio second = SubcarrierCyclesPerModellingSample(
+      NtscTiming(), iec60857::kAudioChannelIIQuarterLines);
   EXPECT_EQ(first.numerator, 3);
   EXPECT_EQ(first.denominator, 112);
   EXPECT_EQ(second.numerator, 11);
   EXPECT_EQ(second.denominator, 336);
-  EXPECT_EQ(SubcarrierFrequencyHz(iec60857::kAudioChannelIIQuarterLines),
+  EXPECT_EQ(SubcarrierFrequencyHz(NtscTiming(),
+                                  iec60857::kAudioChannelIIQuarterLines),
             2'812'500.0);
-  EXPECT_NEAR(SubcarrierFrequencyHz(iec60857::kAudioChannelIQuarterLines),
-              146.25 * 4.5e6 / 286.0, 1e-8);
+  EXPECT_NEAR(
+      SubcarrierFrequencyHz(NtscTiming(), iec60857::kAudioChannelIQuarterLines),
+      146.25 * 4.5e6 / 286.0, 1e-8);
 }
 
 TEST(AudioSubcarrierModulatorTest, SilenceGivesTheExactCarrierTerm) {
@@ -93,7 +96,8 @@ TEST(AudioSubcarrierModulatorTest, ConstantInputDeviatesByKdTimesItsValue) {
     constant.modulator.Render(0, 100'000, &block);
     const double sign = polarity == AudioPolarity::kPositive ? 1.0 : -1.0;
     EXPECT_NEAR(block.frequency_i_hz[50'000] -
-                    SubcarrierFrequencyHz(iec60857::kAudioChannelIQuarterLines),
+                    SubcarrierFrequencyHz(NtscTiming(),
+                                          iec60857::kAudioChannelIQuarterLines),
                 sign * 100e3 * x, 1e-6);
     EXPECT_NEAR(block.frequency_ii_hz[50'000] - 2'812'500.0, -sign * 100e3 * x,
                 1e-6);
@@ -118,8 +122,8 @@ TEST(AudioSubcarrierModulatorTest, DeviationFollowsThePreEmphasisResponse) {
     const auto count = static_cast<std::int64_t>(window_s * kModellingRateHz);
     std::vector<double> deviation;
     std::vector<double> times;
-    const double carrier =
-        SubcarrierFrequencyHz(iec60857::kAudioChannelIQuarterLines);
+    const double carrier = SubcarrierFrequencyHz(
+        NtscTiming(), iec60857::kAudioChannelIQuarterLines);
     constexpr std::int64_t kChunk = 70'000;
     SubcarrierPhaseBlock block;
     for (std::int64_t first = 0; first < start + count; first += kChunk) {
@@ -158,7 +162,7 @@ TEST(AudioSubcarrierModulatorTest, FullScaleToneAtOneKilohertzPeaksAt110Khz) {
   modulator.modulator.Render(0, count, &block);
   double peak = 0.0;
   const double carrier =
-      SubcarrierFrequencyHz(iec60857::kAudioChannelIQuarterLines);
+      SubcarrierFrequencyHz(NtscTiming(), iec60857::kAudioChannelIQuarterLines);
   for (std::int64_t n = count / 4; n < count; ++n) {
     peak = std::max(
         peak,
@@ -234,7 +238,8 @@ TEST(AudioSubcarrierModulatorTest, ScanReportsThePeakAndTheFirstFrameBeyond) {
       },
       0, 9610);
   test::VectorAudioSource loud(codes, std::vector<double>(9610, 0.0), 0, 512);
-  const AudioDeviationPeak peak = ScanAudioDeviation(&loud, kT1, 100e3, 0, 5);
+  const AudioDeviationPeak peak =
+      ScanAudioDeviation(NtscTiming(), &loud, kT1, 100e3, 0, 5);
   const double expected = 99.9e3 * std::hypot(1.0, 2.0 * kPi * 3000.0 * kT1);
   // The onset of the tone overshoots the steady peak.
   EXPECT_GT(peak.peak_hz, 0.995 * expected);
@@ -247,7 +252,8 @@ TEST(AudioSubcarrierModulatorTest, ScanReportsThePeakAndTheFirstFrameBeyond) {
   test::VectorAudioSource quiet(
       test::SampledCodes(test::Sine(0.5, 1000.0), 0, 9610),
       std::vector<double>(9610, 0.0), 0, 512);
-  const AudioDeviationPeak calm = ScanAudioDeviation(&quiet, kT1, 100e3, 1, 3);
+  const AudioDeviationPeak calm =
+      ScanAudioDeviation(NtscTiming(), &quiet, kT1, 100e3, 1, 3);
   EXPECT_NEAR(calm.peak_hz, 50e3 * std::hypot(1.0, 2.0 * kPi * 1000.0 * kT1),
               60.0);
   EXPECT_FALSE(calm.first_frame_beyond_limit.has_value());
@@ -260,10 +266,11 @@ TEST(AudioSubcarrierModulatorTest, ScanCoversOnlyTheRunsTimes) {
       test::SampledCodes(test::Sine(0.999, 5000.0), 1602, 1000);
   std::copy(burst.begin(), burst.end(), codes.begin() + 1602);
   test::VectorAudioSource before(codes, codes, 0, 512);
-  EXPECT_TRUE(ScanAudioDeviation(&before, kT1, 100e3, 0, 5)
+  EXPECT_TRUE(ScanAudioDeviation(NtscTiming(), &before, kT1, 100e3, 0, 5)
                   .first_frame_beyond_limit.has_value());
   test::VectorAudioSource after(codes, codes, 0, 512);
-  const AudioDeviationPeak later = ScanAudioDeviation(&after, kT1, 100e3, 2, 3);
+  const AudioDeviationPeak later =
+      ScanAudioDeviation(NtscTiming(), &after, kT1, 100e3, 2, 3);
   EXPECT_FALSE(later.first_frame_beyond_limit.has_value());
   EXPECT_LT(later.peak_hz, 1.0);
 }

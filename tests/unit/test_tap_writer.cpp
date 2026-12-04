@@ -17,6 +17,7 @@
 #include "ld_creator/diagnostics/tap_writer.h"
 #include "ld_creator/efm_input/efm_input.h"
 #include "memory_io.h"
+#include "ntsc_constants.h"
 
 namespace ld_creator {
 namespace {
@@ -120,7 +121,8 @@ TEST(TapWriterTest, WritesEfmRunsAsSeventeenByteRecordsInRange) {
   test::MemorySinkFactory factory;
   // From frame 0 the datum is 44 ns after t = 0; a bit lasts 231 ns. Keep
   // the runs that overlap [1 µs, 2 µs).
-  EfmRunTapWriter writer(&factory, "/t/de1", kIdentity, 0, 1e-6, 2e-6);
+  EfmRunTapWriter writer(&factory, "/t/de1", kIdentity, NtscTiming(), 0, 1e-6,
+                         2e-6);
   const std::vector<EfmRun> runs = {
       {.start_bit = 0, .length_bits = 3, .level = 1},   // to 0.74 µs
       {.start_bit = 3, .length_bits = 4, .level = -1},  // 0.74–1.66 µs

@@ -103,13 +103,16 @@ int RunProject(const ld_creator::CommandLineOptions& options) {
 
   const ld_creator::PreparedRun& run = *setup.run;
   const ld_creator::DiscCutterConfig& cutter = run.config.disc_cutter;
-  spdlog::info("Input: {} ({} of {} frames from frame {})",
-               run.config.input.video_path, run.frame_count,
+  spdlog::info("Input: {} ({}, {} of {} frames from frame {})",
+               run.config.input.video_path,
+               ld_creator::VideoStandardName(run.standard), run.frame_count,
                run.file_frame_count, run.config.input.first_frame);
-  spdlog::info("Disc: {}, {:.4f} mm to {:.4f} mm at {} um pitch",
-               ld_creator::ToString(cutter.format), cutter.start_radius_mm,
-               ld_creator::EndRadiusMm(cutter, run.frame_count),
-               cutter.track_pitch_um);
+  spdlog::info(
+      "Disc: {}, {:.4f} mm to {:.4f} mm at {} um pitch",
+      ld_creator::ToString(cutter.format), cutter.start_radius_mm,
+      ld_creator::EndRadiusMm(cutter, ld_creator::TimingFor(run.standard),
+                              run.frame_count),
+      cutter.track_pitch_um);
   spdlog::debug("Resolved hfmi: {}",
                 run.config.optical_readout.hfmi.value_or(0.0));
   if (run.config.HasAnalogueAudio()) {

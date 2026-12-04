@@ -17,11 +17,13 @@
 
 #include "ld_creator/cvbs_input/cvbs_video_input.h"
 #include "ld_creator/efm_input/efm_index.h"
+#include "ld_creator/standards/standard_timing.h"
 
 namespace ld_creator {
 
-// IEC 60857-1986 Amendment 2 13.2 with IEC 60908: the channel bit rate
-// 98·Fs = (343 343/1250)·fH = 4 321 800 bit/s exactly (register
+// IEC 60857-1986 Amendment 2 13.2 and IEC 60856-1986 Amendment 2 13.2,
+// with IEC 60908: the channel bit rate 98·Fs = 4 321 800 bit/s exactly on
+// both standards (NTSC (343 343/1250)·fH, PAL (172 872/625)·fH; register
 // E1.bit_rate).
 inline constexpr std::int64_t kEfmChannelBitRateHz = 4'321'800;
 // IEC 60908: 588 channel bits per EFM frame, which carries 6 stereo
@@ -33,22 +35,24 @@ inline constexpr int kEfmShortestRun = 3;
 inline constexpr int kEfmLongestRun = 11;
 
 // E1 note, timing contract rule 2: S_k, the 44.1 kHz samples before video
-// frame k, summed over the per-frame sequence n(j), j = (k mod 100) + 1:
-// 1471 for even j and for j = 23, 47 and 71, 1472 otherwise (147 147 per
-// 100 frames; register E1.frame_samples_44k). k ≥ 0.
-std::int64_t EfmSamplesBefore(std::int64_t frame);
+// frame k, summed over the standard's per-frame sequence (register
+// E1.frame_samples_44k). NTSC: n(j), j = (k mod 100) + 1, is 1471 for even
+// j and for j = 23, 47 and 71, 1472 otherwise (147 147 per 100 frames);
+// PAL: 1764 in every frame. k ≥ 0.
+std::int64_t EfmSamplesBefore(const StandardTiming& timing, std::int64_t frame);
 
 // E1 note, rule 2: A_k = ⌊S_k / 6⌋, the first EFM frame of video frame k's
 // span. Video frame k spans channel bits [588·A_k, 588·A_{k+1}).
-std::int64_t EfmFramesBefore(std::int64_t frame);
+std::int64_t EfmFramesBefore(const StandardTiming& timing, std::int64_t frame);
 
 // E1 note, "Run times": the time of channel bit `bit` (counted from the
 // datum, bit 0 at frame 0's first stored sample) on a run from frame F:
-//   t = (57/90)/4fsc + bit/f_bit − F·1001/30 000 s
-//     = (57/90)/4fsc + (50·bit − 7 210 203·F) / (50·4 321 800) s,
-// with t = 0 at 0H of frame line 1 of frame F. The numerator is formed
-// exactly.
-double EfmBitTimeS(std::int64_t bit, std::int64_t first_frame);
+//   t = o/4fsc + bit/f_bit − F/f_r = o/4fsc + (D·bit − N·F) / (D·f_bit),
+// with N/D the bits per frame in lowest terms (NTSC 7 210 203/50, PAL
+// 172 872/1) and o the stored origin; t = 0 at 0H of frame line 1 of frame
+// F. The numerator is formed exactly.
+double EfmBitTimeS(const StandardTiming& timing, std::int64_t bit,
+                   std::int64_t first_frame);
 
 // DE1: one run of the NRZ signal. A run of level ±1 is one t-value; a run
 // of level 0 is a gap between stretches of the stream, where the disc
@@ -80,7 +84,7 @@ class EfmRunPlacer {
  public:
   // Starts at the first row of a stretch: frame 0, or a frame after one
   // with no t-values.
-  explicit EfmRunPlacer(std::int64_t start_frame);
+  EfmRunPlacer(const StandardTiming& timing, std::int64_t start_frame);
 
   // Adds frame `frame`'s t-values (the next frame in order), appending its
   // runs to `runs`. `file_offset` is the byte offset of its first t-value,
@@ -97,6 +101,7 @@ class EfmRunPlacer {
   // file's last row.
   [[nodiscard]] std::string CheckFrameEnd(bool last_row) const;
 
+  const StandardTiming* timing_;
   std::int64_t next_frame_;
   // The frame most recently added with t-values whose end is still to be
   // checked, and the bit position after it.
@@ -114,7 +119,8 @@ class EfmRunPlacer {
 // at a time. `index` must have passed CheckEfmIndex(). Returns an error
 // naming the frame, or an empty string. Throws std::runtime_error on a
 // short read. O(file size), memory O(largest row).
-std::string CheckEfmStream(IByteSource* source, const EfmIndex& index);
+std::string CheckEfmStream(const StandardTiming& timing, IByteSource* source,
+                           const EfmIndex& index);
 
 // A source of DE1 runs, in order.
 class IEfmRunSource {
@@ -140,7 +146,8 @@ class EfmInput final : public IEfmRunSource {
  public:
   // `index` must have passed CheckEfmIndex(), and the stream
   // CheckEfmStream(). lead_in_s ≥ 0.
-  EfmInput(IByteSource* source, const EfmIndex* index, std::int64_t first_frame,
+  EfmInput(IByteSource* source, const EfmIndex* index,
+           const StandardTiming& timing, std::int64_t first_frame,
            std::int64_t frame_count, double lead_in_s = 0.0);
 
   // Replaces `runs` with the next runs, in order (one row's worth, possibly
@@ -151,6 +158,7 @@ class EfmInput final : public IEfmRunSource {
  private:
   IByteSource* source_;
   const EfmIndex* index_;
+  const StandardTiming* timing_;
   std::int64_t first_frame_;
   double begin_time_s_;
   double end_time_s_;

@@ -44,6 +44,7 @@
 #include "ld_creator/optical_readout/readout_kernel.h"
 #include "ld_creator/optical_readout/readout_optics.h"
 #include "ld_creator/optical_readout/readout_transfer.h"
+#include "ntsc_constants.h"
 
 namespace ld_creator {
 namespace {
@@ -263,13 +264,15 @@ std::vector<ScanBlock> Blocks(const Pattern& pattern,
 }
 
 const CuttingTrajectory& Cutting() {
-  static const CuttingTrajectory cutting([] {
-    DiscCutterConfig config;
-    config.format = DiscFormat::kCav;
-    config.start_radius_mm = 55.0;
-    config.track_pitch_um = kPitch * 1e6;
-    return config;
-  }());
+  static const CuttingTrajectory cutting(
+      [] {
+        DiscCutterConfig config;
+        config.format = DiscFormat::kCav;
+        config.start_radius_mm = 55.0;
+        config.track_pitch_um = kPitch * 1e6;
+        return config;
+      }(),
+      NtscTiming());
   return cutting;
 }
 

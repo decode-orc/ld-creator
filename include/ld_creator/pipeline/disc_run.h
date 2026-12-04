@@ -14,6 +14,7 @@
 
 #include "ld_creator/pipeline/run_chain.h"
 #include "ld_creator/pipeline/run_setup.h"
+#include "ld_creator/standards/standard_timing.h"
 
 namespace ld_creator {
 
@@ -21,9 +22,12 @@ namespace ld_creator {
 // the capture rate: the n with n / rate < frame_count frame periods, so a
 // disc run and a carrier-diagnostic run of the same input have the same
 // length. With M = frame_count · Fm samples per frame:
-//   Fr: ⌈M·176/189⌉;   40 MHz: ⌈M·88/189⌉.
-std::int64_t ReadoutSampleCount(std::int64_t frame_count);
-std::int64_t CaptureSampleCount(std::int64_t frame_count);
+//   Fr: ⌈M·Fr/Fm⌉;   40 MHz: ⌈M·40 MHz/Fm⌉,
+// exact (NTSC Fr/Fm = 176/189 and 40 MHz/Fm = 88/189).
+std::int64_t ReadoutSampleCount(const StandardTiming& timing,
+                                std::int64_t frame_count);
+std::int64_t CaptureSampleCount(const StandardTiming& timing,
+                                std::int64_t frame_count);
 
 // Runs a project whose output.mode is disc: S1 → S2 → … → S13 → S14, with
 // the disc type and start radius from disc_cutter. Writes the RF to

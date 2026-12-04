@@ -424,7 +424,7 @@ DdD = DomesdayDuplicator repository, commit `0f015fa0c5d7`.
 |----|------|-------|-----------|------|--------|--------|-------------|
 | S14.ddd_word | 16-bit word of a 10-bit code | (c − 512) × 64 | exact | — | DdD `capture-files.md`; `test_sample_format.cpp` | sourced | fixed |
 | S14.format | File format | `.s16`, signed 16-bit little-endian mono, no header | — | — | ld-decode input interface | sourced | fixed |
-| S14.video_standard | Video standard of the run | `NTSC` or `PAL`, from the input `.meta` preset; a project cannot override it | — | — | CVBS spec `preset`; [S14](s14-rf-sample-writer.md#pal-iec-60856); designed, plan Task 2.6 | declared | output only: written to the resolved project as `video_standard`; a project that sets it is a validation error |
+| S14.video_standard | Video standard of the run | `NTSC` or `PAL`, from the input `.meta` preset; a project cannot override it | — | — | CVBS spec `preset`; [S14](s14-rf-sample-writer.md#pal-iec-60856); plan Task 2.6 | declared | output only: written to the resolved project as `resolved.video_standard`; a project that sets `video_standard` is a validation error |
 
 ## Unsourced and open rows
 

@@ -58,8 +58,8 @@ std::string PrepareAudio(const CvbsMetadata& metadata,
     return error.what() + key;
   }
   const std::string count = CheckAudioSampleCount(
-      run->audio_layout.sample_count, run->config.input.first_frame,
-      run->frame_count, run->file_frame_count);
+      TimingFor(run->standard), run->audio_layout.sample_count,
+      run->config.input.first_frame, run->frame_count, run->file_frame_count);
   if (!count.empty()) {
     return run->audio_path + " " + count + key;
   }
@@ -77,6 +77,7 @@ AudioDeviationPeak ScanRunAudio(IByteSourceFactory* sources,
   const std::unique_ptr<AudioCompressor> compressor =
       MakeAudioCompressor(run, input.get());
   return ScanAudioDeviation(
+      TimingFor(run.standard),
       compressor ? static_cast<IAudioSampleSource*>(compressor.get())
                  : input.get(),
       run.config.audio_pre_emphasis.t1_us / kMicrosecondsPerSecond,
@@ -106,7 +107,8 @@ std::string PrepareEfm(const CvbsMetadata& metadata,
     if (!rows.empty()) {
       return "EFM frame index " + run->efm_index_path + " " + rows + key;
     }
-    const std::string stream = CheckEfmStream(efm.get(), run->efm_index);
+    const std::string stream =
+        CheckEfmStream(TimingFor(run->standard), efm.get(), run->efm_index);
     if (!stream.empty()) {
       return efm_path + " " + stream + key;
     }
@@ -178,11 +180,35 @@ RunSetupResult PrepareRun(const std::string& project_path,
   if (!metadata.metadata) {
     return fail(metadata.error);
   }
-  const InputFormatResult format = CheckNtscCompositeInput(*metadata.metadata);
-  if (!format.encoding) {
+  const InputFormatResult format = CheckCompositeInput(*metadata.metadata);
+  if (!format.encoding || !format.standard) {
     return fail(format.error + " (" + run.meta_path + ")");
   }
+  if (const std::string error = UnsupportedStandardError(*format.standard);
+      !error.empty()) {
+    return fail(error + " (" + run.meta_path + ")");
+  }
+  run.standard = *format.standard;
   run.encoding = *format.encoding;
+
+  // The standard is known: fill the omitted keys with its defaults, then
+  // check the stage values against its tolerances (project file schema,
+  // "Video standard").
+  ApplyStandardDefaults(run.standard, &run.config);
+  ValidateProject(&run.config, run.standard, &result.diagnostics);
+  if (result.diagnostics.HasErrors()) {
+    return result;
+  }
+  if (run.config.resolved) {
+    const std::optional<std::string>& recorded =
+        run.config.resolved->video_standard;
+    const std::string detected = VideoStandardName(run.standard);
+    if (recorded.has_value() && recorded.value() != detected) {
+      return fail("resolved.video_standard = '" + recorded.value() +
+                  "' but the input is " + detected + " (" + run.meta_path +
+                  ")");
+    }
+  }
 
   std::unique_ptr<IByteSource> video;
   try {
@@ -190,14 +216,15 @@ RunSetupResult PrepareRun(const std::string& project_path,
   } catch (const std::exception& error) {
     return fail(error.what());
   }
-  const FrameCountResult frames =
-      CountInputFrames(*metadata.metadata, video->Size());
+  const FrameCountResult frames = CountInputFrames(
+      TimingFor(run.standard), *metadata.metadata, video->Size());
   if (!frames.frames) {
     return fail(frames.error + " (" + video_path + ")");
   }
   run.file_frame_count = *frames.frames;
 
-  ValidateAgainstInput(run.config, run.file_frame_count, &result.diagnostics);
+  ValidateAgainstInput(run.config, run.standard, run.file_frame_count,
+                       &result.diagnostics);
   if (result.diagnostics.HasErrors()) {
     return result;
   }
@@ -211,9 +238,10 @@ RunSetupResult PrepareRun(const std::string& project_path,
     try {
       const AudioDeviationPeak peak = ScanRunAudio(services.byte_sources, run);
       run.audio_peak_deviation_hz = peak.peak_hz;
-      ValidateAudioDeviation(
-          run.config, peak.peak_hz, peak.peak_channel == 1 ? "I" : "II",
-          peak.first_frame_beyond_limit, &result.diagnostics);
+      ValidateAudioDeviation(run.config, run.standard, peak.peak_hz,
+                             peak.peak_channel == 1 ? "I" : "II",
+                             peak.first_frame_beyond_limit,
+                             &result.diagnostics);
     } catch (const std::exception& error) {
       return fail(error.what() + std::string(" (input.audio_pair)"));
     }

@@ -12,10 +12,12 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
 #include "ld_creator/standards/iec_60857.h"
+#include "ld_creator/standards/standard_timing.h"
 
 namespace ld_creator {
 
@@ -129,16 +131,35 @@ inline constexpr std::array<GroupDelayPoint, 6> kIecGroupDelayTable = {{
     {.frequency_mhz = 4.2, .delay_ns = -200.0},
 }};
 
-inline std::vector<GroupDelayPoint> DefaultGroupDelayTable() {
+// IEC 60856-1986 9.1.6, Figure 11: the PAL table, relative to 0.5 MHz
+// (register S3.delay_points (PAL)).
+inline constexpr std::array<GroupDelayPoint, 6> kIec60856GroupDelayTable = {{
+    {.frequency_mhz = 0.5, .delay_ns = 0.0},
+    {.frequency_mhz = 2.0, .delay_ns = -10.0},
+    {.frequency_mhz = 3.0, .delay_ns = -35.0},
+    {.frequency_mhz = 4.0, .delay_ns = -85.0},
+    {.frequency_mhz = 4.43, .delay_ns = -135.0},
+    {.frequency_mhz = 4.8, .delay_ns = -200.0},
+}};
+
+// The standard's table: Figure 8 of IEC 60857 or Figure 11 of IEC 60856.
+inline std::vector<GroupDelayPoint> DefaultGroupDelayTable(
+    VideoStandard standard) {
+  if (standard == VideoStandard::kPal) {
+    return {kIec60856GroupDelayTable.begin(), kIec60856GroupDelayTable.end()};
+  }
   return {kIecGroupDelayTable.begin(), kIecGroupDelayTable.end()};
 }
 
 // `group_delay_predistorter` block (S3).
 struct GroupDelayPredistorterConfig {
-  // Register S3.enabled: IEC 60857-1986 9.1.7 "shall".
+  // Register S3.enabled: IEC 60857-1986 9.1.7 and IEC 60856-1986 9.1.6
+  // "shall".
   bool enabled = true;
-  // Register S3.delay_points.
-  std::vector<GroupDelayPoint> delay_table = DefaultGroupDelayTable();
+  // Register S3.delay_points. NTSC's until the standard is known
+  // (ApplyStandardDefaults).
+  std::vector<GroupDelayPoint> delay_table =
+      DefaultGroupDelayTable(VideoStandard::kNtsc);
 };
 
 // `video_pre_emphasis` block (S4).
@@ -183,6 +204,10 @@ enum class ExposureModel {
 // US 4,616,356: "a delay line having a period of approximately 33 ns" for
 // an NTSC video carrier of about 8 MHz (register S8.corrector_delay).
 inline constexpr double kOdcCorrectorDelayNs = 33.0;
+// The PAL corrector delay, 33 ns × 8.1/7.1 = 37.65 ns: the same phase at
+// the 7.1 MHz blanking carrier (register S8.corrector_delay (PAL); PAL
+// parity plan Task 1.5, decision 4, declared).
+inline constexpr double kPalCorrectorDelayNs = 37.65;
 
 // The recorder's aperture corrector (S8 note, "Aperture corrector";
 // register S8.aperture_corrector).
@@ -376,6 +401,10 @@ struct TapConfig {
 // when one is loaded.
 struct ResolvedRecord {
   std::string ld_creator_version;
+  // The run's video standard, "NTSC" or "PAL", from the input .meta
+  // (register S14.video_standard). Output only; absent from a resolved
+  // project written before it was recorded.
+  std::optional<std::string> video_standard;
   std::string cvbs_sha256;
   std::string meta_sha256;
   // Set exactly when the run has the input: the WAV pair, the .efm and the
@@ -415,6 +444,10 @@ struct ProjectConfig {
   // Key paths allowed outside their IEC tolerance.
   std::vector<std::string> allow_out_of_tolerance;
   std::optional<ResolvedRecord> resolved;
+  // The standard-dependent keys the project file sets
+  // (StandardDependentKeyPaths()); the others take the standard's default
+  // once it is known (ApplyStandardDefaults).
+  std::set<std::string> specified_keys;
 
   // True when the run records analogue audio (input.audio_pair) or EFM
   // (input.efm_path).
@@ -449,6 +482,12 @@ const char* ToString(OutputMode value);
 // Stage module names that have a diagnostic tap (each stage note, "Diagnostic
 // tap"), in pipeline order.
 const std::vector<std::string>& TapStageNames();
+
+// The key paths whose default depends on the video standard (project file
+// schema, "Video standard"): ApplyStandardDefaults fills each one a project
+// omits. recording_signal_combiner.analogue_level_db is not listed: it is
+// optional, and its default is filled by validation.
+const std::vector<std::string>& StandardDependentKeyPaths();
 
 // True for the stages a carrier-diagnostic run (output.mode
 // carrier_diagnostic) runs, cvbs_input … fm_phase_modulator, audio_input,

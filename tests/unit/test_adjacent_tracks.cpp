@@ -23,7 +23,7 @@
 #include "ld_creator/optical_readout/readout_kernel.h"
 #include "ld_creator/optical_readout/readout_optics.h"
 #include "ld_creator/optical_readout/readout_transfer.h"
-#include "ld_creator/standards/ntsc_timing.h"
+#include "ntsc_constants.h"
 #include "pit_train.h"
 #include "sinusoid_fit.h"
 
@@ -51,7 +51,7 @@ DiscCutterConfig Cutter(DiscFormat format, double radius_mm) {
 // track at the same disc angle (S11 note, "Adjacent tracks").
 TEST(AdjacentTracksTest, NeighbourIsOnePitchAwayAtTheSameAngle) {
   for (const DiscFormat format : {DiscFormat::kCav, DiscFormat::kClv}) {
-    const CuttingTrajectory cutting(Cutter(format, 55.0));
+    const CuttingTrajectory cutting(Cutter(format, 55.0), NtscTiming());
     for (const double x : {3.0, 120.0, 900.0}) {
       const double t = cutting.TimeAtArcLength(x);
       for (const int turns : {-1, 1}) {
@@ -68,7 +68,7 @@ TEST(AdjacentTracksTest, NeighbourIsOnePitchAwayAtTheSameAngle) {
     }
   }
   // CAV: one revolution is one frame period.
-  const CuttingTrajectory cav(Cutter(DiscFormat::kCav, 55.0));
+  const CuttingTrajectory cav(Cutter(DiscFormat::kCav, 55.0), NtscTiming());
   const double t = 0.4;
   EXPECT_NEAR(cav.NeighbourArcLength(cav.ArcLengthAt(t), 1),
               cav.ArcLengthAt(t + (1.0 / ntsc::kFrameRateHz)), 1e-9);
@@ -247,7 +247,7 @@ TEST(AdjacentTracksTest, RenderedCrosstalkIsTheNeighboursThroughTheirKernels) {
       .width_m = 0.8e-6, .wall_run_m = 0.1e-6, .floor_phase_rad = 3.0};
   const double m = PitDepthContrast(pit.floor_phase_rad);
   const CuttingTrajectory cutting(
-      Cutter(DiscFormat::kCav, LockedSpiral::kRadiusMm));
+      Cutter(DiscFormat::kCav, LockedSpiral::kRadiusMm), NtscTiming());
   const ReadoutTransferModel main(kNa, kRim, pit, ReadoutAberration{});
   const ReadoutTransferModel inner(kNa, kRim, pit, ReadoutAberration{},
                                    -kPitch);

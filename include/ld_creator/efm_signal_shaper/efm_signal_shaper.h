@@ -18,21 +18,38 @@
 #include "ld_creator/dsp/complex_value.h"
 #include "ld_creator/efm_input/efm_input.h"
 #include "ld_creator/project/project_config.h"
+#include "ld_creator/standards/standard_timing.h"
 
 namespace ld_creator {
 
 // The EFM grid: every channel-bit boundary, and every Fm sample, lies on a
-// grid of 1/(18 865·Fm). Bit b on a run from frame F is at grid position
-//   18 865·(19/5 + b·75 000/3773 − F·2 866 500)
-//     = 71 687 + 375 000·b − 18 865·2 866 500·F
-// (the datum is (57/90)/4fsc = 19/5 Fm samples after 0H, and
-// Fm/f_bit = 75 000/3773; E1 note, "Run times"); Fm sample n is at 18 865·n.
-inline constexpr std::int64_t kEfmGridPerSample = 18'865;
-inline constexpr std::int64_t kEfmGridPerBit = 375'000;
-inline constexpr std::int64_t kEfmGridOrigin = 71'687;
+// grid of 1/(per_sample·Fm). Bit b on a run from frame F is at grid
+// position
+//   per_sample·(M·o + b·Fm/f_bit − F·N_Fm) = origin + per_bit·b − per_frame·F
+// with the datum M·o Fm samples after 0H (o the stored origin) and N_Fm the
+// Fm samples per frame (E1 note, "Run times"); Fm sample n is at
+// per_sample·n. per_sample is the least common denominator of Fm/f_bit and
+// M·o:
+//   NTSC: Fm/f_bit = 75 000/3773, M·o = 19/5: 18 865, 375 000, 71 687;
+//   PAL:  Fm/f_bit = 709 379/28 812, M·o = 3: 28 812, 709 379, 86 436.
+struct EfmGrid {
+  std::int64_t per_sample = 0;
+  std::int64_t per_bit = 0;
+  std::int64_t origin = 0;
+  // per_sample × Fm samples per frame.
+  std::int64_t per_frame = 0;
+  // 1/(Fm·per_sample) and 1/Fm, in seconds.
+  double interval_s = 0.0;
+  double sample_interval_s = 0.0;
+};
+
+// The grid for a standard, from its exact rationals. Throws
+// std::overflow_error if the longest run's positions leave int64.
+EfmGrid EfmGridFor(const StandardTiming& timing);
 
 // The grid position of channel bit `bit` on a run from `first_frame`.
-std::int64_t EfmGridPosition(std::int64_t bit, std::int64_t first_frame);
+std::int64_t EfmGridPosition(const EfmGrid& grid, std::int64_t bit,
+                             std::int64_t first_frame);
 
 // One mode of the shaper's partial fractions, H_E(s) = Σ r/(s − p): a real
 // pole, or one member (Im p > 0) of a conjugate pair, which stands for both.
@@ -140,7 +157,8 @@ class EfmSignalShaper final : public IEfmSignalSource {
  public:
   // `runs` must give the runs that overlap [−lead-in, T_run) (EfmInput with
   // lead_in_s = kEfmLeadInTimeConstants · SlowestTimeConstantS()).
-  EfmSignalShaper(const EfmShaperResponse& response, std::int64_t first_frame,
+  EfmSignalShaper(const EfmShaperResponse& response,
+                  const StandardTiming& timing, std::int64_t first_frame,
                   IEfmRunSource* runs,
                   std::vector<std::unique_ptr<SampledTapWriter>> taps = {});
 
@@ -166,6 +184,7 @@ class EfmSignalShaper final : public IEfmSignalSource {
   // Loads the next level change from `runs_` into next_change_.
   void FetchNextChange();
 
+  EfmGrid grid_;
   std::int64_t first_frame_;
   IEfmRunSource* runs_;
   std::vector<std::unique_ptr<SampledTapWriter>> taps_;

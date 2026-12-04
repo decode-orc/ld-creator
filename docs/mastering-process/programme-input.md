@@ -72,7 +72,7 @@ with \(t = 0\) at 0H of line 1 of the first frame read. This is Derived from the
 | Setting | Value | Why |
 |---------|-------|-----|
 | Arithmetic | Double precision, no clamping | Model choice. The conversion is exact to below 10⁻¹² IRE, and values below sync tip or above peak survive for the VBI signals |
-| Block size | 35 lines, never across a frame boundary | Model choice. Affects memory and speed only; the output is the same for any block size |
+| Block size | 31 850 samples (35 NTSC lines), cut at each frame boundary; a block need not hold whole lines | Model choice. Affects memory and speed only; the output is the same for any block size |
 | Partial frame | Rejected, naming the frame | Model choice: a short frame is reported instead of padded. A file must hold whole 477 750-sample frames, and as many as the `.meta` declares |
 
 ## Settings

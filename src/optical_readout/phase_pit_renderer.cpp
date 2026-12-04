@@ -151,8 +151,8 @@ PhasePitTrackKernels MakePhasePitTrackKernels(
     throw std::invalid_argument(
         "MakePhasePitTrackKernels: window does not fit the period");
   }
-  const auto reach =
-      static_cast<std::int64_t>(per_side * kPhasePitTableSubsteps);
+  const std::int64_t reach = static_cast<std::int64_t>(per_side) *
+                             static_cast<std::int64_t>(kPhasePitTableSubsteps);
   const double period = 1.0 / spectra.spacing_per_m;
   const double spacing =
       period / static_cast<double>(settings.intervals_per_period);

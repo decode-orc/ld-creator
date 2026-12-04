@@ -246,11 +246,13 @@ void EdgeTapWriter::Finish() {
 
 EfmRunTapWriter::EfmRunTapWriter(IByteSinkFactory* factory,
                                  std::string base_path, TapIdentity identity,
+                                 const StandardTiming& timing,
                                  std::int64_t input_first_frame,
                                  double range_begin_s, double range_end_s)
     : factory_(factory),
       base_path_(std::move(base_path)),
       identity_(std::move(identity)),
+      timing_(&timing),
       input_first_frame_(input_first_frame),
       range_begin_s_(range_begin_s),
       range_end_s_(range_end_s) {
@@ -261,9 +263,10 @@ EfmRunTapWriter::EfmRunTapWriter(IByteSinkFactory* factory,
 void EfmRunTapWriter::Write(std::span<const EfmRun> runs) {
   std::vector<std::byte> bytes;
   for (const EfmRun& run : runs) {
-    const double start = EfmBitTimeS(run.start_bit, input_first_frame_);
-    const double end =
-        EfmBitTimeS(run.start_bit + run.length_bits, input_first_frame_);
+    const double start =
+        EfmBitTimeS(*timing_, run.start_bit, input_first_frame_);
+    const double end = EfmBitTimeS(*timing_, run.start_bit + run.length_bits,
+                                   input_first_frame_);
     if (end > range_begin_s_ && start < range_end_s_) {
       AppendInt64(run.start_bit, &bytes);
       AppendInt64(run.length_bits, &bytes);

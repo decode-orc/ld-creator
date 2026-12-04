@@ -14,8 +14,6 @@
 #include <stdexcept>
 #include <vector>
 
-#include "ld_creator/standards/ntsc_timing.h"
-
 namespace ld_creator {
 
 namespace {
@@ -26,15 +24,8 @@ constexpr double kScale64 = 64.0;
 constexpr double kScale32 = 32.0;
 // CVBS spec, CVBS_TPG21_4FSC: fixed conversion offset 508.
 constexpr double kTpg21Offset = 508.0;
-// IEC 60857-1986 9.1.6 note: 100 IRE is the blanking-to-white amplitude
-// (register S1.ire_scale).
-constexpr double kIrePerWhite = 100.0;
-
-constexpr std::int64_t kFrameBytes =
-    ntsc::kSamplesPerFrame * kBytesPerSampleWord;
-constexpr std::int64_t kLineBytes = ntsc::kSamplesPerLine * kBytesPerSampleWord;
-
-double TenBitValue(SampleEncoding encoding, std::uint16_t word) {
+double TenBitValue(SampleEncoding encoding, double blanking_code,
+                   std::uint16_t word) {
   const auto signed_word = static_cast<std::int16_t>(word);
   switch (encoding) {
     case SampleEncoding::kU10:
@@ -43,7 +34,7 @@ double TenBitValue(SampleEncoding encoding, std::uint16_t word) {
     case SampleEncoding::kU16:
       return static_cast<double>(word) / kScale64;
     case SampleEncoding::kS16:
-      return static_cast<double>(signed_word) / kScale32 + kNtscBlankingCode;
+      return static_cast<double>(signed_word) / kScale32 + blanking_code;
     case SampleEncoding::kTpg21:
       return static_cast<double>(signed_word) / kScale64 + kTpg21Offset;
   }
@@ -52,18 +43,21 @@ double TenBitValue(SampleEncoding encoding, std::uint16_t word) {
 
 }  // namespace
 
-void DecodeSampleWords(SampleEncoding encoding,
+void DecodeSampleWords(const StandardTiming& timing, SampleEncoding encoding,
                        std::span<const std::byte> bytes,
-                       std::span<double> ire) {
-  assert(bytes.size() == ire.size() * kBytesPerSampleWord);
-  constexpr double kIrePerCode =
-      kIrePerWhite / (kNtscWhiteCode - kNtscBlankingCode);
-  for (std::size_t index = 0; index < ire.size(); ++index) {
+                       std::span<double> level) {
+  assert(bytes.size() == level.size() * kBytesPerSampleWord);
+  // The level unit per 10-bit code (registers S1.ire_scale and
+  // S1.level_unit (PAL)).
+  const double blanking = timing.blanking_code;
+  const double level_per_code =
+      timing.level_at_white / (timing.white_code - blanking);
+  for (std::size_t index = 0; index < level.size(); ++index) {
     const auto low = static_cast<std::uint16_t>(bytes[2 * index]);
     const auto high = static_cast<std::uint16_t>(bytes[2 * index + 1]);
     const auto word = static_cast<std::uint16_t>(low | (high << 8));
-    ire[index] =
-        (TenBitValue(encoding, word) - kNtscBlankingCode) * kIrePerCode;
+    level[index] =
+        (TenBitValue(encoding, blanking, word) - blanking) * level_per_code;
   }
 }
 
@@ -88,8 +82,11 @@ void FileByteSource::Read(std::int64_t offset, std::span<std::byte> bytes) {
   }
 }
 
-FrameCountResult CountInputFrames(const CvbsMetadata& metadata,
+FrameCountResult CountInputFrames(const StandardTiming& timing,
+                                  const CvbsMetadata& metadata,
                                   std::int64_t file_bytes) {
+  const std::int64_t kFrameBytes =
+      timing.samples_per_frame * kBytesPerSampleWord;
   const std::int64_t whole_frames = file_bytes / kFrameBytes;
   const std::int64_t remainder = file_bytes % kFrameBytes;
   if (remainder != 0) {
@@ -119,52 +116,57 @@ FrameCountResult CountInputFrames(const CvbsMetadata& metadata,
   return {.frames = whole_frames, .error = {}};
 }
 
-CvbsVideoInput::CvbsVideoInput(IByteSource* source, SampleEncoding encoding,
+CvbsVideoInput::CvbsVideoInput(IByteSource* source,
+                               const StandardTiming& timing,
+                               SampleEncoding encoding,
                                std::int64_t first_frame,
                                std::int64_t frame_count,
-                               std::int64_t lines_per_block)
+                               std::int64_t samples_per_block)
     : source_(source),
+      timing_(&timing),
       encoding_(encoding),
       first_frame_(first_frame),
       frame_count_(frame_count),
-      lines_per_block_(lines_per_block) {
+      samples_per_block_(samples_per_block) {
   assert(source_ != nullptr);
   assert(first_frame_ >= 0 && frame_count_ >= 0);
-  assert(lines_per_block_ >= 1);
+  assert(samples_per_block_ >= 1);
 }
 
 VideoInputStream CvbsVideoInput::Stream() const {
   return VideoInputStream{
-      .clock = SampleClock{.rate_hz = ntsc::kSampleRateHz,
-                           .origin_samples = ntsc::kStoredOriginSamples},
+      .clock =
+          SampleClock{.rate_hz = timing_->sample_rate_hz_value,
+                      .origin_samples = timing_->stored_origin_samples_value},
       .frame_count = frame_count_};
 }
 
 bool CvbsVideoInput::ReadBlock(IreSampleBlock* block) {
   assert(block != nullptr);
-  const std::int64_t total_lines = frame_count_ * ntsc::kLinesPerFrame;
-  if (next_line_ >= total_lines) {
+  const std::int64_t frame_samples = timing_->samples_per_frame;
+  const std::int64_t total_samples = frame_count_ * frame_samples;
+  if (next_sample_ >= total_samples) {
     return false;
   }
-  const std::int64_t line_in_frame = next_line_ % ntsc::kLinesPerFrame;
-  const std::int64_t lines =
-      std::min(lines_per_block_, ntsc::kLinesPerFrame - line_in_frame);
+  const std::int64_t sample_in_frame = next_sample_ % frame_samples;
+  const std::int64_t samples =
+      std::min(samples_per_block_, frame_samples - sample_in_frame);
   const std::int64_t offset =
-      first_frame_ * kFrameBytes + next_line_ * kLineBytes;
-  if (offset + lines * kLineBytes > source_->Size()) {
+      (first_frame_ * frame_samples + next_sample_) * kBytesPerSampleWord;
+  if (offset + samples * kBytesPerSampleWord > source_->Size()) {
     throw std::runtime_error(
         "input frame " +
-        std::to_string(first_frame_ + next_line_ / ntsc::kLinesPerFrame) +
+        std::to_string(first_frame_ + next_sample_ / frame_samples) +
         " is truncated");
   }
 
-  std::vector<std::byte> bytes(static_cast<std::size_t>(lines * kLineBytes));
+  std::vector<std::byte> bytes(
+      static_cast<std::size_t>(samples * kBytesPerSampleWord));
   source_->Read(offset, bytes);
-  block->first_sample = next_line_ * ntsc::kSamplesPerLine;
-  block->ire.assign(static_cast<std::size_t>(lines * ntsc::kSamplesPerLine),
-                    0.0);
-  DecodeSampleWords(encoding_, bytes, block->ire);
-  next_line_ += lines;
+  block->first_sample = next_sample_;
+  block->ire.assign(static_cast<std::size_t>(samples), 0.0);
+  DecodeSampleWords(*timing_, encoding_, bytes, block->ire);
+  next_sample_ += samples;
   return true;
 }
 

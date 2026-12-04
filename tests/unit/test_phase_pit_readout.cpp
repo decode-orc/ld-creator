@@ -24,7 +24,7 @@
 #include "ld_creator/optical_readout/readout_kernel.h"
 #include "ld_creator/optical_readout/readout_optics.h"
 #include "ld_creator/optical_readout/readout_transfer.h"
-#include "ld_creator/standards/ntsc_timing.h"
+#include "ntsc_constants.h"
 #include "pit_train.h"
 #include "sinusoid_fit.h"
 
@@ -307,7 +307,7 @@ TEST(PhasePitReadoutTest, BankEdgeResponsesIntegrateTheWindowedKernels) {
 // together stay within 1e-4 of land in the first two harmonics. The modes
 // left out bias the slowly varying level, here the mean, by up to 2e-4.
 TEST(PhasePitReadoutTest, RenderedPitTrainMatchesThePeriodicResponse) {
-  const CuttingTrajectory cutting(Cutter(55.0));
+  const CuttingTrajectory cutting(Cutter(55.0), NtscTiming());
   constexpr double kLength = 300e-6;
   for (const PhasePitOptics& optics :
        {Optics(Pit(0.6, 0.0, kOptimumPhase)),
@@ -384,7 +384,7 @@ TEST(PhasePitReadoutTest, PredictedHfmiIsInsideFigure18ForProductionWidths) {
 }
 
 TEST(PhasePitReadoutTest, OutputDoesNotDependOnBlockSizeOrThreads) {
-  const CuttingTrajectory cutting(Cutter(55.0));
+  const CuttingTrajectory cutting(Cutter(55.0), NtscTiming());
   constexpr double kLength = 120e-6;
   const double period = 1e-3 / 640.0;
   const PhasePitPupilField field(Optics(Pit(0.6, 0.104, 2.9)), {0.0});
@@ -412,7 +412,7 @@ TEST(PhasePitReadoutTest, RenderedCrosstalkFollowsTheThreeTrackResponse) {
   constexpr double kRadiusMm = 2.0;
   constexpr int kPeriodsPerTurn = 8796;
   constexpr double kSpeed = 50.0;
-  const CuttingTrajectory cutting(Cutter(kRadiusMm));
+  const CuttingTrajectory cutting(Cutter(kRadiusMm), NtscTiming());
   const double turns = 3.0;
   std::vector<ScanBlock> blocks;
   {

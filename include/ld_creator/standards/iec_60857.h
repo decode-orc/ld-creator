@@ -29,6 +29,9 @@ inline constexpr double kBlankingCarrierHz = 8.1e6;
 // IEC 60857-1986 9.2.3: carrier deviation from sync tip to white (register
 // S5.deviation).
 inline constexpr double kSyncToWhiteDeviationHz = 1.7e6;
+// IEC 60857-1986 9.2.3: the deviation is specified from sync tip (−40 IRE)
+// to white (+100 IRE), a span of 140 IRE (register S5.deviation_span).
+inline constexpr double kDeviationSpanIre = 140.0;
 
 // IEC 60857-1986 11.1.2 (Amendment 2): numerical aperture of the reference
 // readout objective (register S11.numerical_aperture).

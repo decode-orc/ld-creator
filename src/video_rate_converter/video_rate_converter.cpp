@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <numeric>
 
 #include "ld_creator/dsp/kaiser_window.h"
 #include "ld_creator/dsp/portable_math.h"
@@ -19,12 +20,6 @@
 namespace ld_creator {
 
 namespace {
-
-// Output sample m sits at u_m = (15·m − 57)/90 input samples: t_m = m / Fm
-// and input sample n is at (n + 57/90) / 4fsc, so u_m = m/6 − 57/90.
-constexpr std::int64_t kPositionNumeratorPerOutput = 15;
-constexpr std::int64_t kPositionOffsetNumerator = 57;
-constexpr std::int64_t kPositionDenominator = 90;
 
 constexpr auto kHalfWidth = static_cast<std::int64_t>(kInterpolatorHalfWidth);
 constexpr std::int64_t kTaps = 2 * kHalfWidth;
@@ -41,29 +36,60 @@ std::int64_t FloorDivide(std::int64_t numerator, std::int64_t denominator) {
 }
 
 // Index of the input sample at or before output sample m's position, and the
-// remaining fraction's numerator (over 90).
+// remaining fraction's numerator (over the ratio's denominator).
 struct OutputPosition {
   std::int64_t base_input = 0;
   std::int64_t fraction_numerator = 0;
 };
 
-OutputPosition PositionOf(std::int64_t output) {
-  const std::int64_t numerator =
-      (kPositionNumeratorPerOutput * output) - kPositionOffsetNumerator;
-  const std::int64_t base = FloorDivide(numerator, kPositionDenominator);
+OutputPosition PositionOf(const OutputPositionRatio& ratio,
+                          std::int64_t output) {
+  const std::int64_t numerator = (ratio.per_output * output) - ratio.offset;
+  const std::int64_t base = FloorDivide(numerator, ratio.denominator);
   return {.base_input = base,
-          .fraction_numerator = numerator - (base * kPositionDenominator)};
+          .fraction_numerator = numerator - (base * ratio.denominator)};
 }
 
-// sinc(x) = sin(πx)/(πx), x ≠ 0.
-double Sinc(double x) { return SinTurns(0.5 * x) / (kPi * x); }
+// sinc(x) = sin(πx)/(πx), and sinc(0) = 1: a PAL output sample falls on an
+// input sample (u_m whole for m ≡ 3 mod 6); an NTSC one never does.
+double Sinc(double x) {
+  if (x == 0.0) {
+    return 1.0;
+  }
+  return SinTurns(0.5 * x) / (kPi * x);
+}
 
-std::array<InterpolatorPhase, kModellingRateMultiple> BuildPhases() {
-  std::array<InterpolatorPhase, kModellingRateMultiple> phases{};
-  for (std::int64_t phase = 0; phase < kModellingRateMultiple; ++phase) {
-    const OutputPosition position = PositionOf(phase);
+}  // namespace
+
+OutputPositionRatio OutputPositionRatioFor(const StandardTiming& timing) {
+  // t_m = m / Fm and input sample n is at (n + o) / 4fsc, so u_m = m/M − o,
+  // o = o_n/o_d in lowest terms. Over D = lcm(M, o_d):
+  // u_m = ((D/M)·m − (D/o_d)·o_n)/D.
+  const std::int64_t multiple = timing.modelling_rate_multiple;
+  const Rational& origin = timing.stored_origin_samples;
+  const std::int64_t denominator = std::lcm(multiple, origin.denominator);
+  const OutputPositionRatio ratio{
+      .per_output = denominator / multiple,
+      .offset =
+          CheckedMultiply(denominator / origin.denominator, origin.numerator),
+      .denominator = denominator};
+  // Headroom: the longest run's last output position.
+  CheckedMultiply(
+      ratio.per_output,
+      CheckedMultiply(timing.modelling_samples_per_frame, kMaximumRunFrames));
+  return ratio;
+}
+
+std::vector<InterpolatorPhase> InterpolatorPhases(
+    const StandardTiming& timing) {
+  const OutputPositionRatio ratio = OutputPositionRatioFor(timing);
+  std::vector<InterpolatorPhase> phases(
+      static_cast<std::size_t>(timing.modelling_rate_multiple));
+  for (std::int64_t phase = 0; phase < timing.modelling_rate_multiple;
+       ++phase) {
+    const OutputPosition position = PositionOf(ratio, phase);
     const double fraction = static_cast<double>(position.fraction_numerator) /
-                            static_cast<double>(kPositionDenominator);
+                            static_cast<double>(ratio.denominator);
     InterpolatorPhase& weights = phases[static_cast<std::size_t>(phase)];
     double sum = 0.0;
     for (std::int64_t j = 0; j < kTaps; ++j) {
@@ -82,16 +108,10 @@ std::array<InterpolatorPhase, kModellingRateMultiple> BuildPhases() {
   return phases;
 }
 
-}  // namespace
-
-const std::array<InterpolatorPhase, kModellingRateMultiple>&
-InterpolatorPhases() {
-  static const std::array<InterpolatorPhase, kModellingRateMultiple> phases =
-      BuildPhases();
-  return phases;
-}
-
-VideoRateConverter::VideoRateConverter() : phases_(InterpolatorPhases()) {}
+VideoRateConverter::VideoRateConverter(const StandardTiming& timing)
+    : multiple_(timing.modelling_rate_multiple),
+      position_(OutputPositionRatioFor(timing)),
+      phases_(InterpolatorPhases(timing)) {}
 
 void VideoRateConverter::Process(const IreSampleBlock& input,
                                  IreSampleBlock* output) {
@@ -107,16 +127,16 @@ void VideoRateConverter::Finish(IreSampleBlock* output) {
 void VideoRateConverter::Emit(bool at_end, IreSampleBlock* output) {
   output->first_sample = next_output_;
   output->ire.clear();
-  const std::int64_t output_end = kModellingRateMultiple * input_count_;
+  const std::int64_t output_end = multiple_ * input_count_;
   while (next_output_ < output_end) {
-    const OutputPosition position = PositionOf(next_output_);
+    const OutputPosition position = PositionOf(position_, next_output_);
     const std::int64_t first_input = position.base_input - kHalfWidth + 1;
     const std::int64_t last_input = position.base_input + kHalfWidth;
     if (!at_end && last_input >= input_count_) {
       break;
     }
-    const InterpolatorPhase& weights = phases_[static_cast<std::size_t>(
-        next_output_ % kModellingRateMultiple)];
+    const InterpolatorPhase& weights =
+        phases_[static_cast<std::size_t>(next_output_ % multiple_)];
     double sum = 0.0;
     if (first_input >= history_first_ && last_input < input_count_) {
       const double* samples =
@@ -140,7 +160,7 @@ void VideoRateConverter::Emit(bool at_end, IreSampleBlock* output) {
   }
   // Keep only what the next output sample needs.
   const std::int64_t keep_from = std::max<std::int64_t>(
-      0, PositionOf(next_output_).base_input - kHalfWidth + 1);
+      0, PositionOf(position_, next_output_).base_input - kHalfWidth + 1);
   if (keep_from > history_first_) {
     const std::int64_t drop = std::min<std::int64_t>(
         keep_from - history_first_, static_cast<std::int64_t>(history_.size()));

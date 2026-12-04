@@ -14,6 +14,7 @@
 #include "ld_creator/project/project_parser.h"
 #include "ld_creator/project/project_validator.h"
 #include "ld_creator/project/resolved_project.h"
+#include "ntsc_constants.h"
 
 namespace ld_creator {
 namespace {
@@ -36,7 +37,7 @@ ProjectConfig Load(const std::string& text) {
     return {};
   }
   ProjectDiagnostics diagnostics;
-  ValidateProject(&*parsed.config, &diagnostics);
+  ValidateProject(&*parsed.config, VideoStandard::kNtsc, &diagnostics);
   EXPECT_TRUE(diagnostics.errors.empty())
       << (diagnostics.errors.empty() ? "" : diagnostics.errors[0]);
   return *parsed.config;
@@ -228,6 +229,19 @@ TEST(ResolvedProjectTest, WritesOnlyTheLevelOfTheInputPresent) {
   EXPECT_EQ(emitted.find("audio_"), std::string::npos);
   EXPECT_NE(emitted.find("  efm_level_db: -27\n"), std::string::npos);
   EXPECT_EQ(EmitResolvedProject(Load(emitted), 2, record), emitted);
+}
+
+TEST(ResolvedProjectTest, RecordsTheVideoStandardInTheResolvedBlock) {
+  ResolvedRecord record = Record();
+  record.video_standard = "NTSC";
+  const std::string text = EmitResolvedProject(Load(kMinimal), 100, record);
+  const std::size_t block = text.find("\nresolved:\n");
+  ASSERT_NE(block, std::string::npos);
+  EXPECT_NE(text.find("  video_standard: \"NTSC\"\n", block),
+            std::string::npos);
+  // It parses back, and a rerun writes it again.
+  const std::string again = EmitResolvedProject(Load(text), 100, record);
+  EXPECT_EQ(text, again);
 }
 
 }  // namespace

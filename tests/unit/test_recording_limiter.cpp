@@ -21,6 +21,7 @@
 #include "ld_creator/fm_phase_modulator/fm_phase_modulator.h"
 #include "ld_creator/recording_limiter/recording_limiter.h"
 #include "ld_creator/video_rate_converter/video_rate_converter.h"
+#include "ntsc_constants.h"
 
 namespace ld_creator {
 namespace {
@@ -49,7 +50,7 @@ CarrierPhaseBlock SampleCarrier(std::int64_t samples, Phase phase,
 // returns every edge, checking the completion watermark on the way.
 std::vector<RecordedEdge> RunLimiter(const CarrierPhaseBlock& input,
                                      std::size_t block) {
-  RecordingLimiter limiter;
+  RecordingLimiter limiter(NtscTiming());
   std::vector<RecordedEdge> edges;
   RecordedEdgeBlock out;
   for (std::size_t start = 0; start < input.phase_rad.size(); start += block) {
@@ -131,7 +132,7 @@ INSTANTIATE_TEST_SUITE_P(CarrierFrequencies, ConstantCarrierTest,
 // the carrier S7 sees is the one S5 integrates.
 TEST(RecordingLimiterTest, CutsTheFmModulatorCarrierAtHalfPeriods) {
   for (const double ire : {-40.0, 0.0, 100.0}) {
-    FmPhaseModulator modulator(FmPhaseModulatorConfig{});
+    FmPhaseModulator modulator(FmPhaseModulatorConfig{}, NtscTiming());
     IreSampleBlock video;
     video.ire.assign(50000, ire);
     CarrierPhaseBlock carrier;
@@ -512,7 +513,7 @@ ReferenceCut ReferenceCutOf(const Phase& phase, const Difference& difference,
 // Runs the limiter as RunLimiter does and returns it, for its counts.
 RecordingLimiter LimiterAfter(const CarrierPhaseBlock& input,
                               std::vector<RecordedEdge>* edges) {
-  RecordingLimiter limiter;
+  RecordingLimiter limiter(NtscTiming());
   RecordedEdgeBlock out;
   limiter.Process(input, &out);
   *edges = out.edges;
@@ -737,7 +738,7 @@ TEST(RecordingLimiterTest, RejectsASliceLevelThatChangesFasterThanTheCarrier) {
       [](double /*t*/) { return 8.1e6; });
   carrier.slice_level[5] = 0.5;
   carrier.slice_slope_per_s[5] = 1e9;
-  RecordingLimiter limiter;
+  RecordingLimiter limiter(NtscTiming());
   RecordedEdgeBlock out;
   EXPECT_THROW(limiter.Process(carrier, &out), std::runtime_error);
 }
@@ -748,7 +749,7 @@ TEST(RecordingLimiterTest, RejectsAPhaseThatDoesNotIncrease) {
   carrier.frequency_hz = {8.1e6, 8.1e6, 8.1e6};
   carrier.slice_level = {0.0, 0.0, 0.0};
   carrier.slice_slope_per_s = {0.0, 0.0, 0.0};
-  RecordingLimiter limiter;
+  RecordingLimiter limiter(NtscTiming());
   RecordedEdgeBlock out;
   EXPECT_THROW(limiter.Process(carrier, &out), std::runtime_error);
 }

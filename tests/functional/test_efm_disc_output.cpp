@@ -36,8 +36,8 @@
 #include "ld_creator/pipeline/run_setup.h"
 #include "ld_creator/project/project_loader.h"
 #include "ld_creator/recording_limiter/recording_limiter.h"
-#include "ld_creator/standards/ntsc_timing.h"
 #include "ld_creator/video_rate_converter/video_rate_converter.h"
+#include "ntsc_constants.h"
 
 namespace ld_creator {
 namespace {
@@ -306,7 +306,7 @@ TEST_F(EfmDiscOutputTest, CutPitPatternHasTheStandardLevels) {
   ASSERT_EQ(run.frame_count, 60);
   FileByteSinkFactory sinks;
   RecordingSignalStages stages(run, &sources, &sinks);
-  RecordingLimiter limiter;
+  RecordingLimiter limiter(NtscTiming());
 
   const double carrier_hz = 514.8 * ntsc::kLineFrequencyHz;
   const double first_hz = 146.25 * ntsc::kLineFrequencyHz;

@@ -18,6 +18,7 @@ ResolvedRecord HashRunInputs(const PreparedRun& run,
                              IByteSourceFactory* sources) {
   ResolvedRecord record;
   record.ld_creator_version = ld_creator_version;
+  record.video_standard = VideoStandardName(run.standard);
   {
     const std::unique_ptr<IByteSource> meta = sources->Open(run.meta_path);
     record.meta_sha256 = HashByteSource(meta.get());

@@ -17,6 +17,7 @@
 
 #include "ld_creator/efm_input/efm_index.h"
 #include "ld_creator/efm_input/efm_input.h"
+#include "ntsc_constants.h"
 
 namespace ld_creator::test {
 
@@ -27,7 +28,7 @@ struct Stream {
 };
 
 inline std::int64_t Boundary(std::int64_t frame) {
-  return kEfmChannelBitsPerFrame * EfmFramesBefore(frame);
+  return kEfmChannelBitsPerFrame * EfmFramesBefore(NtscTiming(), frame);
 }
 
 // Builds a stream that meets the E1 timing contract (videosynth HLD, ".efm

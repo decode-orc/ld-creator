@@ -18,6 +18,7 @@
 
 #include "ld_creator/fm_phase_modulator/fm_phase_modulator.h"
 #include "ld_creator/video_rate_converter/video_rate_converter.h"
+#include "ntsc_constants.h"
 
 namespace ld_creator {
 namespace {
@@ -25,7 +26,7 @@ namespace {
 CarrierPhaseBlock RunStage(const FmPhaseModulatorConfig& config,
                            const std::vector<double>& input,
                            std::size_t block) {
-  FmPhaseModulator stage(config);
+  FmPhaseModulator stage(config, NtscTiming());
   CarrierPhaseBlock all;
   CarrierPhaseBlock out;
   const auto append = [&all](const CarrierPhaseBlock& part) {

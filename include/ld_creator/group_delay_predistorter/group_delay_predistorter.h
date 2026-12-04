@@ -14,6 +14,7 @@
 
 #include "ld_creator/pipeline/stage_interfaces.h"
 #include "ld_creator/project/project_config.h"
+#include "ld_creator/standards/standard_timing.h"
 
 namespace ld_creator {
 
@@ -37,12 +38,18 @@ inline constexpr double kGroupDelayOutOfTableWeight = 0.1;
 double TargetGroupDelayNs(const std::vector<GroupDelayPoint>& table,
                           double frequency_hz);
 
-// The designed filter. y[m] = Σₖ taps[k]·x[m + advance_samples − 6k] at Fm:
-// tap k is k input periods (k / 4fsc) late, and the whole filter is advanced
-// by `advance_samples` Fm periods, an exact shift of the time origin.
+// The designed filter. y[m] = Σₖ taps[k]·x[m + advance_samples − M·k] at
+// Fm = M × 4fsc: tap k is k input periods (k / 4fsc) late, and the whole
+// filter is advanced by `advance_samples` Fm periods, an exact shift of the
+// time origin. It records the standard's clocks it was designed on.
 struct GroupDelayFilter {
   std::vector<double> taps;
   std::int64_t advance_samples = 0;
+  // M, the Fm samples per tap.
+  std::int64_t tap_stride = 0;
+  // 1 / 4fsc and Fm.
+  double tap_interval_s = 0.0;
+  double modelling_rate_hz = 0.0;
 };
 
 // Designs the filter for `table` (validated: ascending, first point
@@ -50,7 +57,7 @@ struct GroupDelayFilter {
 // Cholesky; the taps are then divided by their sum so the DC gain is 1 and
 // constant video levels pass unchanged. Deterministic. O(grid · taps²).
 GroupDelayFilter DesignGroupDelayFilter(
-    const std::vector<GroupDelayPoint>& table);
+    const std::vector<GroupDelayPoint>& table, const StandardTiming& timing);
 
 // The realised group delay of `filter` at `frequency_hz`, in seconds, after
 // the advance: what S3 adds to a component at that frequency.
@@ -63,11 +70,12 @@ double RealisedMagnitude(const GroupDelayFilter& filter, double frequency_hz);
 // input is taken as 0 IRE outside the run, and the output has the same
 // length as the input.
 //
-// O(48) multiply-adds per sample. Block-size independent. Thread safety: one
+// O(taps) multiply-adds per sample. Block-size independent. Thread safety: one
 // thread at a time.
 class GroupDelayPredistorter final : public IGroupDelayPredistorter {
  public:
-  explicit GroupDelayPredistorter(const GroupDelayPredistorterConfig& config);
+  GroupDelayPredistorter(const GroupDelayPredistorterConfig& config,
+                         const StandardTiming& timing);
 
   void Process(const IreSampleBlock& input, IreSampleBlock* output) override;
   void Finish(IreSampleBlock* output) override;

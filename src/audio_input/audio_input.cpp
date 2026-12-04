@@ -16,8 +16,6 @@
 #include <exception>
 #include <string_view>
 
-#include "ld_creator/standards/ntsc_timing.h"
-
 namespace ld_creator {
 
 namespace {
@@ -48,9 +46,6 @@ constexpr std::size_t kFmtByteRateAt = 8;
 constexpr std::size_t kFmtBlockAlignAt = 12;
 constexpr std::size_t kFmtBitsPerSampleAt = 14;
 constexpr std::int64_t kBitsPerByte = 8;
-// CVBS spec, offset within the 5-frame sequence for n mod 5 = 0 … 4.
-constexpr std::array<std::int64_t, kAudioFramesPerSequence> kSequenceOffsets = {
-    0, 1602, 3203, 4805, 6406};
 
 std::uint32_t Le32(std::span<const std::byte> bytes, std::size_t at) {
   std::uint32_t value = 0;
@@ -244,29 +239,33 @@ std::string AudioPathFor(const std::string& video_path, std::int64_t pair) {
   return base + "_audio_" + std::to_string(pair) + ".wav";
 }
 
-std::int64_t AudioSamplesBefore(std::int64_t frame) {
+std::int64_t AudioSamplesBefore(const StandardTiming& timing,
+                                std::int64_t frame) {
   assert(frame >= 0);
-  return (kAudioSamplesPerSequence * (frame / kAudioFramesPerSequence)) +
-         kSequenceOffsets[static_cast<std::size_t>(frame %
-                                                   kAudioFramesPerSequence)];
+  // A·n/S rounded to the nearest sample: the CVBS spec's NTSC offsets 0,
+  // 1602, 3203, 4805, 6406 within each 5-frame sequence, and 1920·n on PAL.
+  const std::int64_t samples = timing.audio_samples_per_sequence;
+  const std::int64_t frames = timing.audio_frames_per_sequence;
+  return ((2 * samples * frame) + frames) / (2 * frames);
 }
 
-std::string CheckAudioSampleCount(std::int64_t sample_count,
+std::string CheckAudioSampleCount(const StandardTiming& timing,
+                                  std::int64_t sample_count,
                                   std::int64_t first_frame,
                                   std::int64_t frame_count,
                                   std::int64_t file_frame_count) {
   const std::int64_t run_end = first_frame + frame_count;
-  if (sample_count < AudioSamplesBefore(run_end)) {
+  if (sample_count < AudioSamplesBefore(timing, run_end)) {
     // The first frame whose samples are not all present.
     std::int64_t frame = first_frame;
-    while (AudioSamplesBefore(frame + 1) <= sample_count) {
+    while (AudioSamplesBefore(timing, frame + 1) <= sample_count) {
       ++frame;
     }
     return "holds " + std::to_string(sample_count) + " samples, so frame " +
            std::to_string(frame) + " is short: it needs samples up to " +
-           std::to_string(AudioSamplesBefore(frame + 1));
+           std::to_string(AudioSamplesBefore(timing, frame + 1));
   }
-  const std::int64_t expected = AudioSamplesBefore(file_frame_count);
+  const std::int64_t expected = AudioSamplesBefore(timing, file_frame_count);
   if (sample_count != expected) {
     return "holds " + std::to_string(sample_count) +
            " samples; the CVBS spec requires offset(" +
@@ -277,20 +276,23 @@ std::string CheckAudioSampleCount(std::int64_t sample_count,
   return {};
 }
 
-std::int64_t AudioSampleAtFrameStart(std::int64_t frame) {
+std::int64_t AudioSampleAtFrameStart(const StandardTiming& timing,
+                                     std::int64_t frame) {
   assert(frame >= 0);
-  return ((kAudioSamplesPerSequence * frame) + kAudioFramesPerSequence - 1) /
-         kAudioFramesPerSequence;
+  const std::int64_t frames = timing.audio_frames_per_sequence;
+  return ((timing.audio_samples_per_sequence * frame) + frames - 1) / frames;
 }
 
-double AudioSampleTimeS(std::int64_t sample, std::int64_t first_frame) {
-  // 5 × 48 000 Hz: the denominator of (m − 8008F/5)/48 000.
-  constexpr double kFifthSampleRateHz =
-      static_cast<double>(kAudioFramesPerSequence * kAudioSampleRateHz);
-  const std::int64_t numerator = (kAudioFramesPerSequence * sample) -
-                                 (kAudioSamplesPerSequence * first_frame);
-  return (ntsc::kStoredOriginSamples / ntsc::kSampleRateHz) +
-         (static_cast<double>(numerator) / kFifthSampleRateHz);
+double AudioSampleTimeS(const StandardTiming& timing, std::int64_t sample,
+                        std::int64_t first_frame) {
+  // S × 48 000 Hz: the denominator of (m − A·F/S)/48 000 (NTSC 5 × 48 000).
+  const std::int64_t frames = timing.audio_frames_per_sequence;
+  const double scaled_sample_rate_hz =
+      static_cast<double>(frames * kAudioSampleRateHz);
+  const std::int64_t numerator =
+      (frames * sample) - (timing.audio_samples_per_sequence * first_frame);
+  return timing.StoredOriginTimeS() +
+         (static_cast<double>(numerator) / scaled_sample_rate_hz);
 }
 
 void DecodeAudioSampleFrames(std::span<const std::byte> bytes,
@@ -320,13 +322,13 @@ void DecodeAudioSampleFrames(std::span<const std::byte> bytes,
 }
 
 AudioInput::AudioInput(IByteSource* source, const WavLayout& layout,
-                       std::int64_t first_frame, std::int64_t frame_count,
-                       std::int64_t block_samples, std::int64_t context_before,
-                       std::int64_t context_after)
+                       const StandardTiming& timing, std::int64_t first_frame,
+                       std::int64_t frame_count, std::int64_t block_samples,
+                       std::int64_t context_before, std::int64_t context_after)
     : source_(source),
       layout_(layout),
-      first_sample_(AudioSampleAtFrameStart(first_frame)),
-      end_sample_(AudioSampleAtFrameStart(first_frame + frame_count)),
+      first_sample_(AudioSampleAtFrameStart(timing, first_frame)),
+      end_sample_(AudioSampleAtFrameStart(timing, first_frame + frame_count)),
       read_begin_(std::max<std::int64_t>(0, first_sample_ - context_before)),
       read_end_(end_sample_ + context_after),
       block_samples_(block_samples),

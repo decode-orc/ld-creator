@@ -107,7 +107,6 @@ ProjectLoadResult ProjectLoader::Load(const std::string& project_path,
             &config.taps[index].path);
   }
 
-  ValidateProject(&config, &result.diagnostics);
   if (!result.diagnostics.HasErrors()) {
     result.config = std::move(config);
   }

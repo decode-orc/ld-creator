@@ -23,46 +23,11 @@
 #include "ld_creator/dsp/portable_math.h"
 #include "ld_creator/efm_signal_shaper/efm_low_pass.h"
 #include "ld_creator/standards/iec_60857.h"
-#include "ld_creator/standards/ntsc_timing.h"
-#include "ld_creator/video_rate_converter/video_rate_converter.h"
 
 namespace ld_creator {
 
 namespace {
 
-// The grid constants of efm_signal_shaper.h, from the clocks: Fm = 6·910·fH
-// (S2), f_bit = 4 321 800 Hz with fH = 4.5 MHz/286 (E1), and the stored
-// origin 57/90 of a 4fsc sample (CVBS spec).
-constexpr std::int64_t kStoredOriginNumerator = 57;
-constexpr std::int64_t kStoredOriginDenominator = 90;
-constexpr std::int64_t kFmPerBitNumerator = kModellingRateMultiple *
-                                            ntsc::kSamplesPerLine *
-                                            ntsc::kLineFrequencyNumeratorHz;
-constexpr std::int64_t kFmPerBitDenominator =
-    ntsc::kLineFrequencyDenominator * kEfmChannelBitRateHz;
-constexpr std::int64_t kFmPerBitCommon =
-    std::gcd(kFmPerBitNumerator, kFmPerBitDenominator);
-constexpr std::int64_t kOriginNumerator =
-    kModellingRateMultiple * kStoredOriginNumerator;
-constexpr std::int64_t kOriginCommon =
-    std::gcd(kOriginNumerator, kStoredOriginDenominator);
-// Fm/f_bit = 75 000/3773 and the origin 19/5 Fm samples, in lowest terms.
-constexpr std::int64_t kFmPerBitReducedNumerator =
-    kFmPerBitNumerator / kFmPerBitCommon;
-constexpr std::int64_t kFmPerBitReducedDenominator =
-    kFmPerBitDenominator / kFmPerBitCommon;
-constexpr std::int64_t kOriginReducedNumerator =
-    kOriginNumerator / kOriginCommon;
-constexpr std::int64_t kOriginReducedDenominator =
-    kStoredOriginDenominator / kOriginCommon;
-static_assert(kEfmGridPerSample ==
-              std::lcm(kFmPerBitReducedDenominator, kOriginReducedDenominator));
-static_assert(kEfmGridPerBit == kEfmGridPerSample * kFmPerBitReducedNumerator /
-                                    kFmPerBitReducedDenominator);
-static_assert(kEfmGridOrigin == kEfmGridPerSample * kOriginReducedNumerator /
-                                    kOriginReducedDenominator);
-
-constexpr double kGridIntervalS = 1.0 / (kModellingRateHz * kEfmGridPerSample);
 constexpr double kMicrosecondsPerSecond = 1e6;
 constexpr double kNanosecondsPerSecond = 1e9;
 
@@ -122,9 +87,37 @@ StepFactors Step(ComplexValue pole, double interval_s) {
 
 }  // namespace
 
-std::int64_t EfmGridPosition(std::int64_t bit, std::int64_t first_frame) {
-  return kEfmGridOrigin + (kEfmGridPerBit * bit) -
-         (kEfmGridPerSample * kModellingSamplesPerFrame * first_frame);
+EfmGrid EfmGridFor(const StandardTiming& timing) {
+  // Fm/f_bit = (Fm samples per frame)/(bits per frame), and the datum M·o
+  // in Fm samples.
+  const Rational fm_per_bit =
+      Divide(MakeRational(timing.modelling_samples_per_frame, 1),
+             timing.efm_bits_per_frame);
+  const Rational origin =
+      Multiply(MakeRational(timing.modelling_rate_multiple, 1),
+               timing.stored_origin_samples);
+  EfmGrid grid;
+  grid.per_sample = std::lcm(fm_per_bit.denominator, origin.denominator);
+  grid.per_bit = CheckedMultiply(grid.per_sample / fm_per_bit.denominator,
+                                 fm_per_bit.numerator);
+  grid.origin =
+      CheckedMultiply(grid.per_sample / origin.denominator, origin.numerator);
+  grid.per_frame =
+      CheckedMultiply(grid.per_sample, timing.modelling_samples_per_frame);
+  // Headroom: the last frame of the longest run, and its last bit.
+  CheckedMultiply(grid.per_frame, kMaximumRunFrames);
+  CheckedMultiply(
+      grid.per_bit,
+      CheckedMultiply(timing.efm_bits_per_frame.numerator, kMaximumRunFrames));
+  grid.interval_s = 1.0 / (timing.modelling_rate_hz_value *
+                           static_cast<double>(grid.per_sample));
+  grid.sample_interval_s = 1.0 / timing.modelling_rate_hz_value;
+  return grid;
+}
+
+std::int64_t EfmGridPosition(const EfmGrid& grid, std::int64_t bit,
+                             std::int64_t first_frame) {
+  return grid.origin + (grid.per_bit * bit) - (grid.per_frame * first_frame);
 }
 
 EfmShaperResponse::EfmShaperResponse(const EfmSignalShaperConfig& config)
@@ -228,11 +221,15 @@ ComplexValue EfmShaperResponse::AtFrequency(double frequency_hz) const {
 }
 
 EfmSignalShaper::EfmSignalShaper(
-    const EfmShaperResponse& response, std::int64_t first_frame,
-    IEfmRunSource* runs, std::vector<std::unique_ptr<SampledTapWriter>> taps)
-    : first_frame_(first_frame), runs_(runs), taps_(std::move(taps)) {
+    const EfmShaperResponse& response, const StandardTiming& timing,
+    std::int64_t first_frame, IEfmRunSource* runs,
+    std::vector<std::unique_ptr<SampledTapWriter>> taps)
+    : grid_(EfmGridFor(timing)),
+      first_frame_(first_frame),
+      runs_(runs),
+      taps_(std::move(taps)) {
   assert(runs_ != nullptr);
-  const double interval_s = 1.0 / kModellingRateHz;
+  const double interval_s = grid_.sample_interval_s;
   for (const EfmShaperMode& source : response.Modes()) {
     Mode mode;
     mode.pole = source.pole_per_s;
@@ -260,7 +257,7 @@ void EfmSignalShaper::FetchNextChange() {
       const auto level = static_cast<double>(run.level);
       if (level != scheduled_level_) {
         have_change_ = true;
-        change_position_ = EfmGridPosition(run.start_bit, first_frame_);
+        change_position_ = EfmGridPosition(grid_, run.start_bit, first_frame_);
         change_level_ = level;
         scheduled_level_ = level;
         return;
@@ -278,7 +275,7 @@ void EfmSignalShaper::FetchNextChange() {
     // The source is exhausted: the level returns to 0 after the last run.
     if (started_ && scheduled_level_ != 0.0) {
       have_change_ = true;
-      change_position_ = EfmGridPosition(last_end_bit_, first_frame_);
+      change_position_ = EfmGridPosition(grid_, last_end_bit_, first_frame_);
       change_level_ = 0.0;
       scheduled_level_ = 0.0;
     }
@@ -296,14 +293,14 @@ void EfmSignalShaper::AdvanceTo(std::int64_t position) {
   if (distance == 0) {
     return;
   }
-  if (distance == kEfmGridPerSample) {
+  if (distance == grid_.per_sample) {
     for (std::size_t index = 0; index < modes_.size(); ++index) {
       const Mode& mode = modes_[index];
       state_[index] =
           (mode.step_decay * state_[index]) + (level_ * mode.step_input);
     }
   } else {
-    const double interval_s = static_cast<double>(distance) * kGridIntervalS;
+    const double interval_s = static_cast<double>(distance) * grid_.interval_s;
     for (std::size_t index = 0; index < modes_.size(); ++index) {
       const StepFactors step = Step(modes_[index].pole, interval_s);
       state_[index] = (step.decay * state_[index]) + (level_ * step.input);
@@ -341,7 +338,7 @@ void EfmSignalShaper::Render(std::int64_t first_sample, std::int64_t count,
   block->transitions.clear();
   for (std::int64_t offset = 0; offset < count; ++offset) {
     const std::int64_t sample = first_sample + offset;
-    const std::int64_t sample_position = kEfmGridPerSample * sample;
+    const std::int64_t sample_position = grid_.per_sample * sample;
     while (have_change_ && change_position_ <= sample_position) {
       AdvanceTo(change_position_);
       const double before = Slope();
@@ -350,13 +347,13 @@ void EfmSignalShaper::Render(std::int64_t first_sample, std::int64_t count,
       const double after = Slope();
       // The interval (t_n, t_{n+1}] that holds the change.
       const std::int64_t interval =
-          ((change_position_ + kEfmGridPerSample - 1) / kEfmGridPerSample) - 1;
+          ((change_position_ + grid_.per_sample - 1) / grid_.per_sample) - 1;
       if (interval >= 0 && interval >= first_sample - 1) {
         block->transitions.push_back(
             {.interval = interval,
              .fraction = static_cast<double>(change_position_ -
-                                             (kEfmGridPerSample * interval)) /
-                         static_cast<double>(kEfmGridPerSample),
+                                             (grid_.per_sample * interval)) /
+                         static_cast<double>(grid_.per_sample),
              .value = Value(),
              .slope_before_per_s = before,
              .slope_after_per_s = after});

@@ -68,8 +68,9 @@ None: the output is the file.
 
 ## PAL (IEC 60856)
 
-Designed, not implemented ([PAL plan](../pal-parity-plan.md) Task 2.6
-for the resolved project, Task 3.5 for PAL runs). The writer is
+The resolved project's `resolved.video_standard` is implemented
+([PAL plan](../pal-parity-plan.md) Task 2.6); PAL runs are designed
+(Task 3.5). The writer is
 standard-neutral: the `.s16` format and the DdD word mapping do not depend
 on the standard. ld-decode reads a PAL `.s16` at the same 40 MHz; the
 standard is given to it on its command line, not in the file.
@@ -86,9 +87,11 @@ As NTSC.
 
 The RF is unchanged. The **resolved project** records the run's standard:
 
-- `video_standard`: `NTSC` or `PAL`, as read from the input `.meta`
-  ([S1](s01-cvbs-input.md#pal-iec-60856)). It is output only: a project
-  that sets it is a validation error (plan Task 1.4).
+- `resolved.video_standard`: `NTSC` or `PAL`, as read from the input
+  `.meta` ([S1](s01-cvbs-input.md#pal-iec-60856)), in the `resolved:`
+  block. It is output only: a project that sets a top-level
+  `video_standard` is a validation error (plan Task 1.4), and a rerun on
+  input of the other standard is an input error.
 - Every omitted key's default, as resolved for that standard (plan
   Task 2.6), so a rerun from the resolved project gives the same bytes on
   either standard.

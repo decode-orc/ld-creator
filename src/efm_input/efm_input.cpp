@@ -15,41 +15,9 @@
 #include <cmath>
 #include <stdexcept>
 
-#include "ld_creator/standards/ntsc_timing.h"
-
 namespace ld_creator {
 
 namespace {
-
-// E1 note, rule 2: the 44.1 kHz per-frame sequence repeats every 100 video
-// frames with 147 147 samples; n(j) is 1472 for odd j except 23, 47 and 71.
-constexpr std::int64_t kSequenceFrames = 100;
-constexpr std::int64_t kSequenceSamples = 147'147;
-constexpr std::int64_t kLongFrameSamples = 1472;
-constexpr std::int64_t kShortFrameSamples = 1471;
-
-// The odd frame numbers that carry 1471 samples.
-constexpr std::array<std::int64_t, 3> kShortOddFrameNumbers = {23, 47, 71};
-
-constexpr bool IsShortFrame(std::int64_t frame_number) {
-  return frame_number % 2 == 0 ||
-         std::find(kShortOddFrameNumbers.begin(), kShortOddFrameNumbers.end(),
-                   frame_number) != kShortOddFrameNumbers.end();
-}
-
-// NTSC frame period 1001/30 000 s.
-constexpr std::int64_t kFramePeriodNumerator = 1001;
-constexpr std::int64_t kFramePeriodDenominator = 30'000;
-// E1 note, "Run times": bits per video frame f_bit·1001/30 000 =
-// 144 204.06 = 7 210 203/50, so times are formed over the denominator 50.
-constexpr std::int64_t kBitTimeScale = 50;
-constexpr std::int64_t kScaledBitsPerVideoFrame =
-    kEfmChannelBitRateHz * kFramePeriodNumerator * kBitTimeScale /
-    kFramePeriodDenominator;
-static_assert(kEfmChannelBitRateHz * kFramePeriodNumerator * kBitTimeScale %
-                      kFramePeriodDenominator ==
-                  0,
-              "f_bit · 1001/30000 must be a whole number of 1/50 bits");
 
 // The EFM extension byte: t-value in bits 3–0, doubt in bits 7–4.
 constexpr unsigned kTValueMask = 0x0F;
@@ -60,36 +28,48 @@ std::string FrameName(std::int64_t frame) {
 
 }  // namespace
 
-std::int64_t EfmSamplesBefore(std::int64_t frame) {
+std::int64_t EfmSamplesBefore(const StandardTiming& timing,
+                              std::int64_t frame) {
   assert(frame >= 0);
-  std::int64_t samples = kSequenceSamples * (frame / kSequenceFrames);
-  for (std::int64_t number = 1; number <= frame % kSequenceFrames; ++number) {
-    samples += IsShortFrame(number) ? kShortFrameSamples : kLongFrameSamples;
+  const EfmSampleSequence& sequence = timing.efm_sample_sequence;
+  std::int64_t samples = sequence.samples * (frame / sequence.frames);
+  for (std::int64_t number = 1; number <= frame % sequence.frames; ++number) {
+    const bool short_frame =
+        number % 2 == 0 || std::find(sequence.short_odd_frames.begin(),
+                                     sequence.short_odd_frames.end(),
+                                     number) != sequence.short_odd_frames.end();
+    samples += short_frame ? sequence.short_frame_samples
+                           : sequence.long_frame_samples;
   }
   return samples;
 }
 
-std::int64_t EfmFramesBefore(std::int64_t frame) {
-  return EfmSamplesBefore(frame) / kEfmSamplesPerFrame;
+std::int64_t EfmFramesBefore(const StandardTiming& timing, std::int64_t frame) {
+  return EfmSamplesBefore(timing, frame) / kEfmSamplesPerFrame;
 }
 
-double EfmBitTimeS(std::int64_t bit, std::int64_t first_frame) {
-  constexpr double kScaledBitRateHz =
-      static_cast<double>(kBitTimeScale * kEfmChannelBitRateHz);
-  const std::int64_t numerator =
-      (kBitTimeScale * bit) - (kScaledBitsPerVideoFrame * first_frame);
-  return (ntsc::kStoredOriginSamples / ntsc::kSampleRateHz) +
-         (static_cast<double>(numerator) / kScaledBitRateHz);
+double EfmBitTimeS(const StandardTiming& timing, std::int64_t bit,
+                   std::int64_t first_frame) {
+  // Bits per video frame N/D in lowest terms, so the time numerator
+  // D·bit − N·F is exact (E1 note, "Run times").
+  const Rational& bits_per_frame = timing.efm_bits_per_frame;
+  const double scaled_bit_rate_hz =
+      static_cast<double>(bits_per_frame.denominator * kEfmChannelBitRateHz);
+  const std::int64_t numerator = (bits_per_frame.denominator * bit) -
+                                 (bits_per_frame.numerator * first_frame);
+  return timing.StoredOriginTimeS() +
+         (static_cast<double>(numerator) / scaled_bit_rate_hz);
 }
 
-EfmRunPlacer::EfmRunPlacer(std::int64_t start_frame)
-    : next_frame_(start_frame) {
+EfmRunPlacer::EfmRunPlacer(const StandardTiming& timing,
+                           std::int64_t start_frame)
+    : timing_(&timing), next_frame_(start_frame) {
   assert(start_frame >= 0);
 }
 
 std::string EfmRunPlacer::CheckFrameEnd(bool last_row) const {
   const std::int64_t boundary =
-      kEfmChannelBitsPerFrame * EfmFramesBefore(pending_frame_ + 1);
+      kEfmChannelBitsPerFrame * EfmFramesBefore(*timing_, pending_frame_ + 1);
   const std::string where = FrameName(pending_frame_) +
                             ": its t-values end at channel bit " +
                             std::to_string(position_) + ", ";
@@ -128,7 +108,7 @@ std::string EfmRunPlacer::AddFrame(std::int64_t frame,
     pending_ = false;
   }
   const std::int64_t span_start =
-      kEfmChannelBitsPerFrame * EfmFramesBefore(frame);
+      kEfmChannelBitsPerFrame * EfmFramesBefore(*timing_, frame);
   if (t_values.empty()) {
     if (in_stretch_) {
       // E1 note, rule 4: the first frame of a gap holds the t-value that
@@ -197,9 +177,10 @@ std::string EfmRunPlacer::Finish() {
   return CheckFrameEnd(true);
 }
 
-std::string CheckEfmStream(IByteSource* source, const EfmIndex& index) {
+std::string CheckEfmStream(const StandardTiming& timing, IByteSource* source,
+                           const EfmIndex& index) {
   assert(source != nullptr);
-  EfmRunPlacer placer(0);
+  EfmRunPlacer placer(timing, 0);
   std::vector<std::byte> buffer;
   std::vector<EfmRun> runs;
   for (const EfmFrameRow& row : index.rows) {
@@ -245,17 +226,19 @@ std::int64_t StartRow(const EfmIndex& index, std::int64_t first_frame,
 }  // namespace
 
 EfmInput::EfmInput(IByteSource* source, const EfmIndex* index,
-                   std::int64_t first_frame, std::int64_t frame_count,
-                   double lead_in_s)
+                   const StandardTiming& timing, std::int64_t first_frame,
+                   std::int64_t frame_count, double lead_in_s)
     : source_(source),
       index_(index),
+      timing_(&timing),
       first_frame_(first_frame),
       begin_time_s_(-lead_in_s),
-      end_time_s_(static_cast<double>(frame_count) / ntsc::kFrameRateHz),
+      end_time_s_(static_cast<double>(frame_count) /
+                  timing.frame_rate_hz_value),
       next_row_(StartRow(*index, first_frame,
-                         static_cast<std::int64_t>(
-                             std::ceil(lead_in_s * ntsc::kFrameRateHz)))),
-      placer_(next_row_) {
+                         static_cast<std::int64_t>(std::ceil(
+                             lead_in_s * timing.frame_rate_hz_value)))),
+      placer_(timing, next_row_) {
   assert(lead_in_s >= 0.0);
   assert(source_ != nullptr);
   assert(first_frame >= 0 && frame_count >= 1);
@@ -288,11 +271,11 @@ bool EfmInput::ReadRuns(std::vector<EfmRun>* runs) {
       throw std::runtime_error("efm_input: " + error);
     }
     for (const EfmRun& run : placed_) {
-      if (EfmBitTimeS(run.start_bit, first_frame_) >= end_time_s_) {
+      if (EfmBitTimeS(*timing_, run.start_bit, first_frame_) >= end_time_s_) {
         done_ = true;
         break;
       }
-      if (EfmBitTimeS(run.start_bit + run.length_bits, first_frame_) >
+      if (EfmBitTimeS(*timing_, run.start_bit + run.length_bits, first_frame_) >
           begin_time_s_) {
         runs->push_back(run);
       }

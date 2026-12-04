@@ -14,16 +14,17 @@
 
 #include "ld_creator/pipeline/stage_interfaces.h"
 #include "ld_creator/project/project_config.h"
+#include "ld_creator/standards/standard_timing.h"
 
 namespace ld_creator {
 
 // D3 sample position of capture sample n is n·P/Q Fm samples, with
-// P/Q = Fm / 40 MHz in lowest terms (189/88).
+// P/Q = Fm / 40 MHz in lowest terms (NTSC 189/88, PAL 2 128 137/800 000).
 struct CaptureToModellingRatio {
   std::int64_t numerator = 0;
   std::int64_t denominator = 0;
 };
-CaptureToModellingRatio CaptureToModellingRate();
+CaptureToModellingRatio CaptureToModellingRate(const StandardTiming& timing);
 
 // The carrier diagnostic (output.mode carrier_diagnostic). NOT A DISC: it
 // skips S7–S12 and renders the sum before the recording limiter directly
@@ -49,7 +50,8 @@ CaptureToModellingRatio CaptureToModellingRate();
 class CarrierDiagnosticRenderer final
     : public IBlockStage<CarrierPhaseBlock, RfCodeBlock> {
  public:
-  CarrierDiagnosticRenderer(const RfCaptureConfig& capture, double slice_peak);
+  CarrierDiagnosticRenderer(const RfCaptureConfig& capture, double slice_peak,
+                            const StandardTiming& timing);
 
   void Process(const CarrierPhaseBlock& input, RfCodeBlock* output) override;
   void Finish(RfCodeBlock* output) override;
@@ -63,6 +65,8 @@ class CarrierDiagnosticRenderer final
   CaptureProfile profile_;
   double scale_;
   CaptureToModellingRatio ratio_;
+  // 1 / Fm.
+  double modelling_interval_s_;
   std::vector<double> phase_;
   std::vector<double> frequency_;
   std::vector<double> slice_;

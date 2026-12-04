@@ -136,8 +136,11 @@ double SlicePeakBound(const RecordingAmplitudes& amplitudes);
 // of which may be null (its term is then absent), not both.
 class SliceLevelCombiner final : public IRecordingSignalCombiner {
  public:
+  // `modelling_rate_hz` is the run's Fm, the rate of D3 and of the
+  // sources.
   SliceLevelCombiner(const RecordingAmplitudes& amplitudes,
-                     IAudioSubcarrierSource* audio, IEfmSignalSource* efm);
+                     IAudioSubcarrierSource* audio, IEfmSignalSource* efm,
+                     double modelling_rate_hz);
 
   void Process(const CarrierPhaseBlock& input,
                CarrierPhaseBlock* output) override;
@@ -147,6 +150,8 @@ class SliceLevelCombiner final : public IRecordingSignalCombiner {
   RecordingAmplitudes amplitudes_;
   IAudioSubcarrierSource* audio_;
   IEfmSignalSource* efm_;
+  // 1 / Fm.
+  double interval_s_;
   SubcarrierPhaseBlock subcarriers_;
   EfmSignalBlock efm_block_;
   // The subcarrier term at the previous block's last sample, for a break

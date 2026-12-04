@@ -12,6 +12,7 @@
 #include <cstdint>
 
 #include "ld_creator/pipeline/stage_interfaces.h"
+#include "ld_creator/standards/standard_timing.h"
 
 namespace ld_creator {
 
@@ -68,6 +69,9 @@ struct ExtremeCutState {
 // one thread at a time.
 class RecordingLimiter final : public IRecordingLimiter {
  public:
+  // Cuts D3 sampled at the standard's Fm.
+  explicit RecordingLimiter(const StandardTiming& timing);
+
   void Process(const CarrierPhaseBlock& input,
                RecordedEdgeBlock* output) override;
   void Finish(RecordedEdgeBlock* output) override;
@@ -89,6 +93,9 @@ class RecordingLimiter final : public IRecordingLimiter {
   // across the extremes, and checks it continues their cut.
   void RenumberEdges(double phase0_rad, double slice0);
 
+  // Fm and 1 / Fm.
+  double rate_hz_;
+  double interval_s_;
   bool started_ = false;
   // The previous D3 sample: the start of the next interval.
   std::int64_t previous_index_ = 0;

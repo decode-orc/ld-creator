@@ -27,6 +27,7 @@
 #include "ld_creator/optical_readout/readout_noise.h"
 #include "ld_creator/optical_readout/readout_optics.h"
 #include "ld_creator/optical_readout/readout_transfer.h"
+#include "ntsc_constants.h"
 #include "pit_train.h"
 
 namespace ld_creator {
@@ -135,7 +136,7 @@ std::vector<double> RenderNoise(const ReadoutTransferModel& model, double cnr,
   DiscCutterConfig cutter;
   cutter.start_radius_mm = 55.0;
   cutter.track_pitch_um = 1.6667;
-  const CuttingTrajectory cutting(cutter);
+  const CuttingTrajectory cutting(cutter, NtscTiming());
   const test::ConstantSpeedTrajectory spot(kInnerSpeed);
   const EdgeResponseTable response = MakeReadoutEdgeResponse(model);
   const EdgeResponseTable kernel = MakeRoughnessKernel(model);

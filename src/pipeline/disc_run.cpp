@@ -30,7 +30,7 @@
 #include "ld_creator/rf_capture/capture_quantiser.h"
 #include "ld_creator/rf_capture/rf_capture.h"
 #include "ld_creator/rf_sample_writer/rf_sample_writer.h"
-#include "ld_creator/standards/ntsc_timing.h"
+#include "ld_creator/standards/standard_timing.h"
 #include "ld_creator/video_pre_emphasis/video_pre_emphasis.h"
 #include "ld_creator/video_rate_converter/video_rate_converter.h"
 
@@ -58,27 +58,30 @@ enum DiscBoundary : std::size_t {
   kDiscBoundaryCount,
 };
 
-// Lines per S1 block, as in the carrier diagnostic. Affects memory and
+// Samples per S1 block, as in the carrier diagnostic. Affects memory and
 // speed only.
-constexpr std::int64_t kLinesPerBlock = 35;
+constexpr std::int64_t kSamplesPerBlock = 31'850;
 
-// Fm = 24·fsc and Fr = 80 MHz: Fr/Fm = 176/189 and 40 MHz/Fm = 88/189
-// exactly (fsc = 315/88 MHz).
-constexpr std::int64_t kModellingRatioDenominator = 189;
-constexpr std::int64_t kReadoutRatioNumerator = 176;
-constexpr std::int64_t kCaptureRatioNumerator = 88;
-
-// Readout samples per frame: 80 MHz × 1001/30000 s = 8 008 000/3.
-constexpr std::int64_t kReadoutSamplesPerThreeFrames = 8'008'000;
-
-// One frame period, 1001/30000 s.
-double FrameTime(std::int64_t frame) {
-  return static_cast<double>(frame) / ntsc::kFrameRateHz;
+// Frame `frame`'s start, frame / frame rate (NTSC 1001/30000 s per frame).
+double FrameTime(const StandardTiming& timing, std::int64_t frame) {
+  return static_cast<double>(frame) / timing.frame_rate_hz_value;
 }
 
-std::int64_t CeilRatio(std::int64_t samples, std::int64_t numerator) {
-  return ((samples * numerator) + kModellingRatioDenominator - 1) /
-         kModellingRatioDenominator;
+// ⌈Fm samples × rate/Fm⌉: the samples at `rate_hz` that cover them. Fr/Fm
+// and 40 MHz/Fm are exact (NTSC 176/189 and 88/189; PAL 1 600 000/2 128 137
+// and 800 000/2 128 137).
+std::int64_t CeilRatio(const StandardTiming& timing, std::int64_t samples,
+                       std::int64_t rate_hz) {
+  const Rational ratio = timing.ModellingRatioOf(rate_hz);
+  return (CheckedMultiply(samples, ratio.numerator) + ratio.denominator - 1) /
+         ratio.denominator;
+}
+
+// The readout clock's samples per frame, as numerator/denominator frames:
+// 80 MHz / frame rate (NTSC 8 008 000/3, PAL 3 200 000/1).
+Rational ReadoutSamplesPerFrame(const StandardTiming& timing) {
+  return Divide(MakeRational(static_cast<std::int64_t>(kReadoutRateHz), 1),
+                timing.frame_rate_hz);
 }
 
 // What one pass of the chain leaves behind.
@@ -110,26 +113,31 @@ ChainResult RunDiscChain(
       services.byte_sources->Open(config.input.video_path);
 
   // S1–S6.
-  CvbsVideoInput input(video.get(), run.encoding, config.input.first_frame,
-                       run.frame_count, kLinesPerBlock);
-  VideoRateConverter rate_converter;
-  GroupDelayPredistorter predistorter(config.group_delay_predistorter);
-  VideoPreEmphasis pre_emphasis(config.video_pre_emphasis);
-  FmPhaseModulator modulator(config.fm_phase_modulator);
+  const StandardTiming& timing = TimingFor(run.standard);
+  const auto frame_time = [&timing](std::int64_t frame) {
+    return FrameTime(timing, frame);
+  };
+  CvbsVideoInput input(video.get(), timing, run.encoding,
+                       config.input.first_frame, run.frame_count,
+                       kSamplesPerBlock);
+  VideoRateConverter rate_converter(timing);
+  GroupDelayPredistorter predistorter(config.group_delay_predistorter, timing);
+  VideoPreEmphasis pre_emphasis(config.video_pre_emphasis, timing);
+  FmPhaseModulator modulator(config.fm_phase_modulator, timing);
   // S6, with A1–A4 behind it when the run has analogue audio.
   RecordingSignalStages signal_stages(run, services.byte_sources,
                                       services.byte_sinks);
   // S7–S10.
-  RecordingLimiter limiter;
-  DiscCutter cutter(config.disc_cutter);
+  RecordingLimiter limiter(timing);
+  DiscCutter cutter(config.disc_cutter, timing);
   const CuttingTrajectory& cutting = cutter.Trajectory();
   ExactCopyReplicator replicator;
   PlaybackMechanics mechanics(cutting, config.playback_mechanics);
   const ISpotTrajectory& spot = mechanics.Trajectory();
   // S11–S13.
   const ReadoutExtent extent{
-      .sample_count = ReadoutSampleCount(run.frame_count),
-      .end_arc_length_m = cutting.ArcLengthAt(FrameTime(run.frame_count))};
+      .sample_count = ReadoutSampleCount(timing, run.frame_count),
+      .end_arc_length_m = cutting.ArcLengthAt(frame_time(run.frame_count))};
   std::unique_ptr<IOpticalReadout> readout;
   double contrast = 0.0;
   double capture_mean = 0.0;
@@ -164,18 +172,19 @@ ChainResult RunDiscChain(
   }
 
   ChainBuilder chain(run, services.byte_sinks, threads, kDiscBoundaryCount);
-  const SampleClock d1_clock{.rate_hz = ntsc::kSampleRateHz,
-                             .origin_samples = ntsc::kStoredOriginSamples};
-  const SampleClock fm_clock{.rate_hz = kModellingRateHz,
+  const SampleClock d1_clock{
+      .rate_hz = timing.sample_rate_hz_value,
+      .origin_samples = timing.stored_origin_samples_value};
+  const SampleClock fm_clock{.rate_hz = timing.modelling_rate_hz_value,
                              .origin_samples = 0.0};
   const SampleClock readout_clock{.rate_hz = kReadoutRateHz,
                                   .origin_samples = 0.0};
-  const StreamTap capture_tap{"rf_capture",
-                              "D9 filtered",
-                              "ADC half-scale",
-                              readout_clock,
-                              kReadoutSamplesPerThreeFrames,
-                              3};
+  const std::int64_t fm_frame = timing.modelling_samples_per_frame;
+  const char* level_unit = timing.level_unit.c_str();
+  const Rational readout_frame = ReadoutSamplesPerFrame(timing);
+  const StreamTap capture_tap{
+      "rf_capture",  "D9 filtered",           "ADC half-scale",
+      readout_clock, readout_frame.numerator, readout_frame.denominator};
   std::vector<std::unique_ptr<SampledTapWriter>> analogue_taps;
   for (const TapConfig& tap : config.taps) {
     if (tap.stage == capture_tap.stage) {
@@ -187,12 +196,13 @@ ChainResult RunDiscChain(
   RfCapture capture(config.rf_capture.profile, capture_chain,
                     level_for_mean(capture_mean), std::move(analogue_taps));
 
-  const auto time_range = [](std::int64_t first, std::int64_t end) {
-    return std::pair<double, double>(FrameTime(first), FrameTime(end));
+  const auto time_range = [&frame_time](std::int64_t first, std::int64_t end) {
+    return std::pair<double, double>(frame_time(first), frame_time(end));
   };
-  const auto arc_range = [&cutting](std::int64_t first, std::int64_t end) {
-    return std::pair<double, double>(cutting.ArcLengthAt(FrameTime(first)),
-                                     cutting.ArcLengthAt(FrameTime(end)));
+  const auto arc_range = [&cutting, &frame_time](std::int64_t first,
+                                                 std::int64_t end) {
+    return std::pair<double, double>(cutting.ArcLengthAt(frame_time(first)),
+                                     cutting.ArcLengthAt(frame_time(end)));
   };
 
   // Source → S2 → … → S13 → S14: thirteen boundaries, numbered from the
@@ -208,14 +218,14 @@ ChainResult RunDiscChain(
     auto* to_s13 =
         chain.Upstream(static_cast<IBlockConsumer<PhotocurrentBlock>*>(s13),
                        {"player_front_end", "D9", "land = 1", readout_clock,
-                        kReadoutSamplesPerThreeFrames, 3},
+                        readout_frame.numerator, readout_frame.denominator},
                        kAfterPlayerFrontEnd);
     auto* s12 = nodes.Add<StageNode<ReadoutBlock, PhotocurrentBlock>>(
         front_end.get(), to_s13);
     auto* to_s12 =
         chain.Upstream(static_cast<IBlockConsumer<ReadoutBlock>*>(s12),
                        {"optical_readout", "D8", "land = 1", readout_clock,
-                        kReadoutSamplesPerThreeFrames, 3},
+                        readout_frame.numerator, readout_frame.denominator},
                        kAfterOpticalReadout);
     auto* s11 =
         nodes.Add<StageNode<ScanBlock, ReadoutBlock>>(readout.get(), to_s12);
@@ -242,42 +252,38 @@ ChainResult RunDiscChain(
     auto* to_s7 = chain.Upstream(
         static_cast<IBlockConsumer<CarrierPhaseBlock>*>(s7),
         {"recording_signal_combiner", "D3", "carrier amplitude = 1", fm_clock,
-         kModellingSamplesPerFrame},
+         fm_frame},
         kAfterRecordingSignalCombiner,
         TapSampleSelector<CarrierPhaseBlock>{&SliceLevelSamples});
     auto* s6 = nodes.Add<StageNode<CarrierPhaseBlock, CarrierPhaseBlock>>(
         signal_stages.Combiner(), to_s7);
     auto* to_s6 =
         chain.Upstream(static_cast<IBlockConsumer<CarrierPhaseBlock>*>(s6),
-                       {"fm_phase_modulator", "D3", "rad", fm_clock,
-                        kModellingSamplesPerFrame},
+                       {"fm_phase_modulator", "D3", "rad", fm_clock, fm_frame},
                        kAfterFmPhaseModulator);
     auto* s5 = nodes.Add<StageNode<IreSampleBlock, CarrierPhaseBlock>>(
         &modulator, to_s6);
-    auto* to_s5 =
-        chain.Upstream(static_cast<IBlockConsumer<IreSampleBlock>*>(s5),
-                       {"video_pre_emphasis", "D2", "IRE", fm_clock,
-                        kModellingSamplesPerFrame},
-                       kAfterVideoPreEmphasis);
+    auto* to_s5 = chain.Upstream(
+        static_cast<IBlockConsumer<IreSampleBlock>*>(s5),
+        {"video_pre_emphasis", "D2", level_unit, fm_clock, fm_frame},
+        kAfterVideoPreEmphasis);
     auto* s4 = nodes.Add<StageNode<IreSampleBlock, IreSampleBlock>>(
         &pre_emphasis, to_s5);
-    auto* to_s4 =
-        chain.Upstream(static_cast<IBlockConsumer<IreSampleBlock>*>(s4),
-                       {"group_delay_predistorter", "D2", "IRE", fm_clock,
-                        kModellingSamplesPerFrame},
-                       kAfterGroupDelayPredistorter);
+    auto* to_s4 = chain.Upstream(
+        static_cast<IBlockConsumer<IreSampleBlock>*>(s4),
+        {"group_delay_predistorter", "D2", level_unit, fm_clock, fm_frame},
+        kAfterGroupDelayPredistorter);
     auto* s3 = nodes.Add<StageNode<IreSampleBlock, IreSampleBlock>>(
         &predistorter, to_s4);
-    auto* to_s3 =
-        chain.Upstream(static_cast<IBlockConsumer<IreSampleBlock>*>(s3),
-                       {"video_rate_converter", "D2", "IRE", fm_clock,
-                        kModellingSamplesPerFrame},
-                       kAfterVideoRateConverter);
+    auto* to_s3 = chain.Upstream(
+        static_cast<IBlockConsumer<IreSampleBlock>*>(s3),
+        {"video_rate_converter", "D2", level_unit, fm_clock, fm_frame},
+        kAfterVideoRateConverter);
     auto* s2 = nodes.Add<StageNode<IreSampleBlock, IreSampleBlock>>(
         &rate_converter, to_s3);
     auto* to_s2 = chain.Upstream(
         static_cast<IBlockConsumer<IreSampleBlock>*>(s2),
-        {"cvbs_input", "D1", "IRE", d1_clock, ntsc::kSamplesPerFrame},
+        {"cvbs_input", "D1", level_unit, d1_clock, timing.samples_per_frame},
         kAfterCvbsInput);
     // Closing the chain finishes every stage and closes the RF file.
     RunVideoSource(&input, to_s2);
@@ -292,14 +298,16 @@ ChainResult RunDiscChain(
 
 }  // namespace
 
-std::int64_t ReadoutSampleCount(std::int64_t frame_count) {
-  return CeilRatio(frame_count * kModellingSamplesPerFrame,
-                   kReadoutRatioNumerator);
+std::int64_t ReadoutSampleCount(const StandardTiming& timing,
+                                std::int64_t frame_count) {
+  return CeilRatio(timing, frame_count * timing.modelling_samples_per_frame,
+                   static_cast<std::int64_t>(kReadoutRateHz));
 }
 
-std::int64_t CaptureSampleCount(std::int64_t frame_count) {
-  return CeilRatio(frame_count * kModellingSamplesPerFrame,
-                   kCaptureRatioNumerator);
+std::int64_t CaptureSampleCount(const StandardTiming& timing,
+                                std::int64_t frame_count) {
+  return CeilRatio(timing, frame_count * timing.modelling_samples_per_frame,
+                   kCaptureRateHz);
 }
 
 RfRunResult RunDisc(const PreparedRun& run,

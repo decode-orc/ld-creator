@@ -49,15 +49,17 @@ std::optional<std::string> ResolveProjectPath(const std::string& path,
                                               const PathRoots& roots);
 
 struct ProjectLoadResult {
-  // Set when the project parsed and passed ValidateProject. Paths are
-  // absolute and optical_readout.hfmi is filled.
+  // Set when the project parsed and its paths resolved. Paths are
+  // absolute. Not yet validated: the standard-dependent defaults and
+  // tolerances need the input's standard (ApplyStandardDefaults,
+  // ValidateProject).
   std::optional<ProjectConfig> config;
   ProjectDiagnostics diagnostics;
 };
 
-// Loads a project: read, parse, resolve paths, validate. Media-dependent
-// checks (ValidateAgainstInput) are left to the caller, which opens the
-// input.
+// Loads a project: read, parse, resolve paths. Validation is left to the
+// caller, which reads the input's .meta for the video standard first
+// (PrepareRun).
 //
 // Thread safety: as the injected reader. Ownership: borrows `reader`.
 class ProjectLoader {

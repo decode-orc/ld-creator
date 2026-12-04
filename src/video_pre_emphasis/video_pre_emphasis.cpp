@@ -12,7 +12,6 @@
 #include <cmath>
 
 #include "ld_creator/dsp/portable_math.h"
-#include "ld_creator/video_rate_converter/video_rate_converter.h"
 
 namespace ld_creator {
 
@@ -22,20 +21,23 @@ constexpr double kSecondsPerNs = 1.0e-9;
 
 }  // namespace
 
-PreEmphasisCoefficients DesignPreEmphasis(
-    const VideoPreEmphasisConfig& config) {
+PreEmphasisCoefficients DesignPreEmphasis(const VideoPreEmphasisConfig& config,
+                                          const StandardTiming& timing) {
   const double t1 = config.t1_ns * kSecondsPerNs;
   const double t2 = config.t2_ns * kSecondsPerNs;
-  const double k_t2 = 2.0 * kModellingRateHz * t2;
+  const double modelling_rate_hz = timing.modelling_rate_hz_value;
+  const double k_t2 = 2.0 * modelling_rate_hz * t2;
   return {.gain = k_t2 / (1.0 + k_t2),
           .pole = (1.0 - k_t2) / (1.0 + k_t2),
-          .shelf = (t1 / t2) - 1.0};
+          .shelf = (t1 / t2) - 1.0,
+          .modelling_rate_hz = modelling_rate_hz};
 }
 
 double DiscretePreEmphasisMagnitude(const PreEmphasisCoefficients& coefficients,
                                     double frequency_hz) {
   // HP(z) = gain·(1 − z⁻¹)/(1 + pole·z⁻¹), H = 1 + shelf·HP, z⁻¹ = e^{−jω/Fm}.
-  const SinCosValue z = SinCosTurns(-frequency_hz / kModellingRateHz);
+  const SinCosValue z =
+      SinCosTurns(-frequency_hz / coefficients.modelling_rate_hz);
   const double num_re = coefficients.gain * (1.0 - z.cos);
   const double num_im = -coefficients.gain * z.sin;
   const double den_re = 1.0 + (coefficients.pole * z.cos);
@@ -56,8 +58,9 @@ double AnaloguePreEmphasisMagnitude(const VideoPreEmphasisConfig& config,
   return std::sqrt((1.0 + (w1 * w1)) / (1.0 + (w2 * w2)));
 }
 
-VideoPreEmphasis::VideoPreEmphasis(const VideoPreEmphasisConfig& config)
-    : coefficients_(DesignPreEmphasis(config)) {}
+VideoPreEmphasis::VideoPreEmphasis(const VideoPreEmphasisConfig& config,
+                                   const StandardTiming& timing)
+    : coefficients_(DesignPreEmphasis(config, timing)) {}
 
 void VideoPreEmphasis::Process(const IreSampleBlock& input,
                                IreSampleBlock* output) {

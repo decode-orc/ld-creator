@@ -109,14 +109,18 @@ All inputs follow the CVBS file format specification
 | EFM digital audio | `<base>.efm` (T3–T11 t-value stream) + `<base>.efm.meta` | CVBS spec, `extensions/efm-extension-format.md` |
 
 - The video standard (PAL / NTSC) is taken from the `.meta` video standard
-  preset; ld-creator does not accept a conflicting override. NTSC is the first
-  standard implemented: `src/cvbs_input/` reads the `.meta`
-  (`cvbs_metadata.cpp`) and the samples (`cvbs_video_input.cpp`, S1), and
-  accepts only NTSC composite at 4fsc with a time-base-stable signal state.
+  preset; a project cannot set it (`video_standard` is an error), and the
+  resolved project records it as `resolved.video_standard`.
+  `src/cvbs_input/` reads the `.meta` (`cvbs_metadata.cpp`) and the samples
+  (`cvbs_video_input.cpp`, S1). It detects NTSC and PAL composite at 4fsc
+  with a time-base-stable signal state; PAL is then refused as not yet
+  supported. The project's standard-dependent defaults and tolerances are
+  applied once the `.meta` has been read (`--validate` included).
 - PAL input is designed ([PAL plan](../user/pal-parity-plan.md)). The PAL
   preset's 4fsc is not line-locked: 709 379 samples per frame, 1135.0064 per
-  line on average, with sample n at `t = (n + ½)/4fsc`. S1 therefore reads
-  blocks by sample count, not by line. PAL levels are carried in mV
+  line on average, with sample n at `t = (n + ½)/4fsc`. S1 already reads
+  blocks by sample count within a frame, not by line, on both standards.
+  PAL levels are carried in mV
   (blanking 0, white 700, sync −300). A PAL WAV pair has exactly 1920
   samples per frame, and a PAL `.efm` exactly 294 EFM frames per frame. A
   PAL project names `input.audio_pair` or `input.efm_path`, never both
@@ -237,12 +241,17 @@ parameter.
 | S14 | `rf_sample_writer` | `.s16` and resolved project | implemented | designed |
 
 The pipeline is one pipeline for both standards. PAL is a set of values and
-exact ratios that the same stages take from a run-time standard timing
-object (§4), not a copy of the stages; the PAL column is designed in each
-stage note's "PAL (IEC 60856)" section and the
+exact ratios that the same stages take from the run-time standard timing
+object (§4, implemented), not a copy of the stages: every stage is built
+from the run's `StandardTiming`, and derives its exact ratios (S2's phases,
+A3's positions, A4's subcarrier ratios, E2's grid, the readout and capture
+ratios) from it when it is built. The NTSC runs are byte-identical to those
+of the compile-time constants the object replaced
+(`scripts/ntsc_hashes.py`). The PAL column is designed in each stage
+note's "PAL (IEC 60856)" section and the
 [PAL plan](../user/pal-parity-plan.md). The standard is read from the
-`.meta` preset and recorded in the resolved project as `video_standard`;
-a project cannot set it.
+`.meta` preset and recorded in the resolved project as
+`resolved.video_standard`; a project cannot set it.
 
 The A and E stages are two source branches that feed S6, numbered apart so
 that S1–S14 keep their numbers
@@ -518,15 +527,15 @@ The stages after the cut, from the S9–S14 notes:
 
 ## 4. Module layout
 
-Every module is implemented (✔) for NTSC. PAL adds no module; it changes
-`standards` from compile-time constants to a run-time timing object
-(designed, [PAL plan](../user/pal-parity-plan.md) Phase 2).
+Every module is implemented (✔) for NTSC. PAL adds no module: `standards`
+holds a run-time timing object for both standards
+([PAL plan](../user/pal-parity-plan.md) Phase 2).
 
 | Module | Directory | Responsibility |
 |--------|-----------|----------------|
 | ✔ cli | `src/cli/`, `include/ld_creator/cli/` | Command-line parsing and usage text |
 | ✔ project | `src/project/` | Project YAML loading, validation, ideal defaults, resolved-project writing |
-| ✔ standards | `include/ld_creator/standards/` | Exact NTSC timing constants (header only). Designed: a `VideoStandard` and a `StandardTiming` object built from the `.meta` preset, holding each standard's exact rationals (fH, 4fsc, Fm, the stage ratios, levels and IEC values) for IEC 60856 and 60857; the stages take it at construction |
+| ✔ standards | `src/standards/`, `include/ld_creator/standards/` | `VideoStandard`, read from the `.meta` preset; `StandardTiming` (`TimingFor`), each standard's exact rationals (fH, fsc, 4fsc, frame rate, stored origin, Fm, samples per frame, audio and EFM sequences, subcarrier quarter-lines, level codes and unit) with checked int64 rational arithmetic and the `kMaximumRunFrames` headroom bound; `LaserVisionValues` (`LaserVisionValuesFor`), the IEC 60857 (`iec_60857.h`) and IEC 60856 (`iec_60856.h`) nominal values. The stages take the timing at construction |
 | ✔ cvbs_input | `src/cvbs_input/` | S1: read `.cvbs` and `.meta`, convert to IRE |
 | ✔ audio_input | `src/audio_input/` | A1: WAV channel-pair layout (RIFF, RF64), sample-count check, sample times, DA1 reader |
 | ✔ audio_compressor | `src/audio_compressor/` | A2: the CX control path, its calibration and the feedback compressor on DA1 |

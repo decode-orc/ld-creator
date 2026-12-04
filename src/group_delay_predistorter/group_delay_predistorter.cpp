@@ -19,8 +19,6 @@
 #include "ld_creator/dsp/linear_solver.h"
 #include "ld_creator/dsp/monotone_cubic.h"
 #include "ld_creator/dsp/portable_math.h"
-#include "ld_creator/standards/ntsc_timing.h"
-#include "ld_creator/video_rate_converter/video_rate_converter.h"
 
 namespace ld_creator {
 
@@ -30,10 +28,6 @@ constexpr double kHzPerMhz = 1.0e6;
 constexpr double kSecondsPerNs = 1.0e-9;
 // ns · MHz = 10⁻³ (seconds × hertz = turns).
 constexpr double kTurnsPerNsMhz = kSecondsPerNs * kHzPerMhz;
-
-// Tap spacing: one 4fsc period, which is 6 Fm periods.
-constexpr double kTapIntervalS = 1.0 / ntsc::kSampleRateHz;
-constexpr std::int64_t kTapStride = kModellingRateMultiple;
 
 // Ridge term, relative to the Gram matrix diagonal. It bounds the response
 // in the 6.8 MHz–2fsc band the fit leaves free (the input has no content
@@ -58,10 +52,13 @@ double TargetGroupDelayNs(const std::vector<GroupDelayPoint>& table,
 }
 
 GroupDelayFilter DesignGroupDelayFilter(
-    const std::vector<GroupDelayPoint>& table) {
+    const std::vector<GroupDelayPoint>& table, const StandardTiming& timing) {
   assert(!table.empty());
   const MonotoneCubic curve = DelayCurve(table);
   constexpr auto kTaps = static_cast<std::size_t>(kGroupDelayFilterTaps);
+  // Tap spacing: one 4fsc period, which is M Fm periods.
+  const double tap_interval_s = 1.0 / timing.sample_rate_hz_value;
+  const double modelling_rate_hz = timing.modelling_rate_hz_value;
 
   // The realised delay is τ_c + t_d(f), with the constant τ_c placing the
   // spread of delays in the middle of the filter's span, rounded to whole
@@ -71,13 +68,16 @@ GroupDelayFilter DesignGroupDelayFilter(
     min_delay_ns = std::min(min_delay_ns, point.delay_ns);
   }
   const double span_centre_s =
-      (0.5 * static_cast<double>(kTaps - 1) * kTapIntervalS) -
+      (0.5 * static_cast<double>(kTaps - 1) * tap_interval_s) -
       (0.5 * min_delay_ns * kSecondsPerNs);
   GroupDelayFilter filter;
+  filter.tap_stride = timing.modelling_rate_multiple;
+  filter.tap_interval_s = tap_interval_s;
+  filter.modelling_rate_hz = modelling_rate_hz;
   filter.advance_samples =
-      static_cast<std::int64_t>(std::round(span_centre_s * kModellingRateHz));
+      static_cast<std::int64_t>(std::round(span_centre_s * modelling_rate_hz));
   const double bulk_delay_s =
-      static_cast<double>(filter.advance_samples) / kModellingRateHz;
+      static_cast<double>(filter.advance_samples) / modelling_rate_hz;
   const double table_end_hz = table.back().frequency_mhz * kHzPerMhz;
 
   // Normal equations of min Σᵢ wᵢ |H(fᵢ) − D(fᵢ)|² over real taps cₖ, with
@@ -97,7 +97,7 @@ GroupDelayFilter DesignGroupDelayFilter(
           (kTurnsPerNsMhz * curve.Integral(frequency / kHzPerMhz)));
     for (std::size_t k = 0; k < kTaps; ++k) {
       const double tap_turns =
-          frequency * static_cast<double>(k) * kTapIntervalS;
+          frequency * static_cast<double>(k) * tap_interval_s;
       gram_row[k] += weight * CosTurns(tap_turns);
       rhs[k] += weight * CosTurns(target_turns + tap_turns);
     }
@@ -123,19 +123,22 @@ GroupDelayFilter DesignGroupDelayFilter(
 
 double RealisedGroupDelaySeconds(const GroupDelayFilter& filter,
                                  double frequency_hz) {
-  return FirResponseAt(filter.taps, kTapIntervalS, frequency_hz).group_delay_s -
-         (static_cast<double>(filter.advance_samples) / kModellingRateHz);
+  return FirResponseAt(filter.taps, filter.tap_interval_s, frequency_hz)
+             .group_delay_s -
+         (static_cast<double>(filter.advance_samples) /
+          filter.modelling_rate_hz);
 }
 
 double RealisedMagnitude(const GroupDelayFilter& filter, double frequency_hz) {
-  return FirResponseAt(filter.taps, kTapIntervalS, frequency_hz).magnitude;
+  return FirResponseAt(filter.taps, filter.tap_interval_s, frequency_hz)
+      .magnitude;
 }
 
 GroupDelayPredistorter::GroupDelayPredistorter(
-    const GroupDelayPredistorterConfig& config)
+    const GroupDelayPredistorterConfig& config, const StandardTiming& timing)
     : enabled_(config.enabled) {
   if (enabled_) {
-    filter_ = DesignGroupDelayFilter(config.delay_table);
+    filter_ = DesignGroupDelayFilter(config.delay_table, timing);
   }
 }
 
@@ -162,7 +165,8 @@ void GroupDelayPredistorter::Emit(bool at_end, IreSampleBlock* output) {
   output->first_sample = next_output_;
   output->ire.clear();
   const auto taps = static_cast<std::int64_t>(filter_.taps.size());
-  const std::int64_t reach_back = (taps - 1) * kTapStride;
+  const std::int64_t stride = filter_.tap_stride;
+  const std::int64_t reach_back = (taps - 1) * stride;
   while (next_output_ < input_count_) {
     // Inputs used: newest m + advance, oldest m + advance − 6(N − 1).
     const std::int64_t newest = next_output_ + filter_.advance_samples;
@@ -176,12 +180,12 @@ void GroupDelayPredistorter::Emit(bool at_end, IreSampleBlock* output) {
                                                     newest - history_first_);
       for (std::int64_t k = 0; k < taps; ++k) {
         sum += filter_.taps[static_cast<std::size_t>(k)] *
-               samples[-static_cast<std::ptrdiff_t>(k * kTapStride)];
+               samples[-static_cast<std::ptrdiff_t>(k * stride)];
       }
     } else {
       // At either end of the run: samples outside it are 0 IRE.
       for (std::int64_t k = 0; k < taps; ++k) {
-        const std::int64_t index = newest - (k * kTapStride);
+        const std::int64_t index = newest - (k * stride);
         if (index >= 0 && index < input_count_) {
           sum += filter_.taps[static_cast<std::size_t>(k)] *
                  history_[static_cast<std::size_t>(index - history_first_)];
