@@ -352,18 +352,21 @@ The ideal disc's prediction is the truth, within the model's share
 demodulator (plan Task 6.3), written from IEC 60856 alone, with the
 §9.1.6 playback equalisation and Figure 12's de-emphasis. The baselines are
 plan Task 7.3's: the carrier diagnostic, CAV at 55 mm, CAV at 145 mm and
-CLV (speed: open item 7). Results are filled in by Task 7.5; for F2k,
+CLV (speed: open item 7). "Ref, carrier" is from plan Task 6.3
+(`verify_stages.py --standard pal`, 2026-12-05), on the measurements it
+scores so far, worst window; the other results are filled in by Task 7.5.
+For F2k,
 C3a, C3p and the chroma-level rows each ld-decode cell holds two results,
 defaults / servos off.
 
 | # | Prediction | Basis | Ref, carrier | Carrier | CAV 55 mm | CAV 145 mm | CLV |
 |---|------------|-------|---|---|---|---|---|
-| L1, L3–L8 | 0 mV, within 0.7 mV | Model's share | — | — | — | — | — |
+| L1, L3–L8 | 0 mV, within 0.7 mV | Model's share | L1 −0.50 mV; L3–L6 within 0.05 mV (L7, L8 not scored) | — | — | — | — |
 | L2, PB1 | 0 mV; PB1 ratio 1 on the reference, the upper half only from ld-decode | Model's share; ld-decode's clamp | — | — | — | — | — |
-| C1, C4 | 0 % on the carrier diagnostic and at 145 mm. At 55 mm and on CLV: open | MTF (open item 5) | — | — | — | — | — |
+| C1, C4 | 0 % on the carrier diagnostic and at 145 mm. At 55 mm and on CLV: open | MTF (open item 5) | C1 −0.32 %; C4 −0.12 to −0.61 % | — | — | — | — |
 | C2, C3p | 0°, within 0.004° | Model's share | — | — | — | — | — |
 | C3a, C3m | 0 % | Model's share | — | — | — | — | — |
-| F1 | 0 dB on the carrier diagnostic and at 145 mm. At 55 mm and on CLV, the 4.0 and 4.8 MHz packets: open | MTF (open item 5) | — | — | — | — | — |
+| F1 | 0 dB on the carrier diagnostic and at 145 mm. At 55 mm and on CLV, the 4.0 and 4.8 MHz packets: open | MTF (open item 5) | within 0.059 dB, 0.5–5.8 MHz | — | — | — | — |
 | F2k | Band-dependent: an ideal low-pass at 5.5 MHz raises the fitted 2T peak by 1.02 % (ΔK 0.26 %), at 6 MHz by 0.50 % (0.13 %), at 2fsc by −0.03 % | sin² pulse, HAD 200 ns, through an ideal low-pass; the reference's band sets its row (open item 4) | — | — | — | — | — |
 | F2d | 0 ns within the band effect of F2k | as F2k | — | — | — | — | — |
 | F3g, F3d | 0 %, 0 ns | §9.1.6 pre-distortion and its equalisation are complementary | — | — | — | — | — |
@@ -490,10 +493,17 @@ tool versions, pins, resolved projects and RF hashes.
    threshold is judged once the prediction is written.
 5. **Chroma and F1 at 55 mm and on CLV**: the upper chroma sideband lies
    above the optical cut-off there; the S11 PAL section predicts the
-   decoded chroma level and response (plan Task 7.5).
+   decoded chroma level and response (plan Task 7.5). Plan Task 6.2
+   measured the demodulated multiburst gain at 55 mm within 0.07 dB of
+   that prediction (S11 PAL, Verification).
+   The reference demodulator without the readout inverse reads C1
+   −49.7 % and F1 −6 dB at 4.2–5.8 MHz there, which is one sideband.
 6. **N1 and the impairment predictions**: the ideal-disc floor and the noise
    runs' SNR from the S9, S11 and S12 PAL sections and the parameterised
-   `rf_analysis.py` (plan Tasks 6.1, 8.1).
+   `rf_analysis.py` (plan Tasks 6.1, 8.1). `rf_analysis.py` is
+   parameterised (Task 6.1). Its PAL video-SNR prediction matches the S9
+   table and the measured 30.31 dB at 55 mm with a 63 dB key (30.41 dB
+   predicted). The Phase 8 predictions remain.
 7. **CLV baseline speed**: a speed inside §4.7.2's 8.4–9.5 m/s for
    `pal_round_trip_clv.yaml` (plan Task 7.3).
 8. **ld-decode's VITS servos**: resolved. Each baseline is decoded with

@@ -898,8 +898,19 @@ IEC nominal value.
   10⁻⁶ and peaking at |s| ≤ 0.67; the cut pit pattern above, the EFM at
   −27 ± 0.02 dB in Figure 26's bandwidth with no subcarrier line (plan
   Task 5.4, done: −27.0147 dB); the NTSC hashes unchanged.
-- Independent (plan Task 6.4): `scripts/audio_efm_levels.py` reads −26 dB
-  and −27 dB on the PAL discs.
+- Independent (plan Task 6.4; `verify_stages.py --standard pal`,
+  2026-12-05). Every line is integrated exactly from the D4 edges of a
+  PAL disc at CAV 55 mm, its video blanked:
+  - the analogue disc reads −26.0000 dB on both subcarriers. Each product
+    equals the closed form to 10⁻⁴ dB: 2f_I − f_II and 2f_II − f_I at
+    −84.04 dB, f_c ± 2f_a at −58.04 dB, f_c ± f_I ± f_II at −52.04 dB
+    and 2f_c ± f_I at −26.13 dB;
+  - the EFM disc (digital silence) reads −27.056 dB at 446 kHz in
+    Figure 26's analyser, by `efm_measure.py`.
+
+  `scripts/audio_efm_levels.py --standard pal` measures the RF itself. On
+  the analogue disc it reads the recorded level from the carrier's AM as
+  −25.76 dB. That method reads NTSC's −30 dB as −30.62 dB.
 
 ### Diagnostic tap
 

@@ -574,7 +574,22 @@ tap of one PAL frame holds 4 256 274 samples and peaks at |e| between 0.3
 and 0.4 (the reference's 0.3593).
 
 The independent checks (t-values from the pit pattern, the spectrum
-against |H_E|²) are repeated on PAL (plan Task 6.4).
+against |H_E|²) are repeated on PAL (plan Task 6.4). Result (`verify_stages.py --standard pal`, 2026-12-05): at CAV
+55 mm with the video blanked, every t-value equals the truth with an
+ideal clock:
+
+| Run | Source | t-values | Bits | Eye | Delay |
+|---|---|---|---|---|---|
+| Digital silence, frames 5–14 | D4 | 338 723 | 1 719 980 | 0.378 | 3537.3 ns |
+| Digital silence, frames 5–14 | DdD RF | 338 723 | 1 719 980 | 0.324 | 3600.8 ns |
+| Data across the gap, frames 3–11 | D4 | 216 606 | 1 028 492 | 0.340 | 3537.3 ns |
+| Data across the gap, frames 3–11 | DdD RF | 216 606 | 1 028 492 | 0.163 | 3606.4 ns |
+
+The netlist's group delay at 0.72 MHz is 3537.1 ns. The recorded
+spectrum follows |H_E|² times the truth NRZ's within 0.93 dB (rms
+0.22 dB) over 50 kHz–1.5 MHz. The truth is placed by the PAL contract of
+E1 (294 EFM frames per frame), so these runs check E1's placement as
+well.
 
 ### Diagnostic tap
 

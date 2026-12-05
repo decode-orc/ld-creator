@@ -323,6 +323,9 @@ Independent check (plan Task 6.2): H = P_xy/P_xx between the
 `video_rate_converter` and `group_delay_predistorter` taps of a PAL frame
 with the §9.1.3 VITS (line 20's 0.5–5.8 MHz bursts), group delay at the
 table frequencies against Figure 11.
+Result (`verify_stages.py --standard pal`, 2026-12-05): −9.4, −34.6, −85.8, −135.8 and −198.1 ns at 2,
+3, 4, 4.43 and 4.8 MHz, each within 0.6 ns of the realised values above
+and inside the middle third; magnitude within 0.0056 dB to 5.5 MHz.
 
 ### Diagnostic tap
 

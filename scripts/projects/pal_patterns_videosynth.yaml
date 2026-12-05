@@ -1,0 +1,76 @@
+# videosynth project for scripts/verify_stages.py --standard pal (PAL plan
+# Tasks 6.2 and 6.5): one PAL frame of each bundled legal-range test
+# pattern, in the order the script lists them, with the IEC 60856 §9.1.2
+# pilot burst, no test lines and no impairments. 100 % bars and the
+# full-range ramp are left out, as for NTSC. Generated into the build tree
+# when the script runs.
+
+project:
+  name: LdCreatorPalPatternOccupancy
+  version: "1.0"
+  description: One PAL frame per test pattern for the RF occupancy survey
+
+cvbs_presets:
+  video_standard_preset: PAL
+  sample_encoding_preset: CVBS_S16_4FSC
+  signal_state_preset: STANDARD_STABLE_LOCKED
+
+laserdisc:
+  pilot_burst: true
+
+output:
+  video_path: "{output}/pal_patterns.cvbs"
+
+sections:
+  - name: BLACK
+    type: progressive
+    source: "{bundled}/exr/720x576/BLACK.exr"
+    duration_frames: 1
+  - name: 75_BARS
+    type: progressive
+    source: "{bundled}/exr/720x576/75_BARS.exr"
+    duration_frames: 1
+  - name: SMPTE_BARS
+    type: progressive
+    source: "{bundled}/exr/720x576/SMPTE_BARS.exr"
+    duration_frames: 1
+  - name: PLUGE
+    type: progressive
+    source: "{bundled}/exr/720x576/PLUGE.exr"
+    duration_frames: 1
+  - name: GREY_5H_STEP
+    type: progressive
+    source: "{bundled}/exr/720x576/GREY_5H_STEP.exr"
+    duration_frames: 1
+  - name: LUMA_RAMP
+    type: progressive
+    source: "{bundled}/exr/720x576/LUMA_RAMP.exr"
+    duration_frames: 1
+  - name: LEGAL_RAMP
+    type: progressive
+    source: "{bundled}/exr/720x576/LEGAL_RAMP.exr"
+    duration_frames: 1
+  - name: MULTIBURST
+    type: progressive
+    source: "{bundled}/exr/720x576/MULTIBURST.exr"
+    duration_frames: 1
+  - name: LUMA_ZONE_PLATE
+    type: progressive
+    source: "{bundled}/exr/720x576/LUMA_ZONE_PLATE.exr"
+    duration_frames: 1
+  - name: CHROMA_ZONE_PLATE
+    type: progressive
+    source: "{bundled}/exr/720x576/CHROMA_ZONE_PLATE.exr"
+    duration_frames: 1
+  - name: GREEN_MAGENTA_EDGES
+    type: progressive
+    source: "{bundled}/exr/720x576/GREEN_MAGENTA_EDGES.exr"
+    duration_frames: 1
+  - name: TARTAN
+    type: progressive
+    source: "{bundled}/exr/720x576/TARTAN.exr"
+    duration_frames: 1
+  - name: PHOTO_BUTTERFLY
+    type: progressive
+    source: "{bundled}/exr/720x576/PHOTO_BUTTERFLY.exr"
+    duration_frames: 1

@@ -640,6 +640,11 @@ As NTSC, with PAL cases (plan Task 3.3):
 Independent check: `scripts/verify_stages.py` with T = 1/25 s, one frame at
 CAV 55, 80, 110 and 144.99 mm and CLV 8.4 and 9.5 m/s, against the same
 bounds as NTSC.
+Result (`verify_stages.py --standard pal`, 2026-12-05): every edge's arc length within 1.1 × 10⁻⁷ nm and
+radius within 1.4 × 10⁻⁸ nm of the formulas (at most 4.9 × 10⁻⁶ ps of
+track time). The cutting exposure (0.6 µm spot, threshold 0.4): 586 773
+edges, none dropped, within 1.11 × 10⁻¹⁵ m of the independent exposure
+crossings; pit ends move out 76.7 nm on average.
 
 ### Diagnostic tap
 

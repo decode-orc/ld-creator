@@ -11,8 +11,10 @@ Acceptance: a synthetic tone is recovered to < 1 kHz and synthetic edges to
 from __future__ import annotations
 
 import math
+import sqlite3
 import tempfile
 import unittest
+from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
@@ -41,6 +43,14 @@ class ToneTest(unittest.TestCase):
             u = quantise_10bit(0.375 * np.cos(2 * np.pi * f * t + 0.3))
             measured = ra.window_frequency(u, RATE_40, 0.0, 100e-6, 900e-6,
                                            (3e6, 16e6))
+            self.assertLess(abs(measured - f), TONE_TOLERANCE_HZ, f)
+
+    def test_recovers_quantised_pal_carriers_at_40_mhz(self):
+        # PAL sync tip, blanking, white, and the pre-emphasised peak (S2 note).
+        t = np.arange(40_000) / RATE_40
+        for f in (ra.PAL.sync_tip_hz, 7.1e6, 7.9e6, 12.36e6):
+            u = quantise_10bit(0.375 * np.cos(2 * np.pi * f * t + 0.3))
+            measured = ra.window_frequency(u, RATE_40, 0.0, 100e-6, 900e-6, (3e6, 16e6))
             self.assertLess(abs(measured - f), TONE_TOLERANCE_HZ, f)
 
     def test_recovers_carrier_from_short_window(self):
@@ -100,6 +110,67 @@ class EdgeTest(unittest.TestCase):
         # Far tighter than Task 6.1 requires: the S7 check compares against
         # a 4 ps budget.
         self.assertLess(np.max(np.abs(found - exact)), 0.1e-12)
+
+
+class StandardTest(unittest.TestCase):
+    def test_pal_values_are_line_locked(self):
+        pal = ra.PAL
+        fh = 15625
+        self.assertEqual(pal.fsc_hz, 4_433_618.75)  # IEC 60856, CCIR Report 624
+        self.assertEqual(pal.line_period_s * fh, 1.0)
+        self.assertEqual(pal.audio_subcarriers_hz, (683_593.75, 1_066_406.25))
+        self.assertAlmostEqual(pal.sync_tip_hz, 6_757_142.857, places=2)
+        self.assertAlmostEqual(pal.white_hz, 7.9e6, places=6)
+        self.assertAlmostEqual(pal.video_snr_signal_hz, 800e3, places=6)
+        self.assertEqual(pal.audio_samples_per_frame, 1920)
+        self.assertEqual(pal.efm_frames_per_frame, 294)
+        self.assertEqual(pal.efm_bits_per_frame, 172_872)
+        # Amendment 2 §13.2: Fs = 1764/625 fH, 588 channel bits per EFM frame.
+        self.assertEqual(pal.efm_frames_per_frame / pal.frame_period_s,
+                         Fraction(1764, 625) * fh / 6)
+
+    def test_ntsc_values_are_the_stage_notes(self):
+        ntsc = ra.NTSC
+        self.assertAlmostEqual(ntsc.sync_tip_hz, 8.1e6 - 1.7e6 * 40 / 140, places=6)
+        self.assertAlmostEqual(ntsc.white_hz, 8.1e6 + 1.7e6 * 100 / 140, places=6)
+        self.assertEqual(ntsc.audio_samples_per_frame, Fraction(8008, 5))
+        self.assertEqual(ntsc.efm_frames_per_frame, Fraction(245_245, 1000))
+        self.assertEqual(ra.NTSC_FRAME_PERIOD_S, 1001 / 30000)
+        self.assertEqual(ra.NTSC_CARRIER_BAND_HZ, (4.5e6, 11.5e6))
+
+    def test_the_pal_carrier_band_avoids_the_efm_and_audio(self):
+        lo, hi = ra.PAL.carrier_band_hz
+        taper = 0.1 * (hi - lo)
+        self.assertGreater(lo - taper, 1.75e6)  # EFM (Amendment 2 Figure 24)
+        self.assertLess(hi + taper, 2 * ra.PAL.sync_tip_hz - 1.75e6)
+        self.assertLess(lo, ra.PAL.sync_tip_hz - 3e6)
+
+    def test_standard_comes_from_the_cvbs_meta(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for preset in ("NTSC", "PAL"):
+                cvbs = Path(tmp) / f"{preset}.cvbs"
+                db = sqlite3.connect(cvbs.with_suffix(".meta"))
+                db.execute("CREATE TABLE cvbs_file (preset TEXT)")
+                db.execute("INSERT INTO cvbs_file VALUES (?)", (preset,))
+                db.commit()
+                db.close()
+                self.assertIs(ra.standard_of_cvbs(cvbs), ra.standard_named(preset))
+        self.assertIs(ra.standard_named("pal"), ra.PAL)
+        with self.assertRaises(ValueError):
+            ra.standard_named("SECAM")
+
+    def test_pal_cav_spiral_turns_once_per_frame(self):
+        disc = ra.DiscGeometry("cav", 55e-3, 1.6667e-6, standard=ra.PAL)
+        for n in (1, 100, 54_000):
+            self.assertAlmostEqual(float(disc.radius(n / 25)), 55e-3 + n * 1.6667e-6, places=15)
+        # S11 note, PAL section: 8.639 m/s at 55 mm; 821.8 cycles/mm at 7.1 MHz.
+        self.assertAlmostEqual(float(disc.speed(0.0)), 2 * math.pi * 0.055 * 25, places=12)
+        self.assertAlmostEqual(7.1e6 / float(disc.speed(0.0)) / 1e3, 821.8, places=1)
+        # One revolution's arc is 2π times its mean radius.
+        arc = float(disc.arc_length(1 / 25))
+        self.assertAlmostEqual(arc, 2 * math.pi * (55e-3 + 1.6667e-6 / 2), places=14)
+        ntsc = ra.DiscGeometry("cav", 55e-3, 1.6667e-6)
+        self.assertAlmostEqual(float(ntsc.radius(1001 / 30000)), 55e-3 + 1.6667e-6, places=15)
 
 
 class TapReaderTest(unittest.TestCase):
@@ -207,6 +278,29 @@ class NoiseTest(unittest.TestCase):
                                         t1_s=100e-9, t2_s=100e-9)
         sigma = math.sqrt(2 * n0 * ra.VIDEO_BAND_HZ ** 3 / (3 * amplitude ** 2))
         self.assertAlmostEqual(snr, 20 * math.log10(1.7e6 * 100 / 140 / sigma), places=6)
+
+    def test_pal_white_noise_video_snr_has_the_textbook_form(self):
+        # PAL: 5.5 MHz band, 800 kHz (blanking to white) signal.
+        n0, amplitude = 1e-14, 0.1
+        snr = ra.predicted_video_snr_db(7.1e6, amplitude, lambda f: np.full_like(f, n0),
+                                        t1_s=100e-9, t2_s=100e-9, standard=ra.PAL)
+        sigma = math.sqrt(2 * n0 * 5.5e6 ** 3 / (3 * amplitude ** 2))
+        self.assertAlmostEqual(snr, 20 * math.log10(800e3 / sigma), places=6)
+
+    def test_pal_video_snr_matches_the_s9_table(self):
+        # S9 note, PAL section: predicted video SNR on the ideal disc at
+        # noise_cnr_db = 60, IEC 60856 values.
+        table = ra.RoughnessTable()
+        for disc, expected in ((ra.DiscGeometry("cav", 55e-3, 1.6667e-6, standard=ra.PAL), 27.4),
+                               (ra.DiscGeometry("cav", 145e-3, 1.6667e-6, standard=ra.PAL), 39.7),
+                               (ra.DiscGeometry("clv", 55e-3, 1.6667e-6, 8.4, ra.PAL), 26.5),
+                               (ra.DiscGeometry("clv", 55e-3, 1.6667e-6, 9.5, ra.PAL), 30.0)):
+            v = float(disc.speed(0.0))
+            amplitude = 2 / math.pi * ra.readout_transfer_spatial(7.1e6 / v)
+            snr = ra.predicted_video_snr_db(
+                7.1e6, amplitude, lambda f: ra.surface_noise_density(f, v, 60.0, table),
+                standard=ra.PAL)
+            self.assertAlmostEqual(snr, expected, delta=0.05, msg=disc)
 
     def test_white_noise_audio_noise_has_the_textbook_form(self):
         # Without de-emphasis: σ_f² = 2·N₀·(f₂³ − f₁³)/(3·A²) for white N₀.
@@ -411,22 +505,31 @@ class WelchIntervalTest(unittest.TestCase):
         self.assertAlmostEqual(np.mean(r.psd[sel]) / (2 * MC_NOISE_RMS ** 2), 1.0, delta=0.01)
 
 
-# A synthetic NTSC FM carrier (IEC 60857 9.2.4: 7.6 MHz sync tip, 9.3 MHz
-# peak white) for the dropout detector.
+# A synthetic FM carrier for the dropout detector: NTSC by default (IEC 60857
+# 9.2.4: 7.6 MHz sync tip, 9.3 MHz peak white), or PAL (IEC 60856 §9.2.2–
+# §9.2.3: 6.757 MHz sync tip, 7.9 MHz white).
 LINE_S = 286 / 4.5e6
 SYNC_HZ, WHITE_HZ = 7.6e6, 9.3e6
+PAL_LINE_S = 64e-6
+PAL_SYNC_HZ, PAL_WHITE_HZ = 7.1e6 - 300 * 800e3 / 700, 7.9e6
 
 
-def synthetic_fm_lines(n_lines, rng, amplitude=0.3, noise_rms=0.005):
-    per_line = int(round(LINE_S * RATE_40))
+def synthetic_fm_lines(n_lines, rng, amplitude=0.3, noise_rms=0.005, line_s=LINE_S,
+                       sync_hz=SYNC_HZ, white_hz=WHITE_HZ):
+    per_line = int(round(line_s * RATE_40))
     t = np.arange(n_lines * per_line) / RATE_40
-    within = t % LINE_S
-    level = rng.uniform(0.2, 1.0, n_lines)[(t // LINE_S).astype(int)]
+    within = t % line_s
+    level = rng.uniform(0.2, 1.0, n_lines)[(t // line_s).astype(int)]
     video = np.where(within < 4.7e-6, 0.0, level * (0.7 + 0.3 * np.sin(2 * np.pi * 1e6 * t)))
     video = np.convolve(video, np.ones(8) / 8, mode="same")  # 0.2 µs edges
-    phase = 2 * np.pi * np.cumsum(SYNC_HZ + (WHITE_HZ - SYNC_HZ) * video) / RATE_40
+    phase = 2 * np.pi * np.cumsum(sync_hz + (white_hz - sync_hz) * video) / RATE_40
     rf = amplitude * np.cos(phase) + noise_rms * rng.standard_normal(t.size)
-    return rf, np.arange(n_lines) * LINE_S
+    return rf, np.arange(n_lines) * line_s
+
+
+def synthetic_pal_lines(n_lines, rng, **kwargs):
+    return synthetic_fm_lines(n_lines, rng, line_s=PAL_LINE_S, sync_hz=PAL_SYNC_HZ,
+                              white_hz=PAL_WHITE_HZ, **kwargs)
 
 
 class CarrierPowerAndDropoutTest(unittest.TestCase):
@@ -471,6 +574,34 @@ class CarrierPowerAndDropoutTest(unittest.TestCase):
         a = int(round(2.5 * LINE_S * RATE_40))
         rf[a:a + 12] *= 0.1  # 0.3 µs
         self.assertEqual(ra.detect_dropouts(rf, RATE_40).intervals.shape[0], 0)
+
+    def test_pal_line_power_and_dropouts_in_the_pal_band(self):
+        rng = np.random.default_rng(9)
+        rf, starts = synthetic_pal_lines(12, rng, noise_rms=0.0)
+        power = ra.line_carrier_power(rf, RATE_40, starts, band_hz=ra.PAL.carrier_band_hz,
+                                      standard=ra.PAL)
+        np.testing.assert_allclose(power[1:-1], 0.3 ** 2 / 2, rtol=0.02)
+        # A single line start spans one PAL line.
+        one = ra.line_carrier_power(rf, RATE_40, starts[3:4], band_hz=ra.PAL.carrier_band_hz,
+                                    standard=ra.PAL)
+        self.assertAlmostEqual(one[0], power[3], delta=1e-12)
+
+        rf, starts = synthetic_pal_lines(20, rng)
+        clean = ra.detect_dropouts(rf, RATE_40, band_hz=ra.PAL.carrier_band_hz,
+                                   line_starts=starts, standard=ra.PAL)
+        self.assertEqual(clean.intervals.shape, (0, 2))
+        inserted = [(4 * PAL_LINE_S + 20e-6, 2e-6, 0.15), (11 * PAL_LINE_S - 1e-6, 3e-6, 0.1)]
+        for begin, duration, depth in inserted:
+            a = int(round(begin * RATE_40))
+            rf[a:a + int(round(duration * RATE_40))] *= depth
+        found = ra.detect_dropouts(rf, RATE_40, band_hz=ra.PAL.carrier_band_hz,
+                                   line_starts=starts, standard=ra.PAL)
+        for (begin, duration, _), (a, b) in zip(inserted, found.times_s):
+            self.assertLess(abs(a - begin), 0.5e-6)
+            self.assertLess(abs(b - (begin + duration)), 0.5e-6)
+        np.testing.assert_array_equal(found.flagged_lines, [4, 10, 11])
+        last = ra.lines_with_dropouts(found, starts[10:11], rf.size, standard=ra.PAL)
+        np.testing.assert_array_equal(last, [0])
 
     def test_masks_exclude_dropouts_and_flagged_lines(self):
         dropouts = ra.Dropouts(np.array([[10, 20], [50, 51]]), np.array([0.1, 0.1]), 1e6)

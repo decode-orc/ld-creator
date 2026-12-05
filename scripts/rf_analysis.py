@@ -17,12 +17,149 @@ from __future__ import annotations
 
 import math
 import re
+import sqlite3
 from dataclasses import dataclass, field
+from fractions import Fraction
 from pathlib import Path
 from typing import NamedTuple
 
 import numpy as np
 from scipy import integrate, signal, special
+
+# ---------------------------------------------------------------------------
+# Video standards (IEC 60857 for NTSC, IEC 60856 for PAL)
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class VideoStandard:
+    """The values of one LaserVision standard that the analysis tools need.
+
+    Each value is written from the standard's own clause, not taken from
+    ld-creator. Video levels are in the CVBS unit of the standard's D1 tap:
+    IRE for NTSC, mV for PAL.
+    """
+    name: str  # the CVBS `.meta` preset
+    frame_period_s: float  # one revolution per frame in CAV
+    line_period_s: float
+    lines_per_frame: int
+    fsc_hz: float
+    level_unit: str
+    sync_level: float
+    white_level: float
+    blanking_hz: float
+    hz_per_unit: float  # FM deviation per unit of the D1 level
+    video_t1_s: float  # pre-emphasis (1 + jωt₁)/(1 + jωt₂)
+    video_t2_s: float
+    video_band_hz: float  # the unweighted video SNR band
+    carrier_band_hz: tuple  # the carrier and its first sidebands
+    audio_subcarriers_hz: tuple  # channels I and II
+    audio_samples_per_frame: Fraction  # at 48 kHz
+    efm_frames_per_frame: Fraction  # 588 channel bits each
+    hfmi_reference_per_m: float  # HFMI pit frequency (Amendment 2 figure)
+
+    @property
+    def sync_tip_hz(self) -> float:
+        return self.blanking_hz + self.hz_per_unit * self.sync_level
+
+    @property
+    def white_hz(self) -> float:
+        return self.blanking_hz + self.hz_per_unit * self.white_level
+
+    @property
+    def video_snr_signal_hz(self) -> float:
+        """The video SNR's signal: blanking to white, as a deviation."""
+        return self.hz_per_unit * self.white_level
+
+    @property
+    def efm_bits_per_frame(self) -> Fraction:
+        return self.efm_frames_per_frame * 588
+
+
+_NTSC_FH_HZ = 4.5e6 / 286  # SMPTE 170M
+
+NTSC = VideoStandard(
+    name="NTSC",
+    frame_period_s=1001 / 30000,  # IEC 60857-1986 4.7.1: one revolution per frame (CAV)
+    line_period_s=286 / 4.5e6,  # SMPTE 170M: fH = 4.5 MHz / 286
+    lines_per_frame=525,
+    fsc_hz=315e6 / 88,  # SMPTE 170M
+    level_unit="IRE",
+    sync_level=-40.0,
+    white_level=100.0,
+    # IEC 60857 9.2.2–9.2.3: 8.1 MHz at blanking, 1.7 MHz from sync tip
+    # to white (140 IRE).
+    blanking_hz=8.1e6,
+    hz_per_unit=1.7e6 / 140,
+    video_t1_s=320e-9,  # IEC 60857 9.2.4 (S4 note)
+    video_t2_s=120e-9,
+    video_band_hz=4.2e6,  # NTSC luminance (SMPTE 170M), unweighted
+    # The carrier and its first sidebands: sync tip 7.6 MHz to peak white
+    # 9.3 MHz (IEC 60857-1986 9.2.4), down to 4.5 MHz to keep clear of the
+    # 2.3/2.8 MHz audio subcarriers (IEC 60857-1986 8) and the EFM below
+    # 1.75 MHz, and up to 11.5 MHz so that the raised-cosine edge (10 % of
+    # the band) ends below 2·7.6 MHz − 2.8 MHz = 12.4 MHz, the nearest
+    # intermodulation product of the carrier's second harmonic.
+    carrier_band_hz=(4.5e6, 11.5e6),
+    audio_subcarriers_hz=(2.3e6, 2.8e6),  # IEC 60857 8
+    audio_samples_per_frame=Fraction(8008, 5),  # 48 kHz × 1001/30000 s
+    efm_frames_per_frame=Fraction(7350 * 1001, 30000),  # 7350 Hz (IEC 60908)
+    hfmi_reference_per_m=802e3,  # IEC 60857 Amendment 2, Figure 18: 802 ± 26 pits/mm
+)
+
+_PAL_FH_HZ = 15625.0  # IEC 60856 §8, CCIR Report 624
+
+PAL = VideoStandard(
+    name="PAL",
+    frame_period_s=1 / 25,  # IEC 60856 §4.7: CAV at one revolution per frame
+    line_period_s=1 / _PAL_FH_HZ,
+    lines_per_frame=625,
+    fsc_hz=(1135 / 4 + 1 / 625) * _PAL_FH_HZ,  # 4 433 618.75 Hz
+    level_unit="mV",
+    sync_level=-300.0,
+    white_level=700.0,
+    # IEC 60856 §9.2.2–§9.2.3: 7.1 MHz at blanking, 800 kHz from blanking
+    # to white (700 mV).
+    blanking_hz=7.1e6,
+    hz_per_unit=800e3 / 700,
+    video_t1_s=400e-9,  # IEC 60856 §9.2.4, Figure 12
+    video_t2_s=100e-9,
+    video_band_hz=5.5e6,  # System I (PAL plan Task 1.5, decision 3), unweighted
+    # The carrier and its first sidebands: sync tip 6.757 MHz to white
+    # 7.9 MHz (§9.2.2–§9.2.3), down to 3.5 MHz, so that the raised-cosine
+    # edge (10 % of the band) starts at 2.8 MHz, clear of the 0.68/1.07 MHz
+    # audio subcarriers (§8) and the EFM below 1.75 MHz; and up to 10.5 MHz,
+    # so that the edge ends at 11.2 MHz, below 2·6.757 MHz − 1.75 MHz =
+    # 11.76 MHz, the nearest product of the carrier's second harmonic with
+    # the EFM.
+    carrier_band_hz=(3.5e6, 10.5e6),
+    audio_subcarriers_hz=(43.75 * _PAL_FH_HZ, 68.25 * _PAL_FH_HZ),  # IEC 60856 §8
+    audio_samples_per_frame=Fraction(1920),  # 48 kHz × 1/25 s
+    efm_frames_per_frame=Fraction(294),  # Amendment 2 §13.2: Fs = 1764/625 fH
+    hfmi_reference_per_m=802e3,  # IEC 60856 Amendment 2, Figure 19: 802 ± 26 pits/mm
+)
+
+STANDARDS = {s.name: s for s in (NTSC, PAL)}
+
+
+def standard_named(name: str) -> VideoStandard:
+    """The standard of a CVBS preset or a command-line name (any case)."""
+    try:
+        return STANDARDS[name.upper()]
+    except KeyError:
+        raise ValueError(f"no LaserVision standard {name!r} (NTSC or PAL)") from None
+
+
+def standard_of_cvbs(path) -> VideoStandard:
+    """The standard of a `.cvbs`, from the preset in its `.meta`."""
+    meta = Path(path).with_suffix(".meta")
+    db = sqlite3.connect(f"file:{meta}?mode=ro", uri=True)
+    try:
+        (preset,) = db.execute("SELECT preset FROM cvbs_file").fetchone()
+    finally:
+        db.close()
+    return standard_named(preset)
+
 
 # ---------------------------------------------------------------------------
 # Tap reader (docs/reference/diagnostic-taps.md)
@@ -657,13 +794,9 @@ def residual_spectrum(spectra: CrossSpectra,
 # Per-line carrier power and dropouts (real-disc validation plan Task 1.4)
 # ---------------------------------------------------------------------------
 
-# The NTSC video carrier and its first sidebands: sync tip 7.6 MHz to peak
-# white 9.3 MHz (IEC 60857-1986 9.2.4), down to 4.5 MHz to keep clear of the
-# 2.3/2.8 MHz audio subcarriers (IEC 60857-1986 8) and the EFM below
-# 1.75 MHz, and up to 11.5 MHz so that the raised-cosine edge (10 % of the
-# band) ends below 2·7.6 MHz − 2.8 MHz = 12.4 MHz, the nearest
-# intermodulation product of the carrier's second harmonic.
-NTSC_CARRIER_BAND_HZ = (4.5e6, 11.5e6)
+# The default carrier band is NTSC's (VideoStandard.carrier_band_hz); pass
+# the standard's band for PAL.
+NTSC_CARRIER_BAND_HZ = NTSC.carrier_band_hz
 
 # Dropout detector defaults: an envelope below 30 % of its local reference
 # for 1 µs or more. Real dropouts lose most of the carrier for microseconds.
@@ -684,15 +817,15 @@ def _line_positions(line_starts, rate_hz: float, in_samples: bool) -> np.ndarray
 
 
 def _line_bounds(positions: np.ndarray, n_samples: int, rate_hz: float,
-                 line_period_samples):
+                 line_period_samples, standard: VideoStandard = NTSC):
     """[begin, end) sample indices of each line; the last spans one period.
 
-    The period defaults to the median spacing, or one NTSC line for a
-    single line.
+    The period defaults to the median spacing, or one of the standard's
+    lines for a single line.
     """
     if line_period_samples is None:
         line_period_samples = (np.median(np.diff(positions)) if positions.size > 1
-                               else NTSC_LINE_PERIOD_S * rate_hz)
+                               else standard.line_period_s * rate_hz)
     ends = np.append(positions[1:], positions[-1] + line_period_samples)
     begin = np.clip(np.ceil(positions), 0, n_samples).astype(np.int64)
     end = np.clip(np.ceil(ends), 0, n_samples).astype(np.int64)
@@ -707,7 +840,7 @@ def carrier_envelope(rf: np.ndarray, rate_hz: float,
 
 def line_carrier_power(rf: np.ndarray, rate_hz: float, line_starts,
                        band_hz=NTSC_CARRIER_BAND_HZ, in_samples: bool = False,
-                       line_period=None) -> np.ndarray:
+                       line_period=None, standard: VideoStandard = NTSC) -> np.ndarray:
     """Mean power in a band over each line.
 
     The band-limited analytic signal z (`analytic_signal`) has
@@ -715,14 +848,15 @@ def line_carrier_power(rf: np.ndarray, rate_hz: float, line_starts,
     samples: A²/2 for a carrier of amplitude A. Lines run from one start to
     the next (`line_starts` in seconds from sample 0, or in samples with
     `in_samples`); the last spans `line_period` (same units), by default the
-    median spacing. Lines outside the record give NaN.
+    median spacing (one of `standard`'s lines for a single line). Lines
+    outside the record give NaN.
     """
     power = np.abs(analytic_signal(rf, rate_hz, band_hz)) ** 2 / 2
     positions = _line_positions(line_starts, rate_hz, in_samples)
     period = None
     if line_period is not None:
         period = line_period if in_samples else line_period * rate_hz
-    begin, end = _line_bounds(positions, rf.size, rate_hz, period)
+    begin, end = _line_bounds(positions, rf.size, rate_hz, period, standard)
     cumulative = np.concatenate(([0.0], np.cumsum(power)))
     counts = end - begin
     out = np.full(positions.size, np.nan)
@@ -765,7 +899,7 @@ def detect_dropouts(rf: np.ndarray, rate_hz: float,
                     smoothing_s: float = DROPOUT_SMOOTHING_S,
                     reference_s: float = DROPOUT_REFERENCE_S,
                     line_starts=None, in_samples: bool = False,
-                    line_period=None) -> Dropouts:
+                    line_period=None, standard: VideoStandard = NTSC) -> Dropouts:
     """Finds where the carrier envelope falls below a fraction of its norm.
 
     Method: the envelope is |z| of the carrier band's analytic signal,
@@ -778,7 +912,8 @@ def detect_dropouts(rf: np.ndarray, rate_hz: float,
     crossings that far into the dropout. With
     `line_starts` (as for `line_carrier_power`) the lines overlapping a
     dropout are returned too; `good_line_mask` and `good_sample_mask` turn
-    the result into masks for other measurements.
+    the result into masks for other measurements. `standard` gives the line
+    period of a single line start.
     """
     envelope = carrier_envelope(rf, rate_hz, band_hz)
     width = max(1, int(round(smoothing_s * rate_hz)))
@@ -800,18 +935,19 @@ def detect_dropouts(rf: np.ndarray, rate_hz: float,
     result = Dropouts(intervals.reshape(-1, 2), depth, rate_hz)
     if line_starts is not None:
         result.flagged_lines = lines_with_dropouts(result, line_starts, rf.size,
-                                                   in_samples, line_period)
+                                                   in_samples, line_period, standard)
     return result
 
 
 def lines_with_dropouts(dropouts: Dropouts, line_starts, n_samples: int,
-                        in_samples: bool = False, line_period=None) -> np.ndarray:
+                        in_samples: bool = False, line_period=None,
+                        standard: VideoStandard = NTSC) -> np.ndarray:
     """Indices of the lines that overlap any dropout interval."""
     positions = _line_positions(line_starts, dropouts.rate_hz, in_samples)
     period = None
     if line_period is not None:
         period = line_period if in_samples else line_period * dropouts.rate_hz
-    begin, end = _line_bounds(positions, n_samples, dropouts.rate_hz, period)
+    begin, end = _line_bounds(positions, n_samples, dropouts.rate_hz, period, standard)
     flagged = np.zeros(positions.size, dtype=bool)
     for a, b in dropouts.intervals:
         flagged |= (begin < b) & (end > a)
@@ -1228,11 +1364,14 @@ def phase_pit_train_brute(cycles_per_m: float, width_m: float, wall_run_m: float
 
 # The noise keys' reference: the ideal disc's carrier at 802 pits/mm read at
 # 10.1 m/s (IEC 60857 §12.3.1, §4.7.2), noise in 30 kHz (Amendment 2 §13.1.5,
-# Figure 25).
+# Figure 25). The same reference serves PAL (S9 note, PAL section: one key is
+# one disc surface on both standards), and its 802 pits/mm is both
+# standards' HFMI frequency.
 NOISE_REFERENCE_SPEED_M_S = 10.1
 NOISE_BANDWIDTH_HZ = 30e3
-HFMI_REFERENCE_PER_M = 802e3
-VIDEO_BAND_HZ = 4.2e6  # NTSC luminance (SMPTE 170M), unweighted
+HFMI_REFERENCE_PER_M = NTSC.hfmi_reference_per_m
+assert PAL.hfmi_reference_per_m == HFMI_REFERENCE_PER_M
+VIDEO_BAND_HZ = NTSC.video_band_hz  # the default; PAL's is PAL.video_band_hz
 
 
 def roughness_spectrum(cycles_per_m: float, numerical_aperture: float = 0.40) -> float:
@@ -1298,27 +1437,31 @@ def detector_noise_density(cnr_db: float) -> float:
 
 
 def predicted_video_snr_db(carrier_hz: float, carrier_amplitude: float, noise_density,
-                           t1_s: float = 320e-9, t2_s: float = 120e-9,
-                           deviation_hz: float = 1.7e6) -> float:
+                           t1_s: float = None, t2_s: float = None,
+                           standard: VideoStandard = NTSC) -> float:
     """Unweighted video SNR of an FM carrier with additive noise (high CNR).
 
     The quadrature noise phase-modulates the carrier: frequency noise
     density f²·[S(fc + f) + S(fc − f)]/A² at video frequency f, de-emphasised
-    by |(1 + jωt₂)/(1 + jωt₁)|² and integrated to 4.2 MHz; the signal is
-    100 IRE, 100/140 of the sync-to-white deviation.
+    by |(1 + jωt₂)/(1 + jωt₁)|² and integrated over the standard's video
+    band; the signal is blanking to white as a deviation (NTSC 100 IRE,
+    100/140 of 1.7 MHz; PAL 700 mV, 800 kHz). t₁ and t₂ default to the
+    standard's pre-emphasis.
     """
-    f = np.linspace(0.0, VIDEO_BAND_HZ, 4001)
+    t1_s = standard.video_t1_s if t1_s is None else t1_s
+    t2_s = standard.video_t2_s if t2_s is None else t2_s
+    f = np.linspace(0.0, standard.video_band_hz, 4001)
     w1, w2 = 2 * np.pi * f * t1_s, 2 * np.pi * f * t2_s
     de_emphasis = (1 + w2 * w2) / (1 + w1 * w1)
     density = f * f * de_emphasis * (noise_density(carrier_hz + f) +
                                       noise_density(carrier_hz - f)) / carrier_amplitude ** 2
     variance = integrate.simpson(density, x=f)
-    return 20 * math.log10(deviation_hz * 100 / 140 / math.sqrt(variance))
+    return 20 * math.log10(standard.video_snr_signal_hz / math.sqrt(variance))
 
 
 AUDIO_BAND_HZ = (20.0, 20e3)  # the metrics document's AU4 band, unweighted
-AUDIO_T1_S = 75e-6  # IEC 60857 §8.3 Figure 5 (A3 note)
-AUDIO_FULL_SCALE_HZ = 100e3  # IEC 60857 §8.1: ±100 kHz at 100 % modulation
+AUDIO_T1_S = 75e-6  # IEC 60857 and IEC 60856 §8.3 Figure 5 (A3 note)
+AUDIO_FULL_SCALE_HZ = 100e3  # IEC 60857 and IEC 60856 §8.1: ±100 kHz at 100 % modulation
 
 
 def predicted_audio_noise_db(subcarrier_hz: float, subcarrier_amplitude: float, noise_density,
@@ -1358,32 +1501,38 @@ def vlp830_response(frequency_hz):
 # Disc geometry (S8 note)
 # ---------------------------------------------------------------------------
 
-NTSC_FRAME_PERIOD_S = 1001 / 30000  # IEC 60857-1986 4.7.1: one revolution per frame (CAV)
-NTSC_LINE_PERIOD_S = 286 / 4.5e6  # SMPTE 170M: fH = 4.5 MHz / 286
+NTSC_FRAME_PERIOD_S = NTSC.frame_period_s
+NTSC_LINE_PERIOD_S = NTSC.line_period_s
 
 
 @dataclass
 class DiscGeometry:
+    """The S8 spiral: CAV at one revolution per frame of `standard`, or CLV."""
     format: str
     start_radius_m: float
     track_pitch_m: float
     linear_velocity_m_s: float = 0.0
+    standard: VideoStandard = NTSC
+
+    @property
+    def revolution_s(self) -> float:
+        return self.standard.frame_period_s
 
     def radius(self, t):
         if self.format == "cav":
-            return self.start_radius_m + self.track_pitch_m * np.asarray(t) / NTSC_FRAME_PERIOD_S
+            return self.start_radius_m + self.track_pitch_m * np.asarray(t) / self.revolution_s
         return np.sqrt(self.start_radius_m ** 2 + self.track_pitch_m *
                        self.linear_velocity_m_s * np.asarray(t) / math.pi)
 
     def speed(self, t):
         if self.format == "cav":
-            return 2 * math.pi * self.radius(t) / NTSC_FRAME_PERIOD_S
+            return 2 * math.pi * self.radius(t) / self.revolution_s
         return np.full_like(np.asarray(t, dtype=float), self.linear_velocity_m_s)
 
     def arc_length(self, t):
         t = np.asarray(t)
         if self.format == "cav":
-            r0, p, T = self.start_radius_m, self.track_pitch_m, NTSC_FRAME_PERIOD_S
+            r0, p, T = self.start_radius_m, self.track_pitch_m, self.revolution_s
             return 2 * math.pi / T * (r0 * t + p * t * t / (2 * T))
         return self.linear_velocity_m_s * t
 

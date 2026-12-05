@@ -1,0 +1,78 @@
+# videosynth project for the PAL analogue audio checks of
+# scripts/verify_stages.py --standard pal (scripts/audio_efm_checks.py):
+# 123 frames of PAL 75 % bars with the IEC 60856 §9.1.2 pilot burst and
+# analogue audio on channel pair 0, 1920 samples of 48 kHz per frame.
+#
+# - Silence, frames 0-11: both channels silent, so the subcarriers' lines
+#   stand alone and S6's closed form gives their level (-26 dB, §7.2.2).
+# - ToneI, frames 12-17: 1 kHz at -10 dBFS on channel I (left), channel II
+#   silent: the A4 deviation, the reference demodulator's level, crosstalk.
+# - Sweep, frames 18-92: 20 Hz - 20 kHz at -20 dBFS on both channels, as
+#   NTSC's: the A3 pre-emphasis and the reference demodulator's response.
+# - Multitone, frames 93-122: audio_efm_multitone.wav, which
+#   scripts/audio_efm_test_media.py writes into the output root: the A3
+#   pre-emphasis at each tone.
+#
+# The pilot's trough (-600 mV) lies below the 10-bit range, so the input is
+# CVBS_S16_4FSC. A PAL disc with analogue audio carries no EFM (IEC 60856
+# Amendment 2 §13.4), so the project has none. Generated into the build
+# tree, never committed.
+
+project:
+  name: PalAudioRoundTrip
+  version: "1.0"
+  description: PAL bars with silence, then a 1 kHz tone on channel I
+
+cvbs_presets:
+  video_standard_preset: PAL
+  sample_encoding_preset: CVBS_S16_4FSC
+  signal_state_preset: STANDARD_STABLE_LOCKED
+
+laserdisc:
+  pilot_burst: true
+
+output:
+  video_path: "{output}/pal_audio_round_trip.cvbs"
+
+sections:
+  - name: Silence
+    type: progressive
+    source: "{bundled}/exr/720x576/75_BARS.exr"
+    duration_frames: 12
+    audio:
+      channel_pairs:
+        - pair: 0
+          left:  { waveform: sine, frequency: 1000.0, amplitude: 0.0 }
+          right: { waveform: sine, frequency: 1000.0, amplitude: 0.0 }
+  - name: ToneI
+    type: progressive
+    source: "{bundled}/exr/720x576/75_BARS.exr"
+    duration_frames: 6
+    audio:
+      channel_pairs:
+        - pair: 0
+          left:  { waveform: sine, frequency: 1000.0, amplitude: 0.316228 }
+          right: { waveform: sine, frequency: 1000.0, amplitude: 0.0 }
+  - name: Sweep
+    type: progressive
+    source: "{bundled}/exr/720x576/75_BARS.exr"
+    duration_frames: 75
+    audio:
+      channel_pairs:
+        - pair: 0
+          left:
+            waveform: sine
+            amplitude: 0.1
+            ramp: { start: 20.0, end: 20000.0, mode: up }
+          right:
+            waveform: sine
+            amplitude: 0.1
+            ramp: { start: 20.0, end: 20000.0, mode: up }
+  - name: Multitone
+    type: progressive
+    source: "{bundled}/exr/720x576/75_BARS.exr"
+    duration_frames: 30
+    audio:
+      channel_pairs:
+        - pair: 0
+          file: { path: "{output}/audio_efm_multitone.wav", repeat: true }

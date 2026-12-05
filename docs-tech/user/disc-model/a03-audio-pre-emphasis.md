@@ -367,7 +367,12 @@ The NTSC unit tests, with these on the PAL constants (plan Task 4.2):
 
 The response tests (A4's `DeviationFollowsThePreEmphasisResponse`) are
 repeated at PAL Fm. The independent check (plan Task 6.4) repeats the
-NTSC sweep and multitone on a PAL audio disc.
+NTSC sweep and multitone on a PAL audio disc
+(`scripts/projects/pal_audio_round_trip_videosynth.yaml`, CAV 55 mm, DdD
+capture). Result (`verify_stages.py --standard pal`, 2026-12-05): the sweep's deviation, demodulated from the RF by
+the reference demodulator, within 0.024 dB of 100 kHz·|1 + jωt₁| from
+20 Hz to 20 kHz (0.0013 dB from 500 Hz up). Each multitone tone is
+within 0.0006 dB and 0.38° of 100 kHz·(1 + jωt₁)·X.
 
 ### Diagnostic tap
 

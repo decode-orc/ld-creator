@@ -9,9 +9,12 @@ Audio and EFM plan Task 5.4. Written from the E1, E2 and S6 notes and IEC
         [--begin S] [--end S] [--level] [--rf <rf.s16>]
 
 - **Truth.** The `.efm` the resolved project names and its `.efm.meta`,
-  placed by the E1 timing contract: frame spans A_k from the NTSC 44.1 kHz
-  sequence, a stretch from 588·A_r for each run of rows with t-values, runs
-  alternating from +1, bit b at (57/90)/4fsc + b/f_bit − F·1001/30 000 s.
+  placed by the E1 timing contract: frame spans A_k from the 44.1 kHz
+  sequence (NTSC's 1471/1472 pattern, or 294·k on PAL), a stretch from
+  588·A_r for each run of rows with t-values, runs alternating from +1,
+  bit b at datum + b/f_bit − F·(frame period), the datum (57/90)/4fsc on
+  NTSC and (1/2)/4fsc on PAL. The standard is the one the run's CVBS
+  `.meta` names.
 - **The EFM out of D4.** The baseband of the pit pattern b(t) is exactly
   −(2/π)·arcsin s(t) (S6, "The recorded waveform"), so b is averaged
   exactly over cells of 1/(32 f_bit), low-passed to 3.5 MHz (above the
@@ -57,13 +60,36 @@ import numpy as np
 import audio_efm_derivations as derivations
 import rf_analysis as ra
 
-# --- Clocks (E1 note, "Clocks"; IEC 60857 Amendment 2 §13.2) ----------------
-FH_HZ = 4.5e6 / 286.0
-F_BIT_HZ = 4_321_800.0  # 98 Fs = (343 343/1250) fH exactly
+# --- Clocks (E1 note, "Clocks"; IEC 60857 and IEC 60856 Amendment 2 §13.2) ----
+F_BIT_HZ = 4_321_800.0  # 98 Fs, Fs = 44.1 kHz exactly on both standards
 BITS_PER_F1_FRAME = 588
-FSC_HZ = 315e6 / 88
-DATUM_S = (57.0 / 90.0) / (4.0 * FSC_HZ)  # WAV sample 0 / first stored sample
-FRAME_S = 1001.0 / 30000.0
+
+
+@dataclass(frozen=True)
+class EfmClock:
+    """The E1 timing contract of one standard."""
+    name: str
+    datum_s: float  # WAV sample 0 / channel bit 0 after 0H of frame 0
+    frame_s: float
+    carrier_hz: float  # the unmodulated (blanking) carrier, for the Figure 25 reference
+
+    def samples_before(self, frame: int) -> int:
+        """S_k: 44.1 kHz samples before video frame k (E1 rule 2)."""
+        if self.name == "PAL":
+            return 1764 * frame  # 44 100/25 exactly
+        full, rest = divmod(frame, 100)
+        total = full * 147_147  # SMPTE 272M Table 1
+        for k in range(rest):
+            j = k + 1
+            total += 1471 if (j % 2 == 0 or j in (23, 47, 71)) else 1472
+        return total
+
+
+NTSC = EfmClock("NTSC", (57.0 / 90.0) / (4.0 * (315e6 / 88)), 1001.0 / 30000.0,
+                ra.NTSC.blanking_hz)
+# E1 PAL rule 1: ½ of a 4fsc period (fsc = 283.75 fH + 25 Hz).
+PAL = EfmClock("PAL", 0.5 / (4.0 * ra.PAL.fsc_hz), 1.0 / 25.0, ra.PAL.blanking_hz)
+CLOCKS = {"NTSC": NTSC, "PAL": PAL}
 T1_S, T2_S, T3_S = derivations.T1_HP, derivations.T2_PE, derivations.T3_PE  # Figure 24
 
 # --- Recovery settings ------------------------------------------------------------
@@ -97,18 +123,12 @@ def inverse_shelf(f):
 # --- Truth (E1 timing contract) ----------------------------------------------------
 
 
-def samples_before(frame: int) -> int:
-    """S_k: 44.1 kHz samples before video frame k (E1 rule 2)."""
-    full, rest = divmod(frame, 100)
-    total = full * 147_147
-    for k in range(rest):
-        j = k + 1
-        total += 1471 if (j % 2 == 0 or j in (23, 47, 71)) else 1472
-    return total
+def samples_before(frame: int, clock: EfmClock = NTSC) -> int:
+    return clock.samples_before(frame)
 
 
-def span_start_bit(frame: int) -> int:
-    return BITS_PER_F1_FRAME * (samples_before(frame) // 6)
+def span_start_bit(frame: int, clock: EfmClock = NTSC) -> int:
+    return BITS_PER_F1_FRAME * (clock.samples_before(frame) // 6)
 
 
 @dataclass
@@ -124,7 +144,7 @@ class Stretch:
         return self.start_bit + np.concatenate([[0], np.cumsum(self.t_values[:-1])])
 
 
-def read_truth(efm_path: Path) -> list[Stretch]:
+def read_truth(efm_path: Path, clock: EfmClock = NTSC) -> list[Stretch]:
     """The stream's stretches, each placed from its span start (E1 rules 2-4)."""
     data = np.fromfile(efm_path, dtype=np.uint8)
     t_values = (data & 0x0F).astype(np.int64)
@@ -141,15 +161,20 @@ def read_truth(efm_path: Path) -> list[Stretch]:
             continue
         values = t_values[offset:offset + count]
         if current is None:
-            current = [span_start_bit(frame), [values]]
+            current = [span_start_bit(frame, clock), [values]]
             stretches.append(current)
         else:
             current[1].append(values)
     return [Stretch(start, np.concatenate(parts)) for start, parts in stretches]
 
 
-def bit_time(bit, first_frame: int):
-    return DATUM_S + np.asarray(bit, dtype=float) / F_BIT_HZ - first_frame * FRAME_S
+def bit_time(bit, first_frame: int, clock: EfmClock = NTSC):
+    return clock.datum_s + np.asarray(bit, dtype=float) / F_BIT_HZ - first_frame * clock.frame_s
+
+
+def bit_of(t, first_frame: int, clock: EfmClock = NTSC):
+    """The (fractional) bit index at time t: the inverse of bit_time."""
+    return (np.asarray(t, dtype=float) - clock.datum_s + first_frame * clock.frame_s) * F_BIT_HZ
 
 
 def truth_levels(stretches, first_bit: int, count: int) -> np.ndarray:
@@ -179,6 +204,7 @@ class Run:
     first_frame: int
     efm_path: Path
     profile: str
+    clock: EfmClock = NTSC
 
 
 def read_resolved(path: Path) -> Run:
@@ -188,8 +214,10 @@ def read_resolved(path: Path) -> Run:
         m = re.search(rf"^{block}:\n(?:  .*\n)*?  {name}: (.*)$", text, re.M)
         return m.group(1).strip().strip('"') if m else None
 
+    video = key("input", "video_path")
+    standard = ra.standard_of_cvbs(Path(video)) if video else ra.NTSC
     return Run(int(key("input", "first_frame")), Path(key("input", "efm_path")),
-               key("rf_capture", "profile"))
+               key("rf_capture", "profile"), CLOCKS[standard.name])
 
 
 # --- The EFM out of the pulse train -----------------------------------------------------
@@ -257,7 +285,7 @@ def recovered_blocks(source, t_begin: float, t_end: float, rate_hz: float, inver
 
 def recover(source, rate_hz: float, stretches, first_frame: int, t_begin: float,
             t_end: float, invert_arcsin: bool = True, equaliser=None,
-            high_passes_s=(T1_S,)) -> dict:
+            high_passes_s=(T1_S,), clock: EfmClock = NTSC) -> dict:
     """The t-values recovered with an ideal clock, against the truth.
 
     `high_passes_s` are the first-order high-passes to undo after the
@@ -268,18 +296,18 @@ def recover(source, rate_hz: float, stretches, first_frame: int, t_begin: float,
     times, values = zip(*recovered_blocks(source, t_begin, t_end, rate_hz, invert_arcsin,
                                           equaliser))
     times, values = np.concatenate(times), np.concatenate(values)
-    sample_bits = np.floor((times - DATUM_S + first_frame * FRAME_S) * F_BIT_HZ).astype(np.int64)
+    sample_bits = np.floor(bit_of(times, first_frame, clock)).astype(np.int64)
     carried_samples = truth_levels(stretches, int(sample_bits[0]),
                                    int(sample_bits[-1] - sample_bits[0]) + 1)[
         sample_bits - sample_bits[0]] != 0
     values = undo_high_passes(values, rate_hz, carried_samples, high_passes_s)
     # Bits whose centres lie inside the record, with margin for the delay.
     margin = DELAY_SEARCH_S + 1e-6
-    b_lo = math.ceil((t_begin + margin - DATUM_S + first_frame * FRAME_S) * F_BIT_HZ)
-    b_hi = math.floor((t_end - margin - DATUM_S + first_frame * FRAME_S) * F_BIT_HZ)
+    b_lo = math.ceil(bit_of(t_begin + margin, first_frame, clock))
+    b_hi = math.floor(bit_of(t_end - margin, first_frame, clock))
     bits = np.arange(b_lo, b_hi)
     truth = truth_levels(stretches, b_lo, bits.size)
-    centres = bit_time(bits, first_frame) + 0.5 / F_BIT_HZ
+    centres = bit_time(bits, first_frame, clock) + 0.5 / F_BIT_HZ
 
     # Delay: the lag of the best correlation with the truth NRZ, coarse by an
     # FFT cross-correlation on the cells, then refined on the bit centres.
@@ -287,7 +315,7 @@ def recover(source, rate_hz: float, stretches, first_frame: int, t_begin: float,
         return float(np.dot(np.interp(centres + delay, times, values), truth))
 
     n = min(values.size, 1 << 22)
-    cell_bits = np.floor((times[:n] - DATUM_S + first_frame * FRAME_S) * F_BIT_HZ).astype(np.int64)
+    cell_bits = np.floor(bit_of(times[:n], first_frame, clock)).astype(np.int64)
     cell_truth = truth_levels(stretches, int(cell_bits[0]),
                               int(cell_bits[-1] - cell_bits[0]) + 1)[cell_bits - cell_bits[0]]
     xc = np.fft.irfft(np.fft.rfft(values[:n]) * np.conj(np.fft.rfft(cell_truth.astype(float))), n)
@@ -391,7 +419,7 @@ def rbw_power(f, psd, centre_hz):
     return float(np.sum(psd * np.exp(-0.5 * ((f - centre_hz) / sigma) ** 2)) * (f[1] - f[0]))
 
 
-def carrier_line(times, polarity, t_begin, t_end, guess_hz=8.1e6):
+def carrier_line(times, polarity, t_begin, t_end, guess_hz=NTSC.carrier_hz):
     """The carrier's frequency and line amplitude from the edges."""
     def amplitude(fr):
         return abs(ra.pulse_spectrum_line(times, polarity, fr, t_begin, t_end))
@@ -409,9 +437,9 @@ def carrier_line(times, polarity, t_begin, t_end, guess_hz=8.1e6):
     return frequency, amplitude(frequency)
 
 
-def efm_level(times, polarity, t_begin, t_end) -> dict:
+def efm_level(times, polarity, t_begin, t_end, clock: EfmClock = NTSC) -> dict:
     f, psd = pulse_spectrum(times, polarity, t_begin, t_end)
-    carrier_hz, carrier = carrier_line(times, polarity, t_begin, t_end)
+    carrier_hz, carrier = carrier_line(times, polarity, t_begin, t_end, clock.carrier_hz)
     reference = carrier ** 2 / 2.0
     centres = np.arange(LEVEL_BAND_HZ[0], LEVEL_BAND_HZ[1] + 1.0, 1e3)
     powers = np.array([rbw_power(f, psd, c) for c in centres])
@@ -434,11 +462,12 @@ def nrz_spectrum(stretches, first_bit, count):
     return f, 2.0 * acc / segments / (F_BIT_HZ * np.sum(window ** 2)) * np.sinc(f / F_BIT_HZ) ** 2
 
 
-def spectrum_shape(level: dict, stretches, first_frame, t_begin, t_end) -> dict:
+def spectrum_shape(level: dict, stretches, first_frame, t_begin, t_end,
+                   clock: EfmClock = NTSC) -> dict:
     """The recorded EFM spectrum against |H_E|² × the truth NRZ's, in 30 kHz."""
     f, psd = level["spectrum"]
-    b_lo = math.ceil((t_begin - DATUM_S + first_frame * FRAME_S) * F_BIT_HZ)
-    b_hi = math.floor((t_end - DATUM_S + first_frame * FRAME_S) * F_BIT_HZ)
+    b_lo = math.ceil(bit_of(t_begin, first_frame, clock))
+    b_hi = math.floor(bit_of(t_end, first_frame, clock))
     fn, gn = nrz_spectrum(stretches, b_lo, b_hi - b_lo)
     grid = np.linspace(1e3, 2.5e6, 2500)
     h = np.abs(derivations.efm_shaper(grid)) ** 2
@@ -468,18 +497,18 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
 
     run = read_resolved(args.resolved)
-    stretches = read_truth(run.efm_path)
+    stretches = read_truth(run.efm_path, run.clock)
     tap = ra.read_tap(args.d4)
     times, polarity = tap.records["time_s"], tap.records["polarity"]
     t_begin = args.begin if args.begin is not None else float(tap.descriptor["range_begin"]) + 1e-4
     t_end = args.end if args.end is not None else float(tap.descriptor["range_end"]) - 1e-4
     result = {"d4": recover(edge_source(times, polarity), CELLS_PER_BIT * F_BIT_HZ, stretches,
-                            run.first_frame, t_begin, t_end)}
+                            run.first_frame, t_begin, t_end, clock=run.clock)}
     print("D4: %(t_values)d t-values, %(t_value_errors)d wrong; %(bits)d bits, "
           "%(bit_errors)d wrong; eye %(eye).3f; delay %(delay_ns).1f ns" % result["d4"])
     if args.level:
-        level = efm_level(times, polarity, t_begin, t_end)
-        shape = spectrum_shape(level, stretches, run.first_frame, t_begin, t_end)
+        level = efm_level(times, polarity, t_begin, t_end, run.clock)
+        shape = spectrum_shape(level, stretches, run.first_frame, t_begin, t_end, run.clock)
         level.pop("spectrum")
         result["level"], result["shape"] = level, shape
         print("EFM level %.3f dB at %.0f kHz (carrier %.3f Hz); shape against |H_E|^2 G_NRZ: "
@@ -488,7 +517,7 @@ def main(argv=None) -> int:
     if args.rf:
         rf = ra.read_rf_s16(args.rf, run.profile)
         result["rf"] = recover(rf_source(rf), 40e6, stretches, run.first_frame, t_begin, t_end,
-                               invert_arcsin=False)
+                               invert_arcsin=False, clock=run.clock)
         print("RF: %(t_values)d t-values, %(t_value_errors)d wrong; eye %(eye).3f" % result["rf"])
     if args.json:
         args.json.write_text(json.dumps(result, indent=2, default=float))

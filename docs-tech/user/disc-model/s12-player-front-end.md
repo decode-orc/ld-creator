@@ -473,6 +473,11 @@ As NTSC: every test is in Hz or cycles/mm and holds for PAL unchanged.
 PAL case (plan Task 3.4): a 7.1 MHz tone through `bbc_vlp830` has
 amplitude `|P(7.1 MHz)|` (−0.19 dB) within 10⁻⁶.
 
+Independent check (`verify_stages.py --standard pal`, 2026-12-05): detector noise at 60 dB within −0.002 dB of its
+calibrated level, flat within 0.03 dB per 2 MHz band; `bbc_vlp830` D8 → D9
+within 0.0066 dB of the fitted response at 5–9 MHz (group delay
+20.8–23.1 ns).
+
 ### Diagnostic tap
 
 As NTSC.

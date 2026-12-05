@@ -279,6 +279,11 @@ D1 is identical for block sizes 1, 1135, 1136, 709 379 and 709 380
 Independent check (plan Task 6.2): on the `cvbs_input` tap of a videosynth
 PAL frame, the pilot burst's frequency (240 fH) and peak-to-peak
 (600 mV ± 10 %) on line sync, by least-squares sinusoid fit.
+Result (`verify_stages.py --standard pal`, 2026-12-05): on 18 blank lines, 1.6–3.6 µs after 0H, the
+240 fH fundamental is 242.96 mV about −300.17 mV. The pinned videosynth's
+pilot is a triangle, whose fundamental is 8/π² of its half peak-to-peak,
+so this is 599.5 mV p-p. The fit includes the triangle's odd harmonics,
+which alias at 4fsc to 6.48, 1.02 and 8.52 MHz.
 
 ### Diagnostic tap
 

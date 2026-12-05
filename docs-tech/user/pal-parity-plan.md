@@ -1030,6 +1030,106 @@ The scripts take the standard from the CVBS `.meta`, or from a
 - **Acceptance:** the measured occupancy is recorded, and the figure check
   passes.
 
+### Phase 6 result
+
+Done 2026-12-05, on top of `965b43b`. Phase 6 changed only `scripts/` and
+documents, so the ld-creator binary, and with it every NTSC output, is
+unchanged.
+`scripts/verify_stages.py --standard pal` passes all 28 of its checks, and
+the NTSC run passes all 33.
+
+| Check | Result |
+|---|---|
+| Script self-tests | 138 of 138 pass, with the new PAL cases in `test_rf_analysis.py`, `test_reference_demod.py` and `test_efm_measure.py` |
+| `verify_stages.py --standard pal` (full) | 28 of 28 pass. 26 came from the full run; the audio and EFM checks were then rerun with the sweep and multitone added (10 of 10) |
+| `verify_stages.py` (NTSC, full) | 33 of 33 pass. The stage checks are line for line those of the last recorded run (ld-creator `2c2beb3`, videosynth `2241123`). The audio rows move in the fourth decimal because of the videosynth bump to `657aff5` |
+| NTSC outputs of the changed scripts | `audio_efm_levels.py` on the NTSC audio programme and `audio_efm_test_media.py` are byte-identical to `965b43b`'s |
+| `doc_diagrams.py --check` | Pass (29 figures, the five PAL ones among them) |
+
+**Measured against the stage notes** (each recorded in its note's PAL
+section):
+
+- **Video and timing:**
+  - S3 at the table frequencies within 0.6 ns of the realised delays;
+  - S4 within 0.0123 dB of Figure 12 from 0.1 to 6 MHz;
+  - S5 within 44.3 Hz at sync tip, blanking and white;
+  - the pilot's S4 gain within 0.0049 dB, and its lowest carrier within
+    1.9 kHz of the prediction;
+  - S7 at most 0.095 ps over 586 773 edges in each of six runs;
+  - S8 track position within 1.1 × 10⁻⁷ nm.
+- **Readout:** S11 modulation depth within 1.4 × 10⁻⁶. The multiburst
+  gain is within 0.07 dB of the narrow-band estimate at 55 mm, on one
+  sideband, which closes the S11 open item.
+- **Impairments:**
+  - S10 eccentricity 9.4180 × 10⁻⁴ against 9.4182 × 10⁻⁴;
+  - exposure within 1.11 × 10⁻¹⁵ m;
+  - focus, tilt, pit geometry, phase pits, crosstalk and tracking offset
+    against `rf_analysis`;
+  - surface noise within ±0.04 dB per band, and video SNR 30.31 dB
+    against 30.41 dB predicted;
+  - detector noise −0.002 dB; `bbc_vlp830` within 0.0066 dB.
+- **Reference demodulator (Task 6.3):** on the carrier diagnostic and the
+  145 mm disc with the ideal capture, the levels are within 0.65 mV, F1
+  within 0.119 dB and the chroma within 0.61 %.
+- **Audio (Task 6.4)**, from the analogue disc:
+  - −26.0000 dB on both subcarriers from the pit pattern, and every
+    product to 10⁻⁴ dB of the closed form;
+  - the A4 deviation within 0.00002 dB;
+  - the A3 pre-emphasis within 0.024 dB on the sweep and 0.0006 dB on the
+    multitone;
+  - the reference demodulator's audio level within 0.0001 dB, crosstalk
+    −101 dB, response within 0.001 dB.
+- **EFM (Task 6.4)**, from the EFM disc:
+  - −27.056 dB on digital silence;
+  - every t-value from D4 and from the DdD RF on digital silence
+    (338 723) and across the data gap (216 606).
+- **Occupancy (Task 6.5):** every pattern inside S4's 1.96–12.36 MHz. The
+  floor, 5.464 MHz, is the pilot burst. DdD rejection is 45.9–47.6 dB and
+  `ideal`'s 105.7–108.9 dB ([RF occupancy](disc-model/rf-occupancy.md#pal-iec-60856)).
+
+**Departures from the task list.**
+
+- **The pilot is a triangle.** The pinned videosynth's pilot is a
+  600 mV p-p triangle at 3.75 MHz, not a sine (Task 1.6). The pilot check
+  therefore fits the fundamental together with its odd harmonics' aliases
+  at 4fsc (6.48, 1.02 and 8.52 MHz). It compares the minima of the
+  continuous reconstructions, because a sinusoid alone reads 0.14 dB low
+  and a sampled minimum 8 kHz off.
+- **Reference acceptance on the ideal capture.** At 145 mm through the
+  DdD capture the reference decode reads F1 −1.1 dB at 4.2–4.8 MHz, C1
+  −11.9 % and L1 −19.3 mV. The cause is the DdD capture chain, which a
+  demodulator written from IEC 60856 alone does not undo: the same disc
+  through the `ideal` capture passes. NTSC's reference reads C1 −15 %
+  there for the same reason. The
+  acceptance is therefore judged on the carrier diagnostic and on 145 mm
+  with the `ideal` capture. The DdD and 55 mm decodes are reported.
+- **The reference check is a subset** of the metrics document: the
+  levels L1 and L3–L6, F1 and C1/C4, scored by `verify_stages.py`. The
+  full comparator is Phase 7's (Task 7.2).
+- **Surface noise at 63 dB**, not NTSC's 55 dB: at 55 dB the PAL video
+  SNR at 55 mm would fall below §12.2.2's 30 dB, which the validator
+  refuses (S9 PAL). Bands beyond the 10.92 MHz cut-off at 55 mm are not
+  measured.
+- **Multiburst.** Line 20 is videosynth's `laserdisc-multiburst`
+  (Figure 8's 0.5–5.8 MHz packets), not `itu-multiburst`.
+- **Audio and EFM on separate discs.** IEC 60856 Amendment 2 §13.4 allows
+  only one of the two on a disc:
+  - the analogue checks use a new project,
+    `scripts/projects/pal_audio_round_trip_videosynth.yaml`: silence, a
+    1 kHz tone, a sweep and the multitone;
+  - the EFM checks use the PAL fixtures of `tests/functional/projects`;
+  - NTSC's checks of analogue audio with EFM beside it (the −30 dB lines,
+    the EFM in the subcarrier band) and its occupancy with audio have no
+    PAL counterpart;
+  - `audio_efm_derivations.py audio-floor` stays NTSC's alone.
+- **The S6 independent level** is read from the D4 edges (exactly, as on
+  NTSC). `audio_efm_levels.py --standard pal` reads the RF's recorded
+  level from the carrier's AM as −25.76 dB, within the method's accuracy
+  (it reads NTSC's −30 dB as −30.62 dB). On PAL it finds line sync
+  below 2 MHz, under the pilot burst, and takes σ_E as zero.
+- **Not run:** S11's Bessel-null case after the disc. On NTSC it belongs
+  to the validation plan, not to `verify_stages.py`.
+
 ---
 
 ## Phase 7 — The PAL round trip

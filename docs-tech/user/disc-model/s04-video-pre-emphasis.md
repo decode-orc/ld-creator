@@ -293,6 +293,10 @@ Independent check (plan Task 6.2): H = P_xy/P_xx between the
 `group_delay_predistorter` and `video_pre_emphasis` taps of a PAL frame
 against the analytic Figure 12 response, and the pilot burst's amplitude
 on the `video_pre_emphasis` tap against 3.703 × its D1 amplitude.
+Result (`verify_stages.py --standard pal`, 2026-12-05): magnitude within 0.0123 dB of the analytic
+response from 0.1 to 6 MHz (worst at 0.5 MHz; 0.0056 dB at 5.5 MHz), phase
+within 0.26°, group delay within 1.1 ns; the pilot's 240 fH gain within
+0.0049 dB of |H(3.75 MHz)| = 3.7028.
 
 ### Diagnostic tap
 

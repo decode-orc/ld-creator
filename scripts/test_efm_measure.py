@@ -28,6 +28,22 @@ class ClockTest(unittest.TestCase):
         # 49 049 EFM frames every 200 video frames.
         self.assertEqual(em.span_start_bit(200), 588 * 49_049)
 
+    def test_pal_spans_are_294_frames_each(self):
+        # E1 PAL rule 2: S_k = 1764·k, A_k = 294·k, 172 872 bits a frame.
+        self.assertEqual(em.samples_before(7, em.PAL), 7 * 1764)
+        self.assertEqual(em.span_start_bit(1, em.PAL), 172_872)
+        self.assertEqual(em.span_start_bit(184, em.PAL), 31_808_448)
+        # A frame is 172 872 bits exactly, so bit 172 872·F is the datum of frame F.
+        for frame in (0, 1, 105):
+            self.assertAlmostEqual(
+                em.bit_time(172_872 * frame, frame, em.PAL), em.PAL.datum_s, delta=1e-15)
+
+    def test_pal_datum_is_half_a_4fsc_period(self):
+        # E1 PAL rule 1: 28.19 ns, 3 samples at Fm = 24·4fsc.
+        self.assertAlmostEqual(em.PAL.datum_s * 1e9, 28.194, places=3)
+        self.assertAlmostEqual(em.bit_of(em.bit_time(12_345, 3, em.PAL), 3, em.PAL), 12_345,
+                               delta=1e-6)
+
 
 class TruthTest(unittest.TestCase):
     def test_levels_alternate_from_plus_one_and_are_zero_outside(self):

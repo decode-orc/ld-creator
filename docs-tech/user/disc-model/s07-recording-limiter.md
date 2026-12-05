@@ -580,6 +580,9 @@ and the vanished pits are counted (plan Task 3.3).
 
 Independent check (plan Task 6.2): as NTSC, on a PAL frame at CAV 55 and
 145 mm (25 rev/s) and CLV 8.4 and 9.5 m/s, with the 2.6 ps limit.
+Result (`verify_stages.py --standard pal`, 2026-12-05): 586 773 edges in each of the six runs (CAV
+55, 80, 110, 144.99 mm; CLV 8.4 and 9.5 m/s), count and polarity right,
+worst 0.095 ps and rms 0.007 ps from φ = (k + ½)π.
 
 ### Diagnostic tap
 

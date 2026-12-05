@@ -199,6 +199,18 @@ ld-creator or ld-decode (`scripts/`, see `scripts/README.md`):
   the EFM recovered from the pit pattern against the `.efm` truth, and
   exits non-zero on a failure. Its results are recorded in the stage
   notes.
+- `scripts/verify_stages.py --standard pal` does the same for PAL from
+  IEC 60856, into `build/verification/pal/`:
+  - its own PAL projects in `scripts/projects/` (`pal_*`), and the PAL
+    EFM fixtures of `tests/functional/projects`;
+  - the pilot-burst checks;
+  - the reference demodulator's PAL decode scored against the truth;
+  - the analogue audio and the EFM checked on separate discs, as a PAL
+    disc carries one or the other.
+
+  The tools take the standard from the CVBS `.meta`, or from a
+  `--standard` option where the input is bare RF, and the self-tests
+  cover both standards.
 
 These are developer checks, run in the dev shell. They are not ctest
 targets: the packaged build has no Python, and the stage checks take about

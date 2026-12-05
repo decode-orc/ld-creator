@@ -464,6 +464,13 @@ As NTSC, with PAL cases (plan Task 3.5):
   exact in int64.
 - A PAL disc run of N frames has 1 600 000 · N samples.
 
+Independent check (`verify_stages.py --standard pal`, 2026-12-05): on the PAL patterns, the DdD chain's
+effective rejection above 20 MHz is 45.9–47.6 dB and `ideal`'s
+105.7–108.9 dB, against at least 41.1 and 98 dB here
+([RF occupancy](rf-occupancy.md#pal-iec-60856)). The EFM survives the
+DdD's AC coupling on PAL too: every t-value of the digital silence and of
+the data run is recovered from the captured RF (E2).
+
 ### Diagnostic tap
 
 As NTSC.

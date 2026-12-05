@@ -472,6 +472,8 @@ As NTSC, with PAL cases (plan Task 3.3):
 Independent check (`scripts/verify_stages.py`): one PAL frame at CAV 55 mm
 with e = 51.8 µm; the fitted modulation is `e/r` = 9.418·10⁻⁴ (±6.69 kHz,
 ±5.85 mV at blanking) and the playback time error 11.99 µs p-p.
+Result (`verify_stages.py --standard pal`, 2026-12-05): modulation 9.4180 × 10⁻⁴ against 9.4182 × 10⁻⁴,
+swing 11.991 µs against 11.992 µs.
 
 ### Diagnostic tap
 

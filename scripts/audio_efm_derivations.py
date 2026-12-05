@@ -16,10 +16,12 @@ nothing from ld-creator.
         point the nominal network meets inside its limit (the 1.75 and
         2 MHz levels and the five delay points), and every 13.1.2 limit
         at the two edges (E2 note, "Cutoff tolerance").
-    python3 -E -B scripts/audio_efm_derivations.py levels
+    python3 -E -B scripts/audio_efm_derivations.py levels [--standard pal]
         The analogue subcarrier level a_A: closed form against an exact
         numerical spectrum of a synthetic PWM pit train (S6 note, plan
-        Task 1.3).
+        Task 1.3). PAL: the IEC 60856 subcarriers and carrier, -26 dB
+        only, since a PAL disc never carries analogue audio with EFM
+        (Amendment 2 13.4).
     python3 -E -B scripts/audio_efm_derivations.py efm-level <file.efm>
         The EFM level a_E from a digital-silence t-value stream, as
         Figure 25 measures it (30 kHz RBW, 400-500 kHz); the spectrum's
@@ -42,21 +44,65 @@ nothing from ld-creator.
         AU4 of reference-demodulator WAVs of that programme, split into the
         lines at |f_II - f_I - n*7350 Hz| and the rest.
     python3 -E -B scripts/audio_efm_derivations.py level-readings <silence.efm> <programme.efm>
+            [--standard pal]
         The recorded levels under each reading of "in the recorded frequency
         spectrum" (the D4 pit pattern, the Figure 22 sum before the limiter,
         the read signal), and the Figure 25 EFM level as an rms, sample,
         peak or quasi-peak detector reads it; the mean EFM density over
         400-500 kHz on programme against digital silence (outliers plan
         Task 3.1). The first file is the reference digital silence, the
-        second the .efm of ntsc_audio_efm_round_trip_videosynth.yaml.
+        second the .efm of ntsc_audio_efm_round_trip_videosynth.yaml. PAL:
+        the PAL track speeds and carrier, and the whole programme stream
+        (pal_efm_digital_silence and pal_efm_audio of tests/functional/
+        projects, say).
+
+efm-level and efm-statistics read only t-values, so they serve both
+standards (the PAL reference digital silence is
+tests/functional/projects/pal_efm_digital_silence_videosynth.yaml).
+audio-floor is NTSC's alone: on PAL the analogue audio never shares the
+disc with EFM.
 """
 
 import sys
+from dataclasses import dataclass
 
 import numpy as np
 
 FH = 4.5e6 / 286.0
 F_BIT = 343343.0 / 1250.0 * FH  # Amd 2 13.2: 98 Fs, Fs = 7007/2500 fH
+
+
+
+@dataclass(frozen=True)
+class Standard:
+    name: str
+    carrier_hz: float  # the blanking carrier
+    f_i: float
+    f_ii: float
+    frame_bits: float  # channel bits per video frame
+    analogue_targets_db: tuple
+    track_speeds: dict  # label -> m/s
+    programme_frames: tuple | None  # None: the whole programme stream
+
+
+NTSC = Standard('NTSC', 514.8 * FH, 146.25 * FH, 178.75 * FH, F_BIT * 1001 / 30000,
+                (-26.0, -30.0),
+                {'CAV 55 mm': 2 * np.pi * 0.055 * 30, 'CAV 74.6 mm': 2 * np.pi * 0.0746 * 30,
+                 'CAV 96.3 mm': 2 * np.pi * 0.0963 * 30, 'CAV 145 mm': 2 * np.pi * 0.145 * 30,
+                 'CLV 10.1 m/s': 10.1, 'CLV 11.4 m/s': 11.4},
+                # The sections of ntsc_audio_efm_round_trip_videosynth.yaml whose EFM
+                # is programme (pair 1 tones, sweep and multitone): frames [120, 300).
+                (120, 300))
+PAL_FH = 15625.0
+# IEC 60856: blanking 7.1 MHz (454.4 fH), 8: 43.75 fH and 68.25 fH;
+# Amd 2 13.2: 172 872 channel bits per frame; 4.7: CAV 25 rev/s, CLV
+# 8.4-9.5 m/s.
+PAL = Standard('PAL', 454.4 * PAL_FH, 43.75 * PAL_FH, 68.25 * PAL_FH, 172_872.0, (-26.0,),
+               {'CAV 55 mm': 2 * np.pi * 0.055 * 25, 'CAV 145 mm': 2 * np.pi * 0.145 * 25,
+                'CLV 8.4 m/s': 8.4, 'CLV 9.5 m/s': 9.5},
+               None)
+STANDARDS = {'ntsc': NTSC, 'pal': PAL}
+
 F_C = 1.75e6  # Figure 23: Fc = 1.75 MHz, the whole filter's -3 dB point (13.1.2)
 T1_HP, T2_PE, T3_PE = 75e-6, 5e-6, 318e-9  # Figure 24
 
@@ -359,9 +405,11 @@ def cmd_lowpass_cutoff():
                  ' / '.join('%+.1f' % x for x in v[2:]), 'inside' if ok else 'OUTSIDE'))
 
 
-def cmd_levels():
-    fc, f1, f2 = 514.8 * FH, 146.25 * FH, 178.75 * FH
-    period = 20.0 / FH  # a common period of all three
+def cmd_levels(std=NTSC):
+    fc, f1, f2 = std.carrier_hz, std.f_i, std.f_ii
+    # A common period of all three: NTSC 514.8, 146.25 and 178.75 fH; PAL
+    # 454.4, 43.75 and 68.25 fH, each a whole number of cycles in 20 lines.
+    period = 20.0 / (FH if std is NTSC else PAL_FH)
 
     def closed(a, m=512):
         th = 2 * np.pi * np.arange(m) / m
@@ -395,7 +443,8 @@ def cmd_levels():
 
         return 20 * np.log10(line(f1) / line(fc)), 20 * np.log10(line(f2) / line(fc))
 
-    for target in (-26.0, -30.0):
+    print('%s: carrier %.2f Hz, subcarriers %.2f and %.2f Hz' % (std.name, fc, f1, f2))
+    for target in std.analogue_targets_db:
         a0 = a = 2 * 10 ** (target / 20)
         for _ in range(20):
             l0, l1 = closed(a)[0], closed(a * 1.0001)[0]
@@ -693,23 +742,20 @@ def cmd_audio_floor_measure(paths):
 
 # --- Readings of the recorded level (outliers plan Task 3.1) ------------------
 
-# The sections of ntsc_audio_efm_round_trip_videosynth.yaml whose EFM is
-# programme (pair 1 tones, sweep and multitone): frames [120, 300).
-PROGRAMME_FRAMES = (120, 300)
 RBW_SIGMA_HZ = 30e3 / (2 * np.sqrt(2 * np.log(2)))  # Gaussian power response, -3 dB at 30 kHz
 EFM_BAND = (400e3, 500e3)  # Figure 25
 QP_CHARGE_S, QP_DISCHARGE_S = 1e-3, 160e-3  # CISPR 16-1-1 band B quasi-peak detector
 MAX_HOLD_SWEEPS = (10, 100)
 
 
-def stream_frames(path, frames):
+def stream_frames(path, frames, frame_bits=FRAME_BITS):
     """e(t) of the stream's frames [first, last), settled from 5 frames before."""
     t = (np.fromfile(path, dtype=np.uint8) & 0x0F).astype(np.int64)
     edges = np.concatenate([[0], np.cumsum(t)])
-    first = np.searchsorted(edges, max(frames[0] - 5, 0) * FRAME_BITS)
-    last = min(np.searchsorted(edges, frames[1] * FRAME_BITS), len(t))
+    first = np.searchsorted(edges, max(frames[0] - 5, 0) * frame_bits)
+    last = min(np.searchsorted(edges, frames[1] * frame_bits), len(t))
     e, rate = shaped_stream(t[first:last])
-    lo = int(round(max(frames[0] * FRAME_BITS - edges[first], 0) * rate / F_BIT))
+    lo = int(round(max(frames[0] * frame_bits - edges[first], 0) * rate / F_BIT))
     return e[lo:], rate
 
 
@@ -770,7 +816,7 @@ def band_density(e, rate, band=EFM_BAND):
     return float(np.mean((acc / count)[sel]))
 
 
-def cmd_level_readings(silence_path, programme_path):
+def cmd_level_readings(silence_path, programme_path, std=NTSC):
     import rf_analysis as ra
 
     def closed(a, m=512):
@@ -780,20 +826,19 @@ def cmd_level_readings(silence_path, programme_path):
         beta1 = 2 * np.mean(np.arcsin(x) * np.cos(t1))
         return 20 * np.log10(beta1 / (2 * np.mean(np.sqrt(1 - x ** 2))))
 
-    print('Analogue subcarriers, no EFM: D4 level when the -26 / -30 dB is read elsewhere')
-    for target, a_d4 in ((-26.0, 0.099367), (-30.0, 0.063025)):
+    print('%s. Analogue subcarriers, no EFM: D4 level when the -26 / -30 dB is read elsewhere'
+          % std.name)
+    for target, a_d4 in ((-26.0, 0.099367), (-30.0, 0.063025))[:len(std.analogue_targets_db)]:
         a_pre = 10 ** (target / 20)  # the Figure 22 sum: carrier amplitude 1, line amplitude a
         print('  %g dB before the limiter: a_A %.6f (decision 5: %.6f); D4 level %.3f dB, '
               'change %+.3f dB' % (target, a_pre, a_d4, closed(a_pre), closed(a_pre) - target))
     print('  EFM read before the limiter: the carrier line is 1, not 4/pi, and the EFM 1, not 2/pi:'
           ' a_E halves, change %+.3f dB' % (20 * np.log10(0.5)))
 
-    print('Read signal through the IEC reference readout (NA 0.40, rim 0.23): T = H(f_I/v)/H(8.1 MHz/v)')
-    track_speed = {'CAV 55 mm': 2 * np.pi * 0.055 * 30, 'CAV 74.6 mm': 2 * np.pi * 0.0746 * 30,
-                   'CAV 96.3 mm': 2 * np.pi * 0.0963 * 30, 'CAV 145 mm': 2 * np.pi * 0.145 * 30,
-                   'CLV 10.1 m/s': 10.1, 'CLV 11.4 m/s': 11.4}
-    fc, f_i = 514.8 * FH, 146.25 * FH
-    for label, v in track_speed.items():
+    print('Read signal through the IEC reference readout (NA 0.40, rim 0.23): T = H(f_I/v)/H(%.1f MHz/v)'
+          % (std.carrier_hz / 1e6))
+    fc, f_i = std.carrier_hz, std.f_i
+    for label, v in std.track_speeds.items():
         t_db = 20 * np.log10(ra.readout_transfer_spatial(f_i / v) / ra.readout_transfer_spatial(fc / v))
         print('  %-13s v %.2f m/s: T %+.2f dB; a level read there puts the D4 level, and every '
               'capture, %+.2f dB from decision 5' % (label, v, t_db, -t_db))
@@ -802,13 +847,13 @@ def cmd_level_readings(silence_path, programme_path):
     centres = np.arange(EFM_BAND[0], EFM_BAND[1] + 1, 2e3)
     results = {}
     for label, (path, frames) in (('digital silence', (silence_path, None)),
-                                  ('programme', (programme_path, PROGRAMME_FRAMES))):
+                                  ('programme', (programme_path, std.programme_frames))):
         if frames is None:
             t = (np.fromfile(path, dtype=np.uint8) & 0x0F).astype(np.int64)
             e, rate = shaped_stream(t)
             e = e[int(3e-3 * rate):]
         else:
-            e, rate = stream_frames(path, frames)
+            e, rate = stream_frames(path, frames, std.frame_bits)
         env, env_rate = rbw_envelopes(e, rate, centres)
         env = env[:, int(2e-3 * env_rate):-int(2e-3 * env_rate)]
         readings = [detector_readings(z, env_rate) for z in env]
@@ -832,12 +877,21 @@ def cmd_level_readings(silence_path, programme_path):
 
 
 def main(argv):
+    std = NTSC
+    if '--standard' in argv:
+        i = argv.index('--standard')
+        std = STANDARDS[argv[i + 1].lower()]
+        argv = argv[:i] + argv[i + 2:]
+    if std is not NTSC and len(argv) >= 2 and argv[1] not in (
+            'levels', 'level-readings', 'efm-level', 'efm-statistics', 'lowpass', 'lowpass-cutoff'):
+        print('%s is NTSC only: a PAL disc never carries analogue audio with EFM' % argv[1])
+        return 2
     if len(argv) >= 2 and argv[1] == 'lowpass':
         cmd_lowpass()
     elif len(argv) >= 2 and argv[1] == 'lowpass-cutoff':
         cmd_lowpass_cutoff()
     elif len(argv) >= 2 and argv[1] == 'levels':
-        cmd_levels()
+        cmd_levels(std)
     elif len(argv) >= 3 and argv[1] == 'efm-level':
         cmd_efm_level(argv[2])
     elif len(argv) >= 3 and argv[1] == 'efm-statistics':
@@ -845,7 +899,7 @@ def main(argv):
     elif len(argv) >= 3 and argv[1] == 'audio-floor':
         cmd_audio_floor(argv[2])
     elif len(argv) >= 4 and argv[1] == 'level-readings':
-        cmd_level_readings(argv[2], argv[3])
+        cmd_level_readings(argv[2], argv[3], std)
     elif len(argv) >= 3 and argv[1] == 'audio-floor-measure':
         cmd_audio_floor_measure(argv[2:])
     else:

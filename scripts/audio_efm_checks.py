@@ -21,6 +21,18 @@ runner and adds the results to its report:
 - Task 5.5: the spectrum of the RF below 3.5 MHz, the residual above
   Nyquist with and without audio and EFM, the DdD capture chain's transfer
   over the EFM band, and the EFM recovered from the captured RF.
+
+`verify_stages.py --standard pal` calls `run_pal_checks` instead (PAL plan
+Task 6.4), from the IEC 60856 values alone. A PAL disc carries analogue
+audio or EFM, never both (Amendment 2 §13.4), so the analogue checks run on
+`scripts/projects/pal_audio_round_trip_videosynth.yaml` and the EFM checks
+on the PAL digital silence and data gap of `tests/functional/projects`: the
+S6 lines at −26 dB with the subcarriers at 43.75 and 68.25 fH and their
+frequencies; the A4 deviation of 1 kHz; the A3 pre-emphasis of the sweep
+and the multitone from the RF; the reference demodulator's deviation and
+audio (1920 samples per frame: level, response, crosstalk, noise); the EFM t-values from D4 and
+from the DdD RF, placed by the PAL E1 contract (294 EFM frames per frame);
+and the Figure 26 level, −27 dB.
 """
 
 from __future__ import annotations
@@ -30,6 +42,7 @@ import math
 import shutil
 import subprocess
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -106,6 +119,44 @@ LINES = [("subcarrier I", 0, 1, 0), ("subcarrier II", 0, 0, 1),
          ("2f_c − f_I", 2, -1, 0), ("2f_c + f_I", 2, 1, 0)]
 
 
+# --- PAL (IEC 60856; PAL plan Task 6.4) --------------------------------------------
+
+
+@dataclass(frozen=True)
+class AudioStandard:
+    name: str
+    subcarriers_hz: tuple  # channels I and II
+    carrier_hz: float  # the blanking carrier, unmodulated on a blanked copy
+    datum_s: float  # WAV sample 0 after 0H of frame 0 (A1)
+    audio_per_frame: int  # 48 kHz samples per frame
+    frame_samples: int  # 4fsc samples per CVBS frame
+    blank_span: tuple  # stored samples of a blank VBI line, for blank_copy
+
+
+PAL_FH_HZ = 15_625.0
+# IEC 60856 §8: 43.75 fH and 68.25 fH; §9.1: blanking at 7.1 MHz = 454.4 fH.
+# Line 12 of frame 2 (blank, lines 7–15 of the pinned videosynth): its 0H
+# falls 11·709 379/625 − ½ = 12 484.6 stored samples into the frame, and
+# samples 200–800 after it are 11.3–45.1 µs.
+PAL = AudioStandard("PAL", (43.75 * PAL_FH_HZ, 68.25 * PAL_FH_HZ), 454.4 * PAL_FH_HZ,
+                    em.PAL.datum_s, 1920, 709_379,
+                    (2 * 709_379 + 12_485 + 200, 2 * 709_379 + 12_485 + 800))
+PROJECT_SCRIPTS = REPO / "scripts" / "projects"
+PAL_AUDIO_VIDEOSYNTH = PROJECT_SCRIPTS / "pal_audio_round_trip_videosynth.yaml"
+PAL_SILENCE_VIDEOSYNTH = PROJECTS / "pal_efm_digital_silence_videosynth.yaml"
+PAL_DATA_VIDEOSYNTH = PROJECTS / "pal_efm_data_gap_videosynth.yaml"
+PAL_LEVEL_FRAMES = (2, 8)  # Silence, frames 0–11
+PAL_TONE_FRAMES = (13, 4)  # ToneI, frames 12–17, after its first frame
+PAL_SILENCE_FRAMES = (2, 10)  # Silence, for the audio noise
+PAL_EFM_FRAMES = (5, 10)  # of the 60-frame digital silence
+PAL_DATA_FRAMES = (3, 9)  # DataA into the gap (frames 6–8) and out of it into DataB
+PAL_SWEEP_FRAMES = (18, 93)  # 20 Hz–20 kHz at −20 dBFS, 3 s
+PAL_MULTITONE_FRAME = 93  # audio_efm_multitone.wav, frames 93–122
+PAL_PROGRAMME_FRAMES = (0, 123)
+REFERENCE_LEVEL_DB, REFERENCE_PHASE_DEG = 0.1, 5.0  # AU1, as the NTSC check
+REFERENCE_RESPONSE_DB, REFERENCE_RESPONSE_LIMIT_HZ = 0.5, 15e3  # AU2
+
+
 # --- Closed forms (S6 note, "The recorded waveform, exactly") ------------------------
 
 
@@ -143,19 +194,22 @@ def solve_subcarrier_amplitude(level_db, m=256):
     return 0.5 * (lo + hi)
 
 
-def line_frequency(n, p, q, carrier_hz):
-    return n * carrier_hz + p * F_I_HZ + q * F_II_HZ
+def line_frequency(n, p, q, carrier_hz, subcarriers_hz=None):
+    f_i, f_ii = subcarriers_hz or (F_I_HZ, F_II_HZ)
+    return n * carrier_hz + p * f_i + q * f_ii
 
 
 # --- Inputs ------------------------------------------------------------------------------
 
 
-def wav_time(m, first_frame):
+def wav_time(m, first_frame, std=None):
     """Time of WAV sample m from the run's 0H (docs/reference/diagnostic-taps.md)."""
+    if std is not None:
+        return (np.asarray(m, float) - std.audio_per_frame * first_frame) / AUDIO_RATE_HZ + std.datum_s
     return (np.asarray(m, float) - 8008 * first_frame / 5) / AUDIO_RATE_HZ + DATUM_S
 
 
-def blank_copy(out: Path, base: str, name: str, wavs) -> Path:
+def blank_copy(out: Path, base: str, name: str, wavs, std=None) -> Path:
     """A copy of a project's video with every sample at blanking.
 
     The carrier is then unmodulated at 8.1 MHz, so its line stands alone in
@@ -165,11 +219,16 @@ def blank_copy(out: Path, base: str, name: str, wavs) -> Path:
     """
     source = out / f"{base}.cvbs"
     samples = np.memmap(source, dtype="<i2", mode="r")
-    frame = 910 * 525
-    line12 = samples[60 * frame + 11 * 910:60 * frame + 12 * 910]  # a blank VBI line
-    code = int(np.median(line12[200:800]))
-    if not np.all(line12[200:800] == code):
-        raise RuntimeError(f"line 12 of {base} is not flat blanking")
+    if std is None:
+        frame = 910 * 525
+        line12 = samples[60 * frame + 11 * 910:60 * frame + 12 * 910]  # a blank VBI line
+        flat = line12[200:800]
+    else:
+        frame, (first, last) = std.frame_samples, std.blank_span
+        flat = samples[first:last]
+    code = int(np.median(flat))
+    if not np.all(flat == code):
+        raise RuntimeError(f"the blank line of {base} is not flat blanking")
     target = out / f"{name}.cvbs"
     with target.open("wb") as handle:
         block = np.full(frame, code, dtype="<i2").tobytes()
@@ -220,17 +279,19 @@ def edges_of(run):
             float(tap.descriptor["range_begin"]) + 1e-3, float(tap.descriptor["range_end"]) - 1e-3)
 
 
-def check_lines(run, level_db, with_efm: bool):
+def check_lines(run, level_db, with_efm: bool, std=None):
     """The S6 lines of the pit pattern, from the edges, against the closed form."""
+    subcarriers = (F_I_HZ, F_II_HZ) if std is None else std.subcarriers_hz
     times, polarity, t0, t1 = edges_of(run)
-    carrier_hz, carrier = em.carrier_line(times, polarity, t0, t1, CARRIER_HZ)
+    carrier_hz, carrier = em.carrier_line(times, polarity, t0, t1,
+                                          CARRIER_HZ if std is None else std.carrier_hz)
     a = solve_subcarrier_amplitude(level_db)
     predicted = line_predictions(a)
     rows, ok = [], True
     names = [line for line in LINES if not with_efm or line[1:] in ((0, 1, 0), (0, 0, 1))]
     for name, n, p, q in names:
-        amplitude = abs(ra.pulse_spectrum_line(times, polarity, line_frequency(n, p, q, carrier_hz),
-                                               t0, t1))
+        frequency = line_frequency(n, p, q, carrier_hz, subcarriers)
+        amplitude = abs(ra.pulse_spectrum_line(times, polarity, frequency, t0, t1))
         measured = 20 * math.log10(amplitude / carrier)
         if name.startswith("subcarrier"):
             expected, tolerance = level_db, LEVEL_TOLERANCE_DB
@@ -238,12 +299,12 @@ def check_lines(run, level_db, with_efm: bool):
             expected, tolerance = predicted[name], LINE_TOLERANCE_DB
         good = abs(measured - expected) <= tolerance
         ok &= good
-        rows.append({"line": name, "mhz": line_frequency(n, p, q, carrier_hz) / 1e6,
+        rows.append({"line": name, "mhz": frequency / 1e6,
                      "measured_db": measured, "predicted_db": expected,
                      "closed_form_db": predicted[name], "pass": good})
     frequencies = []
     if not with_efm:  # the subcarriers' frequencies, from the phase over two halves
-        for name, f in (("I", F_I_HZ), ("II", F_II_HZ)):
+        for name, f in zip(("I", "II"), subcarriers):
             mid = 0.5 * (t0 + t1)
             z0 = ra.pulse_spectrum_line(times, polarity, f, t0, mid)
             z1 = ra.pulse_spectrum_line(times, polarity, f, mid, t1)
@@ -279,14 +340,15 @@ def check_subcarrier_efm(run, lines):
     return rows, ok
 
 
-def check_a4(run, wav):
+def check_a4(run, wav, frames=A4_FRAMES, std=None):
     """The A4 deviation of the 1 kHz tone against 100 kHz·A·(1 + jωt₁) from the WAV."""
     tap = run.tap("audio_subcarrier_modulator")
     t = tap.times()
-    first_frame = A4_FRAMES[0]
-    m = np.arange(math.ceil(wav_index_of_frame(first_frame) + 0.01 * AUDIO_RATE_HZ),
-                  wav_index_of_frame(first_frame + A4_FRAMES[1]))
-    truth = fit_tone(wav_time(m, first_frame), wav[m, 0], TONE_HZ)
+    first_frame = frames[0]
+    index = wav_index_of_frame if std is None else (lambda k: std.audio_per_frame * k)
+    m = np.arange(math.ceil(index(first_frame) + 0.01 * AUDIO_RATE_HZ),
+                  index(first_frame + frames[1]))
+    truth = fit_tone(wav_time(m, first_frame, std), wav[m, 0], TONE_HZ)
     measured = fit_tone(t, tap.samples[:, 0], TONE_HZ)
     expected = DEVIATION_HZ * truth * (1 + 2j * np.pi * TONE_HZ * T1_S)
     error_db = 20 * math.log10(abs(measured) / abs(expected))
@@ -297,9 +359,9 @@ def check_a4(run, wav):
             "error_db": error_db, "error_deg": error_deg, "channel_ii_max_hz": other}, ok
 
 
-def check_pre_emphasis(m0, deviation, wav):
+def check_pre_emphasis(m0, deviation, wav, window=None):
     """The sweep's deviation, demodulated from the RF, against 100 kHz·|1 + jωt₁|."""
-    lo, hi = section_window("Sweep", 0.0)
+    lo, hi = window or section_window("Sweep", 0.0)
     rows, ok = [], True
     for c, channel in enumerate(("I", "II")):
         x = wav[lo:hi, c]
@@ -316,9 +378,14 @@ def check_pre_emphasis(m0, deviation, wav):
     return rows, ok
 
 
-def check_pre_emphasis_multitone(m0, deviation, wav):
-    """Each multitone tone's deviation against 100 kHz·(1 + jωt₁)·X, exactly on its bin."""
-    lo = wav_index_of_frame(SECTIONS["Multitone"][0]) + MULTITONE_SETTLE_SAMPLES
+def check_pre_emphasis_multitone(m0, deviation, wav, first=None):
+    """Each multitone tone's deviation against 100 kHz·(1 + jωt₁)·X, exactly on its bin.
+
+    `first` is the WAV index of the section's first sample (default: NTSC's).
+    """
+    if first is None:
+        first = wav_index_of_frame(SECTIONS["Multitone"][0])
+    lo = first + MULTITONE_SETTLE_SAMPLES
     hi = lo + AUDIO_RATE_HZ
     tones = media.multitone_frequencies()
     rows, ok = [], True
@@ -592,6 +659,204 @@ def report(r) -> list:
               "| f | Measured | S13 coupling and shelf |", "|---|---|---|"]
     for row in r["capture_transfer"]:
         lines.append(f"| {row['hz'] / 1e3:g} kHz | {row['measured_db']:+.3f} dB | {row['model_db']:+.3f} dB |")
+    return lines
+
+
+def run_pal_checks(runner, cav_geometry) -> tuple[dict, list]:
+    """The PAL audio and EFM checks (PAL plan Task 6.4).
+
+    A PAL disc carries analogue audio or EFM, never both (IEC 60856
+    Amendment 2 §13.4), so the analogue and the EFM checks run on separate
+    programmes: the analogue on scripts/projects/pal_audio_round_trip_videosynth.yaml,
+    the EFM on the PAL digital silence and the PAL data gap of
+    tests/functional/projects.
+    """
+    out = runner.out
+    std = PAL
+    checks, results = [], {}
+    print("audio and EFM (PAL): test media", flush=True)
+    log = runner.log
+    log.write("$ audio_efm_test_media.py " + str(out) + "\n")
+    stdout = sys.stdout
+    try:
+        sys.stdout = log
+        media.main(["audio_efm_test_media.py", str(out)])
+    finally:
+        sys.stdout = stdout
+    for project in (PAL_AUDIO_VIDEOSYNTH, PAL_SILENCE_VIDEOSYNTH, PAL_DATA_VIDEOSYNTH):
+        runner.videosynth(project)
+    cvbs = out / "pal_audio_round_trip.cvbs"
+    wav = read_wav(out / "pal_audio_round_trip_audio_0.wav")
+    audio = {"audio_pair": 0}
+    blank = blank_copy(out, "pal_audio_round_trip", "pal_audio_blank", (0,), std)
+
+    print("ld-creator: S6 lines (PAL)", flush=True)
+    first, count = PAL_LEVEL_FRAMES
+    analogue = runner.disc("audio_lines", blank, first, cav_geometry, "domesday_duplicator",
+                           ["recording_limiter"], frames=count, inputs=audio)
+    results["lines"], ok = check_lines(analogue, ANALOGUE_DB, with_efm=False, std=std)
+    checks.append(("S6 lines (PAL): subcarriers at −26 dB from the pit pattern, products against "
+                   "the closed form; subcarrier frequencies", ok))
+
+    print("ld-creator: A4 tap (PAL)", flush=True)
+    a4 = runner.disc("audio_a4", cvbs, PAL_TONE_FRAMES[0], cav_geometry, "domesday_duplicator",
+                     ["audio_subcarrier_modulator"], frames=PAL_TONE_FRAMES[1], inputs=audio)
+    results["a4"], ok = check_a4(a4, wav, PAL_TONE_FRAMES, std)
+    checks.append(("A4 (PAL) deviation of 1 kHz against 100 kHz·A·(1 + jωt₁) from the WAV", ok))
+
+    print("ld-creator: the programme, and reference_demod.py audio (PAL)", flush=True)
+    whole = runner.disc("audio_programme", cvbs, PAL_PROGRAMME_FRAMES[0], cav_geometry,
+                        "domesday_duplicator", [], frames=PAL_PROGRAMME_FRAMES[1], inputs=audio)
+    rf = ra.read_rf_s16(whole.rf_path, "domesday_duplicator")
+    m0, deviation, decoded = rd.demodulate_audio(rf, PAL_PROGRAMME_FRAMES[0], rd.PAL)
+    rd.write_wav_float(whole.directory / "reference_audio.wav",
+                       np.concatenate([np.zeros((m0, 2)), decoded]))
+    sweep = tuple(std.audio_per_frame * k for k in PAL_SWEEP_FRAMES)
+    results["pre_emphasis"], ok = check_pre_emphasis(m0, deviation, wav, sweep)
+    checks.append(("A3 pre-emphasis (PAL) of the sweep, from the RF, against "
+                   "100 kHz·|1 + jωt₁|", ok))
+    results["pre_emphasis_multitone"], ok = check_pre_emphasis_multitone(
+        m0, deviation, wav, std.audio_per_frame * PAL_MULTITONE_FRAME)
+    checks.append(("A3 pre-emphasis (PAL) at each multitone tone, from the RF, against "
+                   "100 kHz·(1 + jωt₁)", ok))
+    results["reference_audio"], ok = check_pal_reference_audio(m0, deviation, decoded, wav)
+    checks.append(("Reference demodulator (PAL): the 1 kHz deviation from the RF against "
+                   "100 kHz·A·(1 + jωt₁); the decoded level ±0.1 dB with positive polarity "
+                   "(AU1, AU6); the response ±0.5 dB to 15 kHz on the sweep (AU2)", ok))
+
+    print("ld-creator: EFM (PAL)", flush=True)
+    rate = em.CELLS_PER_BIT * em.F_BIT_HZ
+    silence_blank = blank_copy(out, "pal_efm_digital_silence", "pal_efm_silence_blank", (), std)
+    data_blank = blank_copy(out, "pal_efm_data_gap", "pal_efm_data_blank", (), std)
+    runs = (("efm_silence", silence_blank, PAL_EFM_FRAMES, out / "pal_efm_digital_silence.efm"),
+            ("efm_data_blank", data_blank, PAL_DATA_FRAMES, out / "pal_efm_data_gap.efm"))
+    for key, video, (frame, frames), efm_path in runs:
+        truth = em.read_truth(efm_path, em.PAL)
+        r = runner.disc(key, video, frame, cav_geometry, "domesday_duplicator",
+                        ["recording_limiter"], frames=frames, inputs={"efm_path": str(efm_path)})
+        times, polarity, t0, t1 = edges_of(r)
+        results[key] = em.recover(em.edge_source(times, polarity), rate, truth, frame, t0, t1,
+                                  clock=em.PAL)
+        rf = ra.read_rf_s16(r.rf_path, "domesday_duplicator")
+        results[key + "_rf"] = em.recover(em.rf_source(rf), 40e6, truth, frame, t0, t1,
+                                          invert_arcsin=False, clock=em.PAL)
+        if key == "efm_silence":
+            level = em.efm_level(times, polarity, t0, t1, em.PAL)
+            results["efm_shape"] = em.spectrum_shape(level, truth, frame, t0, t1, em.PAL)
+            level.pop("spectrum")
+            results["efm_level"] = level
+    results["efm_group_delay_ns"] = em.netlist_group_delay_ns()
+    ok = abs(results["efm_level"]["level_db"] - EFM_DB) <= EFM_LEVEL_TOLERANCE_DB
+    checks.append(("Figure 26 EFM level (PAL) on digital silence: −27 ± 0.1 dB", ok))
+
+    def exact(r):
+        return r["t_value_errors"] == 0 and r["bit_errors"] == 0 and r["t_values"] > 0
+
+    for key, name in (("efm_silence", "digital silence"), ("efm_data_blank", "data across the gap")):
+        checks.append((f"EFM t-values (PAL) from D4 with an ideal clock, {name}: all equal the "
+                       "truth", exact(results[key])))
+        checks.append((f"EFM t-values (PAL) from the captured DdD RF, {name}: all equal the truth",
+                       exact(results[key + "_rf"])))
+    return results, checks
+
+
+def check_pal_reference_audio(m0, deviation, decoded, wav):
+    """The reference demodulator's deviation and audio against the WAV (PAL).
+
+    Over ToneI: the deviation of channel I against 100 kHz·A·(1 + jωt₁),
+    the decoded level and phase (AU1, AU6), and the 1 kHz on channel II
+    (AU5). Over Silence: each channel's noise in 20 Hz–20 kHz re a
+    full-scale sine (AU4, reported).
+    """
+    std = PAL
+    margin = int(0.01 * AUDIO_RATE_HZ)
+    lo = std.audio_per_frame * PAL_TONE_FRAMES[0] + margin
+    hi = min(std.audio_per_frame * sum(PAL_TONE_FRAMES) - margin, m0 + decoded.shape[0])
+    m = np.arange(lo, hi)
+    t = m / AUDIO_RATE_HZ
+    truth = fit_tone(t, wav[m, 0], TONE_HZ)
+    expected = DEVIATION_HZ * truth * (1 + 2j * np.pi * TONE_HZ * T1_S)
+    measured = fit_tone(t, deviation[m - m0, 0], TONE_HZ)
+    level = fit_tone(t, decoded[m - m0, 0], TONE_HZ) / truth
+    leak = fit_tone(t, decoded[m - m0, 1], TONE_HZ)
+    out = {"deviation_db": 20 * math.log10(abs(measured) / abs(expected)),
+           "deviation_deg": math.degrees(np.angle(measured / expected)),
+           "level_db": 20 * math.log10(abs(level)),
+           "phase_deg": math.degrees(np.angle(level)),
+           "crosstalk_db": 20 * math.log10(abs(leak) / abs(truth))}
+    s0 = std.audio_per_frame * PAL_SILENCE_FRAMES[0]
+    s1 = std.audio_per_frame * sum(PAL_SILENCE_FRAMES)
+    noise = []
+    for c in (0, 1):
+        x = audio_compare.band_limited(decoded[s0 - m0:s1 - m0, c], AUDIO_RATE_HZ, (20.0, 20e3))
+        noise.append(20 * math.log10(float(np.sqrt(np.mean(x ** 2))) * math.sqrt(2)))
+    out["noise_db"] = noise
+    lo, hi = (std.audio_per_frame * k for k in PAL_SWEEP_FRAMES)
+    response, good = [], True
+    for c, channel in enumerate(("I", "II")):
+        for f in RESPONSE_POINTS_HZ:
+            h = band_response(wav[lo:hi, c], decoded[lo - m0:hi - m0, c], AUDIO_RATE_HZ, f)
+            db = 20 * math.log10(abs(h))
+            judged = f <= REFERENCE_RESPONSE_LIMIT_HZ
+            good &= not judged or abs(db) <= REFERENCE_RESPONSE_DB
+            response.append({"channel": channel, "hz": f, "db": db, "judged": judged})
+    out["response"] = response
+    ok = (good and abs(out["deviation_db"]) <= PRE_EMPHASIS_TOLERANCE_DB
+          and abs(out["level_db"]) <= REFERENCE_LEVEL_DB
+          and abs(out["phase_deg"]) <= REFERENCE_PHASE_DEG)
+    return out, ok
+
+
+def report_pal(r) -> list:
+    lines = ["", "## Audio and EFM (PAL, IEC 60856; PAL plan Task 6.4)", ""]
+    x = r["lines"]
+    lines += [f"S6 lines of the pit pattern, analogue audio silent ({x['run']}; carrier "
+              f"{x['carrier_hz']:.3f} Hz, closed-form a_A {x['a']:.6f} for the level):", "",
+              "| Line | f (MHz) | Measured | Predicted | Pass |", "|---|---|---|---|---|"]
+    for row in x["lines"]:
+        lines.append(f"| {row['line']} | {row['mhz']:.6f} | {row['measured_db']:.4f} dB "
+                     f"| {row['predicted_db']:.4f} dB | {'yes' if row['pass'] else 'NO'} |")
+    for row in x["frequencies"]:
+        lines.append(f"\nSubcarrier {row['channel']}: {row['nominal_hz']:.4f} Hz, measured "
+                     f"error {row['error_hz'] * 1e3:+.3f} mHz.")
+    a4 = r["a4"]
+    ref = r["reference_audio"]
+    lines += ["", f"A4, 1 kHz at −10 dBFS: peak {a4['peak_khz']:.4f} kHz (from the WAV "
+              f"{a4['expected_peak_khz']:.4f} kHz), {a4['error_db']:+.5f} dB, "
+              f"{a4['error_deg']:+.4f}°; channel II {a4['channel_ii_max_hz']:g} Hz.", "",
+              "Reference demodulator, against the WAV:", "",
+              f"- Deviation of 1 kHz from the RF re 100 kHz·A·(1 + jωt₁): "
+              f"{ref['deviation_db']:+.4f} dB, {ref['deviation_deg']:+.3f}°",
+              f"- Level (AU1): {ref['level_db']:+.4f} dB, {ref['phase_deg']:+.3f}°",
+              f"- Crosstalk into channel II (AU5): {ref['crosstalk_db']:.1f} dB",
+              f"- Noise on silence (AU4): I {ref['noise_db'][0]:.1f} dB, "
+              f"II {ref['noise_db'][1]:.1f} dB", "",
+              "| f (Hz) | Response I (AU2) | Response II | A3 pre-emphasis error I | Error II |",
+              "|---|---|---|---|---|"]
+    resp, pe = ref["response"], r["pre_emphasis"]
+    n = len(RESPONSE_POINTS_HZ)
+    for i, f in enumerate(RESPONSE_POINTS_HZ):
+        lines.append(f"| {f} | {resp[i]['db']:+.3f} dB | {resp[i + n]['db']:+.3f} dB "
+                     f"| {pe[i]['error_db']:+.4f} dB | {pe[i + n]['error_db']:+.4f} dB |")
+    for x in r["pre_emphasis_multitone"]:
+        lines.append(f"\nMultitone, channel {x['channel']} ({x['tones'][0]}–{x['tones'][-1]} Hz, "
+                     f"{len(x['tones'])} tones): worst {x['worst_db']:.4f} dB, "
+                     f"{x['worst_deg']:.3f}°.")
+    lv, sh = r["efm_level"], r["efm_shape"]
+    lines += ["", f"EFM level (Figure 26): {lv['level_db']:.3f} dB at {lv['peak_hz'] / 1e3:.0f} kHz "
+              f"(carrier {lv['carrier_hz']:.3f} Hz); spectrum against |H_E|²·G_NRZ over "
+              f"50 kHz–1.5 MHz: worst {sh['worst_db']:.3f} dB, rms {sh['rms_db']:.3f} dB.", "",
+              f"EFM recovered with an ideal clock (netlist group delay at 0.72 MHz "
+              f"{r['efm_group_delay_ns']:.1f} ns):", "",
+              "| Run | Source | t-values | Wrong | Bits | Wrong | Eye | Delay |",
+              "|---|---|---|---|---|---|---|---|"]
+    for key, run in (("efm_silence", "digital silence, blanked video"),
+                     ("efm_data_blank", "data across the gap, blanked video")):
+        for k, source in ((key, "D4"), (key + "_rf", "RF (DdD)")):
+            y = r[k]
+            lines.append(f"| {run} | {source} | {y['t_values']} | {y['t_value_errors']} "
+                         f"| {y['bits']} | {y['bit_errors']} | {y['eye']:.3f} "
+                         f"| {y['delay_ns']:.1f} ns |")
     return lines
 
 

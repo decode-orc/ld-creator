@@ -652,6 +652,14 @@ the standard. PAL cases (plan Task 3.4):
   demodulated on a blank line (IEC 60856 Amendment 2 §9.1.3: lines 22 and
   335 are blanked "to enable disk noise measurements") against
   `rf_analysis` with the PAL band and de-emphasis.
+  Result (`verify_stages.py --standard pal`, 2026-12-05): at a key of 63 dB the noise density
+  is within ±0.04 dB of the prediction in every 1 MHz band to the readout
+  cut-off (1–11 MHz at 55 mm, 1–13 MHz at 145 mm). The video SNR measured
+  at blanking at 55 mm is 30.31 dB, against 30.41 dB predicted. The
+  measurement uses the blank lines 7–15 and 320–328 of the pinned
+  videosynth's frame, which leaves lines 22 and 335 to its test signals.
+  The pit geometry (0.8 µm, 45° walls) reads within 1.7 × 10⁻⁸ of
+  `readout_transfer_pit`.
 
 ### Diagnostic tap
 

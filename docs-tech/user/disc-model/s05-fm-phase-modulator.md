@@ -337,6 +337,12 @@ sync tip (broad pulses, between pilot bursts), blanking and white (VITS
 line 19 bar), against `f_b + k·v`, limit ±5 kHz; and the pilot burst's
 lowest instantaneous frequency on the `fm_phase_modulator` tap against
 the S4 prediction for the burst's measured D1 amplitude.
+Result (`verify_stages.py --standard pal`, 2026-12-05): sync tip (10 windows) +0.000 Hz from φ, +0.0
+from the photocurrent, +4.9 Hz from the RF; blanking (18) −1.4 Hz at
+most; white (1, line 19) +44.3 Hz from the RF. The pilot's lowest carrier
+mid-burst is 5.6292 MHz, within 1.9 kHz of f_b + k·min of D2b's
+components through H. Its lowest anywhere, at a burst's onset, is
+5.464 MHz ([RF occupancy](rf-occupancy.md#pal-iec-60856)).
 
 ### Diagnostic tap
 

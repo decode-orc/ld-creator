@@ -6,7 +6,7 @@ Audio and EFM plan Task 5.1. Generated media is never committed, so the two
 inputs the committed videosynth projects read but cannot synthesise are made
 here, deterministically, into the build tree:
 
-    python3 -E -B scripts/audio_efm_test_media.py <output dir>
+    python3 -E -B scripts/audio_efm_test_media.py <output dir> [--standard pal]
 
 - `audio_efm_multitone.wav`: one second (48 000 frames) of a stereo
   multitone, 48 kHz 24-bit PCM, played by
@@ -27,8 +27,13 @@ here, deterministically, into the build tree:
   SECTOR_COUNT sectors of 2048 bytes. Sector n holds its own address,
   FIRST_ADDRESS + n, as a big-endian 32-bit word in bytes 0-3, and seeded
   pseudo-random bytes after it, so that a decoded sector names its place.
+  With `--standard pal` the addresses are PAL's (PAL plan Task 6.4):
+  picture p starts at 3p + 150 (75 sectors a second, 25 pictures), so the
+  image starts at 153, picture 1, and covers pictures 1–113.
 
-The files are byte-identical on every run. Prints each file's SHA-256.
+The multitone is of the 48 kHz audio alone, so it serves both standards;
+`--standard` changes only the sector image. The files are byte-identical
+on every run. Prints each file's SHA-256.
 """
 
 from __future__ import annotations
@@ -60,6 +65,11 @@ FIRST_ADDRESS = 152  # NTSC picture 1 at the default 150-sector offset (videosyn
 # Addresses 152-489: picture p starts at floor(p * 75 * 1001 / 30000) + 150, so
 # the image ends with picture 135, the last programme frame.
 SECTOR_COUNT = 338
+FIRST_ADDRESS_PAL = 153  # floor(p * 75 / 25) + 150 for picture 1
+
+
+def first_address(standard: str) -> int:
+    return FIRST_ADDRESS_PAL if standard == "pal" else FIRST_ADDRESS
 
 
 def multitone_frequencies() -> np.ndarray:
@@ -105,16 +115,19 @@ def write_wav_24(path: Path, left: np.ndarray, right: np.ndarray) -> None:
     path.write_bytes(header + data)
 
 
-def sector_image() -> bytes:
+def sector_image(standard: str = "ntsc") -> bytes:
     rng = np.random.default_rng(SEED)
     sectors = []
     for n in range(SECTOR_COUNT):
         body = rng.integers(0, 256, SECTOR_BYTES - 4, dtype=np.uint8).tobytes()
-        sectors.append((FIRST_ADDRESS + n).to_bytes(4, "big") + body)
+        sectors.append((first_address(standard) + n).to_bytes(4, "big") + body)
     return b"".join(sectors)
 
 
 def main(argv) -> int:
+    standard = "ntsc"
+    if len(argv) == 4 and argv[2] == "--standard" and argv[3] in ("ntsc", "pal"):
+        standard, argv = argv[3], argv[:2]
     if len(argv) != 2:
         print(__doc__)
         return 2
@@ -128,7 +141,7 @@ def main(argv) -> int:
     cx_gain = 10 ** (CX_MULTITONE_DB / 20)
     write_wav_24(cx_wav, cx_gain * left, cx_gain * right)
     dat = out / "audio_efm_sectors.dat"
-    dat.write_bytes(sector_image())
+    dat.write_bytes(sector_image(standard))
     print("left tones (Hz): " + ", ".join("%d" % f for f in f_left))
     print("right tones (Hz): " + ", ".join("%d" % f for f in f_right))
     print("per-tone amplitude: left %.6f, right %.6f of full scale" % (s_left, s_right))

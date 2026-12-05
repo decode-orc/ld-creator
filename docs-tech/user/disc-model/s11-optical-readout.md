@@ -1617,13 +1617,35 @@ As NTSC; the readout-invariant tests run on both standards (plan Task
   | CLV 8.4 m/s | 8.400 | 845.2 | 0.669 | 0.11266 | 0 |
   | CLV 9.5 m/s | 9.500 | 747.4 | 0.591 | 0.16761 | 0 |
 
+  Result (`verify_stages.py --standard pal`, 2026-12-05): every fundamental and 3rd harmonic at
+  sync tip, blanking and white, in all six runs, within 1.4 × 10⁻⁶ of the
+  prediction (tolerance 7.0 × 10⁻⁵).
 - Demodulated video gain: the IEC 60856 Figure 8 multiburst (line 20,
   0.5–5.8 MHz) fitted at its measured mean carrier against `(a + b)/2`,
-  at CAV 55 and 144.99 mm.
+  at CAV 55 and 144.99 mm. Result:
+
+  | f (MHz) | 55 mm measured | 55 mm estimate | 144.99 mm measured | 144.99 mm estimate |
+  |---|---|---|---|---|
+  | 0.5 | +0.16 dB | +0.17 dB | −0.00 dB | −0.00 dB |
+  | 1.3 | +1.02 dB | +1.01 dB | −0.02 dB | −0.02 dB |
+  | 2.3 | +2.80 dB | +2.76 dB | −0.08 dB | −0.06 dB |
+  | 4.2 | +6.55 dB | +6.50 dB | −0.31 dB | −0.21 dB |
+  | 4.8 | +7.51 dB | +7.44 dB | −0.36 dB | −0.28 dB |
+  | 5.8 | +8.64 dB | +8.69 dB | −0.45 dB | −0.41 dB |
+
+  At 55 mm the upper sidebands of 4.2–5.8 MHz lie beyond the 10.92 MHz
+  cut-off, and the narrow-band estimate still holds within 0.07 dB.
 - Bessel null after the disc: S5's PAL tone, through the readout at
   CAV 55 and 145 mm, with each sideband scaled by `H((f_b + n·f_m)/v)`.
+  Not yet run: on NTSC it belongs to the validation plan's Task 2.1, not
+  to `verify_stages.py`.
 - Aberrations and crosstalk: the two tables above, through
-  `rf_analysis`.
+  `rf_analysis`. Result (`verify_stages.py --standard pal`, 2026-12-05): focus (1.3 µm), tangential tilt
+  (10 mrad) and pit geometry within 4.4 × 10⁻⁷; the phase-pit readout
+  (0.4 and 0.8 µm at 55 mm, 0.4 µm at 144.99 mm) within 2.9 × 10⁻⁵ on
+  the harmonics and 1.3 × 10⁻⁴ on the mean; crosstalk at 5–9 MHz with
+  relative error ≤ 0.001 and mean change −7.585 × 10⁻³ as predicted;
+  tracking offset 0.1 µm within 1.7 × 10⁻⁸.
 
 ### Diagnostic tap
 
@@ -1631,9 +1653,10 @@ As NTSC.
 
 ### Open items
 
-- The one-sideband chroma at the PAL inner radii: whether the narrow-band
-  estimate holds there is unchecked; the PAL multiburst through the
-  readout (Verification) measures it.
+- Closed (PAL plan Task 6.2): the one-sideband chroma at the PAL inner
+  radii. On the ideal disc the narrow-band estimate holds within 0.07 dB
+  at 55 mm for the multiburst's 4.2–5.8 MHz packets, read on one
+  sideband (Verification).
 - `S11.player_readout_fit` has no PAL value. Its form, an NA_eff and a
   symmetric gain about the carrier, would be refitted on the GGV1011
   captures (plan Phase 9), centred on 7.1 MHz and scaled to 4.43 MHz.

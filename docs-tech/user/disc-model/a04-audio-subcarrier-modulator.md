@@ -342,7 +342,10 @@ The NTSC unit tests on the PAL constants (plan Task 4.2):
 - `negative` accepted without `allow_out_of_tolerance`.
 
 The independent frequency check (on frequency to 0.01 Hz, from the S7
-edges) is repeated on PAL (plan Task 6.4).
+edges) is repeated on PAL (plan Task 6.4). Result (`verify_stages.py --standard pal`, 2026-12-05): both subcarriers
+on frequency to 0.001 mHz, from 8 frames of silence. The A4 tap's
+deviation of 1 kHz at −10 dBFS is 34.9582 kHz, against 34.9581 kHz from
+the WAV (+0.00002 dB, 0.0000°), with channel II at 0 Hz.
 
 ### Diagnostic tap
 
