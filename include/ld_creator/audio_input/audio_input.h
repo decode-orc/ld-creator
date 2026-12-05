@@ -127,13 +127,17 @@ class IAudioSampleSource {
 // Samples A1 reads beyond each end of the run, so that the A3 interpolation
 // kernel (half-width 20 samples) sees the programme on both sides of the
 // run rather than a step to 0 (register A1.outside_run). One more than the
-// half-width covers the 0.0021-sample offset of the first video sample.
+// half-width covers the offset of the first video sample after 0H, 0.0021
+// of an audio sample on NTSC and 0.001353 (960/709 379) on PAL; any offset
+// in (0, 1) needs the same 21 (A1 note, PAL).
 inline constexpr std::int64_t kAudioContextSamples = 21;
 
-// A1 audio_input. The run's samples are [⌈8008F/5⌉, ⌈8008(F + N)/5⌉) for a
-// run of N frames from F: exactly the samples with 0 ≤ t_m < T_run (A1
-// note, "Extent"), since the first stored video sample lies 0.0021 of an
-// audio sample period after 0H, less than the 0.2-sample steps of 8008·F/5.
+// A1 audio_input. The run's samples are [⌈A·F/S⌉, ⌈A·(F + N)/S⌉) for a run
+// of N frames from F: exactly the samples with 0 ≤ t_m < T_run (A1 note,
+// "Extent"). NTSC, [⌈8008F/5⌉, ⌈8008(F + N)/5⌉): the first stored video
+// sample lies 0.0021 of an audio sample period after 0H, less than the
+// 0.2-sample steps of 8008·F/5. PAL, [1920F, 1920(F + N)): every frame
+// starts on a sample.
 // It reads `context_before` more before the run and `context_after` more
 // after it, taken from the file where it has them (never before sample 0);
 // samples past the end of the file are 0 (register A1.outside_run). A2

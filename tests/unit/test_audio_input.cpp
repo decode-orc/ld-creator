@@ -404,6 +404,102 @@ TEST(AudioInputTest, ReadsNoContextBeforeTheFirstSample) {
   EXPECT_EQ(block.channel_i[3224], 0.0);
 }
 
+// PAL parity plan Task 4.1: 1920 samples in every PAL frame (CVBS spec,
+// "Synchronous Audio"), so every frame starts on a sample.
+TEST(AudioInputTest, PalFramesHoldNineteenHundredAndTwentySamples) {
+  for (const std::int64_t frame : {0, 1, 2, 3, 4, 5, 7, 90'000, 120'225}) {
+    EXPECT_EQ(AudioSamplesBefore(PalTiming(), frame), 1920 * frame) << frame;
+    EXPECT_EQ(AudioSampleAtFrameStart(PalTiming(), frame), 1920 * frame)
+        << frame;
+  }
+}
+
+// A1 note, PAL: t_m = (1/2)/4fsc + (m − 1920F)/48 000 Hz, with the origin
+// 960/709 379 of an audio sample after 0H. The run's first sample, 1920F,
+// is the first at or after t = 0.
+TEST(AudioInputTest, PalSampleTimesFollowTheSynchronousClock) {
+  const double origin = 0.5 / 17'734'475.0;
+  EXPECT_DOUBLE_EQ(origin * 48000.0, 960.0 / 709'379.0);
+  for (const std::int64_t frame : {0, 1, 90'000}) {
+    for (const std::int64_t offset : {-21, -1, 0, 1, 1919, 1920, 123'456}) {
+      const std::int64_t sample = (1920 * frame) + offset;
+      if (sample < 0) {
+        continue;
+      }
+      const double expected = origin + (static_cast<double>(offset) / 48000.0);
+      EXPECT_NEAR(AudioSampleTimeS(PalTiming(), sample, frame), expected, 1e-15)
+          << frame << " " << sample;
+    }
+    const std::int64_t first = AudioSampleAtFrameStart(PalTiming(), frame);
+    EXPECT_EQ(first, 1920 * frame);
+    EXPECT_GT(AudioSampleTimeS(PalTiming(), first, frame), 0.0);
+    if (frame > 0) {
+      EXPECT_LT(AudioSampleTimeS(PalTiming(), first - 1, frame), 0.0);
+    }
+  }
+}
+
+TEST(AudioInputTest, AcceptsAPalWavOfNineteenHundredAndTwentyPerFrame) {
+  EXPECT_EQ(CheckAudioSampleCount(PalTiming(), 13'440, 0, 7, 7), "");
+  EXPECT_EQ(CheckAudioSampleCount(PalTiming(), 13'440, 2, 4, 7), "");
+}
+
+TEST(AudioInputTest, NamesThePalFrameAShortWavLeavesShort) {
+  // 5000 samples cover PAL frames 0 and 1; frame 2 needs samples up to
+  // 5760.
+  const std::string error = CheckAudioSampleCount(PalTiming(), 5000, 0, 5, 5);
+
+  EXPECT_NE(error.find("frame 2 is short: it needs samples up to 5760"),
+            std::string::npos)
+      << error;
+}
+
+TEST(AudioInputTest, RejectsAPalWavWhoseLengthIsNotTheVideosFrameCount) {
+  // The NTSC length of 7 frames, 11 211, is not 7 × 1920 = 13 440.
+  const std::string error = CheckAudioSampleCount(PalTiming(), 13'441, 0, 7, 7);
+
+  EXPECT_NE(error.find("the CVBS spec requires offset(7) = 13440"),
+            std::string::npos)
+      << error;
+}
+
+// A1 note, PAL, "Context beyond the run": 21 samples on each side, as NTSC,
+// taken from the file and never before sample 0.
+TEST(AudioInputTest, ReadsThePalFilesSamplesOnEitherSideOfTheRun) {
+  // Five PAL frames of codes 0, 1, 2, …; a run of frames 2–3 is samples
+  // 3840 … 7679, and with its context 3819 … 7700.
+  std::vector<std::int32_t> codes;
+  for (std::int32_t sample = 0; sample < 5 * 1920; ++sample) {
+    codes.push_back(sample);
+    codes.push_back(-sample);
+  }
+  const std::vector<std::byte> wav = Wav(codes);
+  test::MemoryByteSource source(wav);
+  const WavLayoutResult read = ReadWavLayout(&source);
+  ASSERT_TRUE(read.layout.has_value());
+
+  AudioInput input(&source, read.layout.value_or(WavLayout{}), PalTiming(), 2,
+                   2, 4096, kAudioContextSamples, kAudioContextSamples);
+  EXPECT_EQ(input.FirstSample(), 3840);
+  EXPECT_EQ(input.EndSample(), 7680);
+  EXPECT_EQ(input.ReadBegin(), 3840 - 21);
+  EXPECT_EQ(input.ReadEnd(), 7680 + 21);
+  AudioSampleBlock block;
+  ASSERT_TRUE(input.ReadBlock(&block));
+  EXPECT_EQ(block.first_sample, 3819);
+  ASSERT_EQ(block.channel_i.size(), 7701U - 3819U);
+  EXPECT_EQ(block.channel_i.front(), 3819.0 / 8388608.0);
+  EXPECT_EQ(block.channel_ii.back(), -7700.0 / 8388608.0);
+  EXPECT_FALSE(input.ReadBlock(&block));
+
+  // From frame 0, nothing before sample 0.
+  test::MemoryByteSource again(wav);
+  AudioInput start(&again, read.layout.value_or(WavLayout{}), PalTiming(), 0, 1,
+                   4096, kAudioContextSamples, kAudioContextSamples);
+  EXPECT_EQ(start.ReadBegin(), 0);
+  EXPECT_EQ(start.ReadEnd(), 1920 + 21);
+}
+
 TEST(AudioInputTest, NamesTheWavBesideTheVideo) {
   EXPECT_EQ(AudioPathFor("/m/disc.cvbs", 3), "/m/disc_audio_3.wav");
 }

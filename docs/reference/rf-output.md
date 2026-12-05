@@ -1,7 +1,7 @@
 # RF Output
 
 !!! warning "Partly implemented"
-    The RF carries the video signal of either standard, NTSC (IEC 60857) or PAL (IEC 60856), as the input's `.meta` gives it. On NTSC it also carries, with `input.audio_pair` and `input.efm_path`, the two analogue audio channels and the EFM digital channel. PAL analogue audio and EFM are planned: a PAL run is video only.
+    The RF carries the video signal of either standard, NTSC (IEC 60857) or PAL (IEC 60856), as the input's `.meta` gives it. With `input.audio_pair` it also carries the two analogue audio channels, on both standards. On NTSC it also carries, with `input.efm_path`, the EFM digital channel. PAL EFM is planned: on PAL a disc carries the analogue subcarriers or the EFM, never both (IEC 60856 Amendment 2 §13.4), and a PAL project that names `input.efm_path` is refused.
 
 ## File formats
 
@@ -49,18 +49,20 @@ the sum before the recording limiter (IEC 60857 Amendment 2 Figure 22): \( \varp
 
 ## Modulation parameters
 
-The RF follows the LaserVision standards. The video rows apply to both standards; the audio and EFM rows are recorded on NTSC only, and PAL's values are given for reference.
+The RF follows the LaserVision standards. The video and analogue audio rows apply to both standards; the EFM rows are recorded on NTSC only, and PAL's values are given for reference.
 
 | Parameter | PAL (IEC 60856) | NTSC (IEC 60857) |
 |-----------|-----------------|------------------|
 | Video carrier at blanking | 7.1 MHz (§9.2.2) | 8.1 MHz (§9.2.2) |
 | Video deviation | 800 kHz, blanking to white (§9.2.3) | 1.7 MHz, sync tip to white (§9.2.3) |
 | Pilot burst | 3.75 MHz (240 fH) on sync, carried in the input video (§9.1.2) | none |
-| Audio channel I | planned: 683.59375 kHz (§8) | 2.301136 MHz (§8) |
-| Audio channel II | planned: 1.06640625 MHz (§8) | 2.8125 MHz: 178.75 fH, which §8 gives as 2 812 499 Hz nominal (§8) |
-| Audio deviation | planned: ±100 kHz at 100 % (§8.1) | ±100 kHz at 100 % (§8.1) |
-| Audio subcarrier level | planned: −26 dB re main carrier (§7.2.2) | −26 dB re main carrier (§7.2.2) |
+| Audio channel I | 683 593.75 Hz: 43.75 fH (§8) | 2.301136 MHz (§8) |
+| Audio channel II | 1 066 406.25 Hz: 68.25 fH (§8) | 2.8125 MHz: 178.75 fH, which §8 gives as 2 812 499 Hz nominal (§8) |
+| Audio deviation | ±100 kHz at 100 %, peak below ±150 kHz (§8.1) | ±100 kHz at 100 %, peak below ±150 kHz (§8.1) |
+| Audio subcarrier level | −26 dB re main carrier (§7.2.2) | −26 dB re main carrier (§7.2.2) |
 | EFM low-pass | planned: −3 dB at 1.75 MHz (Amendment 2 §13.1.2) | −3 dB at 1.75 MHz (Amendment 2 §13.1.2) |
-| Audio subcarrier level with EFM | planned: the analogue subcarriers are not recorded with EFM (Amendment 2 §13.4) | −30 dB re main carrier (Amendment 2 §13.4) |
+| Audio subcarrier level with EFM | not recorded: the analogue subcarriers are not recorded with EFM (Amendment 2 §13.4); PAL EFM is planned | −30 dB re main carrier (Amendment 2 §13.4) |
 | EFM level | planned | −27 dB re main carrier, in Figure 25's 30 kHz measurement (Amendment 2 §13.1.5) |
 | EFM channel bit rate | planned | 4 321 800 bit/s, \( \tfrac{343\,343}{1250} f_H \) (Amendment 2 §13.2) |
+
+The −26 dB subcarrier level is recorded as the subcarrier amplitude \( a_A = 0.099367 \) on both standards: the level's closed form holds no frequency, so PAL's solve gives NTSC's value (see [signal combination](../mastering-process/signal-combination.md)).

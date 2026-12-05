@@ -1,7 +1,8 @@
 /*
  * File:        audio_subcarrier_modulator.cpp
  * Module:      audio_subcarrier_modulator
- * Purpose:     A4: phases of the IEC 60857 8 line-locked audio FM subcarriers
+ * Purpose:     A4: phases of the IEC 60857/60856 8 line-locked audio
+ * subcarriers
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  * SPDX-FileCopyrightText: 2026 Simon Inns

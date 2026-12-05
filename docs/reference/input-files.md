@@ -31,8 +31,8 @@ The `.cvbs` must hold whole frames of 16-bit words:
 
 A partial final frame is an error naming the frame; so is a frame count that disagrees with `number_of_sequential_frames`, when the metadata gives one.
 
-!!! warning "PAL is video only"
-    A PAL run records the video alone. PAL analogue audio and EFM are planned: a PAL project that names `input.audio_pair` or `input.efm_path` is refused (see [Troubleshooting](../misc/troubleshooting.md#video)). The [Analogue audio](#analogue-audio) and [EFM](#efm) sections below describe NTSC input.
+!!! warning "PAL EFM is not available"
+    A PAL run records the video and, with `input.audio_pair`, the analogue audio. PAL EFM is planned: a PAL project that names `input.efm_path` is refused (see [Troubleshooting](../misc/troubleshooting.md#video)). On PAL a disc carries the analogue subcarriers or the EFM, never both (IEC 60856 Amendment 2 §13.4). The [EFM](#efm) section below describes NTSC input.
 
 ### Levels
 
@@ -72,23 +72,27 @@ PAL lines are not a whole number of samples, so on PAL the origin rule holds at 
 
 ## Analogue audio
 
-Analogue audio is read on NTSC runs only. The WAV must be in the CVBS specification's audio format:
+Analogue audio is read on both standards. The WAV must be in the CVBS specification's audio format:
 
 | Property | Accepted value |
 |----------|----------------|
 | Container | RIFF, or RF64 with its `ds64` chunk first (EBU Tech 3306). `JUNK`, `LIST` and other chunks are skipped (CVBS specification, audio data) |
 | `fmt ` chunk | 16 bytes: PCM (format tag 1), 2 channels, 48 000 Hz, 24-bit, block align 6 |
-| Sample count | Exactly offset(*N*) for the video's *N* frames: 8008 per 5 frames, as 1602, 1601, 1602, 1601, 1602 (CVBS specification, "Synchronous Audio": 48 kHz locked to 30000/1001 Hz frames) |
+| Sample count, NTSC | Exactly offset(*N*) for the video's *N* frames: 8008 per 5 frames, as 1602, 1601, 1602, 1601, 1602 (CVBS specification, "Synchronous Audio": 48 kHz locked to 30000/1001 Hz frames) |
+| Sample count, PAL | Exactly offset(*N*) = 1920·*N* for the video's *N* frames: 1920 per frame (CVBS specification, "Synchronous Audio": 48 kHz locked to 25 Hz frames) |
 
 The `.meta` must have an `audio_channel_pair` row for the pair. A WAV shorter than the run is an error naming the first short frame; one of any other length is an error giving the length the specification requires.
 
-Each 24-bit code *c* is the fraction of full scale \( x = c / 2^{23} \), so full scale is ±1.0 (**Model choice**: the code's own scale, with no gain). The first audio sample is synchronous with the first stored video sample of frame 0 (CVBS specification, "Audio–Video Synchronisation"), so on a run from frame *F*, WAV sample *m* is at (**Derived** from that rule and the 57/90 origin above)
+Each 24-bit code *c* is the fraction of full scale \( x = c / 2^{23} \), so full scale is ±1.0 (**Model choice**: the code's own scale, with no gain). The first audio sample is synchronous with the first stored video sample of frame 0 (CVBS specification, "Audio–Video Synchronisation"), so on a run from frame *F*, WAV sample *m* is at (**Derived** from that rule and the video origins above)
 
-\[ t_m = \frac{57/90}{4 f_{sc}} + \frac{m - 8008F/5}{48\,000\ \text{Hz}} \]
+| Standard | Time of WAV sample *m* | First sample of the run |
+|----------|------------------------|-------------------------|
+| NTSC | \( t_m = \dfrac{57/90}{4 f_{sc}} + \dfrac{m - 8008F/5}{48\,000\ \text{Hz}} \) | \( \lceil 8008F/5 \rceil \) |
+| PAL | \( t_m = \dfrac{1/2}{4 f_{sc}} + \dfrac{m - 1920F}{48\,000\ \text{Hz}} \) | \( 1920F \) |
 
-A frame starts between two audio samples unless *F* is a multiple of 5; the exact time is kept. The run's samples are those with \( 0 \le t_m < T_\text{run} \), from sample \( \lceil 8008F/5 \rceil \). The run also reads 21 samples on each side of them, from the file where it has them, because the band-limited interpolation of the [audio pre-emphasis](../mastering-process/audio-pre-emphasis.md) reaches 20 samples either way (**Model choice**: the interpolator's half-width, plus one). A run that starts or ends mid-programme therefore sees the programme continue, not a step to silence. Only samples beyond the end of the file are taken as 0.
+On NTSC a frame starts between two audio samples unless *F* is a multiple of 5; the exact time is kept. On PAL every frame starts on an audio sample. The run's samples are those with \( 0 \le t_m < T_\text{run} \). The run also reads 21 samples on each side of them, from the file where it has them, because the band-limited interpolation of the [audio pre-emphasis](../mastering-process/audio-pre-emphasis.md) reaches 20 samples either way (**Model choice**: the interpolator's half-width, plus one). A run that starts or ends mid-programme therefore sees the programme continue, not a step to silence. Only samples beyond the end of the file are taken as 0.
 
-The programme is recorded as given: nothing is filtered, limited or resampled. `--validate` scans the run's pre-emphasised programme against the IEC 60857 §8.1 limit of ±150 kHz deviation, and a programme beyond it is an error naming the first frame that reaches it, unless it is allowed (see [`audio_subcarrier_modulator`](project-file.md#audio_subcarrier_modulator)). At the default ±100 kHz for full scale, a full-scale tone reaches the limit at 2.37 kHz, where the 75 µs pre-emphasis gain \( \lvert 1 + j\omega t_1 \rvert \) reaches 1.5 (**Derived**: \( f = \sqrt{1.25}/(2\pi \cdot 75\ \mu\text{s}) \)).
+The programme is recorded as given: nothing is filtered, limited or resampled. `--validate` scans the run's pre-emphasised programme against the ±150 kHz deviation limit (IEC 60857 §8.1 on NTSC, IEC 60856 §8.1 on PAL), and a programme beyond it is an error naming the first frame that reaches it, unless it is allowed (see [`audio_subcarrier_modulator`](project-file.md#audio_subcarrier_modulator)). At the default ±100 kHz for full scale, a full-scale tone reaches the limit at 2.37 kHz, where the 75 µs pre-emphasis gain \( \lvert 1 + j\omega t_1 \rvert \) reaches 1.5 (**Derived**: \( f = \sqrt{1.25}/(2\pi \cdot 75\ \mu\text{s}) \)).
 
 ## EFM
 

@@ -164,6 +164,60 @@ TEST(AudioPreEmphasisTest, PositionsFollowTheSynchronousClock) {
             8008 * NtscAudioPositions().denominator);
 }
 
+// PAL parity plan Task 4.2; A3 note, PAL, "Position":
+//   u_n = 320·(n − 3 + 4 256 274·F) / 709 379,
+// the exact rational 48 000 Hz·(n/Fm − (1/2)/4fsc) + 1920F. Checked in
+// 128-bit integers at F = 0, 1 and 90 000, and at the last Fm sample of the
+// longest PAL side, 4809 s from the last frame of a 4809 s CLV side
+// (A3 note, PAL, "int64 headroom").
+TEST(AudioPreEmphasisTest, PalPositionsAreTheExactRational) {
+  const AudioPositionScale scale = AudioPositionScaleFor(PalTiming());
+  EXPECT_EQ(scale.scale, 320);
+  EXPECT_EQ(scale.per_sample, 1);
+  EXPECT_EQ(scale.origin, 3);
+  EXPECT_EQ(scale.denominator, 709'379);
+  EXPECT_EQ(scale.frame_step, 1920 * 709'379);
+  constexpr std::int64_t kFrameSamples = 4'256'274;
+  constexpr std::int64_t kLongestSideS = 4809;
+  constexpr std::int64_t kLastSample =
+      (106'406'850 * kLongestSideS) - 1;  // Fm·4809 − 1
+  constexpr std::int64_t kLastFrame = 25 * kLongestSideS;
+  for (const std::int64_t frame :
+       {std::int64_t{0}, std::int64_t{1}, std::int64_t{90'000}, kLastFrame}) {
+    for (const std::int64_t sample :
+         {std::int64_t{0}, std::int64_t{2}, std::int64_t{3}, std::int64_t{4},
+          std::int64_t{2217}, kFrameSamples, std::int64_t{9'999'999},
+          kLastSample}) {
+      const std::int64_t numerator =
+          AudioPositionNumerator(scale, sample, frame);
+      // 48 000·(n/Fm − (1/2)/4fsc) + 1920F over the common denominator
+      // 709 379, with Fm = 6·25·709 379 and 4fsc = 25·709 379.
+      const __int128 exact = (__int128{48'000} * sample / 150) -
+                             (__int128{48'000} / 50) +
+                             (__int128{1920} * 709'379 * frame);
+      ASSERT_EQ(__int128{48'000} * sample % 150, 0)
+          << "48 000·n/150 = 320·n is whole";
+      EXPECT_TRUE(exact == __int128{numerator}) << frame << " " << sample;
+    }
+  }
+  // At n = 3 the position is 1920F exactly, the frame's first audio
+  // sample, with fraction 0; at n = 2 it is in the interval before.
+  for (const std::int64_t frame : {0, 1, 90'000}) {
+    const AudioPosition at_three =
+        AudioPositionOf(scale, AudioPositionNumerator(scale, 3, frame));
+    EXPECT_EQ(at_three.interval, 1920 * frame);
+    EXPECT_EQ(at_three.z, -1.0);
+    const AudioPosition at_two =
+        AudioPositionOf(scale, AudioPositionNumerator(scale, 2, frame));
+    EXPECT_EQ(at_two.interval, (1920 * frame) - 1);
+    EXPECT_NEAR(0.5 * (at_two.z + 1.0), 1.0 - (320.0 / 709'379.0), 1e-15);
+  }
+  // A whole frame on is 1920 samples on.
+  EXPECT_EQ(AudioPositionNumerator(scale, kFrameSamples, 0) -
+                AudioPositionNumerator(scale, 0, 0),
+            1920 * scale.denominator);
+}
+
 TEST(AudioPreEmphasisTest, ConstantInputGivesItsValueAndAStraightIntegral) {
   const double x = 1234567.0 / 8388608.0;
   test::VectorAudioSource source(std::vector<double>(4000, x),

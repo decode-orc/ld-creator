@@ -190,8 +190,11 @@ None.
 
 ## PAL (IEC 60856)
 
-Designed, not implemented ([PAL plan](../pal-parity-plan.md) Phase 4,
-Task 4.1).
+Implemented ([PAL plan](../pal-parity-plan.md) Phase 4, Task 4.1). A1 takes
+the run's `StandardTiming` (1920 samples per sequence of 1 frame, the ½-sample
+origin); nothing in it is specific to either standard. The unit tests below
+pass on the PAL constants, and the pinned videosynth's PAL WAV (5760 samples
+for 3 frames) validates against its video.
 
 ### Physical process
 

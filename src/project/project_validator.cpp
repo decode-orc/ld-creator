@@ -395,6 +395,12 @@ void ValidateAudioSettings(const ProjectConfig& config, Checker* checker) {
   checker->Range("audio_subcarrier_modulator.deviation_khz_at_full_scale",
                  modulator.deviation_khz_at_full_scale,
                  kAudioDeviationRangeKhz);
+  // IEC 60857 Amendment 2 13.5 ties the subcarriers' polarity to the EFM.
+  // IEC 60856 has no counterpart: its 8.2 allows either polarity, and
+  // Amendment 2 13.4 records no subcarriers with EFM (A4 note, PAL).
+  if (checker->Limits().standard != VideoStandard::kNtsc) {
+    return;
+  }
   const std::string polarity = "audio_subcarrier_modulator.polarity";
   checker->Tolerance(
       polarity,

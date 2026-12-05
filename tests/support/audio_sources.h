@@ -75,6 +75,20 @@ inline std::vector<double> SampledCodes(const std::function<double(double)>& x,
   return samples;
 }
 
+// x(t_m) for m = first … first + count − 1 on a run from frame 0 of
+// `timing`, t_m = o/4fsc + m/48 000 Hz, rounded to a 24-bit code.
+inline std::vector<double> SampledCodesOn(
+    const StandardTiming& timing, const std::function<double(double)>& x,
+    std::int64_t first, std::int64_t count) {
+  std::vector<double> samples;
+  for (std::int64_t m = first; m < first + count; ++m) {
+    const double t =
+        timing.StoredOriginTimeS() + (static_cast<double>(m) / 48000.0);
+    samples.push_back(std::round(x(t) * 8388608.0) / 8388608.0);
+  }
+  return samples;
+}
+
 // A sine of `amplitude` (fraction of full scale) at `frequency_hz`.
 inline std::function<double(double)> Sine(double amplitude,
                                           double frequency_hz) {

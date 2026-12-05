@@ -408,8 +408,11 @@ A1's samples unchanged. The round trip takes the CX truth from it.
 
 ## PAL (IEC 60856)
 
-Designed, not implemented ([PAL plan](../pal-parity-plan.md) Phase 4,
-Task 4.3).
+Implemented ([PAL plan](../pal-parity-plan.md) Phase 4, Task 4.3). A2 has one
+set of constants, IEC 60857's; `audio_compressor.cpp` checks at compile time
+that each of IEC 60856's (`iec_60856.h`) equals it, and a unit test reads the
+same WAV samples through A1 on both standards' constants and gets the same A2
+output, sample for sample.
 
 ### Physical process
 

@@ -136,8 +136,8 @@ Composite video at 4fsc is accepted: the `.meta` must give the `NTSC` or `PAL` p
 
 On NTSC, the analogue audio (`input.audio_pair`, a channel pair's WAV beside the `.cvbs`) and the EFM (`input.efm_path`) are read alongside the video; [Signal combination](signal-combination.md) describes how they are recorded.
 
-!!! warning "PAL is video only"
-    PAL analogue audio and EFM are not implemented. A PAL run whose project names `input.audio_pair` or `input.efm_path` is refused.
+!!! warning "PAL EFM is planned"
+    A PAL run records the video and, with `input.audio_pair`, the analogue audio ([Audio input](audio-input.md)). PAL EFM is not implemented: a PAL project that names `input.efm_path`, with or without `input.audio_pair`, is refused. A PAL disc carries the analogue audio or the EFM, never both (IEC 60856 Amendment 2 §13.4).
 
 ## Checking it
 

@@ -146,7 +146,7 @@ The table must use the figure's six frequencies, each delay within its tolerance
 
 #### `audio_subcarrier_modulator.polarity = negative on a disc with EFM is outside …`
 
-IEC 60857 Amendment 2 §13.5 fixes the polarity of the analogue subcarriers on a disc that also carries EFM. Use `positive`, or list the key in `allow_out_of_tolerance`.
+IEC 60857 Amendment 2 §13.5 fixes the polarity of the analogue subcarriers on an NTSC disc that also carries EFM. Use `positive`, or list the key in `allow_out_of_tolerance`. On PAL `negative` is within tolerance (IEC 60856 §8.2) and needs no entry.
 
 #### `disc_cutter.linear_velocity_m_s is required when disc_cutter.format is clv` / `applies to clv only; …`
 
@@ -258,7 +258,7 @@ On a disc with EFM, the analogue and EFM levels together would drive the slice l
 
 #### `audio_subcarrier_modulator.deviation_khz_at_full_scale = …: the pre-emphasised programme peaks at ±… kHz on channel …, and first reaches ±150 kHz at frame …`
 
-IEC 60857 §8.1 requires every instantaneous deviation to stay below ±150 kHz. The audio pre-emphasis raises high frequencies, so at the default ±100 kHz for full scale a full-scale tone above 2.37 kHz goes beyond the limit (Derived: \( |1 + j\omega t_1| = 1.5 \) at \( f = \sqrt{1.25}/(2\pi \cdot 75\,\mu\text{s}) \), A3 note), and so can loud programme with strong treble. The message names the first frame that reaches the limit.
+IEC 60857 §8.1 (IEC 60856 §8.1 on PAL; the message cites the input's standard) requires every instantaneous deviation to stay below ±150 kHz. The audio pre-emphasis raises high frequencies, so at the default ±100 kHz for full scale a full-scale tone above 2.37 kHz goes beyond the limit (Derived: \( |1 + j\omega t_1| = 1.5 \) at \( f = \sqrt{1.25}/(2\pi \cdot 75\,\mu\text{s}) \), A3 note), and so can loud programme with strong treble. The message names the first frame that reaches the limit.
 
 With `audio_compressor.enabled: true` the scan judges the CX-compressed programme. CX raises quiet passages by up to 21.94 dB (Derived from the knee of IEC 60857 Appendix B Figure B1, 0.08 of the 0 dB reference; A2 note), and a sound that starts suddenly after quiet overshoots for a millisecond or so before the compressor's gain falls, so a programme well inside the limit can exceed it once compressed. Lower the programme's level, or let loud passages rise gradually.
 
@@ -314,7 +314,7 @@ Input errors start with `Input error:`. The first one found stops the checks.
 
 ### Video
 
-The input errors from the `.meta`'s declarations (standard, signal type, signal state, encoding, and PAL with audio or EFM) end with the `.meta`'s path in parentheses, shown below as `(….meta)` where it is quoted.
+The input errors from the `.meta`'s declarations (standard, signal type, signal state, encoding, and PAL with EFM) end with the `.meta`'s path in parentheses, shown below as `(….meta)` where it is quoted.
 
 #### `Input error: cannot open metadata …` / `metadata … has no readable cvbs_file table` / `has no cvbs_file row` / `has more than one cvbs_file row`
 
@@ -324,9 +324,9 @@ The `.meta` beside the `.cvbs` is missing, is not an SQLite database, or does no
 
 The `.meta` preset names a video standard LaserVision does not record, such as `PAL_M` or `SECAM`. Only `NTSC` (IEC 60857) and `PAL` (IEC 60856) recordings can be put on a disc.
 
-#### `Input error: input video standard is 'PAL'; PAL audio and EFM are not yet supported, only video: remove input.audio_pair and input.efm_path (….meta)`
+#### `Input error: input video standard is 'PAL'; PAL EFM is not yet supported, only video and analogue audio: remove input.efm_path (….meta)`
 
-The input is PAL and the project names `input.audio_pair`, `input.efm_path` or both. ld-creator models PAL video only; PAL analogue audio and EFM are planned. Remove both keys to record the video alone.
+The input is PAL and the project names `input.efm_path`, with or without `input.audio_pair`. ld-creator records PAL video and analogue audio; PAL EFM is planned. Remove `input.efm_path`, and any `efm_signal_shaper` block or `recording_signal_combiner.efm_level_db`, to record the video with or without the analogue audio. On PAL a disc carries the analogue subcarriers or the EFM, never both (IEC 60856 Amendment 2 §13.4).
 
 #### `Input error: input signal_type is '…'; a LaserVision disc records composite video` / `input signal_state_preset is '…'; it must be STANDARD_STABLE_LOCKED or STANDARD_STABLE_UNLOCKED (4fsc, time-base stable)`
 
@@ -364,7 +364,7 @@ The WAV's structure is damaged or not in the form the CVBS specification allows:
 
 #### `Input error: …_audio_N.wav holds … samples, so frame … is short` / `the CVBS spec requires offset(N) = …`
 
-The WAV does not cover the run, or its length does not match the video's frame count (8008 samples per 5 frames, from 48 kHz and the NTSC frame rate of 30000/1001 Hz). It belongs to a different or truncated recording; regenerate it with the video.
+The WAV does not cover the run, or its length does not match the video's frame count: on NTSC 8008 samples per 5 frames, from 48 kHz and the frame rate of 30000/1001 Hz; on PAL 1920 samples per frame, from 48 kHz and 25 Hz, so a file of *N* frames holds 1920·*N* samples. For example, a 3-frame PAL file of 5759 samples gives `… holds 5759 samples, so frame 2 is short: it needs samples up to 5760 (input.audio_pair = 0)`. It belongs to a different or truncated recording; regenerate it with the video.
 
 ### EFM
 
@@ -406,7 +406,7 @@ The run stopped part-way. The files already written are incomplete and should be
 
 - An input file could not be read, or an output file (the RF, a tap or the resolved project) could not be written: `cannot create directory …`, `cannot create …` or `cannot write …`. The message names the file. Check that the directories exist and are writable and that there is space.
 - `disc_cutter: the cutting exposure lost one edge of a pit or land without its partner; …`: with `exposure_model: gaussian_spot`, a pit or land too short to develop vanishes with both its edges. Here the exposure crossed the threshold only once near a short feature, so the pit pattern would be inconsistent. Reduce `disc_cutter.cutting_spot_fwhm_um`, or move `exposure_threshold` towards 0.5.
-- `audio_subcarrier_modulator: channel … deviates by … kHz at t = … s (frame …), beyond the IEC 60857 §8.1 limit of ±150 kHz …`: the run checks the deviation at every modelling-rate sample, more finely than the `--validate` scan's 16 points per sample. A peak that falls between the scan's points can stop the run here. The remedies are the same as for the scan's error above.
+- `audio_subcarrier_modulator: channel … deviates by … kHz at t = … s (frame …), beyond the IEC 60857 §8.1 limit of ±150 kHz …` (PAL: `IEC 60856 §8.1`): the run checks the deviation at every modelling-rate sample, more finely than the `--validate` scan's 16 points per sample. A peak that falls between the scan's points can stop the run here. The remedies are the same as for the scan's error above.
 - `recording_limiter: the slice level changes too fast for the carrier …`: the slice level changed about as fast as the carrier itself, so ld-creator cannot show that each pit edge is cut once. The audio subcarriers and EFM at any setting the project file accepts stay far below this; report it as a bug with the project file.
 
 Any other `Run failed:` message (for example from `recording_limiter`, `efm_low_pass`, `efm_signal_shaper`, the readout, the capture or the RF writer) is an internal consistency check that should never fail; please [report it](issue-reporting.md) with the project file.

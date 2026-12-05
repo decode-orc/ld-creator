@@ -3,7 +3,7 @@
 An ld-creator run is described by a YAML **project file**: the input, every stage parameter and the output. Nothing that affects the RF comes from the command line or the environment, so the project file and the media it names determine the RF.
 
 !!! warning "Partly implemented"
-    ld-creator reads and checks project files, checks them against their input (`--validate`), and runs them. A disc run (`output.mode: disc`, the default) models the ideal disc of the input's standard, NTSC or PAL. On NTSC it records the two analogue audio channels when `input.audio_pair` is set and the EFM digital channel when `input.efm_path` is set. PAL analogue audio and EFM are planned: a PAL run is video only.
+    ld-creator reads and checks project files, checks them against their input (`--validate`), and runs them. A disc run (`output.mode: disc`, the default) models the ideal disc of the input's standard, NTSC or PAL. On both standards it records the two analogue audio channels when `input.audio_pair` is set. On NTSC it records the EFM digital channel when `input.efm_path` is set; PAL EFM is planned.
 
 ```yaml
 project:
@@ -54,9 +54,11 @@ The keys whose default or tolerance depends on the standard are listed below; ea
 | [`disc_replicator.pit_width_um`](#disc_replicator), [`optical_readout.hfmi`](#optical_readout) | Amendment 2 Figure 18 | Amendment 2 Figure 19: the same limits |
 | [`playback_mechanics`](#playback_mechanics) time-base error limits | §4.19.1: CAV 10 µs p-p at 55 mm, 4 µs at 145 mm; CLV 10 µs | §4.19.1: CAV 12 µs p-p at 55 mm, 4.6 µs at 145 mm; CLV 12 µs |
 | [`playback_mechanics.time_base_error_hz`](#playback_mechanics) | 30 | 25 |
+| [`audio_subcarrier_modulator.polarity`](#audio_subcarrier_modulator) | `negative` is out of tolerance on a disc with EFM (Amendment 2 §13.5) | `negative` is within tolerance (§8.2) |
+| [`recording_signal_combiner.analogue_level_db`](#recording_signal_combiner) | −30 with `input.efm_path` (Amendment 2 §13.4), −26 without (§7.2.2) | −26 (§7.2.2) |
 
-!!! warning "PAL is video only"
-    PAL analogue audio and EFM are planned. A PAL project cannot name `input.audio_pair` or `input.efm_path`: the input check refuses it with `Input error: input video standard is 'PAL'; PAL audio and EFM are not yet supported, only video: remove input.audio_pair and input.efm_path`, followed by the `.meta` path in parentheses. The audio and EFM blocks below, and their values, are NTSC's.
+!!! warning "PAL EFM is not available"
+    PAL EFM is planned. A PAL project can name `input.audio_pair`, but not `input.efm_path`: the input check refuses it, with or without `input.audio_pair`, with `Input error: input video standard is 'PAL'; PAL EFM is not yet supported, only video and analogue audio: remove input.efm_path`, followed by the `.meta` path in parentheses. On PAL a disc carries the analogue subcarriers or the EFM, never both (IEC 60856 Amendment 2 §13.4). The EFM keys below (`input.efm_path`, `efm_signal_shaper.*` and `recording_signal_combiner.efm_level_db`), and their values, are NTSC's.
 
 ### Paths
 
@@ -78,9 +80,9 @@ A path without a root is relative to the project file's directory; an absolute p
 | [`group_delay_predistorter`](#group_delay_predistorter) | No | S3 | IEC 60857 §9.1.7 (IEC 60856 §9.1.6) group-delay pre-distortion |
 | [`video_pre_emphasis`](#video_pre_emphasis) | No | S4 | IEC 60857 §9.2.4 pre-emphasis |
 | [`fm_phase_modulator`](#fm_phase_modulator) | No | S5 | IEC 60857 §9.2 video carrier |
-| [`audio_compressor`](#audio_compressor) | No; only with `input.audio_pair` (NTSC) | A2 | IEC 60857 §8.4 CX compression |
-| [`audio_pre_emphasis`](#audio_pre_emphasis) | No; only with `input.audio_pair` (NTSC) | A3 | IEC 60857 §8.3 audio pre-emphasis |
-| [`audio_subcarrier_modulator`](#audio_subcarrier_modulator) | No; only with `input.audio_pair` (NTSC) | A4 | IEC 60857 §8 audio subcarriers |
+| [`audio_compressor`](#audio_compressor) | No; only with `input.audio_pair` | A2 | IEC 60857 §8.4 CX compression |
+| [`audio_pre_emphasis`](#audio_pre_emphasis) | No; only with `input.audio_pair` | A3 | IEC 60857 §8.3 audio pre-emphasis |
+| [`audio_subcarrier_modulator`](#audio_subcarrier_modulator) | No; only with `input.audio_pair` | A4 | IEC 60857 §8 audio subcarriers |
 | [`efm_signal_shaper`](#efm_signal_shaper) | No; only with `input.efm_path` (NTSC) | E2 | IEC 60857 Amendment 2 §13.1 EFM filters |
 | [`recording_signal_combiner`](#recording_signal_combiner) | No | S6 | Audio and EFM levels |
 | [`disc_cutter`](#disc_cutter) | Yes | S8 | Disc format and geometry; cutting exposure |
@@ -115,8 +117,8 @@ None of these affects the output.
 | `video_path` | string | Yes | — | A `.cvbs` file. Its `.meta` is the same path with `.cvbs` replaced by `.meta` | CVBS specification (file naming) |
 | `first_frame` | integer | No | 0 | ≥ 0, and less than the file's frame count | Model choice: the start of the file |
 | `frame_count` | integer | No | every frame from `first_frame` | ≥ 1, and within the file | Model choice: the rest of the file |
-| `audio_pair` | integer | No | absent: no analogue audio | 0–7, a channel pair with a `.meta` row and a WAV. NTSC only: a PAL project cannot name it | Range: CVBS specification, audio data (pairs 0–7). Default: Model choice, nothing is recorded unless named |
-| `efm_path` | string | No | absent: no EFM | A `.efm` file, with its `.efm.meta` beside it. NTSC only: a PAL project cannot name it | CVBS specification, EFM extension. Default: Model choice, as `audio_pair` |
+| `audio_pair` | integer | No | absent: no analogue audio | 0–7, a channel pair with a `.meta` row and a WAV | Range: CVBS specification, audio data (pairs 0–7). Default: Model choice, nothing is recorded unless named |
+| `efm_path` | string | No | absent: no EFM | A `.efm` file, with its `.efm.meta` beside it. NTSC only: a PAL project cannot name it (PAL EFM is planned) | CVBS specification, EFM extension. Default: Model choice, as `audio_pair` |
 
 The recording must be NTSC or PAL composite video at 4fsc; see [Input files](input-files.md). `first_frame` and `frame_count` count the standard's frames.
 
@@ -154,10 +156,10 @@ Only with `input.audio_pair`; without it, the block is an error.
 
 | Key | Type | Default | Range | IEC tolerance | Source |
 |-----|------|---------|-------|---------------|--------|
-| `enabled` | bool | `false` | — | Optional (IEC 60857 §8.4) | §8.4: compression is the programme maker's option, so off is the default (Model choice) |
+| `enabled` | bool | `false` | — | Optional (IEC 60857 §8.4; IEC 60856 §8.4 on PAL) | §8.4: compression is the programme maker's option, so off is the default (Model choice) |
 | `mode` | string | `stereo` | `stereo`, `bilingual` | — | Appendix B, Figures B2 and B3; `stereo` as the default is a Model choice |
 
-With `enabled: true` the two channels are compressed by the CX system of IEC 60857 Appendix B before pre-emphasis, as a programme maker's CX encoder would (see [Signal combination](../mastering-process/cx-compression.md)). `stereo` is Figure B2, one control path for both channels; `bilingual` is Figure B3, one per channel. The Appendix B time constants and levels are fixed.
+With `enabled: true` the two channels are compressed by the CX system of IEC 60857 Appendix B before pre-emphasis, as a programme maker's CX encoder would (see [Signal combination](../mastering-process/cx-compression.md)). `stereo` is Figure B2, one control path for both channels; `bilingual` is Figure B3, one per channel. The Appendix B time constants and levels are fixed, and are the same on PAL (IEC 60856 §8.4, Appendix B).
 
 The compressor starts at rest at the start of the WAV and runs over everything before the run, so the recorded programme does not depend on the run's first frame (**Model choice**). The IEC 60857 §8.1 scan (below) judges the compressed programme: CX raises quiet passages by up to 21.94 dB (**Derived** from Appendix B: a gain of 1/0.08 below the knee; see [CX compression](../mastering-process/cx-compression.md)), and a sudden loud start overshoots before the compressor reacts, so a programme within ±150 kHz uncompressed can exceed it compressed.
 
@@ -169,9 +171,9 @@ Only with `input.audio_pair`; without it, the block is an error.
 
 | Key | Type | Default | Range | IEC tolerance | Source |
 |-----|------|---------|-------|---------------|--------|
-| `t1_us` | float | 75 | 1–1000 | 73.5–76.5 (IEC 60857 §8.3 Figure 5, with the tolerance of IEC 60856 Figure 5) | Isailović, *Videodisc and Optical Memory Systems* (1985) §1.9.1 |
+| `t1_us` | float | 75 | 1–1000 | 73.5–76.5 (NTSC: IEC 60857 §8.3 Figure 5, with the tolerance of IEC 60856 Figure 5; PAL: IEC 60856 §8.3 Figure 5) | NTSC: Isailović, *Videodisc and Optical Memory Systems* (1985) §1.9.1. PAL: IEC 60856 §8.3 Figure 5, \( t_1 = 75 \pm 1.5\ \mu\text{s} \) |
 
-The NTSC Figure 5, as transcribed, gives the \( 1 + j\omega t_1 \) curve without the value of \( t_1 \); 75 µs is from Isailović (1985) §1.9.1, and the tolerance is the PAL figure's, ±1.5 µs (IEC 60856 Figure 5; applying it to NTSC is a **Model choice**).
+The NTSC Figure 5, as transcribed, gives the \( 1 + j\omega t_1 \) curve without the value of \( t_1 \); 75 µs is from Isailović (1985) §1.9.1, and the tolerance is the PAL figure's, ±1.5 µs (IEC 60856 Figure 5; applying it to NTSC is a **Model choice**). On PAL both the value and the tolerance are IEC 60856's, and a value outside it is reported as, for example, `audio_pre_emphasis.t1_us = 77 is outside the IEC 60856 §8.3 Figure 5 tolerance 73.5–76.5`.
 
 ## `audio_subcarrier_modulator`
 
@@ -179,12 +181,12 @@ Only with `input.audio_pair`; without it, the block is an error.
 
 | Key | Type | Default | Range | IEC tolerance | Source |
 |-----|------|---------|-------|---------------|--------|
-| `deviation_khz_at_full_scale` | float | 100 | 1–150 (the upper end is the §8.1 peak limit) | The pre-emphasised programme must peak below ±150 kHz (IEC 60857 §8.1), checked on the WAV | §8.1: ±100 kHz for 100 % modulation; that full scale is 100 % is a Model choice |
-| `polarity` | string | `positive` | `positive`, `negative` | `negative` is outside IEC 60857 Amendment 2 §13.5 on a disc with EFM | Amendment 2 §13.5 with EFM; §8.2 allows either without it, so `positive` there is a Model choice |
+| `deviation_khz_at_full_scale` | float | 100 | 1–150 (the upper end is the §8.1 peak limit) | The pre-emphasised programme must peak below ±150 kHz (IEC 60857 §8.1; IEC 60856 §8.1 on PAL), checked on the WAV | §8.1: ±100 kHz for 100 % modulation; that full scale is 100 % is a Model choice |
+| `polarity` | string | `positive` | `positive`, `negative` | NTSC: `negative` is outside IEC 60857 Amendment 2 §13.5 on a disc with EFM. PAL: either is within tolerance (IEC 60856 §8.2) | Amendment 2 §13.5 with EFM; §8.2 allows either without it (and on PAL), so `positive` there is a Model choice |
 
 `deviation_khz_at_full_scale` is the deviation of a low-frequency full-scale sample: IEC 60857 §8.1's 100 % modulation, ±100 kHz. `positive` means a higher sample gives a higher subcarrier frequency. IEC 60857 §8.2 requires both subcarriers to have the same polarity, which this key sets.
 
-IEC 60857 §8.1 also requires every instantaneous peak to stay below ±150 kHz. That depends on the programme, so `--validate` and every run scan the run's pre-emphasised WAV (compressed first when `audio_compressor.enabled` is true) on a grid of 16 points per sample and report its peak (**Model choice**: the peak between grid points is at most 0.48 % higher). A programme that reaches ±150 kHz is an error naming the channel and the first frame that reaches it, unless `audio_subcarrier_modulator.deviation_khz_at_full_scale` is in `allow_out_of_tolerance`; the audio is then recorded as given. The run also checks every modelling-rate sample, and stops if one reaches the limit that the scan's grid missed. Nothing is clipped.
+IEC 60857 §8.1 (IEC 60856 §8.1 on PAL) also requires every instantaneous peak to stay below ±150 kHz. That depends on the programme, so `--validate` and every run scan the run's pre-emphasised WAV (compressed first when `audio_compressor.enabled` is true) on a grid of 16 points per sample and report its peak (**Model choice**: the peak between grid points is at most 0.48 % higher). A programme that reaches ±150 kHz is an error naming the channel and the first frame that reaches it, unless `audio_subcarrier_modulator.deviation_khz_at_full_scale` is in `allow_out_of_tolerance`; the audio is then recorded as given. The run also checks every modelling-rate sample, and stops if one reaches the limit that the scan's grid missed. Nothing is clipped.
 
 ## `efm_signal_shaper`
 
@@ -203,10 +205,10 @@ The low-pass is the Figure 23 network (see [EFM signal shaping](../mastering-pro
 
 | Key | Type | Default | Range | IEC tolerance | Source |
 |-----|------|---------|-------|---------------|--------|
-| `analogue_level_db` | float | −30 with `input.efm_path`, −26 without | −60 to −10 | ±1 dB about the default (IEC 60857 Amendment 2 §13.4 with EFM, §7.2.2 without) | Amendment 2 §13.4 with EFM; §7.2.2 without |
+| `analogue_level_db` | float | NTSC: −30 with `input.efm_path`, −26 without. PAL: −26 | −60 to −10 | ±1 dB about the default (IEC 60857 Amendment 2 §13.4 with EFM, §7.2.2 without; IEC 60856 §7.2.2 on PAL) | Amendment 2 §13.4 with EFM; §7.2.2 without |
 | `efm_level_db` | float | −27 | −60 to −10 | −28 to −26 (IEC 60857 Amendment 2 §13.1.5) | Amendment 2 §13.1.5, Figure 25 |
 
-The levels are each subcarrier's and the EFM signal's level against the main carrier in the recorded spectrum: the spectrum of the cut pit pattern, with the subcarrier line read with silent audio. `analogue_level_db` needs `input.audio_pair`, and `efm_level_db` needs `input.efm_path`. A disc with EFM records the analogue subcarriers at −30 dB for the whole run, including frames without EFM.
+The levels are each subcarrier's and the EFM signal's level against the main carrier in the recorded spectrum: the spectrum of the cut pit pattern, with the subcarrier line read with silent audio. `analogue_level_db` needs `input.audio_pair`, and `efm_level_db` needs `input.efm_path`. On NTSC a disc with EFM records the analogue subcarriers at −30 dB for the whole run, including frames without EFM. On PAL the subcarriers are recorded at −26 dB, and a level outside the tolerance is reported as, for example, `recording_signal_combiner.analogue_level_db = -27.5 is outside the IEC 60856 §7.2.2 tolerance -27–-25`.
 
 The subcarrier amplitude that gives `analogue_level_db`, and with EFM the EFM gain that gives `efm_level_db`, are solved exactly (see [Signal combination](../mastering-process/signal-combination.md#the-slice-level)). The amplitudes are solved where the slice level stays below 0.999 on the reference digital silence (**Model choice**: the level equations hold while no pit or land vanishes). Without EFM every analogue level in the key's range can be recorded: that limit allows up to −9.25 dB (**Derived**). With EFM, a pair of levels that would need more than 0.999 is refused (−26 dB EFM and −29 dB analogue, the tolerances' upper ends, need 0.86; **Derived**). The limit does not apply to the programme during a run: programme EFM at the default levels reaches 0.988 on the round-trip test programme, and where a slice level reaches the carrier's peak the pit or land there vanishes, as a real recorder would cut it ([recording limiter](../mastering-process/recording-limiter.md#past-the-carriers-peak)). The run's summary counts the vanished pits and lands.
 

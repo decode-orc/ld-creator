@@ -1,7 +1,7 @@
 /*
  * File:        audio_compressor.cpp
  * Module:      audio_compressor
- * Purpose:     A2: the IEC 60857 Appendix B CX compressor on DA1
+ * Purpose:     A2: the IEC 60857/60856 Appendix B CX compressor on DA1
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  * SPDX-FileCopyrightText: 2026 Simon Inns
@@ -18,11 +18,31 @@
 #include <mutex>
 
 #include "ld_creator/dsp/portable_math.h"
+#include "ld_creator/standards/iec_60856.h"
 #include "ld_creator/standards/iec_60857.h"
 
 namespace ld_creator {
 
 namespace {
+
+// IEC 60856-1986 Appendix B is IEC 60857-1986 Appendix B, value for value
+// (A2 note, PAL: B2 1)–8) and Figures B1–B3 compared), so A2 has one set of
+// constants for both standards. These checks keep the two headers equal.
+static_assert(iec60856::kCxHighPassHz == iec60857::kCxHighPassHz);
+static_assert(iec60856::kCxFastAttackS == iec60857::kCxFastAttackS);
+static_assert(iec60856::kCxFastReleaseS == iec60857::kCxFastReleaseS);
+static_assert(iec60856::kCxSlowAttackS == iec60857::kCxSlowAttackS);
+static_assert(iec60856::kCxSlowReleaseS == iec60857::kCxSlowReleaseS);
+static_assert(iec60856::kCxIntegratorS == iec60857::kCxIntegratorS);
+static_assert(iec60856::kCxSlowThresholdOfVcr ==
+              iec60857::kCxSlowThresholdOfVcr);
+static_assert(iec60856::kCxCompensatorDecayS == iec60857::kCxCompensatorDecayS);
+static_assert(iec60856::kCxCompensatorThresholdOfVcr ==
+              iec60857::kCxCompensatorThresholdOfVcr);
+static_assert(iec60856::kCxReferenceControlOfFullScale ==
+              iec60857::kCxReferenceControlOfFullScale);
+static_assert(iec60856::kCxKneeOfFullScale == iec60857::kCxKneeOfFullScale);
+static_assert(iec60856::kCxCurveFrequencyHz == iec60857::kCxCurveFrequencyHz);
 
 constexpr std::int64_t kHalfWidth = kAudioKernelHalfWidth;
 constexpr double kAudioRate = static_cast<double>(kAudioSampleRateHz);

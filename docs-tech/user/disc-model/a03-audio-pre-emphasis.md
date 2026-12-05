@@ -263,8 +263,11 @@ None of its own. The A4 tap writes the deviation y, which is A3's output.
 
 ## PAL (IEC 60856)
 
-Designed, not implemented ([PAL plan](../pal-parity-plan.md) Phase 4,
-Task 4.2).
+Implemented ([PAL plan](../pal-parity-plan.md) Phase 4, Task 4.2).
+`AudioPositionScaleFor` derives the position below from the PAL rationals
+(scale 320, origin 3, denominator 709 379, frame step 1920·709 379); a unit
+test checks it against the exact rational in 128-bit integers, up to the
+last sample of a 4809 s side, and A4's response test passes at PAL Fm.
 
 ### Physical process
 

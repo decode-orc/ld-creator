@@ -1,7 +1,7 @@
 # Quick Start
 
 !!! note "NTSC and PAL"
-    ld-creator writes the RF of an NTSC disc, with its video, analogue audio and EFM, or of a PAL disc, with its video only (PAL analogue audio and EFM are planned). This page stops at the RF file; comparing ld-decode's output with the original is described in [Round-trip testing](../user-manual/round-trip-testing.md).
+    ld-creator writes the RF of an NTSC disc, with its video, analogue audio and EFM, or of a PAL disc, with its video and analogue audio (PAL EFM is planned). This page stops at the RF file; comparing ld-decode's output with the original is described in [Round-trip testing](../user-manual/round-trip-testing.md).
 
 ## What works today
 
@@ -67,7 +67,7 @@ output:
   rf_path: "{output}/ideal_pal_cav.s16"
 ```
 
-The radius and pitch follow from IEC 60856 as from IEC 60857: a one-sided PAL CAV disc also holds 54 000 frames (36 minutes at 25 frames/s) between 55 and 145 mm. Every other key takes its ideal PAL value. A PAL project cannot name `input.audio_pair` or `input.efm_path`. Decode the RF with
+The radius and pitch follow from IEC 60856 as from IEC 60857: a one-sided PAL CAV disc also holds 54 000 frames (36 minutes at 25 frames/s) between 55 and 145 mm. Every other key takes its ideal PAL value. Add `audio_pair: 0` to the `input` block to record that channel pair of the recording on the IEC 60856 §8 subcarriers, 43.75 fH and 68.25 fH; `tests/functional/projects/pal_audio_disc.yaml` is such a project, and its `--validate` output includes `Analogue audio: …_audio_0.wav (channel pair 0, 5760 samples)`. A PAL project cannot name `input.efm_path`: PAL EFM is planned. Decode the RF with
 
 ```bash
 ld-decode --pal ideal_pal_cav.s16 ideal_pal_cav

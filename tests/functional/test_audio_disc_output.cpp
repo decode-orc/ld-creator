@@ -85,15 +85,23 @@ class AudioDiscOutputTest : public ::testing::Test {
     if (RunCaptured("command -v videosynth").exit_code != 0) {
       GTEST_SKIP() << "videosynth is not on PATH (use the dev shell)";
     }
+    // One directory per suite and test: the PAL suite reuses test names.
+    const ::testing::TestInfo* info =
+        ::testing::UnitTest::GetInstance()->current_test_info();
     dir_ = fs::path(test::kBinaryDir) / "functional" / "audio_disc_output" /
-           ::testing::UnitTest::GetInstance()->current_test_info()->name();
+           info->test_suite_name() / info->name();
     fs::remove_all(dir_);
     fs::create_directories(dir_);
-    const CommandResult generated = RunCaptured(
-        "videosynth --project \"" +
-        (ProjectsDir() / "ntsc_audio_efm_videosynth.yaml").string() +
-        "\" --output-root \"" + dir_.string() + "\"");
+    const CommandResult generated =
+        RunCaptured("videosynth --project \"" +
+                    (ProjectsDir() / VideosynthProject()).string() +
+                    "\" --output-root \"" + dir_.string() + "\"");
     ASSERT_EQ(generated.exit_code, EXIT_SUCCESS) << generated.output;
+  }
+
+  // The videosynth fixture this suite's projects read.
+  [[nodiscard]] virtual std::string VideosynthProject() const {
+    return "ntsc_audio_efm_videosynth.yaml";
   }
 
   CommandResult Run(const fs::path& project, const std::string& options) {
@@ -102,9 +110,10 @@ class AudioDiscOutputTest : public ::testing::Test {
                        "\" --output-root \"" + dir_.string() + "\" " + options);
   }
 
-  // The committed project with `extra` appended.
-  fs::path ProjectWith(const std::string& name, const std::string& extra) {
-    std::string text = ReadFile(ProjectsDir() / "ntsc_audio_disc.yaml");
+  // The committed project `project` with `extra` appended.
+  fs::path ProjectWith(const std::string& name, const std::string& extra,
+                       const std::string& project = "ntsc_audio_disc.yaml") {
+    std::string text = ReadFile(ProjectsDir() / project);
     text += extra;
     const fs::path path = dir_ / name;
     std::ofstream(path) << text;
@@ -208,6 +217,128 @@ TEST_F(AudioDiscOutputTest, CarrierDiagnosticWritesTheAudioTaps) {
   // places).
   const std::vector<double> slice = ReadFloat64(dir_ / "s6.f64");
   ASSERT_EQ(slice.size(), kModellingSamplesPerFrame);
+  double peak_slice = 0.0;
+  for (const double value : slice) {
+    peak_slice = std::max(peak_slice, std::abs(value));
+  }
+  EXPECT_GT(peak_slice, 0.19);
+  EXPECT_LE(peak_slice, 2.0 * 0.0993675);
+}
+
+// PAL parity plan Task 4.4: three frames of PAL bars with a 0.5
+// full-scale 1 kHz tone on channel pair 0, 1920 samples per frame, from
+// the pinned videosynth; the disc records frames 1–2.
+class PalAudioDiscOutputTest : public AudioDiscOutputTest {
+ protected:
+  [[nodiscard]] std::string VideosynthProject() const override {
+    return "pal_audio_videosynth.yaml";
+  }
+};
+
+// Two PAL frames: 2/25 s at 40 MHz, 3 200 000 samples, 2 bytes each.
+constexpr std::uintmax_t kPalExpectedBytes = 6'400'000;
+// Fm samples per PAL frame (6 × 709 379).
+constexpr std::uintmax_t kPalModellingSamplesPerFrame = 4'256'274;
+
+TEST_F(PalAudioDiscOutputTest, WritesAPalDiscWithAnalogueAudio) {
+  const CommandResult validated =
+      Run(ProjectsDir() / "pal_audio_disc.yaml", "--validate");
+  ASSERT_EQ(validated.exit_code, EXIT_SUCCESS) << validated.output;
+  // 50 kHz × |1 + jωt₁| at 1 kHz = 55.27 kHz (IEC 60856 Figure 5).
+  EXPECT_NE(validated.output.find("Peak deviation of the pre-emphasised "
+                                  "programme: 55.2"),
+            std::string::npos)
+      << validated.output;
+  // 1920 samples in each of the file's 3 frames.
+  EXPECT_NE(validated.output.find("channel pair 0, 5760 samples"),
+            std::string::npos)
+      << validated.output;
+  // IEC 60856 7.2.2, −26 dB: NTSC's a_A (S6 note, PAL).
+  EXPECT_NE(validated.output.find("subcarrier amplitude 0.099367"),
+            std::string::npos)
+      << validated.output;
+
+  const CommandResult run =
+      Run(ProjectsDir() / "pal_audio_disc.yaml", "--threads 4");
+  ASSERT_EQ(run.exit_code, EXIT_SUCCESS) << run.output;
+  const std::string with_audio = ReadFile(dir_ / "pal_audio_disc.s16");
+  EXPECT_EQ(with_audio.size(), kPalExpectedBytes);
+  const std::string resolved = ReadFile(dir_ / "pal_audio_disc.resolved.yaml");
+  EXPECT_NE(resolved.find("video_standard: \"PAL\""), std::string::npos)
+      << resolved;
+  EXPECT_NE(resolved.find("audio_sha256"), std::string::npos);
+  EXPECT_NE(resolved.find("analogue_level_db: -26"), std::string::npos)
+      << resolved;
+
+  std::string video_only = ReadFile(ProjectsDir() / "pal_audio_disc.yaml");
+  video_only.erase(video_only.find("  audio_pair: 0\n"), 16);
+  std::ofstream(dir_ / "video_only.yaml") << video_only;
+  ASSERT_EQ(Run(dir_ / "video_only.yaml", "--threads 4").exit_code,
+            EXIT_SUCCESS);
+  const std::string without_audio = ReadFile(dir_ / "pal_audio_disc.s16");
+  EXPECT_EQ(without_audio.size(), with_audio.size());
+  EXPECT_NE(without_audio, with_audio);
+}
+
+// PAL parity plan Task 4.4: the PAL audio RF is deterministic across
+// thread counts and from the resolved project.
+TEST_F(PalAudioDiscOutputTest,
+       RfIsTheSameForAnyThreadCountAndFromTheResolvedProject) {
+  ASSERT_EQ(Run(ProjectsDir() / "pal_audio_disc.yaml", "--threads 1").exit_code,
+            EXIT_SUCCESS);
+  const std::string single = ReadFile(dir_ / "pal_audio_disc.s16");
+  const std::string resolved_text =
+      ReadFile(dir_ / "pal_audio_disc.resolved.yaml");
+
+  ASSERT_EQ(Run(ProjectsDir() / "pal_audio_disc.yaml", "--threads 7").exit_code,
+            EXIT_SUCCESS);
+  EXPECT_EQ(ReadFile(dir_ / "pal_audio_disc.s16"), single);
+
+  fs::copy_file(dir_ / "pal_audio_disc.resolved.yaml", dir_ / "rerun.yaml");
+  ASSERT_EQ(Run(dir_ / "rerun.yaml", "--threads 3").exit_code, EXIT_SUCCESS);
+  EXPECT_EQ(ReadFile(dir_ / "pal_audio_disc.s16"), single);
+  EXPECT_EQ(ReadFile(dir_ / "pal_audio_disc.resolved.yaml"), resolved_text);
+}
+
+// The PAL carrier diagnostic writes the A1, A4 and S6 taps on the PAL
+// grids: 1920 WAV samples and 4 256 274 Fm samples per frame.
+TEST_F(PalAudioDiscOutputTest, CarrierDiagnosticWritesTheAudioTaps) {
+  const fs::path project = ProjectWith(
+      "carrier.yaml",
+      "  mode: carrier_diagnostic\n"
+      "\ndiagnostics:\n  taps:\n"
+      "    - {stage: audio_input, path: \"{output}/da1\", frame_count: 1}\n"
+      "    - {stage: audio_subcarrier_modulator, path: \"{output}/da2\", "
+      "frame_count: 1}\n"
+      "    - {stage: recording_signal_combiner, path: \"{output}/s6\", "
+      "frame_count: 1}\n",
+      "pal_audio_disc.yaml");
+  const CommandResult run = Run(project, "--threads 3");
+  ASSERT_EQ(run.exit_code, EXIT_SUCCESS) << run.output;
+  EXPECT_EQ(fs::file_size(dir_ / "pal_audio_disc.s16"), kPalExpectedBytes);
+
+  // Frame 1 of the file: WAV samples [1920, 3840), two channels.
+  const std::vector<double> da1 = ReadFloat64(dir_ / "da1.f64");
+  ASSERT_EQ(da1.size(), 2U * 1920U);
+  EXPECT_NE(ReadFile(dir_ / "da1.tap.yaml").find("first_sample: 1920\n"),
+            std::string::npos);
+  double peak_input = 0.0;
+  for (const double value : da1) {
+    peak_input = std::max(peak_input, std::abs(value));
+  }
+  EXPECT_NEAR(peak_input, 0.5, 1e-3);
+
+  const std::vector<double> da2 = ReadFloat64(dir_ / "da2.f64");
+  ASSERT_EQ(da2.size(), 2U * kPalModellingSamplesPerFrame);
+  double peak_deviation = 0.0;
+  for (const double value : da2) {
+    peak_deviation = std::max(peak_deviation, std::abs(value));
+  }
+  EXPECT_NEAR(peak_deviation, 55.27e3, 100.0);
+
+  // |s| ≤ 2·a_A at −26 dB, as NTSC.
+  const std::vector<double> slice = ReadFloat64(dir_ / "s6.f64");
+  ASSERT_EQ(slice.size(), kPalModellingSamplesPerFrame);
   double peak_slice = 0.0;
   for (const double value : slice) {
     peak_slice = std::max(peak_slice, std::abs(value));

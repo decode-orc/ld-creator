@@ -1174,6 +1174,66 @@ def low_band() -> str:
     return svg.write()
 
 
+def subcarrier_line_db(a: float, m: int, n: int, grid: int = 512) -> float:
+    """S6 note, "Analogue level": the baseband line at m·f_I + n·f_II of the cut
+    pit pattern, re the carrier line, for unmodulated subcarriers of amplitude a:
+    20·log10(|2·E[arcsin(x)·cos(mθ_I + nθ_II)]| / (2·E[√(1 − x²)])),
+    x = a·(cos θ_I + cos θ_II), by the periodic trapezoidal rule."""
+    th = 2 * np.pi * np.arange(grid) / grid
+    t1, t2 = np.meshgrid(th, th, indexing="ij")
+    x = a * (np.cos(t1) + np.cos(t2))
+    line = 2 * np.mean(np.arcsin(x) * np.cos(m * t1 + n * t2))
+    return 20 * math.log10(abs(line) / (2 * np.mean(np.sqrt(1 - x ** 2))))
+
+
+def subcarrier_amplitude(level_db: float) -> float:
+    """S6 note: a_A whose subcarrier line is `level_db`, by the secant method."""
+    a0, a1 = 0.09, 0.11
+    l0, l1 = subcarrier_line_db(a0, 1, 0), subcarrier_line_db(a1, 1, 0)
+    for _ in range(30):
+        if abs(l1 - level_db) < 1e-12:
+            break
+        a0, a1 = a1, a1 + (level_db - l1) * (a1 - a0) / (l1 - l0)
+        l0, l1 = l1, subcarrier_line_db(a1, 1, 0)
+    return a1
+
+
+def low_band_pal() -> str:
+    """A4, S6 (PAL): the subcarriers below the PAL video carrier, at their levels."""
+    svg = Svg(720, 340, "The low band on PAL: the audio subcarriers and the video carrier")
+    plot = Plot(svg, 80, 40, 600, 200, (0, 10), (-100, 0))
+    plot.axes(range(0, 11, 1), range(-100, 1, 20), "Frequency (MHz)",
+              "Level (dB re the carrier)", yfmt=minus)
+    fh = 15625.0
+    f1, f2 = 43.75 * fh, 68.25 * fh  # IEC 60856 §8
+    a = subcarrier_amplitude(-26.0)  # IEC 60856 §7.2.2
+    for name, fa in (("I", f1), ("II", f2)):
+        lo, hi = (fa - 150e3) / 1e6, (fa + 150e3) / 1e6
+        svg.rect(plot.x(lo), plot.y0, plot.x(hi) - plot.x(lo), plot.h, fill=BLUE, opacity=0.15)
+        svg.line(plot.x(fa / 1e6), plot.y(-100), plot.x(fa / 1e6),
+                 plot.y(subcarrier_line_db(a, 1, 0)), stroke=BLUE, width=2.5)
+        svg.text(plot.x(fa / 1e6) + (-4 if name == "I" else 4), plot.y0 - 6,
+                 f"{name} {fa / 1e6:.3f}", anchor="end" if name == "I" else "start", size=12,
+                 fill=BLUE)
+    for m, n in ((2, -1), (-1, 2)):
+        f = (m * f1 + n * f2) / 1e6
+        svg.line(plot.x(f), plot.y(-100), plot.x(f), plot.y(subcarrier_line_db(a, m, n)),
+                 stroke=MUTED, width=2)
+    level = subcarrier_line_db(a, 2, -1)
+    svg.text(plot.x(1.55), plot.y(-80), f"third order, 2·I − II and 2·II − I: "
+             f"{level:.1f} dB".replace("-", "−"), size=12, fill=MUTED)
+    svg.text(plot.x(1.25), plot.y(-22), f"−26 dB (a = {a:.6f})", size=12, fill=BLUE)
+    lo, hi = 7.1 - 0.3 * 8 / 7, 7.9  # sync tip to white (IEC 60856 §9.2.2, §9.2.3)
+    svg.rect(plot.x(lo), plot.y0, plot.x(hi) - plot.x(lo), plot.h, fill=ORANGE, opacity=0.15)
+    svg.text(plot.x((lo + hi) / 2), plot.y0 - 6, f"video carrier {lo:.2f}–{hi:.1f}",
+             anchor="middle", size=12, fill=ORANGE)
+    svg.text(80, 300, "Subcarriers: ±150 kHz, the §8.1 peak deviation (shaded). Lines: the "
+             "cut pit pattern with silent audio.", size=12)
+    svg.text(80, 318, "A PAL disc carries these or the EFM, never both (Amendment 2 §13.4). "
+             "The carrier's FM sidebands are not drawn.", size=12, fill=MUTED)
+    return svg.write()
+
+
 def efm_low_pass() -> str:
     """E2: the Figure 23 low-pass against the §13.1.2 table, magnitude and delay."""
     svg = Svg(720, 380, "EFM low-pass: IEC 60857 Amendment 2 Figure 23 against §13.1.2")
@@ -1292,6 +1352,7 @@ FIGURES = {
     "cx-static-curve.svg": cx_static_curve,
     "audio-pre-emphasis.svg": audio_pre_emphasis,
     "low-band.svg": low_band,
+    "low-band-pal.svg": low_band_pal,
     "efm-low-pass.svg": efm_low_pass,
     "efm-shaping.svg": efm_shaping,
     "pulse-width-modulation.svg": pulse_width_modulation,

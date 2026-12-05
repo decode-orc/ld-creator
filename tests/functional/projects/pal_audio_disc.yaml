@@ -1,0 +1,27 @@
+# ld-creator project for the PAL analogue audio disc functional test
+# (tests/functional/test_audio_disc_output.cpp): the ideal PAL CAV disc at
+# the inner radius, with channel pair 0 of the videosynth fixture
+# pal_audio_videosynth.yaml on the analogue subcarriers (IEC 60856 §8:
+# 43.75 fH and 68.25 fH, at -26 dB, §7.2.2). Two frames, from frame 1, so
+# the run starts and ends inside the programme.
+
+project:
+  name: PalAudioDisc
+  version: "1.0"
+  description: Ideal PAL CAV disc with a 1 kHz tone on both audio channels
+
+input:
+  video_path: "{output}/pal_audio.cvbs"
+  first_frame: 1
+  frame_count: 2
+  audio_pair: 0
+
+disc_cutter:
+  format: cav
+  # IEC 60856 §4.11: the programme area starts at >= 55 mm.
+  start_radius_mm: 55.0
+  # (145 - 55) mm / 54 000 frames (36 minutes at 25 frames/s).
+  track_pitch_um: 1.6667
+
+output:
+  rf_path: "{output}/pal_audio_disc.s16"

@@ -68,7 +68,7 @@ so \(e\) is continuous and its slope jumps by \(g\,\Delta u\) at each transition
 |-------|------|
 | [`efm_signal_shaper`](../reference/project-file.md#efm_signal_shaper) | `high_pass_t1_us` (70–80 in tolerance), `pre_emphasis_t2_us` (4.9–5.1), `pre_emphasis_t3_ns` (312–324), `low_pass_cutoff_mhz` (1.7497–1.7578) |
 
-The EFM's level on the disc is set by [Signal combination](signal-combination.md#the-levels-with-efm), from a reference stream through the nominal filters; a filter key changed from its default also changes the recorded EFM level slightly.
+The EFM's level on the disc is set by [Signal combination](signal-combination.md#the-levels-with-efm-ntsc), from a reference stream through the nominal filters; a filter key changed from its default also changes the recorded EFM level slightly.
 
 ## Checking it
 

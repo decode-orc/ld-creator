@@ -3,7 +3,7 @@
 A disc run (`output.mode: disc`, the default) turns the video recording into the RF a capture device would record from a LaserDisc mastered with it. Each physical step between the two is a stage of its own, with its settings in a block of the [project file](../reference/project-file.md).
 
 !!! warning "Partly implemented"
-    The disc carries video, NTSC (IEC 60857) or PAL (IEC 60856) as the input's `.meta` gives it. On NTSC it also carries, with `input.audio_pair` and `input.efm_path`, the two analogue audio channels and the EFM digital channel; PAL analogue audio and EFM are planned, so a PAL disc is video only. By default every stage runs at its ideal setting. The impairments below can be turned on: cutting exposure, the recorder's aperture corrector, pit geometry, surface noise, eccentricity, time-base error, focus error, tilt, tracking offset, crosstalk from the neighbouring tracks, a measured player's response and detector noise. There are no dropouts yet, and the time-base error is the eccentricity plus one sinusoid, not the full spectrum real players show; both are planned.
+    The disc carries video, NTSC (IEC 60857) or PAL (IEC 60856) as the input's `.meta` gives it. With `input.audio_pair` it also carries the two analogue audio channels, on both standards. On NTSC it also carries, with `input.efm_path`, the EFM digital channel; PAL EFM is planned. By default every stage runs at its ideal setting. The impairments below can be turned on: cutting exposure, the recorder's aperture corrector, pit geometry, surface noise, eccentricity, time-base error, focus error, tilt, tracking offset, crosstalk from the neighbouring tracks, a measured player's response and detector noise. There are no dropouts yet, and the time-base error is the eccentricity plus one sinusoid, not the full spectrum real players show; both are planned.
 
 ## What a disc run does
 
@@ -22,7 +22,7 @@ A PAL input (`.meta` preset `PAL`) is modelled to IEC 60856 with the same stages
 - a CAV disc turns at 25 rev/s, and CLV discs run at 8.4–9.5 m/s (§4.7), so the track is slower than on NTSC;
 - the RF has exactly 1 600 000 samples per frame.
 
-PAL is video only. A PAL project that names `input.audio_pair` or `input.efm_path` is refused.
+A PAL disc records the analogue audio with `input.audio_pair` (see [Analogue audio](#analogue-audio)). PAL EFM is planned: a PAL project that names `input.efm_path` is refused, with or without `input.audio_pair`. On PAL a disc carries the analogue subcarriers or the EFM, never both (IEC 60856 Amendment 2 §13.4).
 
 An ideal PAL CAV project at the inner radius:
 
@@ -46,7 +46,14 @@ Decode it with `ld-decode --pal`.
 
 ## Analogue audio
 
-Analogue audio is recorded on NTSC discs only. Set `input.audio_pair` to record a channel pair of the recording on the disc's two analogue subcarriers: its first (left) channel on channel I at 146.25 fH ≈ 2.30 MHz, its second (right) on channel II at 178.75 fH ≈ 2.81 MHz (IEC 60857 §7.1, §8). The WAV is `<base>_audio_<pair>.wav` beside the `.cvbs`, as videosynth writes it.
+Analogue audio is recorded on both standards. Set `input.audio_pair` to record a channel pair of the recording on the disc's two analogue subcarriers: its first (left) channel on channel I, its second (right) on channel II (IEC 60857 §7.1, §8; IEC 60856 §8):
+
+| Standard | Channel I | Channel II |
+|----------|-----------|------------|
+| NTSC (IEC 60857 §8) | 146.25 fH ≈ 2.30 MHz | 178.75 fH ≈ 2.81 MHz |
+| PAL (IEC 60856 §8) | 43.75 fH = 683 593.75 Hz | 68.25 fH = 1 066 406.25 Hz |
+
+The WAV is `<base>_audio_<pair>.wav` beside the `.cvbs`, as videosynth writes it.
 
 ```yaml
 input:
@@ -54,17 +61,18 @@ input:
   audio_pair: 0
 ```
 
-Each channel is pre-emphasised (75 µs, §8.3), frequency-modulates its subcarrier at ±100 kHz for full scale (§8.1 gives ±100 kHz for 100 % modulation; placing that at digital full scale is a Model choice, A4 note), and the two subcarriers move the pit edges by pulse-width modulation at −26 dB below the carrier (§7.2). The steps from [Audio input](../mastering-process/audio-input.md) to [Audio FM modulation](../mastering-process/audio-fm-modulation.md), and [Signal combination](../mastering-process/signal-combination.md), give the model and its settings.
+Each channel is pre-emphasised (75 µs, §8.3), frequency-modulates its subcarrier at ±100 kHz for full scale (§8.1 gives ±100 kHz for 100 % modulation; placing that at digital full scale is a Model choice, A4 note), and the two subcarriers move the pit edges by pulse-width modulation at −26 dB below the carrier (§7.2). The values are the same on PAL (IEC 60856 §8.1, §8.3 Figure 5, §7.2.2). The steps from [Audio input](../mastering-process/audio-input.md) to [Audio FM modulation](../mastering-process/audio-fm-modulation.md), and [Signal combination](../mastering-process/signal-combination.md), give the model and its settings.
 
 - **Checks.** `--validate` checks the WAV against the video, scans the run's pre-emphasised programme and reports its peak deviation. A programme that reaches the §8.1 limit of ±150 kHz is an error naming its first frame, unless it is allowed in `allow_out_of_tolerance`. Nothing is ever clipped.
+- **Polarity.** `audio_subcarrier_modulator.polarity: negative` is within tolerance on PAL (IEC 60856 §8.2); on NTSC it is out of tolerance on a disc with EFM (IEC 60857 Amendment 2 §13.5).
 - **Runs within the programme.** A run that starts or ends inside the programme reads the WAV a little beyond the run's ends, so it records the programme as it continues, with no click.
 - **Without audio.** A project without `input.audio_pair` records video only: the audio stages do not run, and the RF is that of the video alone.
 - **CX.** `audio_compressor: {enabled: true}` compresses the programme with the CX noise-reduction system before pre-emphasis (§8.4, Appendix B), as a programme maker's CX encoder would; `mode: bilingual` gives each channel its own control path. The disc's programme status code, which videosynth writes, should then say CX on. See [CX compression](../mastering-process/cx-compression.md).
 - **Taps.** The `audio_input`, `audio_compressor`, `audio_subcarrier_modulator` and `recording_signal_combiner` [diagnostic taps](../reference/diagnostic-taps.md) write the audio as read, the audio as recorded (after CX), each subcarrier's deviation, and the slice level.
 
-- **EFM.** With `input.efm_path`, the EFM t-values are recorded by pulse-width modulation too, at −27 dB during digital silence (Amendment 2 §13.1.5), and the analogue subcarriers drop to −30 dB (§13.4). EFM digital audio and EFM data are recorded the same way. The `efm_input` and `efm_signal_shaper` taps write the runs and the filtered EFM signal.
+- **EFM (NTSC only).** With `input.efm_path`, the EFM t-values are recorded by pulse-width modulation too, at −27 dB during digital silence (Amendment 2 §13.1.5), and the analogue subcarriers drop to −30 dB (§13.4). EFM digital audio and EFM data are recorded the same way. The `efm_input` and `efm_signal_shaper` taps write the runs and the filtered EFM signal.
 
-The audio and EFM, with and without CX, are round-tripped through ld-decode; see [Round-trip testing](round-trip-testing.md#audio-and-efm).
+On NTSC the audio and EFM, with and without CX, are round-tripped through ld-decode; see [Round-trip testing](round-trip-testing.md#audio-and-efm).
 
 ## Disc impairments
 

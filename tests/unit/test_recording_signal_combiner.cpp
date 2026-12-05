@@ -9,16 +9,24 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
+#include <complex>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <numbers>
 #include <optional>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
+#include "audio_sources.h"
+#include "ld_creator/audio_pre_emphasis/audio_pre_emphasis.h"
+#include "ld_creator/audio_subcarrier_modulator/audio_subcarrier_modulator.h"
+#include "ld_creator/recording_limiter/recording_limiter.h"
 #include "ld_creator/recording_signal_combiner/recording_signal_combiner.h"
+#include "ld_creator/standards/standard_timing.h"
 #include "ld_creator/video_rate_converter/video_rate_converter.h"
 #include "ntsc_constants.h"
 
@@ -268,6 +276,121 @@ TEST(RecordingSignalCombinerTest, AddsTheEfmTermAndItsBreaks) {
   EXPECT_TRUE(audio.finished_);
   EXPECT_TRUE(efm.finished_);
 }
+
+// The pit pattern b(t) = ±1 (pit +1, land −1) between `edges`, over
+// [0, period): the amplitude 2|c(f)| of its Fourier line at f, with
+// c(f) = (1/T)∫ b(t)·e^{−j2πft} dt integrated exactly piece by piece.
+double PitPatternLine(const std::vector<RecordedEdge>& edges, double period,
+                      double frequency) {
+  const double omega = 2.0 * std::numbers::pi * frequency;
+  const auto rotor = [omega](double t) {
+    return std::complex<double>(std::cos(omega * t), -std::sin(omega * t));
+  };
+  std::complex<double> sum;
+  double start = 0.0;
+  // A pit end closes a pit, so the piece before it is a pit.
+  double level = edges.front().polarity == EdgePolarity::kPitEnd ? 1.0 : -1.0;
+  for (const RecordedEdge& edge : edges) {
+    if (edge.time_s >= period) {
+      break;
+    }
+    sum += level * (rotor(edge.time_s) - rotor(start));
+    start = edge.time_s;
+    level = -level;
+  }
+  sum += level * (rotor(period) - rotor(start));
+  return 2.0 * std::abs(sum / std::complex<double>(0.0, -omega)) / period;
+}
+
+struct CutPitPatternCase {
+  VideoStandard standard;
+  const char* name;
+};
+
+class CutPitPatternLevelTest
+    : public ::testing::TestWithParam<CutPitPatternCase> {};
+
+// PAL parity plan Task 4.4 (S6 note, PAL, "Numerical check"): A4 on
+// silence, S6 at the a_A solved for −26 dB and S7 cutting the unmodulated
+// carrier at blanking give a pit pattern whose subcarrier lines are
+// −26 dB re its carrier line to 10⁻⁴ dB. The lines are integrated exactly
+// from the edges over 20 lines, a common period of the carrier and both
+// subcarriers on each standard (PAL: 9088 carrier, 875 and 1365 subcarrier
+// cycles; NTSC: 10 296, 2925 and 3575). The closed form holds no frequency,
+// so PAL records with NTSC's a_A.
+TEST_P(CutPitPatternLevelTest, SubcarrierLinesReadMinus26Db) {
+  const StandardTiming& timing = TimingFor(GetParam().standard);
+  const double rate = timing.modelling_rate_hz_value;
+  const double carrier =
+      LaserVisionValuesFor(GetParam().standard).blanking_carrier_hz;
+  const double period = 20.0 / timing.line_frequency_hz_value;
+  const auto samples = static_cast<std::int64_t>(period * rate) + 200;
+  const std::optional<double> amplitude = AnalogueSubcarrierAmplitude(-26.0);
+  ASSERT_TRUE(amplitude.has_value());
+
+  test::VectorAudioSource silence(std::vector<double>(100, 0.0),
+                                  std::vector<double>(100, 0.0), 0, 100);
+  AudioPreEmphasis pre_emphasis(75e-6, &silence);
+  AudioSubcarrierModulator modulator(AudioSubcarrierModulatorConfig{}, timing,
+                                     false, 0, &pre_emphasis, {});
+  SliceLevelCombiner combiner(
+      {.subcarrier = amplitude.value_or(0.0), .efm = 0.0}, &modulator, nullptr,
+      rate);
+  RecordingLimiter limiter(timing);
+  std::vector<RecordedEdge> edges;
+  CarrierPhaseBlock input;
+  CarrierPhaseBlock sliced;
+  RecordedEdgeBlock cut;
+  constexpr std::int64_t kBlock = 4096;
+  for (std::int64_t first = 0; first < samples; first += kBlock) {
+    const std::int64_t count = std::min(kBlock, samples - first);
+    input = CarrierPhaseBlock{};
+    input.first_sample = first;
+    for (std::int64_t m = first; m < first + count; ++m) {
+      const long double t =
+          static_cast<long double>(m) / static_cast<long double>(rate);
+      input.phase_rad.push_back(static_cast<double>(
+          2.0L * std::numbers::pi_v<long double> * carrier * t));
+      input.frequency_hz.push_back(carrier);
+      input.slice_level.push_back(0.0);
+      input.slice_slope_per_s.push_back(0.0);
+    }
+    combiner.Process(input, &sliced);
+    limiter.Process(sliced, &cut);
+    edges.insert(edges.end(), cut.edges.begin(), cut.edges.end());
+  }
+  ASSERT_GT(edges.back().time_s, period);
+
+  const double carrier_line = PitPatternLine(edges, period, carrier);
+  for (const std::int64_t quarter_lines :
+       {timing.audio_channel_i_quarter_lines,
+        timing.audio_channel_ii_quarter_lines}) {
+    const double frequency = SubcarrierFrequencyHz(timing, quarter_lines);
+    const double level_db =
+        20.0 *
+        std::log10(PitPatternLine(edges, period, frequency) / carrier_line);
+    RecordProperty("level_db_" + std::to_string(quarter_lines),
+                   std::to_string(level_db));
+    EXPECT_NEAR(level_db, -26.0, 1e-4) << frequency;
+  }
+  // The S6 note's 2f_I − f_II line, −84.04 dB, from the same pattern.
+  const double intermodulation =
+      (2.0 *
+       SubcarrierFrequencyHz(timing, timing.audio_channel_i_quarter_lines)) -
+      SubcarrierFrequencyHz(timing, timing.audio_channel_ii_quarter_lines);
+  EXPECT_NEAR(20.0 * std::log10(PitPatternLine(edges, period,
+                                               std::abs(intermodulation)) /
+                                carrier_line),
+              -84.0417, 0.01);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Standards, CutPitPatternLevelTest,
+    ::testing::Values(CutPitPatternCase{VideoStandard::kNtsc, "Ntsc"},
+                      CutPitPatternCase{VideoStandard::kPal, "Pal"}),
+    [](const ::testing::TestParamInfo<CutPitPatternCase>& info) {
+      return std::string(info.param.name);
+    });
 
 }  // namespace
 }  // namespace ld_creator

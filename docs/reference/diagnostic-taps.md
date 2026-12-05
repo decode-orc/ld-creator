@@ -2,7 +2,7 @@
 
 A **tap** writes the signal between two stages to a file, so each stage can be inspected on its own. Taps are declared in the project's [`diagnostics`](project-file.md#diagnostics) block and never change the RF.
 
-A disc run can write every tap below; a PAL run, which is video only, writes every tap except the audio and EFM taps. A [carrier-diagnostic](../user-manual/carrier-diagnostic.md) run stops after `recording_signal_combiner`, so only the first eleven can be tapped there. The `audio_input`, `audio_compressor` and `audio_subcarrier_modulator` taps need analogue audio (`input.audio_pair`), and the `efm_input` and `efm_signal_shaper` taps need EFM (`input.efm_path`).
+A disc run can write every tap below; a PAL run writes every tap except the EFM taps, since PAL EFM is planned. A [carrier-diagnostic](../user-manual/carrier-diagnostic.md) run stops after `recording_signal_combiner`, so only the first eleven can be tapped there. The `audio_input`, `audio_compressor` and `audio_subcarrier_modulator` taps need analogue audio (`input.audio_pair`), and the `efm_input` and `efm_signal_shaper` taps need EFM (`input.efm_path`).
 
 Each tap writes two files next to its base `path`: a data file and a YAML descriptor, `<path>.tap.yaml`. All binary data is little-endian.
 
@@ -15,12 +15,12 @@ Each tap writes two files next to its base `path`: a data file and a YAML descri
 | `group_delay_predistorter` | D2 | sampled | Video after group-delay pre-distortion |
 | `video_pre_emphasis` | D2 | sampled | Video after pre-emphasis |
 | `fm_phase_modulator` | D3 | sampled | Carrier phase φ in radians (one sample per modelling-rate period) |
-| `audio_input` | DA1 | sampled, 2 channels | NTSC only. The WAV samples the run reads, channels I and II as fractions of full scale (unit `full scale = 1`), at 48 kHz (CVBS specification, audio data). Sample *n* is WAV sample *n* of the file |
-| `audio_compressor` | DA1 | sampled, 2 channels | NTSC only. The programme as recorded: the `audio_input` samples after CX compression (IEC 60857 Appendix B), on the same sample index. With `audio_compressor.enabled: false` it equals the `audio_input` tap |
-| `audio_subcarrier_modulator` | DA2 | sampled, 2 channels | NTSC only. The frequency deviation of each subcarrier from its centre frequency, \( \sigma k_d y \) (polarity, deviation per unit and pre-emphasised programme; see [audio FM modulation](../mastering-process/audio-fm-modulation.md)), in Hz, at the modelling rate |
-| `efm_input` | DE1 | runs | NTSC only. The EFM runs the run reads: each t-value as a run at ±1 and each gap between stretches as a run at 0, on the channel-bit clock (4 321 800 bit/s, IEC 60857 Amendment 2 §13.2) |
-| `efm_signal_shaper` | DE2 | sampled | NTSC only. The filtered EFM signal *e* (unit `e`), at the modelling rate: the NRZ through the IEC 60857 Amendment 2 Figure 23 low-pass and the Figure 24 high-pass and shelf, before the EFM gain |
-| `recording_signal_combiner` | D3 | sampled | The slice level *s* the limiter cuts at, relative to the carrier's amplitude (unit `carrier amplitude = 1`); 0 for video only |
+| `audio_input` | DA1 | sampled, 2 channels | The WAV samples the run reads, channels I and II as fractions of full scale (unit `full scale = 1`), at 48 kHz (CVBS specification, audio data). Sample *n* is WAV sample *n* of the file |
+| `audio_compressor` | DA1 | sampled, 2 channels | The programme as recorded: the `audio_input` samples after CX compression (IEC 60857 Appendix B; IEC 60856 Appendix B on PAL), on the same sample index. With `audio_compressor.enabled: false` it equals the `audio_input` tap |
+| `audio_subcarrier_modulator` | DA2 | sampled, 2 channels | The frequency deviation of each subcarrier from its centre frequency, \( \sigma k_d y \) (polarity, deviation per unit and pre-emphasised programme; see [audio FM modulation](../mastering-process/audio-fm-modulation.md)), in Hz, at the modelling rate |
+| `efm_input` | DE1 | runs | NTSC only (PAL EFM is planned). The EFM runs the run reads: each t-value as a run at ±1 and each gap between stretches as a run at 0, on the channel-bit clock (4 321 800 bit/s, IEC 60857 Amendment 2 §13.2) |
+| `efm_signal_shaper` | DE2 | sampled | NTSC only (PAL EFM is planned). The filtered EFM signal *e* (unit `e`), at the modelling rate: the NRZ through the IEC 60857 Amendment 2 Figure 23 low-pass and the Figure 24 high-pass and shelf, before the EFM gain |
+| `recording_signal_combiner` | D3 | sampled | The slice level *s* the limiter cuts at, relative to the carrier's amplitude (unit `carrier amplitude = 1`); 0 for video only. With analogue audio alone it is the two subcarriers' sum, \( \lvert s \rvert \le 2 \cdot 0.099367 \) at the default −26 dB on either standard |
 | `recording_limiter` | D4 | edges | Recorded transition times |
 | `disc_cutter` | D5 | edges | Pit edges on the disc |
 | `playback_mechanics` | D7 | edges | The pit edges the spot reads, with the playback time at which it reaches each one |
@@ -30,7 +30,7 @@ Each tap writes two files next to its base `path`: a data file and a YAML descri
 
 ## Time origin
 
-Time 0 is 0H (the half-amplitude point of the leading sync edge) of frame line 1 of the first input frame, on both standards. Sample \( n \) of a sampled stream is at \( (n + \text{origin}) / \text{rate} \), where the origin is 0 for every stream except D1 and DA1 (**Model choice**: the modelling and readout clocks start at 0H). The D1 origin is the CVBS specification's stored origin ("Stored Frame and Line Origin"): 57/90 of a sample on NTSC, \( \tfrac{1}{2} \) a sample on PAL (see [Input files](input-files.md#timing)). DA1, on NTSC, counts WAV samples from the start of the file, and its origin is \( -8008F/5 + 48\,000 \cdot (57/90) / 4f_{sc} \) samples for a run from frame \( F \) (**Derived**): the first audio sample is synchronous with the first stored video sample (CVBS specification, "Audio–Video Synchronisation").
+Time 0 is 0H (the half-amplitude point of the leading sync edge) of frame line 1 of the first input frame, on both standards. Sample \( n \) of a sampled stream is at \( (n + \text{origin}) / \text{rate} \), where the origin is 0 for every stream except D1 and DA1 (**Model choice**: the modelling and readout clocks start at 0H). The D1 origin is the CVBS specification's stored origin ("Stored Frame and Line Origin"): 57/90 of a sample on NTSC, \( \tfrac{1}{2} \) a sample on PAL (see [Input files](input-files.md#timing)). DA1 counts WAV samples from the start of the file, and its origin for a run from frame \( F \) is \( -8008F/5 + 48\,000 \cdot (57/90) / 4f_{sc} \) samples on NTSC and \( -1920F + 48\,000 \cdot \tfrac{1}{2} / 4f_{sc} \) samples on PAL (**Derived**): the first audio sample is synchronous with the first stored video sample (CVBS specification, "Audio–Video Synchronisation").
 
 The rates, and the samples each sampled stream has per frame:
 
@@ -38,6 +38,7 @@ The rates, and the samples each sampled stream has per frame:
 |--------|------------|-----------------|-----------|----------------|
 | D1 (4fsc) | 14 318 181.8 Hz (910 fH) | 477 750 | 17 734 475 Hz | 709 379 |
 | D2, D3, DA2, DE2 (\( F_m = 6 \times 4f_{sc} \)) | 85 909 090.9 Hz (945/11 MHz) | 2 866 500 | 106 406 850 Hz | 4 256 274 |
+| DA1 (audio) | 48 000 Hz | 1601.6 (8008 per 5 frames) | 48 000 Hz | 1920 |
 | D8, D9, `D9 filtered` (readout) | 80 MHz | 2 669 333.3 (80 MHz × 1001/30 000 s) | 80 MHz | 3 200 000 |
 | The RF file (capture) | 40 MHz | 1 334 666.7 | 40 MHz | 1 600 000 |
 

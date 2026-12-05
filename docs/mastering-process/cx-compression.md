@@ -3,15 +3,17 @@
 Step 7 of 20 · Analogue audio · previous: [Audio input](audio-input.md) · next: [Audio pre-emphasis](audio-pre-emphasis.md)
 
 !!! warning "Off by default"
-    CX is the programme maker's option (IEC 60857 §8.4). Without `audio_compressor: {enabled: true}` this step passes the audio through unchanged.
+    CX is the programme maker's option (IEC 60857 §8.4; IEC 60856 §8.4 on PAL). Without `audio_compressor: {enabled: true}` this step passes the audio through unchanged.
 
 ## In real mastering
 
-The programme maker may compress the sound with the **CX** noise-reduction system (IEC 60857 §8.4, Appendix B), developed by CBS. A CX encoder raises quiet passages and lowers loud ones, halving the programme's range in decibels above a threshold, so that quiet sound sits further above the disc's noise. A decoding player expands it again; a player without a decoder plays the compressed sound, which Appendix B calls "completely satisfactory". The disc's programme status code says whether CX is on (Appendix C).
+The programme maker may compress the sound with the **CX** noise-reduction system (IEC 60857 §8.4, Appendix B), developed by CBS. A CX encoder raises quiet passages and lowers loud ones, halving the programme's range in decibels above a threshold, so that quiet sound sits further above the disc's noise. A decoding player expands it again; a player without a decoder plays the compressed sound, which Appendix B calls "completely satisfactory". The disc's programme status code says whether CX is on (Appendix C). IEC 60856 §8.4 and its Appendix B give PAL the same system, in the same words.
 
 ## What ld-creator does
 
 With `audio_compressor.enabled` set, the two channels are compressed before pre-emphasis, as a CX encoder would.
+
+The model is the same on NTSC and PAL. IEC 60856 §8.4 and Appendix B are IEC 60857's value for value: the same time constants, thresholds and tolerances, and the same Figures B1, B2 and B3. IEC 60856 Amendment 2 replaces Figure B3 with the same drawings relabelled, still with one complete control path per channel in bilingual mode. So every equation, constant and Model choice on this page, and the static curve below, holds for both standards; ld-creator has one set of CX constants and checks that each of IEC 60856's equals it.
 
 **What a CX encoder is.** CX is a *feedback* compressor. A voltage-controlled amplifier divides each channel by a control voltage \(V_c\), and the circuit that makes \(V_c\), the control path, listens to the encoder's own *output* (IEC 60857 Appendix B, Figure B2). Because the output is what is on the disc, a player's expander can rebuild exactly the same \(V_c\) from the disc and multiply by it. In stereo one control path drives both channels; in bilingual mode (Figure B3) each channel has its own.
 
@@ -91,13 +93,17 @@ Voltages are in units of the steady control voltage of a 1 kHz tone at 100 % mod
 | \(\theta_s\) | Threshold of the slow paths, which act on the difference beyond it | \(0.26\,V_{CR} = 0.104\) ± 10 % | B2 5); "beyond it" per US 4 376 916 |
 | \(\tau_{ac}\), \(\theta_a\) | Attack compensator: a 30 ms high-pass of \(F\), active beyond its threshold | 30 ms ± 5 %, \(0.52\,V_{CR} = 0.208\) ± 10 % | B2 6); applying the threshold after the high-pass is a Model choice, following US 4 376 916 (see the note above) |
 | \(V_{CR}\) | Steady control voltage at ±40 kHz | 0.4 | B2 5) |
-| — | Stereo: one control path for both channels, driven by the larger rectified channel; bilingual: one path per channel | — | Figures B2 and B3 (Amendment 2 Figure B.3); the larger of the two per US 4 376 916 |
+| — | Stereo: one control path for both channels, driven by the larger rectified channel; bilingual: one path per channel | — | Figures B2 and B3 (IEC 60857 and IEC 60856 Amendment 2 Figure B.3); the larger of the two per US 4 376 916 |
+
+Every value in this table is the same on PAL: IEC 60856 Appendix B, B2 1)–7) and Figures B1–B3 give the same numbers as IEC 60857's (A2 developer note, PAL).
 
 \(k\) is the one number no document gives; it is derived. Appendix B defines its voltages relative to the control voltage, not in volts, so the rectifier's scale is fixed by requiring Figure B1's 0 dB point: ld-creator runs a 1 kHz tone at full scale through the high-pass and fast block until they settle, and takes \(k\) so the control voltage is then exactly 1. Every other point of the curve follows from the model.
 
 The diodes, buffers and multiplier are ideal (Model choice: US 4 376 916 builds them from operational amplifiers, and no document gives their departures). The Appendix B constants are fixed at their nominal values; their tolerances are the encoder maker's and are not keys.
 
 ### Numerical settings
+
+All of them are on the 48 kHz grid of the WAV, which is the same on NTSC and PAL, so they apply to both standards unchanged.
 
 | Setting | Value | Why |
 |---------|-------|-----|
@@ -112,7 +118,7 @@ The diodes, buffers and multiplier are ideal (Model choice: US 4 376 916 builds 
 |-------|------|
 | [`audio_compressor`](../reference/project-file.md#audio_compressor) | `enabled` (default false), `mode` (`stereo` or `bilingual`) |
 
-The disc's programme status code, written by videosynth, should say CX on ("8DC…", IEC 60857 Appendix C) when `enabled` is true; ld-creator does not check it.
+The disc's programme status code, written by videosynth, should say CX on when `enabled` is true ("8DC…", IEC 60857 Appendix C; "DC", IEC 60856 Amendment 2 C.1 on PAL); ld-creator does not check it.
 
 ## Checking it
 

@@ -1,7 +1,7 @@
 /*
  * File:        audio_compressor.h
  * Module:      audio_compressor
- * Purpose:     A2: the IEC 60857 Appendix B CX compressor on DA1
+ * Purpose:     A2: the IEC 60857/60856 Appendix B CX compressor on DA1
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  * SPDX-FileCopyrightText: 2026 Simon Inns
@@ -94,7 +94,9 @@ class CxHighPass {
 double CxRectifierScale(double step_s);
 
 // A2 audio_compressor: the CX encoder of IEC 60857-1986 8.4 and Appendix
-// B, a feedback compressor. Each output sample is
+// B, a feedback compressor; IEC 60856-1986 8.4 and Appendix B are the same
+// system with the same values, so A2 does not depend on the standard. Each
+// output sample is
 //   y_n = x_n / V_c(t_n),
 // where V_c comes from the control path driven by the high-passed output
 // (Figure B2). The control path runs on kCxSubSteps steps per sample,

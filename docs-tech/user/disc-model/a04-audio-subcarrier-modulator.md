@@ -216,8 +216,11 @@ None.
 
 ## PAL (IEC 60856)
 
-Designed, not implemented ([PAL plan](../pal-parity-plan.md) Phase 4,
-Task 4.2).
+Implemented ([PAL plan](../pal-parity-plan.md) Phase 4, Task 4.2). The
+ratios below come from `SubcarrierCyclesPerModellingSample` on the PAL
+timing; the unit tests check them, the carrier term after 10⁷ samples, the
+headroom at the end of a 4809 s side, the response at PAL Fm (0.01 dB,
+0.1°), the §8.1 refusal and the scan's frame mapping.
 
 ### Physical process
 

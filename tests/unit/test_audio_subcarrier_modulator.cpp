@@ -21,6 +21,7 @@
 
 #include "audio_sources.h"
 #include "ld_creator/audio_subcarrier_modulator/audio_subcarrier_modulator.h"
+#include "ld_creator/standards/iec_60856.h"
 #include "ld_creator/standards/iec_60857.h"
 #include "ld_creator/video_rate_converter/video_rate_converter.h"
 #include "ntsc_constants.h"
@@ -44,10 +45,11 @@ struct Modulator {
   Modulator(const std::vector<double>& channel_i,
             const std::vector<double>& channel_ii,
             const AudioSubcarrierModulatorConfig& config, bool allow = false,
-            std::size_t block = 4096)
+            std::size_t block = 4096,
+            const StandardTiming& timing = NtscTiming())
       : source(channel_i, channel_ii, 0, block),
         pre_emphasis(kT1, &source),
-        modulator(config, NtscTiming(), allow, 0, &pre_emphasis, {}) {}
+        modulator(config, timing, allow, 0, &pre_emphasis, {}) {}
   test::VectorAudioSource source;
   AudioPreEmphasis pre_emphasis;
   AudioSubcarrierModulator modulator;
@@ -105,8 +107,11 @@ TEST(AudioSubcarrierModulatorTest, ConstantInputDeviatesByKdTimesItsValue) {
 }
 
 // Plan Task 3.1: the deviation, measured from θ′, follows |1 + jωt₁| and
-// its phase to 0.01 dB and 0.1° from 20 Hz to 20 kHz.
-TEST(AudioSubcarrierModulatorTest, DeviationFollowsThePreEmphasisResponse) {
+// its phase to 0.01 dB and 0.1° from 20 Hz to 20 kHz, on the Fm grid of
+// `timing` with channel I at `quarter_lines`/4·fH.
+void ExpectThePreEmphasisResponse(const StandardTiming& timing,
+                                  std::int64_t quarter_lines) {
+  const double rate = timing.modelling_rate_hz_value;
   for (const double frequency :
        {20.0, 100.0, 1000.0, 2122.0, 5000.0, 10000.0, 15000.0, 20000.0}) {
     const double amplitude = 0.1;
@@ -115,15 +120,14 @@ TEST(AudioSubcarrierModulatorTest, DeviationFollowsThePreEmphasisResponse) {
     const double window_s = periods / frequency;
     const auto samples =
         static_cast<std::int64_t>((window_s + 0.003) * 48000.0) + 50;
-    const std::vector<double> tone =
-        test::SampledCodes(test::Sine(amplitude, frequency), 0, samples);
-    Modulator modulator(tone, tone, Config());
-    const auto start = static_cast<std::int64_t>(0.001 * kModellingRateHz);
-    const auto count = static_cast<std::int64_t>(window_s * kModellingRateHz);
+    const std::vector<double> tone = test::SampledCodesOn(
+        timing, test::Sine(amplitude, frequency), 0, samples);
+    Modulator modulator(tone, tone, Config(), false, 4096, timing);
+    const auto start = static_cast<std::int64_t>(0.001 * rate);
+    const auto count = static_cast<std::int64_t>(window_s * rate);
     std::vector<double> deviation;
     std::vector<double> times;
-    const double carrier = SubcarrierFrequencyHz(
-        NtscTiming(), iec60857::kAudioChannelIQuarterLines);
+    const double carrier = SubcarrierFrequencyHz(timing, quarter_lines);
     constexpr std::int64_t kChunk = 70'000;
     SubcarrierPhaseBlock block;
     for (std::int64_t first = 0; first < start + count; first += kChunk) {
@@ -134,7 +138,7 @@ TEST(AudioSubcarrierModulatorTest, DeviationFollowsThePreEmphasisResponse) {
           deviation.push_back(
               block.frequency_i_hz[static_cast<std::size_t>(n - first)] -
               carrier);
-          times.push_back(static_cast<double>(n) / kModellingRateHz);
+          times.push_back(static_cast<double>(n) / rate);
         }
       }
     }
@@ -151,6 +155,18 @@ TEST(AudioSubcarrierModulatorTest, DeviationFollowsThePreEmphasisResponse) {
     phase_error = std::remainder(phase_error, 2.0 * kPi);
     EXPECT_NEAR(phase_error * 180.0 / kPi, 0.0, 0.1) << frequency;
   }
+}
+
+TEST(AudioSubcarrierModulatorTest, DeviationFollowsThePreEmphasisResponse) {
+  ExpectThePreEmphasisResponse(NtscTiming(),
+                               iec60857::kAudioChannelIQuarterLines);
+}
+
+// PAL parity plan Task 4.2: the same response at PAL Fm (A3 note, PAL,
+// "Verification").
+TEST(AudioSubcarrierModulatorTest, PalDeviationFollowsThePreEmphasisResponse) {
+  ExpectThePreEmphasisResponse(PalTiming(),
+                               iec60856::kAudioChannelIQuarterLines);
 }
 
 TEST(AudioSubcarrierModulatorTest, FullScaleToneAtOneKilohertzPeaksAt110Khz) {
@@ -273,6 +289,152 @@ TEST(AudioSubcarrierModulatorTest, ScanCoversOnlyTheRunsTimes) {
       ScanAudioDeviation(NtscTiming(), &after, kT1, 100e3, 2, 3);
   EXPECT_FALSE(later.first_frame_beyond_limit.has_value());
   EXPECT_LT(later.peak_hz, 1.0);
+}
+
+// PAL parity plan Task 4.2; A4 note, PAL, "Exact carrier term": f_c =
+// (q/4)·fH with q = 175 and 273, so f_c/Fm = 109 375/17 025 096 and
+// 56 875/5 675 032 in lowest terms, and f_c is exact in hertz.
+TEST(AudioSubcarrierModulatorTest, PalCarrierFrequenciesAreExactRationals) {
+  const SubcarrierCycleRatio first = SubcarrierCyclesPerModellingSample(
+      PalTiming(), iec60856::kAudioChannelIQuarterLines);
+  const SubcarrierCycleRatio second = SubcarrierCyclesPerModellingSample(
+      PalTiming(), iec60856::kAudioChannelIIQuarterLines);
+  EXPECT_EQ(first.numerator, 109'375);
+  EXPECT_EQ(first.denominator, 17'025'096);
+  EXPECT_EQ(second.numerator, 56'875);
+  EXPECT_EQ(second.denominator, 5'675'032);
+  // 43.75 × 15 625 and 68.25 × 15 625, both exact in binary.
+  EXPECT_EQ(
+      SubcarrierFrequencyHz(PalTiming(), iec60856::kAudioChannelIQuarterLines),
+      683'593.75);
+  EXPECT_EQ(
+      SubcarrierFrequencyHz(PalTiming(), iec60856::kAudioChannelIIQuarterLines),
+      1'066'406.25);
+  // f_c/Fm · Fm = f_c: 109 375 · 106 406 850 = 683 593.75 · 17 025 096.
+  EXPECT_EQ(std::int64_t{109'375} * 106'406'850 * 4,
+            std::int64_t{2'734'375} * 17'025'096);
+  EXPECT_EQ(std::int64_t{56'875} * 106'406'850 * 4,
+            std::int64_t{4'265'625} * 5'675'032);
+}
+
+// PAL parity plan Task 4.2: with silence, the phase after 10⁷ Fm samples
+// is the closed form (a·n mod b)/b exactly, on both channels.
+TEST(AudioSubcarrierModulatorTest, PalSilenceGivesTheExactCarrierTerm) {
+  Modulator silent(std::vector<double>(100, 0.0), std::vector<double>(100, 0.0),
+                   Config(), false, 4096, PalTiming());
+  constexpr std::int64_t kLast = 10'000'000;
+  constexpr std::int64_t kChunk = 1'000'000;
+  SubcarrierPhaseBlock block;
+  std::int64_t checked = 0;
+  for (std::int64_t first = 0; first <= kLast; first += kChunk) {
+    const std::int64_t count = std::min(kChunk, kLast + 1 - first);
+    silent.modulator.Render(first, count, &block);
+    for (std::int64_t n = first; n < first + count; n += 997) {
+      const auto index = static_cast<std::size_t>(n - first);
+      ASSERT_EQ(block.phase_i_turns[index],
+                static_cast<double>((109'375 * n) % 17'025'096) / 17'025'096.0)
+          << n;
+      ASSERT_EQ(block.phase_ii_turns[index],
+                static_cast<double>((56'875 * n) % 5'675'032) / 5'675'032.0)
+          << n;
+      ++checked;
+    }
+  }
+  ASSERT_EQ(block.first_sample +
+                static_cast<std::int64_t>(block.phase_i_turns.size()) - 1,
+            kLast);
+  EXPECT_EQ(block.phase_i_turns.back(),
+            static_cast<double>((109'375 * kLast) % 17'025'096) / 17'025'096.0);
+  EXPECT_EQ(block.phase_ii_turns.back(),
+            static_cast<double>((56'875 * kLast) % 5'675'032) / 5'675'032.0);
+  EXPECT_EQ(block.frequency_i_hz.back(), 683'593.75);
+  EXPECT_EQ(block.frequency_ii_hz.back(), 1'066'406.25);
+  EXPECT_GT(checked, 10'000);
+}
+
+// PAL parity plan Task 4.2; A4 note, PAL, "int64 headroom": at the last Fm
+// sample of the longest PAL side, 4809 s, a·n stays in int64 and gives the
+// carrier term a 128-bit product gives.
+TEST(AudioSubcarrierModulatorTest, PalCarrierTermHasHeadroomOnTheLongestSide) {
+  constexpr std::int64_t kLast = (106'406'850 * std::int64_t{4809}) - 1;
+  for (const std::int64_t quarter_lines :
+       {iec60856::kAudioChannelIQuarterLines,
+        iec60856::kAudioChannelIIQuarterLines}) {
+    const SubcarrierCycleRatio ratio =
+        SubcarrierCyclesPerModellingSample(PalTiming(), quarter_lines);
+    const std::int64_t product = CheckedMultiply(ratio.numerator, kLast);
+    const __int128 wide = __int128{ratio.numerator} * kLast;
+    EXPECT_TRUE(wide == __int128{product});
+    EXPECT_TRUE(__int128{product % ratio.denominator} ==
+                wide % ratio.denominator);
+    // A factor of more than 160 below 2⁶³ (A4 note: 165 and 317).
+    EXPECT_LT(product, INT64_MAX / 160);
+  }
+}
+
+// PAL parity plan Task 4.2: a ±150 kHz overrun is refused, citing
+// IEC 60856 8.1, unless allowed.
+TEST(AudioSubcarrierModulatorTest, PalStopsOnDeviationBeyondTheSection81Limit) {
+  const auto run = [](double frequency, bool allow) {
+    const std::vector<double> tone =
+        test::SampledCodesOn(PalTiming(), test::Sine(0.999, frequency), 0, 600);
+    Modulator modulator(tone, std::vector<double>(600, 0.0), Config(), allow,
+                        4096, PalTiming());
+    SubcarrierPhaseBlock block;
+    modulator.modulator.Render(
+        0,
+        static_cast<std::int64_t>(0.006 * PalTiming().modelling_rate_hz_value),
+        &block);
+  };
+  EXPECT_NO_THROW(run(2000.0, false));
+  EXPECT_NO_THROW(run(2600.0, true));
+  try {
+    run(2600.0, false);
+    FAIL() << "expected the §8.1 error";
+  } catch (const std::runtime_error& error) {
+    const std::string message = error.what();
+    EXPECT_NE(message.find("channel I deviates by"), std::string::npos)
+        << message;
+    EXPECT_NE(message.find("(frame 0)"), std::string::npos) << message;
+    EXPECT_NE(message.find("IEC 60856 §8.1 limit of ±150 kHz"),
+              std::string::npos)
+        << message;
+  }
+}
+
+// A4 note, PAL, "The §8.1 scan at PAL": grid point g/16 is in file frame
+// ⌊(709 379·g + 15 360)/21 792 122 880⌋. A full-scale 3 kHz tone that
+// starts 95 samples into frame 3 (frames start every 1920 samples) is
+// first beyond the limit in frame 3; one that starts 200 samples before
+// frame 3, in frame 2.
+TEST(AudioSubcarrierModulatorTest, PalScanNamesTheFrameOfTheFirstOverrun) {
+  constexpr std::int64_t kFiveFrames = 5 * std::int64_t{1920};
+  const auto first_frame_beyond = [](std::int64_t onset_sample,
+                                     std::int64_t run_first,
+                                     std::int64_t run_frames) {
+    const double onset_s = PalTiming().StoredOriginTimeS() +
+                           (static_cast<double>(onset_sample) / 48000.0);
+    const std::vector<double> codes = test::SampledCodesOn(
+        PalTiming(),
+        [onset_s](double t) {
+          return t < onset_s
+                     ? 0.0
+                     : 0.999 * std::sin(2.0 * kPi * 3000.0 * (t - onset_s));
+        },
+        0, kFiveFrames);
+    test::VectorAudioSource source(
+        codes, std::vector<double>(static_cast<std::size_t>(kFiveFrames), 0.0),
+        0, 512);
+    return ScanAudioDeviation(PalTiming(), &source, kT1, 100e3, run_first,
+                              run_frames)
+        .first_frame_beyond_limit;
+  };
+  EXPECT_EQ(first_frame_beyond((3 * 1920) + 95, 0, 5).value_or(-1), 3);
+  EXPECT_EQ(first_frame_beyond((3 * 1920) - 200, 0, 5).value_or(-1), 2);
+  // A run of frames 0–1 ends before either onset.
+  EXPECT_FALSE(first_frame_beyond((3 * 1920) - 200, 0, 2).has_value());
+  // A run of frames 1–2 sees the second onset, in frame 2.
+  EXPECT_EQ(first_frame_beyond((3 * 1920) - 200, 1, 2).value_or(-1), 2);
 }
 
 }  // namespace

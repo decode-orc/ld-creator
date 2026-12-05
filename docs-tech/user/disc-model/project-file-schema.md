@@ -73,9 +73,11 @@ message cites it. PAL video runs are implemented
 ([PAL plan](../pal-parity-plan.md) Phase 3), with the checks that depend on
 the model rather than a table: the §12.2.2 signal-to-noise prediction on
 PAL's carrier, deviation and 5.5 MHz band, and the aperture corrector's
-speeds. A PAL project that names `input.audio_pair` or `input.efm_path` is
-refused until PAL audio and EFM are implemented; the §13.4 exclusivity
-rule lands with them (Task 5.1).
+speeds. PAL analogue audio is implemented (Phase 4): `input.audio_pair`,
+the A2–A4 blocks and `recording_signal_combiner.analogue_level_db` take the
+IEC 60856 values below. A PAL project that names `input.efm_path` is
+refused, with or without `input.audio_pair`, until PAL EFM is implemented;
+the §13.4 exclusivity rule lands with it (Task 5.1).
 
 - **The standard comes from the input.** It is the `.meta` preset of
   `input.video_path`: `NTSC` (IEC 60857) or `PAL` (IEC 60856). `PAL_M` and

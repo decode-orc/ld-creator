@@ -1,7 +1,7 @@
 /*
  * File:        audio_pre_emphasis.h
  * Module:      audio_pre_emphasis
- * Purpose:     A3: the IEC 60857 8.3 audio pre-emphasis 1 + jωt1 of DA1
+ * Purpose:     A3: the IEC 60857/60856 8.3 audio pre-emphasis 1 + jωt1 of DA1
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  * SPDX-FileCopyrightText: 2026 Simon Inns

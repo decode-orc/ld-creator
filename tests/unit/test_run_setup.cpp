@@ -186,12 +186,74 @@ TEST_F(RunSetupTest, RejectsAnNtscSizedFileAsPal) {
   EXPECT_TRUE(Contains(result.diagnostics.errors, "is truncated"));
 }
 
-TEST_F(RunSetupTest, RejectsPalAudioAndEfmUntilTheyAreModelled) {
+// PAL parity plan Task 4.4: PAL analogue audio is accepted, at IEC 60856
+// 7.2.2's −26 dB with the subcarrier amplitude NTSC records it with (S6
+// note, PAL: the closed form holds no frequency). Three PAL frames hold
+// 3 × 1920 samples.
+TEST_F(RunSetupTest, PreparesAPalRunWithAnalogueAudio) {
+  metadata_.metadata.preset = "PAL";
+  metadata_.metadata.audio_channel_pairs = {0, 1};
+  bytes_.files["/m/in.cvbs"] = std::vector<std::byte>(3 * kPalFrameBytes);
+  bytes_.files["/m/in_audio_1.wav"] = test::SilentWav(5760);
+  reader_.files["/p/project.yaml"] =
+      "input: {video_path: /m/in.cvbs, audio_pair: 1}\n"
+      "disc_cutter: {format: cav, start_radius_mm: 55, track_pitch_um: "
+      "1.6667}\n"
+      "output: {rf_path: \"{output}/out.s16\"}\n"
+      "audio_subcarrier_modulator: {polarity: negative}\n";
+
+  const RunSetupResult result = PrepareRun(
+      "/p/project.yaml", {.project_dir = "/p", .output_root = "/o"}, "build1",
+      {.project_reader = &reader_,
+       .metadata_reader = &metadata_,
+       .byte_sources = &bytes_,
+       .efm_index_reader = &efm_index_});
+
+  if (!result.run.has_value()) {
+    FAIL() << result.diagnostics.errors.front();
+  }
+  const PreparedRun& run = result.run.value();
+  EXPECT_EQ(run.standard, VideoStandard::kPal);
+  EXPECT_EQ(run.audio_layout.sample_count, 5760);
+  EXPECT_EQ(run.config.recording_signal_combiner.analogue_level_db, -26.0);
+  EXPECT_NEAR(run.amplitudes.subcarrier, 0.099367, 5e-7);
+  EXPECT_EQ(run.amplitudes.efm, 0.0);
+  // IEC 60856 8.2: either polarity, with no allow_out_of_tolerance entry.
+  EXPECT_TRUE(result.diagnostics.warnings.empty());
+}
+
+TEST_F(RunSetupTest, RejectsAPalWavOfTheNtscLength) {
+  metadata_.metadata.preset = "PAL";
+  metadata_.metadata.audio_channel_pairs = {1};
+  bytes_.files["/m/in.cvbs"] = std::vector<std::byte>(3 * kPalFrameBytes);
+  // offset(3) on NTSC: 4805 samples, not 3 × 1920 = 5760.
+  bytes_.files["/m/in_audio_1.wav"] = test::SilentWav(4805);
+  reader_.files["/p/project.yaml"] =
+      "input: {video_path: /m/in.cvbs, audio_pair: 1}\n"
+      "disc_cutter: {format: cav, start_radius_mm: 55, track_pitch_um: "
+      "1.6667}\n"
+      "output: {rf_path: \"{output}/out.s16\"}\n";
+
+  const RunSetupResult result = PrepareRun(
+      "/p/project.yaml", {.project_dir = "/p", .output_root = "/o"}, "build1",
+      {.project_reader = &reader_,
+       .metadata_reader = &metadata_,
+       .byte_sources = &bytes_,
+       .efm_index_reader = &efm_index_});
+
+  EXPECT_FALSE(result.run.has_value());
+  EXPECT_TRUE(Contains(result.diagnostics.errors,
+                       "/m/in_audio_1.wav holds 4805 samples, so frame 2 is "
+                       "short: it needs samples up to 5760"));
+}
+
+TEST_F(RunSetupTest, RejectsPalEfmUntilItIsModelled) {
   metadata_.metadata.preset = "PAL";
   bytes_.files["/m/in.cvbs"] = std::vector<std::byte>(3 * kPalFrameBytes);
   for (const std::string input :
-       {"input: {video_path: /m/in.cvbs, audio_pair: 1}\n",
-        "input: {video_path: /m/in.cvbs, efm_path: /m/in.efm}\n"}) {
+       {"input: {video_path: /m/in.cvbs, efm_path: /m/in.efm}\n",
+        "input: {video_path: /m/in.cvbs, audio_pair: 1, efm_path: "
+        "/m/in.efm}\n"}) {
     reader_.files["/p/project.yaml"] =
         input +
         "disc_cutter: {format: cav, start_radius_mm: 55, track_pitch_um: "
@@ -206,7 +268,8 @@ TEST_F(RunSetupTest, RejectsPalAudioAndEfmUntilTheyAreModelled) {
     EXPECT_FALSE(result.run.has_value()) << input;
     EXPECT_TRUE(Contains(result.diagnostics.errors,
                          "Input error: input video standard is 'PAL'; PAL "
-                         "audio and EFM are not yet supported"))
+                         "EFM is not yet supported, only video and analogue "
+                         "audio: remove input.efm_path"))
         << input;
   }
 }

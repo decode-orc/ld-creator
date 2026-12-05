@@ -478,11 +478,11 @@ both (Amendment 2 §13.4). The s-interpolation error scales with (ω·h)⁴:
 
 | Source | δs | Scaling from NTSC |
 |--------|----|-------------------|
-| Subcarriers (≤ 1.066 MHz) | 4.4 × 10⁻⁹ | (1.066/2.8125 · Fm,NTSC/Fm,PAL)⁴ |
+| Subcarriers (≤ 1.066 MHz) | 4.8 × 10⁻⁹ | (ω_I⁴ + ω_II⁴)·h⁴·a_A/384 at PAL's a_A = 0.099367 and Fm (NTSC's 5 × 10⁻⁷ scaled by (1.066/2.8125 · Fm,NTSC/Fm,PAL)⁴ gives 4.4 × 10⁻⁹) |
 | EFM (same content, ≤ 2.3 MHz) | 6.4 × 10⁻⁷ | (Fm,NTSC/Fm,PAL)⁴ = 0.425 |
 
-These assume NTSC's amplitudes; the PAL a_A and a_E are S6's (open item
-2). δt = δs/(φ′·√(1 − s²)):
+The subcarrier row is at PAL's a_A (S6); the EFM row assumes NTSC's
+amplitude, and PAL's a_E is S6's (open item 2). δt = δs/(φ′·√(1 − s²)):
 
 | Source | Carrier | δt, \|s\| ≤ 0.78 | δt, \|s\| < 0.999 |
 |--------|---------|------------------|-------------------|
@@ -591,7 +591,9 @@ As NTSC.
    ±7 mV, so the budget is 2.6 ps, with Fm = 6 × 4fsc. IEC 60856
    Figure 7a's ±0.5 % is a tolerance on the inserted test signal, checked
    on the truth, not a decoder threshold.
-2. The slice-level rows use NTSC's subcarrier and EFM amplitudes and
-   NTSC's digital-silence |s| ≤ 0.78 and |s′| ≈ 10⁷ s⁻¹. S6's PAL section
-   gives a_A = 0.099367 alone, or a_E = 1.835808 alone; PAL programme |s|
-   is estimated at 0.83–0.92 and is measured in plan Task 6.2.
+2. The EFM slice-level rows use NTSC's EFM amplitude and NTSC's
+   digital-silence |s| ≤ 0.78 and |s′| ≈ 10⁷ s⁻¹. S6's PAL section gives
+   a_E = 1.835808 alone; PAL programme |s| is estimated at 0.83–0.92 and is
+   measured in plan Task 6.2. The subcarrier rows are settled (PAL plan
+   Phase 4): a_A = 0.099367 alone gives δs ≤ 4.8 × 10⁻⁹ and, with
+   |s| ≤ 2a_A = 0.20 on a PAL audio run, δt ≤ 0.0002 ps at 5.39 MHz.

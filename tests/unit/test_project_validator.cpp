@@ -994,6 +994,35 @@ TEST(StandardDefaultsTest, EachStandardsDefaultsPassItsOwnTolerances) {
   EXPECT_TRUE(pal.errors.empty()) << pal.errors.front();
 }
 
+// PAL parity plan Task 4.4: PAL analogue audio takes IEC 60856's −26 dB
+// and tolerances, and either polarity (IEC 60856 8.2; the IEC 60857
+// Amendment 2 13.5 rule has no PAL counterpart).
+TEST(StandardDefaultsTest, PalAnalogueAudioTakesTheIec60856Values) {
+  ProjectConfig config = WithAudio(false);
+  ApplyStandardDefaults(VideoStandard::kPal, &config);
+  ProjectDiagnostics diagnostics;
+  ValidateProject(&config, VideoStandard::kPal, &diagnostics);
+  EXPECT_TRUE(diagnostics.errors.empty()) << diagnostics.errors.front();
+  EXPECT_EQ(config.recording_signal_combiner.analogue_level_db, -26.0);
+
+  ProjectConfig negative = WithAudio(false);
+  negative.audio_subcarrier_modulator.polarity = AudioPolarity::kNegative;
+  const ProjectDiagnostics accepted = ValidateAs(VideoStandard::kPal, negative);
+  EXPECT_TRUE(accepted.errors.empty()) << accepted.errors.front();
+  EXPECT_TRUE(accepted.warnings.empty());
+
+  ProjectConfig outside = WithAudio(false);
+  outside.audio_pre_emphasis.t1_us = 77.0;
+  outside.recording_signal_combiner.analogue_level_db = -27.5;
+  const ProjectDiagnostics pal = ValidateAs(VideoStandard::kPal, outside);
+  EXPECT_TRUE(Contains(pal.errors,
+                       "audio_pre_emphasis.t1_us = 77 is outside the IEC "
+                       "60856 §8.3 Figure 5 tolerance 73.5–76.5"));
+  EXPECT_TRUE(Contains(pal.errors,
+                       "recording_signal_combiner.analogue_level_db = -27.5 "
+                       "is outside the IEC 60856 §7.2.2 tolerance -27–-25"));
+}
+
 TEST(StandardDefaultsTest, ToleranceMessagesCiteTheStandard) {
   // NTSC's default is outside the PAL tolerances, and the messages say so
   // under IEC 60856.

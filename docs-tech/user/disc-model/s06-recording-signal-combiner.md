@@ -627,9 +627,13 @@ and in a carrier-diagnostic run.
 
 ## PAL (IEC 60856)
 
-Designed, not implemented ([PAL plan](../pal-parity-plan.md) Phase 4,
-Task 4.4, and Phase 5, Tasks 5.1 and 5.4). A PAL run is video only until
-then: S6 adds nothing, and the slice level is 0.
+Analogue audio implemented ([PAL plan](../pal-parity-plan.md) Phase 4,
+Task 4.4): a PAL run with `input.audio_pair` records the subcarriers at
+−26 dB with a_A = 0.099367, solved by run setup as on NTSC. EFM designed, not
+implemented (Phase 5, Tasks 5.1 and 5.4): until then a PAL project that names
+`input.efm_path`, with or without `input.audio_pair`, is refused at the input
+check, so the exclusivity rule below is not yet reached and no PAL run has an
+EFM term.
 
 ### Physical process
 
@@ -703,6 +707,14 @@ Newton's method to 10⁻²² s, the lines integrated exactly from the edges
 over 20 lines (a common period: 9088 carrier cycles, 875 and 1365
 subcarrier cycles). Subcarrier I and II: **−26.0000 dB**, re the carrier
 line in the same spectrum.
+
+The same check runs on the model itself as a unit test
+(`CutPitPatternLevelTest`, both standards): A4 on silence, S6 at the solved
+a_A and S7 cutting the unmodulated carrier at blanking, with the lines
+integrated exactly from S7's edges over the same 20 lines. PAL reads
+−26.000000 dB on both subcarriers (NTSC −26.00001 and −26.00002 dB), and
+2f_I − f_II reads −84.04 dB, each within the 10⁻⁴ dB acceptance (0.01 dB
+for the third-order line).
 
 The same run gives the other lines at the NTSC levels, at PAL
 frequencies (re the carrier line):
@@ -833,14 +845,19 @@ IEC nominal value.
   - the exclusivity error on PAL, with and without
     `allow_out_of_tolerance` (listing either level key, or both); NTSC
     with both inputs still accepted (plan Task 5.1);
-  - a_A for −26 dB on PAL equal to NTSC's to 10⁻¹⁵ (the same solve);
+  - a_A for −26 dB on PAL equal to NTSC's: the same solve, so the same
+    value (run setup gives 0.099367 on a PAL run; plan Task 4.4);
+  - the subcarrier lines of the pit pattern A4, S6 and S7 cut on PAL,
+    against the closed form to 10⁻⁴ dB (plan Task 4.4; done, above, as a
+    unit test on silent audio and the unmodulated carrier, since the
+    functional disc's tone and video FM spread the lines);
   - a_E alone from the PAL constants: 1.835808, the level given back to
     10⁻⁹ dB.
-- Functional: a PAL audio disc's subcarrier lines on the pit pattern
-  against the closed form to 10⁻⁴ dB (plan Task 4.4); a PAL EFM disc on
-  the cut pit pattern, the EFM at −27 ± 0.02 dB in Figure 26's bandwidth,
-  with no subcarrier line (plan Task 5.4); both deterministic, and the
-  NTSC hashes unchanged.
+- Functional: the PAL audio disc (`pal_audio_disc.yaml`) deterministic at
+  1, 3, 4 and 7 threads and from its resolved project, with its A1, A4 and
+  S6 taps on the PAL grids (plan Task 4.4, done); a PAL EFM disc on the cut
+  pit pattern, the EFM at −27 ± 0.02 dB in Figure 26's bandwidth, with no
+  subcarrier line (plan Task 5.4); the NTSC hashes unchanged.
 - Independent (plan Task 6.4): `scripts/audio_efm_levels.py` reads −26 dB
   and −27 dB on the PAL discs.
 

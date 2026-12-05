@@ -754,6 +754,82 @@ refused until Phases 4 and 5.
 - **User manual:** `user-manual/overview.md`.
 - **Acceptance:** the same as Task 3.6.
 
+### Phase 4 result
+
+Done 2026-12-05, on top of `7a4e1b5`. PAL analogue audio runs end to end:
+`input.audio_pair` on a PAL input records the subcarriers at −26 dB, with
+CX when asked. PAL EFM is still refused until Phase 5.
+
+The audio stages needed no new code: Phase 2 had already built A1, A3, A4
+and run setup from the run's `StandardTiming`. Phase 4 lifted the input
+refusal, limited one validator rule to NTSC, pinned A2's constants to both
+standards, and added the tests, projects and documents.
+
+| Check | Result |
+|---|---|
+| NTSC hashes, all 34 projects (the Phase 4 binary checked against the `71505ef` record) | 34 of 34 match, 994 files (RF, taps, resolved projects); one check with `--jobs 6` in about 40 min |
+| Unit tests | 558 of 558 pass (20 new) |
+| Functional tests | 48 of 48 pass (7 new) |
+| PAL audio RF, 2 frames (`pal_audio_disc.yaml`) | 3 200 000 samples per frame; byte-identical at 1, 3, 4 and 7 threads and from the resolved project; differs from the video-only run |
+| `doc_diagrams.py --check`, `mkdocs build --strict` | Pass (28 figures) |
+
+**Measured against the stage notes.**
+
+- A1: 1920 samples per frame; t_m against (1/2)/4fsc + (m − 1920F)/48 kHz
+  to 10⁻¹⁵ s at F = 0, 1 and 90 000. videosynth's PAL WAV (5760 samples, 3
+  frames) validates against its video. A WAV one sample short names
+  frame 2.
+- A2: a unit test reads one WAV through A1 on both standards' constants;
+  A2 gives the same output, sample for sample, where both runs emit.
+- A3: u_n equals 320·(n − 3 + 4 256 274·F)/709 379 exactly, checked in
+  128-bit integers up to the last sample of a 4809 s side from frame
+  120 225. At n = 3 the position is 1920F with fraction 0.
+- A4:
+  - f/Fm is 109 375/17 025 096 and 56 875/5 675 032, and the subcarriers
+    are 683 593.75 Hz and 1 066 406.25 Hz exactly;
+  - with silence, the phase equals the closed form exactly at every
+    997th sample up to n = 10⁷;
+  - the response holds at PAL Fm within 0.01 dB and 0.1°, 20 Hz–20 kHz;
+  - an overrun of the §8.1 limit is refused, citing IEC 60856;
+  - the scan names frame 3 for a tone starting 95 samples into frame 3,
+    and frame 2 for one starting 200 samples before frame 3.
+- S6: on the pit pattern A4, S6 and S7 cut (silent audio, 7.1 MHz
+  carrier, 20 lines), both subcarriers read −26.000000 dB and
+  2f_I − f_II reads −84.04 dB. NTSC reads −26.00001 and −26.00002 dB in
+  the same test. Run setup solves a_A = 0.099367 on PAL.
+- S7: computed at PAL's a_A, the subcarrier interpolation bound is
+  δs ≤ 4.8 × 10⁻⁹, giving at most 0.0002 ps at 5.39 MHz. This settles the
+  subcarrier half of the S7 note's open item 2. The note's 4.4 × 10⁻⁹,
+  scaled from NTSC, is corrected.
+
+**Departures from the task list.**
+
+- **The pit-pattern check is a unit test.** Task 4.4's "a_A against a
+  numerical pit-train spectrum to 10⁻⁴ dB" runs on the model's own A4,
+  S6 and S7 with silent audio and an unmodulated carrier
+  (`CutPitPatternLevelTest`, both standards). The functional disc's tone
+  and video FM spread the lines, so a 10⁻⁴ dB reading is not possible
+  there. The functional tests check that the run is deterministic and that
+  the taps fall on the PAL grids.
+- **The EFM polarity rule is NTSC only.** The validator applied IEC 60857
+  Amendment 2 §13.5 (negative polarity with EFM is out of tolerance) on
+  both standards. IEC 60856 has no counterpart, so the rule now runs only
+  on NTSC. No accepted PAL project changes: a PAL project with EFM is
+  refused before validation.
+- **A2's constants.** A2 keeps IEC 60857's names.
+  `audio_compressor.cpp` checks at compile time that each IEC 60856 CX
+  value equals them, and a unit test checks the same at run time.
+- **The PAL fixture has audio only.** `pal_audio_videosynth.yaml` makes 3
+  frames of bars with the pilot burst and a tone, with no EFM, since a PAL
+  disc never carries both. `test_audio_efm_inputs.cpp` gains a PAL suite
+  for the audio checks and for the PAL EFM refusal.
+- **Figures.** `low-band-pal.svg` is new: the PAL subcarriers at their
+  levels, computed from the S6 closed form. The CX static curve and the
+  audio pre-emphasis curve are the same on PAL, so they are not redrawn.
+- **The A4 headroom test** checks a·n and the position numerator at the
+  last sample of a 4809 s side in 128-bit integers. Rendering 4809 s in
+  a unit test would take far too long.
+
 ---
 
 ## Phase 5 — PAL EFM, exclusive of analogue audio (E1, E2, S6)

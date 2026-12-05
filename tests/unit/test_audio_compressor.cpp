@@ -1,7 +1,7 @@
 /*
  * File:        test_audio_compressor.cpp
  * Module:      tests
- * Purpose:     Unit tests for A2, the IEC 60857 Appendix B CX compressor
+ * Purpose:     Unit tests for A2, the IEC 60857/60856 Appendix B CX compressor
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  * SPDX-FileCopyrightText: 2026 Simon Inns
@@ -15,10 +15,16 @@
 #include <functional>
 #include <numbers>
 #include <span>
+#include <utility>
 #include <vector>
 
+#include "audio_efm_fixtures.h"
 #include "audio_sources.h"
 #include "ld_creator/audio_compressor/audio_compressor.h"
+#include "ld_creator/standards/iec_60856.h"
+#include "ld_creator/standards/iec_60857.h"
+#include "memory_io.h"
+#include "ntsc_constants.h"
 #include "sinusoid_fit.h"
 
 namespace ld_creator {
@@ -381,6 +387,88 @@ TEST(AudioCompressorTest, StereoSharesTheControlPathAndBilingualDoesNot) {
   EXPECT_NEAR(quiet_channel_gain(AudioCompressorMode::kBilingual), 12.5, 0.1);
   // Stereo: channel I's level sets V_c, so channel II's gain is far less.
   EXPECT_LT(quiet_channel_gain(AudioCompressorMode::kStereo), 3.0);
+}
+
+// PAL parity plan Task 4.3; A2 note, PAL: IEC 60856 Appendix B gives every
+// CX value IEC 60857 Appendix B gives (A2 also checks this at compile time).
+TEST(AudioCompressorTest, UsesTheSameValuesOnBothStandards) {
+  EXPECT_EQ(iec60856::kCxHighPassHz, iec60857::kCxHighPassHz);
+  EXPECT_EQ(iec60856::kCxFastAttackS, iec60857::kCxFastAttackS);
+  EXPECT_EQ(iec60856::kCxFastReleaseS, iec60857::kCxFastReleaseS);
+  EXPECT_EQ(iec60856::kCxSlowAttackS, iec60857::kCxSlowAttackS);
+  EXPECT_EQ(iec60856::kCxSlowReleaseS, iec60857::kCxSlowReleaseS);
+  EXPECT_EQ(iec60856::kCxIntegratorS, iec60857::kCxIntegratorS);
+  EXPECT_EQ(iec60856::kCxSlowThresholdOfVcr, iec60857::kCxSlowThresholdOfVcr);
+  EXPECT_EQ(iec60856::kCxCompensatorDecayS, iec60857::kCxCompensatorDecayS);
+  EXPECT_EQ(iec60856::kCxCompensatorThresholdOfVcr,
+            iec60857::kCxCompensatorThresholdOfVcr);
+  EXPECT_EQ(iec60856::kCxReferenceControlOfFullScale,
+            iec60857::kCxReferenceControlOfFullScale);
+  EXPECT_EQ(iec60856::kCxKneeOfFullScale, iec60857::kCxKneeOfFullScale);
+  EXPECT_EQ(iec60856::kCxCurveFrequencyHz, iec60857::kCxCurveFrequencyHz);
+}
+
+// PAL parity plan Task 4.3: A1 on the PAL constants reads a CX run from WAV
+// sample 0, as on NTSC, and A2 compresses the same samples to the same
+// output. One WAV, read as frame 2 of a PAL recording (samples 3840–5759)
+// and as frame 2 of an NTSC one (3204–4804), compared where both runs
+// emit.
+TEST(AudioCompressorTest, CompressesTheSameSamplesTheSameOnBothStandards) {
+  constexpr std::int64_t kSamples = 5760;  // 3 PAL frames of 1920
+  std::vector<std::byte> wav = test::SilentWav(kSamples);
+  constexpr std::size_t kDataOffset = 44;
+  for (std::int64_t m = 0; m < kSamples; ++m) {
+    const double envelope = m < 2500 ? 0.02 : 0.6;
+    const double x = envelope * std::sin(0.13 * static_cast<double>(m));
+    for (int channel = 0; channel < 2; ++channel) {
+      const auto code = static_cast<std::int32_t>(
+          std::lround((channel == 0 ? x : 0.5 * x) * 8388607.0));
+      const auto value = static_cast<std::uint32_t>(code);
+      const std::size_t at = kDataOffset + (static_cast<std::size_t>(m) * 6) +
+                             (static_cast<std::size_t>(channel) * 3);
+      for (std::size_t byte = 0; byte < 3; ++byte) {
+        wav[at + byte] = static_cast<std::byte>((value >> (8 * byte)) & 0xFF);
+      }
+    }
+  }
+  const auto compress = [&wav](const StandardTiming& timing) {
+    test::MemoryByteSource source(wav);
+    const WavLayoutResult layout = ReadWavLayout(&source);
+    EXPECT_TRUE(layout.layout.has_value());
+    // As the run builds them with CX: A1 from sample 0, A2 emitting the
+    // run and its context.
+    const std::int64_t first = AudioSampleAtFrameStart(timing, 2);
+    const std::int64_t end = AudioSampleAtFrameStart(timing, 3);
+    AudioInput input(&source, layout.layout.value_or(WavLayout{}), timing, 2, 1,
+                     1000, first, kAudioContextSamples + kAudioKernelHalfWidth);
+    AudioCompressor compressor(AudioCompressorMode::kStereo, &input,
+                               first - kAudioContextSamples,
+                               end + kAudioContextSamples, 1000);
+    std::vector<double> channel_i(static_cast<std::size_t>(kSamples), -9.0);
+    std::vector<double> channel_ii(static_cast<std::size_t>(kSamples), -9.0);
+    AudioSampleBlock block;
+    while (compressor.ReadBlock(&block)) {
+      for (std::size_t k = 0; k < block.channel_i.size(); ++k) {
+        const auto m = static_cast<std::size_t>(block.first_sample) + k;
+        if (m < channel_i.size()) {
+          channel_i[m] = block.channel_i[k];
+          channel_ii[m] = block.channel_ii[k];
+        }
+      }
+    }
+    return std::make_pair(channel_i, channel_ii);
+  };
+  const auto pal = compress(PalTiming());
+  const auto ntsc = compress(NtscTiming());
+  // Both emit 3819–4825 (PAL from 3840 − 21, NTSC to 4805 + 21).
+  std::size_t compared = 0;
+  for (std::size_t m = 3819; m < 4826; ++m) {
+    ASSERT_NE(pal.first[m], -9.0) << m;
+    ASSERT_EQ(pal.first[m], ntsc.first[m]) << m;
+    ASSERT_EQ(pal.second[m], ntsc.second[m]) << m;
+    ++compared;
+  }
+  EXPECT_EQ(compared, 4826U - 3819U);
 }
 
 TEST(AudioCompressorTest, DeliversNothingFromAnEmptySource) {
