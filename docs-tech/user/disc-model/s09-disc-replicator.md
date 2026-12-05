@@ -498,11 +498,14 @@ None: D6 equals D5. The geometry's and the noise's effects are in the
 
 ## PAL (IEC 60856)
 
-Designed, not implemented ([PAL plan](../pal-parity-plan.md) Task 3.4).
-Replication, the pit geometry and the surface noise are properties of the
-disc in space, so they are the same on both standards. The noise key keeps
-its NTSC reference. The video SNR prediction changes: its carrier,
-deviation, de-emphasis, band and speeds are PAL's.
+Implemented ([PAL plan](../pal-parity-plan.md) Task 3.4). Replication,
+the pit geometry and the surface noise are properties of the disc in
+space, so they are the same on both standards. The noise key keeps its
+NTSC reference. The video SNR prediction changes: its carrier, deviation,
+de-emphasis, band and speeds are PAL's. Unit tests: a key renders the same
+noise, sample for sample, on both standards at the same speed, and the
+predicted spectrum at PAL's 8.6394 m/s; the predicted PAL SNR matches the
+table below within 0.05 dB, 7.8 dB below NTSC's at the same key.
 
 ### Physical process
 

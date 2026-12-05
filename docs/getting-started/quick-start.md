@@ -1,7 +1,7 @@
 # Quick Start
 
-!!! note "NTSC"
-    ld-creator writes the RF of an NTSC disc, with its video, analogue audio and EFM. This page stops at the RF file; comparing ld-decode's output with the original is described in [Round-trip testing](../user-manual/round-trip-testing.md).
+!!! note "NTSC and PAL"
+    ld-creator writes the RF of an NTSC disc, with its video, analogue audio and EFM, or of a PAL disc, with its video only (PAL analogue audio and EFM are planned). This page stops at the RF file; comparing ld-decode's output with the original is described in [Round-trip testing](../user-manual/round-trip-testing.md).
 
 ## What works today
 
@@ -37,6 +37,43 @@ The RF is read by ld-decode as it is, with its defaults:
 ```bash
 ld-decode --NTSC ntsc_cav.s16 ntsc_cav
 ```
+
+### PAL
+
+The standard comes from the recording's `.meta`, so the same project shape gives a PAL disc when the input is PAL. The recording must carry the IEC 60856 §9.1.2 pilot burst, in an encoding that can store it (`CVBS_U10_4FSC` or `CVBS_S16_4FSC`; see [Input files](../reference/input-files.md#video)). In the videosynth project:
+
+```yaml
+cvbs_presets:
+  video_standard_preset: PAL
+  sample_encoding_preset: CVBS_S16_4FSC
+  signal_state_preset: STANDARD_STABLE_LOCKED
+
+laserdisc:
+  pilot_burst: true
+```
+
+A minimal project for an ideal PAL CAV disc:
+
+```yaml
+input:
+  video_path: "{output}/pal_cav.cvbs"
+
+disc_cutter:
+  format: cav
+  start_radius_mm: 55.0
+  track_pitch_um: 1.6667
+
+output:
+  rf_path: "{output}/ideal_pal_cav.s16"
+```
+
+The radius and pitch follow from IEC 60856 as from IEC 60857: a one-sided PAL CAV disc also holds 54 000 frames (36 minutes at 25 frames/s) between 55 and 145 mm. Every other key takes its ideal PAL value. A PAL project cannot name `input.audio_pair` or `input.efm_path`. Decode the RF with
+
+```bash
+ld-decode --pal ideal_pal_cav.s16 ideal_pal_cav
+```
+
+### Fault-finding
 
 For fault-finding, `mode: carrier_diagnostic` in the `output` block writes the bare FM carrier instead; see [Carrier diagnostic](../user-manual/carrier-diagnostic.md).
 

@@ -13,7 +13,11 @@
 #include <cstdint>
 #include <cstdio>
 #include <numbers>
+#include <optional>
+#include <set>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "ld_creator/optical_readout/readout_noise.h"
 #include "ld_creator/optical_readout/readout_transfer.h"
@@ -659,15 +663,16 @@ TEST(ProjectValidatorTest, RejectsTheInverseEqualiserWithNoiseOrOffset) {
 TEST(ProjectValidatorTest, ChecksSurfaceNoiseAgainstSection1222) {
   ProjectConfig config = IdealCav();
   config.disc_replicator.noise_cnr_db = 60.0;
-  const double inner = PredictedVideoSnrDb(config, 10.36);
-  const double outer = PredictedVideoSnrDb(config, 27.30);
+  const double inner = PredictedVideoSnrDb(config, NtscTiming(), 10.36);
+  const double outer = PredictedVideoSnrDb(config, NtscTiming(), 27.30);
   std::printf("video SNR at CNR 60: %.2f dB (55 mm), %.2f dB (145 mm)\n", inner,
               outer);
   EXPECT_GT(inner, 35.0);
   EXPECT_GT(outer, inner);
   // One dB of CNR is one dB of SNR.
   config.disc_replicator.noise_cnr_db = 50.0;
-  EXPECT_NEAR(PredictedVideoSnrDb(config, 10.36), inner - 10.0, 1e-9);
+  EXPECT_NEAR(PredictedVideoSnrDb(config, NtscTiming(), 10.36), inner - 10.0,
+              1e-9);
   config.disc_replicator.noise_cnr_db = 60.0;
   EXPECT_TRUE(ValidateRun(config, 100).errors.empty());
   config.disc_replicator.noise_cnr_db = 60.0 - (inner - 29.0);
@@ -1061,6 +1066,252 @@ TEST(StandardDefaultsTest, TheStandardSetsTheFrameRateOfTheEndRadius) {
   cav.linear_velocity_m_s.reset();
   EXPECT_DOUBLE_EQ(EndRadiusMm(cav, PalTiming(), 100),
                    EndRadiusMm(cav, NtscTiming(), 100));
+}
+
+// PAL parity plan Tasks 3.2–3.4: IEC 60856's tolerances, each at its edge.
+
+// A PAL ideal CAV project with the keys in `keys` set by the project (so
+// that the standard's defaults do not replace them).
+ProjectConfig PalCav(std::set<std::string> keys = {}) {
+  ProjectConfig config = IdealCav();
+  ApplyStandardDefaults(VideoStandard::kPal, &config);
+  config.specified_keys = std::move(keys);
+  return config;
+}
+
+ProjectDiagnostics ValidatePal(ProjectConfig config) {
+  ProjectDiagnostics diagnostics;
+  ValidateProject(&config, VideoStandard::kPal, &diagnostics);
+  return diagnostics;
+}
+
+// One case: a value inside the tolerance at its edge, and one just outside.
+struct ToleranceEdge {
+  std::string path;
+  double inside;
+  double outside;
+  std::string clause;
+};
+
+void SetValue(ProjectConfig* config, const std::string& path, double value) {
+  if (path == "video_pre_emphasis.t1_ns") {
+    config->video_pre_emphasis.t1_ns = value;
+  } else if (path == "video_pre_emphasis.t2_ns") {
+    config->video_pre_emphasis.t2_ns = value;
+  } else if (path == "fm_phase_modulator.blanking_hz") {
+    config->fm_phase_modulator.blanking_hz = value;
+  } else if (path == "fm_phase_modulator.deviation_hz") {
+    config->fm_phase_modulator.deviation_hz = value;
+  } else if (path == "disc_cutter.linear_velocity_m_s") {
+    config->disc_cutter.format = DiscFormat::kClv;
+    config->disc_cutter.linear_velocity_m_s = value;
+  }
+}
+
+TEST(PalToleranceTest, AcceptsEachValueAtItsEdgeAndRefusesOneBeyondIt) {
+  const std::vector<ToleranceEdge> edges = {
+      {"video_pre_emphasis.t1_ns", 392.0, 391.9, "IEC 60856 §9.2.4"},
+      {"video_pre_emphasis.t1_ns", 408.0, 408.1, "IEC 60856 §9.2.4"},
+      {"video_pre_emphasis.t2_ns", 98.0, 97.9, "IEC 60856 §9.2.4"},
+      {"video_pre_emphasis.t2_ns", 102.0, 102.1, "IEC 60856 §9.2.4"},
+      {"fm_phase_modulator.blanking_hz", 7.05e6, 7.0499e6, "IEC 60856 §9.2.2"},
+      {"fm_phase_modulator.blanking_hz", 7.15e6, 7.1501e6, "IEC 60856 §9.2.2"},
+      {"fm_phase_modulator.deviation_hz", 0.78e6, 0.7799e6, "IEC 60856 §9.2.3"},
+      {"fm_phase_modulator.deviation_hz", 0.82e6, 0.8201e6, "IEC 60856 §9.2.3"},
+      {"disc_cutter.linear_velocity_m_s", 8.4, 8.39, "IEC 60856 §4.7.2"},
+      {"disc_cutter.linear_velocity_m_s", 9.5, 9.51, "IEC 60856 §4.7.2"},
+  };
+  for (const ToleranceEdge& edge : edges) {
+    ProjectConfig inside = PalCav({edge.path});
+    SetValue(&inside, edge.path, edge.inside);
+    const ProjectDiagnostics accepted = ValidatePal(inside);
+    EXPECT_TRUE(accepted.errors.empty())
+        << edge.path << " = " << edge.inside << ": "
+        << (accepted.errors.empty() ? "" : accepted.errors.front());
+
+    ProjectConfig outside = PalCav({edge.path});
+    SetValue(&outside, edge.path, edge.outside);
+    const ProjectDiagnostics refused = ValidatePal(outside);
+    EXPECT_TRUE(Contains(refused.errors, edge.clause + " tolerance"))
+        << edge.path << " = " << edge.outside;
+    outside.allow_out_of_tolerance = {edge.path};
+    EXPECT_TRUE(ValidatePal(outside).errors.empty()) << edge.path;
+  }
+}
+
+TEST(PalToleranceTest, ChecksEachFigureElevenPointAtItsTolerance) {
+  // §9.1.6: ±15 ns at 2 and 3 MHz, ±20 ns at 4 and 4.43 MHz, ±50 ns at
+  // 4.8 MHz.
+  const std::vector<GroupDelayPoint> nominal =
+      DefaultGroupDelayTable(VideoStandard::kPal);
+  const double tolerance[] = {0.0, 15.0, 15.0, 20.0, 20.0, 50.0};
+  for (std::size_t i = 1; i < nominal.size(); ++i) {
+    for (const double sign : {-1.0, 1.0}) {
+      ProjectConfig config = PalCav({"group_delay_predistorter.delay_ns"});
+      config.group_delay_predistorter.delay_table = nominal;
+      config.group_delay_predistorter.delay_table[i].delay_ns +=
+          sign * tolerance[i];
+      EXPECT_TRUE(ValidatePal(config).errors.empty()) << i << " " << sign;
+      config.group_delay_predistorter.delay_table[i].delay_ns += sign * 0.1;
+      EXPECT_TRUE(Contains(ValidatePal(config).errors,
+                           "IEC 60856 §9.1.6 Figure 11 tolerance"))
+          << i << " " << sign;
+    }
+  }
+}
+
+ProjectDiagnostics ValidatePalRun(const ProjectConfig& config,
+                                  std::int64_t frames) {
+  ProjectDiagnostics diagnostics;
+  ValidateAgainstInput(config, VideoStandard::kPal, frames, &diagnostics);
+  return diagnostics;
+}
+
+struct EccentricityLimit {
+  DiscFormat format;
+  std::optional<double> velocity_m_s;
+  double radius_mm;
+  // The eccentricity at the §4.19.1 limit (S10 note, PAL).
+  double limit_um;
+};
+
+TEST(PalToleranceTest,
+     ChecksEccentricityAgainstTheSection419LimitsAtBothRadii) {
+  // S10 note, PAL: each limit passes and is refused 0.1 µm above. One frame
+  // at each radius, so both ends of the run are at it.
+  const std::vector<EccentricityLimit> limits = {
+      {DiscFormat::kCav, std::nullopt, 55.0, 51.84},
+      {DiscFormat::kCav, std::nullopt, 144.99, 52.39},
+      {DiscFormat::kClv, 8.4, 55.0, 50.40},
+      {DiscFormat::kClv, 9.5, 55.0, 68.92},
+      {DiscFormat::kClv, 8.4, 144.99, 52.89},
+      {DiscFormat::kClv, 9.5, 144.99, 76.51},
+  };
+  for (const EccentricityLimit& limit : limits) {
+    ProjectConfig config = PalCav();
+    config.disc_cutter.format = limit.format;
+    config.disc_cutter.linear_velocity_m_s = limit.velocity_m_s;
+    config.disc_cutter.start_radius_mm = limit.radius_mm;
+    config.playback_mechanics.eccentricity_um = limit.limit_um - 0.05;
+    const ProjectDiagnostics accepted = ValidatePalRun(config, 1);
+    EXPECT_TRUE(accepted.errors.empty())
+        << limit.radius_mm << " mm, " << limit.velocity_m_s.value_or(0.0)
+        << " m/s: " << (accepted.errors.empty() ? "" : accepted.errors.front());
+    config.playback_mechanics.eccentricity_um = limit.limit_um + 0.1;
+    EXPECT_TRUE(Contains(ValidatePalRun(config, 1).errors,
+                         "IEC 60856 §4.18.1 limit of 160 µm per revolution or "
+                         "the §4.19.1 time-base error limit"))
+        << limit.radius_mm << " mm, " << limit.velocity_m_s.value_or(0.0)
+        << " m/s";
+  }
+}
+
+TEST(PalToleranceTest, WeightsTimeBaseErrorWithThePalLimitAndCorner) {
+  // CAV 55 mm: 12 µs p-p, corner 25 Hz.
+  ProjectConfig config = PalCav();
+  config.playback_mechanics.time_base_error_us_pp = 11.9;
+  EXPECT_TRUE(ValidatePalRun(config, 1).errors.empty());
+  config.playback_mechanics.time_base_error_us_pp = 12.1;
+  // The limit at the run's end, 1.7 µm out: 11.9999 µs.
+  EXPECT_TRUE(Contains(ValidatePalRun(config, 1).errors,
+                       "IEC 60856 §4.19.1 limit of 11.9998"));
+  // 12 dB per octave above 25 Hz: 12.1 µs at 50 Hz weighs 3.03 µs.
+  config.playback_mechanics.time_base_error_hz = 50.0;
+  EXPECT_TRUE(ValidatePalRun(config, 1).errors.empty());
+  // At 145 mm the limit is 4.6 µs.
+  config.disc_cutter.start_radius_mm = 144.99;
+  config.playback_mechanics.time_base_error_hz = 25.0;
+  config.playback_mechanics.time_base_error_us_pp = 4.55;
+  EXPECT_TRUE(ValidatePalRun(config, 1).errors.empty());
+  config.playback_mechanics.time_base_error_us_pp = 4.65;
+  EXPECT_TRUE(Contains(ValidatePalRun(config, 1).errors,
+                       "playback_mechanics.time_base_error_us_pp = 4.65"));
+}
+
+TEST(PalToleranceTest, ChecksTheEndRadiusOfAPalClvSide) {
+  // S8 note, PAL: 64 min (96 000 frames) from 55 mm at 1.6667 µm ends at
+  // 149.6 mm at 9.5 m/s (refused) and 141.9 mm at 8.4 m/s.
+  ProjectConfig config = PalCav();
+  config.disc_cutter.format = DiscFormat::kClv;
+  config.disc_cutter.linear_velocity_m_s = 9.5;
+  EXPECT_NEAR(EndRadiusMm(config.disc_cutter, PalTiming(), 96000), 149.6, 0.05);
+  EXPECT_TRUE(Contains(ValidatePalRun(config, 96000).errors,
+                       "IEC 60856 §4.12 limit of 145 mm"));
+  config.disc_cutter.linear_velocity_m_s = 8.4;
+  EXPECT_NEAR(EndRadiusMm(config.disc_cutter, PalTiming(), 96000), 141.9, 0.05);
+  EXPECT_TRUE(ValidatePalRun(config, 96000).errors.empty());
+}
+
+TEST(PalToleranceTest, RefusesTheApertureCorrectorBelow8point482MetresASecond) {
+  // S8 note, PAL: with the 37.65 ns default and the 0.6 µm spot, k ≥ ½ at
+  // CLV 8.4 m/s; at 8.5 m/s k = 0.498 and θ = 0.5 lies between k and 1 − k.
+  ProjectConfig config = PalCav({"disc_cutter.linear_velocity_m_s"});
+  config.disc_cutter.format = DiscFormat::kClv;
+  config.disc_cutter.exposure_model = ExposureModel::kGaussianSpot;
+  config.disc_cutter.cutting_spot_fwhm_um = 0.6;
+  config.disc_cutter.exposure_threshold = 0.5;
+  config.disc_cutter.aperture_corrector = ApertureCorrector::kCosine;
+  config.disc_cutter.linear_velocity_m_s = 8.4;
+  EXPECT_EQ(config.disc_cutter.aperture_corrector_delay_ns, 37.65);
+  EXPECT_TRUE(Contains(ValidatePal(config).errors,
+                       "disc_cutter.aperture_corrector = cosine: the "
+                       "corrector's strength k = "));
+  config.disc_cutter.linear_velocity_m_s = 8.5;
+  const ProjectDiagnostics accepted = ValidatePal(config);
+  EXPECT_TRUE(accepted.errors.empty())
+      << (accepted.errors.empty() ? "" : accepted.errors.front());
+}
+
+// S9 note, PAL, "Video signal-to-noise ratio": the predicted ratio on the
+// ideal PAL disc at noise_cnr_db = 60, with the 7.1 MHz carrier, 800 kHz
+// from blanking to white, the Figure 12 de-emphasis and the 5.5 MHz band.
+struct SnrCase {
+  DiscFormat format;
+  double speed_m_s;
+  double expected_db;
+};
+
+TEST(PalToleranceTest, PredictsThePalVideoSignalToNoiseRatio) {
+  ProjectConfig config = PalCav();
+  config.disc_replicator.noise_cnr_db = 60.0;
+  const std::vector<SnrCase> cases = {
+      {DiscFormat::kCav, 2.0 * std::numbers::pi * 25.0 * 0.055, 27.4},
+      {DiscFormat::kCav, 2.0 * std::numbers::pi * 25.0 * 0.145, 39.7},
+      {DiscFormat::kClv, 8.4, 26.5},
+      {DiscFormat::kClv, 9.5, 30.0},
+  };
+  for (const SnrCase& snr : cases) {
+    EXPECT_NEAR(PredictedVideoSnrDb(config, PalTiming(), snr.speed_m_s),
+                snr.expected_db, 0.05)
+        << snr.speed_m_s << " m/s";
+  }
+  // One dB of the key is one dB of the ratio.
+  const double inner = PredictedVideoSnrDb(config, PalTiming(), 8.6394);
+  config.disc_replicator.noise_cnr_db = 50.0;
+  EXPECT_NEAR(PredictedVideoSnrDb(config, PalTiming(), 8.6394), inner - 10.0,
+              1e-9);
+  // The same key and speed is 7.8 dB worse than NTSC's at the same radius
+  // (S9 note, PAL): the PAL signal, band, de-emphasis and carrier.
+  ProjectConfig ntsc = IdealCav();
+  ApplyStandardDefaults(VideoStandard::kNtsc, &ntsc);
+  ntsc.disc_replicator.noise_cnr_db = 60.0;
+  config.disc_replicator.noise_cnr_db = 60.0;
+  EXPECT_NEAR(PredictedVideoSnrDb(ntsc, NtscTiming(), 10.3569) -
+                  PredictedVideoSnrDb(config, PalTiming(), 8.6394),
+              7.8, 0.05);
+}
+
+TEST(PalToleranceTest, AppliesSection1222AtThePalInnerRadius) {
+  // A key of 60 dB gives 27.4 dB at CAV 55 mm, below 30 dB; 62.6 dB
+  // clears it (S9 note, PAL).
+  ProjectConfig config = PalCav();
+  config.disc_replicator.noise_cnr_db = 60.0;
+  EXPECT_TRUE(Contains(ValidatePalRun(config, 1).errors,
+                       "IEC 60856 §12.2.2 minimum of 30 dB"));
+  config.disc_replicator.noise_cnr_db = 62.7;
+  EXPECT_TRUE(ValidatePalRun(config, 1).errors.empty());
+  config.disc_replicator.noise_cnr_db = 62.5;
+  EXPECT_FALSE(ValidatePalRun(config, 1).errors.empty());
 }
 
 }  // namespace

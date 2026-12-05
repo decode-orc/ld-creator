@@ -24,9 +24,9 @@ namespace ld_creator {
 namespace {
 
 CarrierPhaseBlock RunStage(const FmPhaseModulatorConfig& config,
-                           const std::vector<double>& input,
-                           std::size_t block) {
-  FmPhaseModulator stage(config, NtscTiming());
+                           const std::vector<double>& input, std::size_t block,
+                           const StandardTiming& timing = NtscTiming()) {
+  FmPhaseModulator stage(config, timing);
   CarrierPhaseBlock all;
   CarrierPhaseBlock out;
   const auto append = [&all](const CarrierPhaseBlock& part) {
@@ -57,10 +57,9 @@ CarrierPhaseBlock RunStage(const FmPhaseModulatorConfig& config,
 
 // Carrier frequency from the slope of φ over the samples away from the ends.
 double SlopeFrequency(const CarrierPhaseBlock& block, std::size_t from,
-                      std::size_t to) {
+                      std::size_t to, double rate_hz = kModellingRateHz) {
   return (block.phase_rad[to] - block.phase_rad[from]) /
-         (2.0 * std::numbers::pi * static_cast<double>(to - from) /
-          kModellingRateHz);
+         (2.0 * std::numbers::pi * static_cast<double>(to - from) / rate_hz);
 }
 
 struct LevelCase {
@@ -150,6 +149,81 @@ TEST(FmPhaseModulatorTest, OutputDoesNotDependOnBlockSize) {
   for (const std::size_t block : {1U, 2U, 3U, 4999U}) {
     const CarrierPhaseBlock other =
         RunStage(FmPhaseModulatorConfig{}, input, block);
+    EXPECT_EQ(other.phase_rad, reference.phase_rad) << block;
+    EXPECT_EQ(other.frequency_hz, reference.frequency_hz) << block;
+  }
+}
+
+// PAL parity plan Task 3.2: IEC 60856 9.2.1–9.2.3 (S5 note, PAL): 7.1 MHz at
+// blanking, 800 kHz from blanking (0 mV) to white (700 mV), 8/7 kHz per mV.
+
+FmPhaseModulatorConfig PalConfig() {
+  FmPhaseModulatorConfig config;
+  config.blanking_hz = 7.1e6;
+  config.deviation_hz = 0.8e6;
+  return config;
+}
+
+class PalFmFrequencyLawTest : public ::testing::TestWithParam<LevelCase> {};
+
+TEST_P(PalFmFrequencyLawTest, ConstantLevelGivesTheIec60856CarrierFrequency) {
+  const LevelCase level = GetParam();
+  const CarrierPhaseBlock phase = RunStage(
+      PalConfig(), std::vector<double>(200000, level.ire), 4096, PalTiming());
+  ASSERT_EQ(phase.phase_rad.size(), 200001U);
+  EXPECT_NEAR(
+      SlopeFrequency(phase, 10, 199990, PalTiming().modelling_rate_hz_value),
+      level.expected_hz, 1.0);
+  EXPECT_NEAR(phase.frequency_hz[1000], level.expected_hz, 1e-6);
+}
+
+// The static pilot trough, sync tip, blanking and white (S5 note, PAL).
+INSTANTIATE_TEST_SUITE_P(
+    Iec60856Levels, PalFmFrequencyLawTest,
+    ::testing::Values(LevelCase{-600.0, 6'414'285.714285714},
+                      LevelCase{-300.0, 6'757'142.857142857},
+                      LevelCase{0.0, 7.1e6}, LevelCase{700.0, 7.9e6}));
+
+TEST(FmPhaseModulatorTest, PalIntegratesAFiveAndAHalfMegahertzModulation) {
+  // A 350 mV tone at the 5.5 MHz band edge against the analytic phase,
+  // within 10⁻⁶ rad (S5 note, PAL: gain error 3.7·10⁻⁶ of 0.0732 rad).
+  constexpr double kAmplitude = 350.0;
+  constexpr double kVideoHz = 5.5e6;
+  const double rate = PalTiming().modelling_rate_hz_value;
+  const double omega = 2.0 * std::numbers::pi * kVideoHz;
+  const double hz_per_mv = 0.8e6 / 700.0;
+  std::vector<double> input(40000);
+  for (std::size_t m = 0; m < input.size(); ++m) {
+    input[m] = kAmplitude * std::sin(omega * static_cast<double>(m) / rate);
+  }
+  const CarrierPhaseBlock phase =
+      RunStage(PalConfig(), input, 5000, PalTiming());
+  const auto expected = [&](std::size_t m) {
+    const double t = static_cast<double>(m) / rate;
+    return 2.0 * std::numbers::pi *
+           ((7.1e6 * t) +
+            (hz_per_mv * kAmplitude * (1.0 - std::cos(omega * t)) / omega));
+  };
+  constexpr std::size_t kFrom = 100;
+  double worst = 0.0;
+  for (std::size_t m = kFrom; m < 39900; ++m) {
+    worst =
+        std::max(worst, std::abs((phase.phase_rad[m] - phase.phase_rad[kFrom]) -
+                                 (expected(m) - expected(kFrom))));
+  }
+  EXPECT_LT(worst, 1e-6);
+}
+
+TEST(FmPhaseModulatorTest, PalOutputDoesNotDependOnBlockSize) {
+  std::vector<double> input(5000);
+  for (std::size_t m = 0; m < input.size(); ++m) {
+    input[m] = std::sin(0.02 * static_cast<double>(m)) * 650.0;
+  }
+  const CarrierPhaseBlock reference =
+      RunStage(PalConfig(), input, input.size(), PalTiming());
+  for (const std::size_t block : {1U, 2U, 3U, 1135U}) {
+    const CarrierPhaseBlock other =
+        RunStage(PalConfig(), input, block, PalTiming());
     EXPECT_EQ(other.phase_rad, reference.phase_rad) << block;
     EXPECT_EQ(other.frequency_hz, reference.frequency_hz) << block;
   }

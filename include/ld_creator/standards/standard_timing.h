@@ -123,6 +123,12 @@ struct StandardTiming {
   std::string level_unit;
   double level_at_white = 0.0;
 
+  // The luminance video band (register S9.video_snr_band; plan Task 1.5,
+  // decision 3): NTSC 4.2 MHz (SMPTE 170M), PAL 5.5 MHz (System I). S3
+  // keeps its magnitude flat across it and S9 predicts the video
+  // signal-to-noise ratio in it.
+  double video_band_hz = 0.0;
+
   // 48 kHz audio samples per video frame, as a sequence (register
   // A1.sample_rate): NTSC 8008 in 5 frames, PAL 1920 in 1.
   std::int64_t audio_samples_per_sequence = 0;

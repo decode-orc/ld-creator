@@ -63,20 +63,43 @@ double BesselJ(int n, double x) {
   return sum;
 }
 
-double ToneHz() {
-  return kModellingRateHz / static_cast<double>(kSamplesPerTone);
+// A standard's tone set-up: the carrier at blanking and the tone are both
+// whole numbers of cycles in `samples_per_tone` Fm samples.
+struct ToneSetup {
+  const StandardTiming* timing;
+  FmPhaseModulatorConfig config;
+  std::size_t samples_per_tone;
+  // Carrier per unit of level (Hz/IRE or Hz/mV).
+  double hz_per_level;
+
+  [[nodiscard]] double Rate() const { return timing->modelling_rate_hz_value; }
+  [[nodiscard]] double ToneHz() const {
+    return Rate() / static_cast<double>(samples_per_tone);
+  }
+  [[nodiscard]] double BlankingHz() const { return config.blanking_hz; }
+};
+
+const ToneSetup& NtscSetup() {
+  static const ToneSetup setup{.timing = &NtscTiming(),
+                               .config = FmPhaseModulatorConfig{},
+                               .samples_per_tone = kSamplesPerTone,
+                               .hz_per_level = kHzPerIre};
+  return setup;
 }
 
+double ToneHz() { return NtscSetup().ToneHz(); }
+
 CarrierPhaseBlock Modulate(double amplitude_ire,
-                           std::size_t periods = kTonePeriods) {
-  FmPhaseModulator stage(FmPhaseModulatorConfig{}, NtscTiming());
+                           std::size_t periods = kTonePeriods,
+                           const ToneSetup& setup = NtscSetup()) {
+  FmPhaseModulator stage(setup.config, *setup.timing);
   IreSampleBlock in;
   in.first_sample = 0;
-  in.ire.resize(kSamplesPerTone * periods);
+  in.ire.resize(setup.samples_per_tone * periods);
   for (std::size_t m = 0; m < in.ire.size(); ++m) {
     in.ire[m] = amplitude_ire *
                 std::sin(2.0 * std::numbers::pi * static_cast<double>(m) /
-                         static_cast<double>(kSamplesPerTone));
+                         static_cast<double>(setup.samples_per_tone));
   }
   CarrierPhaseBlock all;
   CarrierPhaseBlock out;
@@ -94,20 +117,22 @@ CarrierPhaseBlock Modulate(double amplitude_ire,
 
 // |c_n| of z = e^{i(φ − 2π·f_b·t)} over the analysed tone period of S5's
 // output: |J_n(β)| for an exact modulator.
-std::vector<double> ModulatorLines(const CarrierPhaseBlock& phase, int top) {
+std::vector<double> ModulatorLines(const CarrierPhaseBlock& phase, int top,
+                                   const ToneSetup& setup = NtscSetup()) {
   std::vector<double> lines;
-  const std::size_t first = kAnalysedPeriod * kSamplesPerTone;
+  const std::size_t samples = setup.samples_per_tone;
+  const std::size_t first = kAnalysedPeriod * samples;
   for (int n = 0; n <= top; ++n) {
     std::complex<double> sum = 0.0;
-    for (std::size_t j = 0; j < kSamplesPerTone; ++j) {
+    for (std::size_t j = 0; j < samples; ++j) {
       const std::size_t m = first + j;
-      const double t = static_cast<double>(m) / kModellingRateHz;
-      const double carrier = 2.0 * std::numbers::pi * kBlankingHz * t;
+      const double t = static_cast<double>(m) / setup.Rate();
+      const double carrier = 2.0 * std::numbers::pi * setup.BlankingHz() * t;
       const double tone = 2.0 * std::numbers::pi * n * static_cast<double>(j) /
-                          static_cast<double>(kSamplesPerTone);
+                          static_cast<double>(samples);
       sum += std::polar(1.0, phase.phase_rad[m] - carrier - tone);
     }
-    lines.push_back(std::abs(sum) / static_cast<double>(kSamplesPerTone));
+    lines.push_back(std::abs(sum) / static_cast<double>(samples));
   }
   return lines;
 }
@@ -116,8 +141,9 @@ std::vector<double> ModulatorLines(const CarrierPhaseBlock& phase, int top) {
 // coefficient at f_b + n·f_m over the analysed period, divided by 2/π (the
 // square wave's fundamental zone is (4/π)·cos φ), so an exact limiter gives
 // |J_n(β)| again. Each segment's integral of e^{−iωt} is exact.
-RecordedEdgeBlock Limit(const CarrierPhaseBlock& phase) {
-  RecordingLimiter limiter(NtscTiming());
+RecordedEdgeBlock Limit(const CarrierPhaseBlock& phase,
+                        const StandardTiming& timing = NtscTiming()) {
+  RecordingLimiter limiter(timing);
   RecordedEdgeBlock edges;
   RecordedEdgeBlock out;
   limiter.Process(phase, &out);
@@ -127,15 +153,17 @@ RecordedEdgeBlock Limit(const CarrierPhaseBlock& phase) {
   return edges;
 }
 
-std::vector<double> LimiterLines(const CarrierPhaseBlock& phase, int top) {
-  const RecordedEdgeBlock edges = Limit(phase);
+std::vector<double> LimiterLines(const CarrierPhaseBlock& phase, int top,
+                                 const ToneSetup& setup = NtscSetup()) {
+  const RecordedEdgeBlock edges = Limit(phase, *setup.timing);
 
-  const double period = 1.0 / ToneHz();
+  const double period = 1.0 / setup.ToneHz();
   const double start = static_cast<double>(kAnalysedPeriod) * period;
   const double end = start + period;
   std::vector<double> lines;
   for (int n = 0; n <= top; ++n) {
-    const double omega = 2.0 * std::numbers::pi * (kBlankingHz + n * ToneHz());
+    const double omega =
+        2.0 * std::numbers::pi * (setup.BlankingHz() + (n * setup.ToneHz()));
     const auto integral = [omega](double a, double b) {
       // ∫_a^b e^{−iωt} dt.
       return (std::polar(1.0, -omega * b) - std::polar(1.0, -omega * a)) /
@@ -223,10 +251,12 @@ std::vector<double> DiscLines(double amplitude_ire, double speed, int top) {
 
 // The tone amplitude at the carrier's first null, by golden-section search
 // on |c_0| over the bracket [lower, upper] in IRE.
-double NullAmplitude(double lower, double upper) {
+double NullAmplitude(double lower, double upper,
+                     const ToneSetup& setup = NtscSetup()) {
   const double ratio = (std::sqrt(5.0) - 1.0) / 2.0;
-  const auto carrier = [](double amplitude) {
-    return ModulatorLines(Modulate(amplitude), 0)[0];
+  const auto carrier = [&setup](double amplitude) {
+    return ModulatorLines(Modulate(amplitude, kTonePeriods, setup), 0,
+                          setup)[0];
   };
   double a = lower;
   double b = upper;
@@ -319,6 +349,61 @@ TEST(CarrierBesselNullTest, DiscWeightsEachSidebandByTheTransfer) {
                   Db(expected), 0.05)
           << speed << " " << n;
     }
+  }
+}
+
+// PAL parity plan Task 3.2 (S5 note, PAL, "Bessel null"): at PAL Fm the
+// nominal 7.1 MHz carrier repeats only every 2 128 137 samples, so the test
+// sets blanking_hz to Fm/15 = 7 093 790 Hz, inside IEC 60856 §9.2.2's
+// ±50 kHz, and the tone to Fm/435: 29 carrier cycles per tone period. The
+// deviation is 8/7 kHz per mV.
+const ToneSetup& PalSetup() {
+  static const ToneSetup setup = [] {
+    const StandardTiming& timing = TimingFor(VideoStandard::kPal);
+    FmPhaseModulatorConfig config;
+    config.blanking_hz = timing.modelling_rate_hz_value / 15.0;
+    config.deviation_hz = 0.8e6;
+    return ToneSetup{.timing = &timing,
+                     .config = config,
+                     .samples_per_tone = 435,
+                     .hz_per_level = 0.8e6 / 700.0};
+  }();
+  return setup;
+}
+
+TEST(CarrierBesselNullTest, PalToneAndCarrierArePeriodicInOneTonePeriod) {
+  EXPECT_NEAR(PalSetup().BlankingHz() / PalSetup().ToneHz(), 29.0, 1e-9);
+  EXPECT_NEAR(PalSetup().BlankingHz(), 7'093'790.0, 1e-6);
+  EXPECT_NEAR(PalSetup().ToneHz(), 244'613.448, 1e-3);
+}
+
+TEST(CarrierBesselNullTest, PalModulatorPutsTheFirstNullAtTheIecDeviation) {
+  const ToneSetup& setup = PalSetup();
+  const double nominal = kBesselNull * setup.ToneHz() / setup.hz_per_level;
+  // 2.4048·f_m/k = 514.72 mV.
+  EXPECT_NEAR(nominal, 514.72, 0.01);
+  const double found = NullAmplitude(0.95 * nominal, 1.05 * nominal, setup);
+  EXPECT_NEAR(found / nominal, 1.0, 1e-3);
+  const std::vector<double> lines =
+      ModulatorLines(Modulate(found, kTonePeriods, setup), 4, setup);
+  EXPECT_LT(Db(lines[0]), -60.0);
+  for (int n = 1; n <= 4; ++n) {
+    EXPECT_NEAR(Db(lines[static_cast<std::size_t>(n)]),
+                Db(std::abs(BesselJ(n, kBesselNull))), 0.05)
+        << n;
+  }
+}
+
+TEST(CarrierBesselNullTest, PalLimiterKeepsTheNullAndTheSidebands) {
+  const ToneSetup& setup = PalSetup();
+  const double amplitude = kBesselNull * setup.ToneHz() / setup.hz_per_level;
+  const std::vector<double> lines =
+      LimiterLines(Modulate(amplitude, kTonePeriods, setup), 4, setup);
+  EXPECT_LT(Db(lines[0]), -60.0);
+  for (int n = 1; n <= 4; ++n) {
+    EXPECT_NEAR(Db(lines[static_cast<std::size_t>(n)]),
+                Db(std::abs(BesselJ(n, kBesselNull))), 0.05)
+        << n;
   }
 }
 

@@ -17,28 +17,62 @@ The `cvbs_file` row of the `.meta` must declare:
 
 | Field | Accepted values | Why |
 |-------|-----------------|-----|
-| `preset` | `NTSC` | IEC 60857 (NTSC) is the only LaserVision standard implemented so far (**Model choice** of scope) |
+| `preset` | `NTSC`, `PAL` | The two LaserVision standards: IEC 60857 (NTSC) and IEC 60856 (PAL). `PAL_M`, `SECAM` and any other preset are refused. The preset sets the run's [video standard](project-file.md#video-standard) |
 | `signal_type` | `composite` | A LaserVision disc records composite video; Y/C input is not accepted |
-| `signal_state_preset` | `STANDARD_STABLE_LOCKED`, `STANDARD_STABLE_UNLOCKED` | The samples must be at 4fsc and time-base stable, so every line is 910 samples and the stored line origin holds |
-| `sample_encoding_preset` | `CVBS_U10_4FSC`, `CVBS_U16_4FSC`, `CVBS_S16_4FSC`, `CVBS_TPG21_4FSC` | The 4fsc encodings with a defined level mapping |
+| `signal_state_preset` | `STANDARD_STABLE_LOCKED`, `STANDARD_STABLE_UNLOCKED` | The samples must be at 4fsc and time-base stable, so every frame has the standard's sample count and the stored origin holds |
+| `sample_encoding_preset` | NTSC: `CVBS_U10_4FSC`, `CVBS_U16_4FSC`, `CVBS_S16_4FSC`, `CVBS_TPG21_4FSC`. PAL: `CVBS_U10_4FSC`, `CVBS_S16_4FSC` | The 4fsc encodings with a defined level mapping. On PAL, `CVBS_U16_4FSC` and `CVBS_TPG21_4FSC` cannot store the IEC 60856 §9.1.2 pilot burst, whose trough lies below sync (below) |
 
-The `.cvbs` must hold whole frames of 477 750 samples, 910 per line × 525 lines (CVBS specification, `NTSC` preset), in 16-bit words (955 500 bytes). A partial final frame is an error naming the frame; so is a frame count that disagrees with `number_of_sequential_frames`, when the metadata gives one.
+The `.cvbs` must hold whole frames of 16-bit words:
 
-### Conversion to IRE
+| Standard | Samples per frame | Bytes per frame | Source |
+|----------|-------------------|-----------------|--------|
+| NTSC | 477 750: 910 per line × 525 lines, line-locked | 955 500 | CVBS specification, `NTSC` preset |
+| PAL | 709 379, exactly 1/25 s at 4fsc. Not line-locked: a line is 1135.0064 samples on average | 1 418 758 | CVBS specification, `PAL` preset |
 
-Each stored word is decoded to the 10-bit value \( v \) as its encoding defines (CVBS specification, sample encoding presets), then converted to IRE with the SMPTE 244M-2003 §4.2.1 levels, blanking 240 and white 800, and the IEC 60857 §9.1.6 scale, 100 IRE from blanking to white:
+A partial final frame is an error naming the frame; so is a frame count that disagrees with `number_of_sequential_frames`, when the metadata gives one.
+
+!!! warning "PAL is video only"
+    A PAL run records the video alone. PAL analogue audio and EFM are planned: a PAL project that names `input.audio_pair` or `input.efm_path` is refused (see [Troubleshooting](../misc/troubleshooting.md#video)). The [Analogue audio](#analogue-audio) and [EFM](#efm) sections below describe NTSC input.
+
+### Levels
+
+Each stored word is decoded to the 10-bit value \( v \) as its encoding defines (CVBS specification, sample encoding presets), then converted to the standard's level unit. Values outside 0–1023, such as the LaserVision VBI burst below sync tip that `CVBS_S16_4FSC` can carry, or the PAL pilot burst, keep their value and sign; they are not clamped. The `.meta` `black_level` override does not affect the conversion, because black is a picture level, not a reference of the scale.
+
+**NTSC: IRE.** Blanking is code 240 and white 800 (SMPTE 244M-2003 §4.2.1), on the IEC 60857 §9.1.6 scale of 100 IRE from blanking to white:
 
 \[ \text{IRE} = 100 \cdot \frac{v - 240}{800 - 240} \]
 
-So sync tip (16) is −40 IRE, black (282) +7.5 IRE and white (800) 100 IRE. Values outside 0–1023, such as the LaserVision VBI burst below sync tip that `CVBS_S16_4FSC` can carry, keep their value and sign; they are not clamped. The `.meta` `black_level` override does not affect the conversion, because black is a picture level, not a reference of the IRE scale.
+So sync tip (16) is −40 IRE, black (282) +7.5 IRE and white (800) 100 IRE.
+
+**PAL: mV.** Blanking (and black, which has no set-up) is code 256 and white 844 (CVBS specification, `PAL` preset), and blanking to white is 700 mV:
+
+\[ \text{mV} = 700 \cdot \frac{v - 256}{844 - 256} = (v - 256) \cdot \tfrac{25}{21} \]
+
+so each code is 25/21 mV. Sync tip (4) is −300 mV, blanking 0 mV and white (844) 700 mV. The IEC 60856 §9.2.2–§9.2.3 percentage scale, sync tip 0 %, blanking 30 %, white 100 %, is \( 30 + \text{mV}/10 \).
+
+**The PAL pilot burst.** IEC 60856 §9.1.2 adds a 3.75 MHz (240 fH) pilot burst of 600 mV peak-to-peak, ± 10 %, on every sync pulse, centred on sync tip, so its trough is at about −600 mV, code −248. It is part of the recorded video (§9.1.1), so it must already be in the input, as videosynth writes it with `laserdisc: {pilot_burst: true}`; ld-creator neither adds nor checks it. Only two encodings can store a value that far below code 0:
+
+| Encoding | Lowest storable value | PAL pilot burst |
+|----------|-----------------------|-----------------|
+| `CVBS_U10_4FSC` | code −32 768 | stored |
+| `CVBS_S16_4FSC` | code −768 (−1219 mV) | stored |
+| `CVBS_U16_4FSC` | code 0 (−304.8 mV) | clipped at sync: refused |
+| `CVBS_TPG21_4FSC` | code −4 (−309.5 mV) | clipped at sync: refused |
 
 ### Timing
 
-Sample 0 of each stored line is the first sampling instant at or after that line's 0H (CVBS specification, "Stored Frame and Line Origin"), so 0H falls 57/90 of a sample period before it (the same section, from SMPTE 244M-2003 §3.1–§3.2 sampling phase). ld-creator's time origin is 0H of frame line 1 of the first frame read.
+ld-creator's time origin, \( t = 0 \), is 0H (the half-amplitude point of the leading sync edge) of frame line 1 of the first frame read. Stored sample \( n \), counted from the first sample read, is at
+
+| Standard | Time of sample \( n \) | 4fsc | Source |
+|----------|-----------------------|------|--------|
+| NTSC | \( t = (n + 57/90) / 4f_{sc} \) | 14 318 181.8 Hz (910 fH) | Sample 0 of each stored line is the first sampling instant at or after that line's 0H (CVBS specification, "Stored Frame and Line Origin"), and 0H falls 57/90 of a sample period before it (the same section, from SMPTE 244M-2003 §3.1–§3.2 sampling phase) |
+| PAL | \( t = (n + \tfrac{1}{2}) / 4f_{sc} \) | 17 734 475 Hz (709 379/625 fH, fH = 15 625 Hz) | The first stored sample of each frame is the first sampling instant after 0H of frame line 1, and 0H falls midway between two samples (CVBS specification, "Stored Frame and Line Origin", `PAL` preset) |
+
+PAL lines are not a whole number of samples, so on PAL the origin rule holds at each frame, not each line: 0H of frame line \( L \) of frame \( k \) is at \( t = k/25\ \text{s} + (L - 1)/f_H \), and moves 4/625 of a sample later in the sample grid per line (**Derived**).
 
 ## Analogue audio
 
-The WAV must be in the CVBS specification's audio format:
+Analogue audio is read on NTSC runs only. The WAV must be in the CVBS specification's audio format:
 
 | Property | Accepted value |
 |----------|----------------|
@@ -58,7 +92,7 @@ The programme is recorded as given: nothing is filtered, limited or resampled. `
 
 ## EFM
 
-The `.efm` and its `.efm.meta` follow the CVBS specification's EFM extension. Each byte holds a t-value in bits 3–0 and the producer's doubt in bits 7–4. The index must:
+EFM is read on NTSC runs only. The `.efm` and its `.efm.meta` follow the CVBS specification's EFM extension. Each byte holds a t-value in bits 3–0 and the producer's doubt in bits 7–4. The index must:
 
 - have `user_version` 1 or later;
 - reference the video `.meta`'s `cvbs_file_id` in every row;

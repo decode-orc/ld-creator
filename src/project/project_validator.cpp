@@ -1244,9 +1244,10 @@ void ValidateMechanicsAgainstRun(const ProjectConfig& config,
           FormatDouble(focus_limit_um) + " µm over the run's radii");
 }
 
-// IEC 60857-1986 12.2.2 for the surface noise: the predicted video
-// signal-to-noise ratio at the run's slower end (S9 note, "Video
-// signal-to-noise ratio").
+// IEC 60857-1986 12.2.2 and IEC 60856-1986 12.2.2 for the surface noise:
+// the predicted video signal-to-noise ratio at the run's slower end, with
+// the run's standard's carrier, deviation, de-emphasis and band (S9 note,
+// "Video signal-to-noise ratio" and its PAL section).
 void ValidateNoiseAgainstRun(const ProjectConfig& config,
                              std::int64_t frame_count, Checker* checker) {
   if (!config.disc_replicator.noise_cnr_db) {
@@ -1257,7 +1258,7 @@ void ValidateNoiseAgainstRun(const ProjectConfig& config,
       static_cast<double>(frame_count) / checker->Timing().frame_rate_hz_value;
   const double speed =
       std::min(cutting.SpeedAt(0.0), cutting.SpeedAt(duration_s));
-  const double snr = PredictedVideoSnrDb(config, speed);
+  const double snr = PredictedVideoSnrDb(config, checker->Timing(), speed);
   const std::string path = "disc_replicator.noise_cnr_db";
   checker->Tolerance(
       path, snr >= kMinimumVideoSnrDb,

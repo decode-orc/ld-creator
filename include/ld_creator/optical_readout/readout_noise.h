@@ -13,6 +13,7 @@
 #include "ld_creator/dsp/edge_response_table.h"
 #include "ld_creator/optical_readout/readout_optics.h"
 #include "ld_creator/project/project_config.h"
+#include "ld_creator/standards/standard_timing.h"
 
 namespace ld_creator {
 
@@ -68,18 +69,21 @@ EdgeResponseTable MakeRoughnessKernel(const ReadoutTransferModel& model);
 double DetectorNoiseSigma(double cnr_db);
 
 // The unweighted video signal-to-noise ratio at blanking predicted for the
-// surface noise of `config` on the IEC 60857-1986 11 reference player (the
-// configured optics and pit geometry, in focus, noiseless and flat), at
-// track speed `speed_m_s` (S9 note, "Video signal-to-noise ratio"):
+// surface noise of `config` on the §11 reference player of the run's
+// standard (the configured optics and pit geometry, in focus, noiseless and
+// flat), at track speed `speed_m_s` (S9 note, "Video signal-to-noise
+// ratio"):
 //   σ_f² = ∫₀^B f²·|D(f)|²·[S(f_c + f) + S(f_c − f)] / A_c² df,
-//   SNR = 20·log10(Δ₁₀₀ / σ_f),
+//   SNR = 20·log10(Δ_w / σ_f),
 // with S(f) = 2ρ·R(f/v)/v the noise's one-sided density, A_c the
 // blanking carrier's amplitude (m·(2/π)·|H_eff(f_c/v)| in the linear model;
 // the 50 % train's fundamental at f_c/v in the phase-pit model), D the
-// de-emphasis
-// (1 + jωt₂)/(1 + jωt₁) of the S4 time constants, Δ₁₀₀ the deviation of
-// 100 IRE (S5 deviation × 100/140) and B = 4.2 MHz. `config` must have
-// disc_replicator.noise_cnr_db set and be valid. Pure function.
-double PredictedVideoSnrDb(const ProjectConfig& config, double speed_m_s);
+// de-emphasis (1 + jωt₂)/(1 + jωt₁) of the S4 time constants, Δ_w the
+// deviation from blanking to white (NTSC: S5 deviation × 100/140; PAL: S5
+// deviation) and B the standard's video band (NTSC 4.2 MHz, PAL 5.5 MHz).
+// `config` must have disc_replicator.noise_cnr_db set and be valid. Pure
+// function.
+double PredictedVideoSnrDb(const ProjectConfig& config,
+                           const StandardTiming& timing, double speed_m_s);
 
 }  // namespace ld_creator

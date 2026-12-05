@@ -73,12 +73,10 @@ struct InputFormatResult {
 
 // S1 note: the input must be NTSC or PAL composite (the .meta preset gives
 // the run's standard, HLD §2.2), sampled at 4fsc and time-base stable, in
-// one of the four 4fsc encodings. Returns the standard and the encoding, or
-// an error naming the offending field.
+// one of the four 4fsc encodings; PAL in CVBS_U10_4FSC or CVBS_S16_4FSC
+// only, the two that store the IEC 60856 §9.1.2 pilot burst below sync.
+// Returns the standard and the encoding, or an error naming the offending
+// field.
 InputFormatResult CheckCompositeInput(const CvbsMetadata& metadata);
-
-// Empty when ld-creator can model `standard`; otherwise the reason. PAL is
-// detected but not yet modelled (PAL parity plan, Phase 3).
-std::string UnsupportedStandardError(VideoStandard standard);
 
 }  // namespace ld_creator

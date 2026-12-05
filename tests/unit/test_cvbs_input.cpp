@@ -9,6 +9,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <stdexcept>
 #include <vector>
@@ -112,12 +113,41 @@ TEST(CvbsInputTest, DetectsTheStandardFromThePreset) {
   EXPECT_EQ(CheckCompositeInput(metadata).standard, VideoStandard::kNtsc);
 }
 
-TEST(CvbsInputTest, RejectsPalAfterDetectingIt) {
-  // PAL parity plan Task 2.3: detected, then refused until Phase 3.
-  EXPECT_EQ(UnsupportedStandardError(VideoStandard::kNtsc), "");
-  const std::string error = UnsupportedStandardError(VideoStandard::kPal);
-  EXPECT_NE(error.find("'PAL'"), std::string::npos);
-  EXPECT_NE(error.find("not yet supported"), std::string::npos);
+TEST(CvbsInputTest, AcceptsPalOnlyInTheEncodingsThatStoreThePilotBurst) {
+  // PAL parity plan Task 3.1: U10 and S16 store the §9.1.2 pilot trough
+  // (−600 mV, code −248); U16 and TPG21 clip it at sync.
+  CvbsMetadata metadata{.preset = "PAL",
+                        .sample_encoding_preset = "CVBS_U10_4FSC",
+                        .signal_state_preset = "STANDARD_STABLE_UNLOCKED",
+                        .signal_type = "composite"};
+  EXPECT_EQ(CheckCompositeInput(metadata).encoding, SampleEncoding::kU10);
+  metadata.sample_encoding_preset = "CVBS_S16_4FSC";
+  EXPECT_EQ(CheckCompositeInput(metadata).encoding, SampleEncoding::kS16);
+  for (const char* clipping : {"CVBS_U16_4FSC", "CVBS_TPG21_4FSC"}) {
+    metadata.sample_encoding_preset = clipping;
+    const InputFormatResult result = CheckCompositeInput(metadata);
+    EXPECT_FALSE(result.encoding.has_value()) << clipping;
+    EXPECT_FALSE(result.standard.has_value()) << clipping;
+    EXPECT_NE(result.error.find(clipping), std::string::npos);
+    EXPECT_NE(result.error.find("IEC 60856 §9.1.2 pilot burst"),
+              std::string::npos);
+    EXPECT_NE(result.error.find("CVBS_U10_4FSC or CVBS_S16_4FSC"),
+              std::string::npos);
+  }
+  // NTSC keeps all four.
+  metadata.preset = "NTSC";
+  metadata.sample_encoding_preset = "CVBS_U16_4FSC";
+  EXPECT_EQ(CheckCompositeInput(metadata).encoding, SampleEncoding::kU16);
+}
+
+TEST(CvbsInputTest, RejectsPalMAndSecamPresets) {
+  CvbsMetadata metadata{.preset = "PAL_M",
+                        .sample_encoding_preset = "CVBS_S16_4FSC",
+                        .signal_state_preset = "STANDARD_STABLE_LOCKED",
+                        .signal_type = "composite"};
+  EXPECT_NE(CheckCompositeInput(metadata).error.find(
+                "'PAL_M'; it must be NTSC or PAL"),
+            std::string::npos);
 }
 
 TEST(CvbsInputTest, RejectsInputThatIsNotComposite4fscStable) {
@@ -193,6 +223,68 @@ TEST(CvbsInputTest, DecodesPalCodesToMillivolts) {
              {static_cast<std::uint16_t>(static_cast<std::int16_t>(-504 * 32))},
              Pal());
   EXPECT_NEAR(trough[0], -600.0, kTolerance);
+}
+
+TEST(CvbsInputTest, DecodesEveryPalReferenceLevelInBothAcceptedEncodings) {
+  // PAL parity plan Task 3.1 (S1 note, PAL): sync tip, blanking, white,
+  // peak and the pilot trough, to 10⁻⁹ mV, in U10 and S16 (32·(v − 256)).
+  const std::vector<int> codes = {4, 256, 844, 1019, -248};
+  const std::vector<double> expected = {-300.0, 0.0, 700.0, 908.0 + 1.0 / 3.0,
+                                        -600.0};
+  std::vector<std::uint16_t> u10;
+  std::vector<std::uint16_t> s16;
+  for (const int code : codes) {
+    u10.push_back(static_cast<std::uint16_t>(static_cast<std::int16_t>(code)));
+    s16.push_back(static_cast<std::uint16_t>(
+        static_cast<std::int16_t>((code - 256) * 32)));
+  }
+  const std::vector<double> from_u10 = Decode(SampleEncoding::kU10, u10, Pal());
+  const std::vector<double> from_s16 = Decode(SampleEncoding::kS16, s16, Pal());
+  for (std::size_t i = 0; i < codes.size(); ++i) {
+    EXPECT_NEAR(from_u10[i], expected[i], kTolerance) << codes[i];
+    EXPECT_NEAR(from_s16[i], expected[i], kTolerance) << codes[i];
+  }
+}
+
+TEST(CvbsInputTest, PlacesPalSampleZeroHalfASampleAfterZeroH) {
+  // CVBS spec PAL preset: 0H of frame line 1 lies midway between two
+  // samples, so stored sample n is at (n + ½)/4fsc, 4fsc = 17 734 475 Hz.
+  std::vector<std::uint16_t> words(709'379, 256);
+  test::MemoryByteSource source(test::WordsToBytes(words));
+  const CvbsVideoInput input(&source, Pal(), SampleEncoding::kU10, 0, 1, 1135);
+  const VideoInputStream stream = input.Stream();
+  EXPECT_EQ(stream.clock.rate_hz, 17'734'475.0);
+  EXPECT_EQ(stream.clock.origin_samples, 0.5);
+  EXPECT_NEAR(Pal().StoredOriginTimeS(), 0.5 / 17'734'475.0, 1e-20);
+}
+
+TEST(CvbsInputTest, PalSamplesAreTheSameForBlocksThatSplitLinesAndFrames) {
+  // S1 note, PAL verification: block sizes 1, 1135, 1136, 709 379 and
+  // 709 380 give the same D1 over two frames (a ramp that differs at every
+  // sample, so a misplaced block shows).
+  const std::int64_t frame = Pal().samples_per_frame;
+  std::vector<std::uint16_t> words(static_cast<std::size_t>(2 * frame));
+  for (std::size_t i = 0; i < words.size(); ++i) {
+    words[i] = static_cast<std::uint16_t>(4 + (i % 1000));
+  }
+  test::MemoryByteSource source(test::WordsToBytes(words));
+  const auto read = [&source](std::int64_t block_samples) {
+    CvbsVideoInput input(&source, Pal(), SampleEncoding::kU10, 0, 2,
+                         block_samples);
+    std::vector<double> samples;
+    IreSampleBlock block;
+    while (input.ReadBlock(&block)) {
+      EXPECT_EQ(block.first_sample, static_cast<std::int64_t>(samples.size()));
+      samples.insert(samples.end(), block.ire.begin(), block.ire.end());
+    }
+    return samples;
+  };
+  const std::vector<double> reference = read(1135);
+  ASSERT_EQ(reference.size(), static_cast<std::size_t>(2 * frame));
+  for (const std::int64_t size :
+       {std::int64_t{1}, std::int64_t{1136}, frame, frame + 1}) {
+    EXPECT_EQ(read(size), reference) << size;
+  }
 }
 
 TEST(CvbsInputTest, ReportsDisagreementWithDeclaredFrameCount) {

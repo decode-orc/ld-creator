@@ -29,7 +29,7 @@ namespace fs = std::filesystem;
 constexpr std::int64_t kFrameWords = 525LL * 910LL;
 constexpr std::int64_t kFrames = 2;
 
-void WriteMetadata(const fs::path& path) {
+void WriteMetadata(const fs::path& path, const std::string& preset = "NTSC") {
   fs::remove(path);
   sqlite3* database = nullptr;
   ASSERT_EQ(sqlite3_open(path.string().c_str(), &database), SQLITE_OK);
@@ -43,7 +43,9 @@ void WriteMetadata(const fs::path& path) {
       "has_nonstandard_values BOOLEAN, capture_notes TEXT);"
       "INSERT INTO cvbs_file (preset, sample_encoding_preset, "
       "signal_state_preset, signal_type, decoder, "
-      "number_of_sequential_frames) VALUES ('NTSC', 'CVBS_U10_4FSC', "
+      "number_of_sequential_frames) VALUES ('" +
+      preset +
+      "', 'CVBS_U10_4FSC', "
       "'STANDARD_STABLE_LOCKED', 'composite', 'other', " +
       std::to_string(kFrames) + ");";
   char* error = nullptr;
@@ -86,8 +88,10 @@ class CarrierDiagnosticOutputTest : public ::testing::Test {
  protected:
   void SetUp() override {
     // One directory per test, so ctest can run them in parallel.
+    const ::testing::TestInfo* info =
+        ::testing::UnitTest::GetInstance()->current_test_info();
     dir_ = fs::path(test::kBinaryDir) / "functional" / "carrier_diagnostic" /
-           ::testing::UnitTest::GetInstance()->current_test_info()->name();
+           info->test_suite_name() / info->name();
     fs::remove_all(dir_);
     fs::create_directories(dir_);
     WriteVideo(dir_ / "ramp.cvbs");
@@ -133,6 +137,61 @@ TEST_F(CarrierDiagnosticOutputTest, ResolvedProjectReproducesTheRfByteForByte) {
             EXIT_SUCCESS);
   EXPECT_EQ(ReadFile(dir_ / "carrier.s16"), first);
   EXPECT_EQ(ReadFile(dir_ / "carrier.resolved.yaml"), resolved_text);
+}
+
+// PAL parity plan Task 3.5: a PAL carrier diagnostic. Two frames of
+// 709 379 U10 words (IEC 60856 9.1: 4fsc = 17 734 475 Hz, 25 frames/s),
+// lines of about 1135 samples: 83 samples of sync tip (code 4) and a ramp
+// from blanking (256) to white (844).
+constexpr std::int64_t kPalFrameWords = 709'379;
+
+void WritePalVideo(const fs::path& path) {
+  std::vector<char> bytes;
+  for (std::int64_t i = 0; i < kFrames * kPalFrameWords; ++i) {
+    const std::int64_t sample = i % 1135;
+    const std::int64_t code =
+        sample < 83 ? 4 : 256 + (((sample - 83) * (844 - 256)) / (1135 - 83));
+    bytes.push_back(static_cast<char>(code & 0xFF));
+    bytes.push_back(static_cast<char>(code >> 8));
+  }
+  std::ofstream out(path, std::ios::binary | std::ios::trunc);
+  out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+}
+
+class PalCarrierDiagnosticOutputTest : public CarrierDiagnosticOutputTest {
+ protected:
+  void SetUp() override {
+    CarrierDiagnosticOutputTest::SetUp();
+    WritePalVideo(dir_ / "ramp.cvbs");
+    WriteMetadata(dir_ / "ramp.meta", "PAL");
+  }
+};
+
+TEST_F(PalCarrierDiagnosticOutputTest, WritesRfOfThePalLengthFlaggedNotADisc) {
+  ASSERT_EQ(RunExecutable("--project \"" + (dir_ / "carrier.yaml").string() +
+                          "\" --threads 4"),
+            EXIT_SUCCESS);
+  // 40 MHz × 2/25 s = 3 200 000 samples; the tap's one frame of phase at
+  // Fm = 6 × 4fsc, 4 256 274 samples.
+  EXPECT_EQ(fs::file_size(dir_ / "carrier.s16"), 2U * 3200000U);
+  EXPECT_EQ(fs::file_size(dir_ / "phase.f64"), 8U * 4256274U);
+  const std::string resolved = ReadFile(dir_ / "carrier.resolved.yaml");
+  EXPECT_NE(resolved.find("# NOT A DISC"), std::string::npos);
+  EXPECT_NE(resolved.find("video_standard: \"PAL\""), std::string::npos);
+  EXPECT_NE(resolved.find("blanking_hz: 7100000"), std::string::npos);
+}
+
+TEST_F(PalCarrierDiagnosticOutputTest, RfIsTheSameForAnyThreadCount) {
+  ASSERT_EQ(RunExecutable("--project \"" + (dir_ / "carrier.yaml").string() +
+                          "\" --threads 1"),
+            EXIT_SUCCESS);
+  const std::string first = ReadFile(dir_ / "carrier.s16");
+  for (const int threads : {2, 8}) {
+    ASSERT_EQ(RunExecutable("--project \"" + (dir_ / "carrier.yaml").string() +
+                            "\" --threads " + std::to_string(threads)),
+              EXIT_SUCCESS);
+    EXPECT_EQ(ReadFile(dir_ / "carrier.s16"), first) << threads;
+  }
 }
 
 }  // namespace

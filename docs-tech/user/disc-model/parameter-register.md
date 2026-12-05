@@ -25,9 +25,10 @@ at the end of the stage's table; a quantity that exists only on PAL has a
 `(PAL)` row with no NTSC row. A row with no `(PAL)` row has the same value
 and tolerance on both standards, under the corresponding IEC 60856 clause
 or figure, as checked in the stage note's `PAL (IEC 60856)` section. PAL
-rows cite IEC 60856 explicitly. They are designed, not implemented
-([PAL plan](../pal-parity-plan.md)); their status is that of the value's
-source, as for NTSC rows. PAL video levels are in mV (blanking 0, white
+rows cite IEC 60856 explicitly. The video rows (S1–S5 and S7–S14) are
+implemented ([PAL plan](../pal-parity-plan.md) Phase 3); the audio and EFM
+rows (A1–A4, E1–E3 and S6's) are designed, not implemented (Phases 4 and
+5). Their status is that of the value's source, as for NTSC rows. PAL video levels are in mV (blanking 0, white
 700, sync tip −300), NTSC's in IRE (plan Task 1.5, decision 1).
 
 ## Project-level keys

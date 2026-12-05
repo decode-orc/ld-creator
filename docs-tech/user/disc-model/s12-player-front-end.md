@@ -387,8 +387,9 @@ tap.
 
 ## PAL (IEC 60856)
 
-Designed, not implemented ([PAL plan](../pal-parity-plan.md) Task 3.4).
-S12 is standard-neutral: the preamplifier profiles are electrical
+Implemented ([PAL plan](../pal-parity-plan.md) Task 3.4); a unit test
+reads a 7.1 MHz tone through `bbc_vlp830` at |P(7.1 MHz)| (−0.19 dB)
+within 10⁻⁶. S12 is standard-neutral: the preamplifier profiles are electrical
 responses in Hz, the detector noise is white with S9's shared reference,
 and the diagnostic equaliser inverts S11's H, which is the same on both
 standards. What depends on the standard is listed below.

@@ -143,9 +143,12 @@ None.
 
 ## PAL (IEC 60856)
 
-Designed, not implemented ([PAL plan](../pal-parity-plan.md) Task 3.1).
-The stage, the kernel and the requirements are the same; the rate, the
-phases and the bound change. PAL samples are in mV (blanking 0, white 700,
+Implemented ([PAL plan](../pal-parity-plan.md) Task 3.1). The stage, the
+kernel and the requirements are the same; the rate, the phases and the
+bound change. Unit tests: sinusoids at 0.5 MHz, fsc and 5.5 MHz meet
+requirement 1 at Fm = 106 406 850 Hz; the six phases have unit DC gain and
+phase 3 copies its input sample (to 10⁻¹⁵); the output does not depend on
+the block size. PAL samples are in mV (blanking 0, white 700,
 sync −300; plan Task 1.5, decision 1).
 
 ### Physical process

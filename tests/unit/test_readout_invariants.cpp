@@ -104,15 +104,47 @@ struct Pattern {
   std::size_t block = 1;
 };
 
+// The recorder's carrier and slice level on each standard (S5–S7 notes and
+// their PAL sections).
+struct RecorderBand {
+  // The random walk's range, sync tip to white, and the range of a cycle
+  // out to the pre-emphasis excursions.
+  double low_hz;
+  double high_hz;
+  double excursion_low_hz;
+  double excursion_high_hz;
+  // The analogue audio subcarriers and their level in s; a pattern with EFM
+  // has them only where the standard records both (IEC 60856 Amendment 2
+  // 13.4: PAL does not).
+  double subcarrier_i_hz;
+  double subcarrier_ii_hz;
+  bool subcarriers_with_efm;
+};
+
+// NTSC: sync tip to white 7.6–9.3 MHz (IEC 60857-1986 9.2), excursions
+// 6.5–12.15 MHz, subcarriers 2.3 and 2.8 MHz. PAL: 6.757–7.9 MHz (IEC
+// 60856-1986 9.2), the pilot burst's lowest carrier 5.39 MHz to the
+// 12.36 MHz excursion, subcarriers 43.75 fH and 68.25 fH.
+constexpr RecorderBand kNtscBand{7.6e6,      9.3e6,    6.5e6, 12.15e6,
+                                 2.301136e6, 2.8125e6, true};
+constexpr RecorderBand kPalBand{6.757e6,   7.9e6,      5.39e6, 12.36e6,
+                                683593.75, 1066406.25, false};
+
+// The same radius read at 25 rev/s in place of 30000/1001: CAV 55 mm is
+// 8.6394 m/s, 145 mm 22.777 m/s.
+double PalSpeed(double ntsc_speed) {
+  return ntsc_speed * 25.0 * 1001.0 / 30000.0;
+}
+
 // The recorder's pit/land runs (S5–S7 notes): pits where cos φ(t) > s(t).
 // The carrier's instantaneous frequency is a random walk over sync tip to
-// white (7.6–9.3 MHz, IEC 60857-1986 7), with now and then one cycle out to
-// the pre-emphasis undershoot or overshoot (6.5–12.15 MHz). s is the two
-// audio subcarriers (2.3 and 2.8 MHz, 0.065 each) and, for EFM-like
-// patterns, the EFM: ±0.7, held for 3T–11T at T = 1/4.3218 MHz, which
-// takes |s| to 0.83 (S6 note, "EFM level"). A pit then lasts arccos(s)/π of
-// the cycle: 19–81 % with EFM, 46–54 % without.
-Pattern MakePattern(std::uint64_t seed, double speed, double record_m) {
+// white, with now and then one cycle out to the pre-emphasis excursions
+// (RecorderBand). s is the two audio subcarriers (0.065 each) and, for
+// EFM-like patterns, the EFM: ±0.7, held for 3T–11T at T = 1/4.3218 MHz,
+// which takes |s| to 0.83 (S6 note, "EFM level"). A pit then lasts
+// arccos(s)/π of the cycle: 19–81 % with EFM, 46–54 % without.
+Pattern MakePattern(std::uint64_t seed, double speed, double record_m,
+                    const RecorderBand& band = kNtscBand) {
   Random random(seed);
   const bool efm = (seed % 2) == 1;
   Pattern pattern;
@@ -122,9 +154,8 @@ Pattern MakePattern(std::uint64_t seed, double speed, double record_m) {
   pattern.length_m = speed * duration;
   pattern.block = static_cast<std::size_t>(random.Integer(1, 40));
 
-  constexpr double kSubcarrierI = 2.301136e6;
-  constexpr double kSubcarrierII = 2.8125e6;
-  constexpr double kSubcarrierLevel = 0.065;
+  const double subcarrier_level =
+      efm && !band.subcarriers_with_efm ? 0.0 : 0.065;
   constexpr double kEfmLevel = 0.7;
   constexpr double kEfmBit = 1.0 / 4.3218e6;
   const double phase_i = random.Between(0.0, 1.0);
@@ -132,28 +163,29 @@ Pattern MakePattern(std::uint64_t seed, double speed, double record_m) {
   double efm_value = random.Uniform() < 0.5 ? -kEfmLevel : kEfmLevel;
   double efm_until = random.Between(0.0, 11.0) * kEfmBit;
 
-  double frequency = random.Between(7.6e6, 9.3e6);
+  double frequency = random.Between(band.low_hz, band.high_hz);
   // Start part-way into a cycle, on a pit or a land.
   double t = -random.Between(0.0, 1.0 / frequency);
   EdgePolarity next =
       random.Uniform() < 0.5 ? EdgePolarity::kPitEnd : EdgePolarity::kPitStart;
   while (t < duration) {
     frequency += random.Between(-0.25e6, 0.25e6);
-    frequency = std::clamp(frequency, 7.6e6, 9.3e6);
+    frequency = std::clamp(frequency, band.low_hz, band.high_hz);
     double cycle_frequency = frequency;
     if (random.Uniform() < 0.03) {
-      cycle_frequency = random.Between(6.5e6, 12.15e6);
+      cycle_frequency =
+          random.Between(band.excursion_low_hz, band.excursion_high_hz);
     }
     if (efm && t >= efm_until) {
       efm_value = -efm_value;
       efm_until = t + (random.Integer(3, 11) * kEfmBit);
     }
-    const double s =
-        (kSubcarrierLevel *
-         (std::sin(2.0 * std::numbers::pi * ((kSubcarrierI * t) + phase_i)) +
-          std::sin(2.0 * std::numbers::pi *
-                   ((kSubcarrierII * t) + phase_ii)))) +
-        (efm ? efm_value : 0.0);
+    const double s = (subcarrier_level *
+                      (std::sin(2.0 * std::numbers::pi *
+                                ((band.subcarrier_i_hz * t) + phase_i)) +
+                       std::sin(2.0 * std::numbers::pi *
+                                ((band.subcarrier_ii_hz * t) + phase_ii)))) +
+                     (efm ? efm_value : 0.0);
     const double pit = std::acos(s) / std::numbers::pi / cycle_frequency;
     const double land = 1.0 / cycle_frequency - pit;
     // One run, then the other.
@@ -171,13 +203,20 @@ Pattern MakePattern(std::uint64_t seed, double speed, double record_m) {
 }
 
 std::vector<Pattern> Patterns(double speed, std::uint64_t family,
-                              double record_m = kRecordM) {
+                              double record_m = kRecordM,
+                              const RecorderBand& band = kNtscBand) {
   std::vector<Pattern> patterns;
   for (int k = 0; k < kPatternCount; ++k) {
-    patterns.push_back(MakePattern(
-        (family * 1000U) + static_cast<std::uint64_t>(k), speed, record_m));
+    patterns.push_back(
+        MakePattern((family * 1000U) + static_cast<std::uint64_t>(k), speed,
+                    record_m, band));
   }
   return patterns;
+}
+
+// PAL patterns at the PAL speed of the same radius, from their own seeds.
+std::vector<Pattern> PalPatterns(double ntsc_speed, std::uint64_t family) {
+  return Patterns(PalSpeed(ntsc_speed), family + 100U, kRecordM, kPalBand);
 }
 
 EdgePolarity Opposite(EdgePolarity polarity) {
@@ -641,10 +680,11 @@ TEST(ReadoutInvariantsTest, PhasePitPhotocurrentStaysBetweenZeroAndLand) {
 
 template <typename Readout>
 double WorstShiftError(const Readout& readout, double reach_m,
-                       std::uint64_t family) {
+                       std::uint64_t family, bool pal = false) {
   Random random(family);
   double worst = 0.0;
-  for (const Pattern& pattern : Patterns(readout.speed, family)) {
+  for (const Pattern& pattern : pal ? PalPatterns(readout.speed, family)
+                                    : Patterns(readout.speed, family)) {
     const double shift = random.Between(0.0, 3e-6);
     const std::vector<double> levels = Render(readout, pattern);
     const std::vector<double> shifted =
@@ -680,9 +720,11 @@ TEST(ReadoutInvariantsTest, PhasePitShiftingThePitsShiftsThePhotocurrent) {
 // more than the quadrature error.
 
 template <typename Readout>
-double WorstReversalError(const Readout& readout, std::uint64_t family) {
+double WorstReversalError(const Readout& readout, std::uint64_t family,
+                          bool pal = false) {
   double worst = 0.0;
-  for (const Pattern& pattern : Patterns(readout.speed, family)) {
+  for (const Pattern& pattern : pal ? PalPatterns(readout.speed, family)
+                                    : Patterns(readout.speed, family)) {
     const std::vector<double> levels = Render(readout, pattern);
     const std::vector<double> reversed = Render(readout, Reversed(pattern));
     const auto count = static_cast<std::size_t>(pattern.samples);
@@ -729,9 +771,11 @@ Pattern AtDoubleSpeed(const Pattern& pattern) {
 }
 
 template <typename Readout>
-double WorstDoubleSpeedError(const Readout& readout, std::uint64_t family) {
+double WorstDoubleSpeedError(const Readout& readout, std::uint64_t family,
+                             bool pal = false) {
   double worst = 0.0;
-  for (const Pattern& pattern : Patterns(readout.speed, family)) {
+  for (const Pattern& pattern : pal ? PalPatterns(readout.speed, family)
+                                    : Patterns(readout.speed, family)) {
     const std::vector<double> slow = Render(readout, pattern);
     const std::vector<double> fast = Render(readout, AtDoubleSpeed(pattern));
     for (std::size_t n = 0; n < fast.size(); ++n) {
@@ -1167,6 +1211,92 @@ TEST(ReadoutInvariantsTest, PhasePitPhotocurrentIsContinuousInTheParameters) {
                    *readouts[4], patterns);
   ExpectContinuous("phase pit, φ − 0.1", *readouts[0], *readouts[5],
                    *readouts[6], patterns);
+}
+
+// ---------------------------------------------------------------------------
+// PAL parity plan Task 3.4: the readout is spatial, so its invariants hold
+// for PAL's pit patterns as for NTSC's: the 7.1 MHz carrier family
+// (5.39–12.36 MHz) at 25 rev/s, with the PAL subcarriers or EFM, never both
+// (S11 note, PAL).
+
+TEST(ReadoutInvariantsTest, PalPatternsHoldThePalRecordersRuns) {
+  for (const double ntsc_speed : {kInnerSpeed, kOuterSpeed}) {
+    const double speed = PalSpeed(ntsc_speed);
+    double shortest = 1.0;
+    double longest = 0.0;
+    for (const Pattern& pattern : PalPatterns(ntsc_speed, 1)) {
+      for (std::size_t k = 1; k < pattern.edges.size(); ++k) {
+        const double run =
+            pattern.edges[k].arc_length_m - pattern.edges[k - 1].arc_length_m;
+        shortest = std::min(shortest, run);
+        longest = std::max(longest, run);
+        EXPECT_NE(pattern.edges[k].polarity, pattern.edges[k - 1].polarity);
+      }
+    }
+    std::printf("PAL %.4f m/s: runs %.3f–%.3f µm\n", speed, shortest * 1e6,
+                longest * 1e6);
+    EXPECT_GE(shortest, 0.18 / 12.36e6 * speed);
+    EXPECT_LE(longest, 0.82 / 5.39e6 * speed);
+  }
+  EXPECT_NEAR(PalSpeed(kInnerSpeed), 8.6394, 1e-3);
+  EXPECT_NEAR(PalSpeed(kOuterSpeed), 22.777, 5e-3);
+}
+
+TEST(ReadoutInvariantsTest, PalPhotocurrentStaysBetweenZeroAndLand) {
+  for (const auto& readout : LinearCases()) {
+    double low = 1.0;
+    double high = 0.0;
+    for (const Pattern& pattern : PalPatterns(readout->speed, 1)) {
+      for (const double level : Render(*readout, pattern)) {
+        low = std::min(low, level);
+        high = std::max(high, level);
+      }
+    }
+    EXPECT_GE(low, -kLinearTableBound) << readout->name;
+    EXPECT_LE(high, 1.0 + kLinearTableBound) << readout->name;
+  }
+  for (const auto& readout : PhasePitCases()) {
+    double low = 1.0;
+    double high = 0.0;
+    for (const Pattern& pattern : PalPatterns(readout->speed, 2)) {
+      for (const double level : Render(*readout, pattern)) {
+        low = std::min(low, level);
+        high = std::max(high, level);
+      }
+    }
+    EXPECT_GE(low, -kPhasePitLevelBound) << readout->name;
+    EXPECT_LE(high, 1.0 + kPhasePitLevelBound) << readout->name;
+  }
+}
+
+TEST(ReadoutInvariantsTest, PalShiftReversalAndSpeedInvariantsHold) {
+  for (const auto& readout : LinearCases()) {
+    EXPECT_LE(WorstShiftError(*readout, readout->table.HalfWidth(), 3, true),
+              kSymmetryBound)
+        << readout->name;
+    const double reversal = WorstReversalError(*readout, 5, true);
+    if (IsEven(*readout)) {
+      EXPECT_LE(reversal, kSymmetryBound) << readout->name;
+    } else {
+      EXPECT_GE(reversal, 1e-2) << readout->name;
+    }
+    EXPECT_LE(WorstDoubleSpeedError(*readout, 7, true), kSymmetryBound)
+        << readout->name;
+  }
+  for (const auto& readout : PhasePitCases()) {
+    EXPECT_LE(
+        WorstShiftError(*readout, readout->kernels.bank.HalfWidth(), 4, true),
+        kSymmetryBound)
+        << readout->name;
+    const double reversal = WorstReversalError(*readout, 6, true);
+    if (IsEven(*readout)) {
+      EXPECT_LE(reversal, kSymmetryBound) << readout->name;
+    } else {
+      EXPECT_GE(reversal, 1e-2) << readout->name;
+    }
+    EXPECT_LE(WorstDoubleSpeedError(*readout, 8, true), kSymmetryBound)
+        << readout->name;
+  }
 }
 
 }  // namespace

@@ -19,6 +19,11 @@ run once into <build>/ntsc_hashes/<input>/. The example projects read
 audio and EFM round-trip programme (ntsc_audio_efm_round_trip_videosynth),
 linked under that name, so all-keys.yaml has its audio pair and EFM.
 
+PAL projects are not NTSC and are skipped: a videosynth project whose
+`video_standard_preset` is PAL, and every ld-creator project that reads its
+output or an input named pal_* (ideal-pal-cav.yaml's pal_cav.cvbs, which no
+videosynth project writes).
+
 Each project is run twice:
 
 - as committed, hashing its RF and its resolved project;
@@ -38,11 +43,19 @@ The record lives in <build>/ntsc_hashes/hashes.json, never in the source
 tree. `check` exits 0 when every hash matches, 1 when one differs, 2 when a
 tool fails or no record exists. `--only` limits either mode to projects
 whose name contains a given string; `check --only` compares just those.
+
+Each ld-creator run keeps only one or two cores busy, so `--jobs N` runs N
+projects at once (default 1). The inputs are made first, one at a time;
+each project then logs to <build>/ntsc_hashes/logs/<project>.log. No two
+projects write the same file: each has its own RF name and tap directory
+within its input's directory. Cap the memory of a parallel run (AGENTS.md
+§5), for example with `systemd-run --user --scope -p MemoryMax=16G`.
 """
 
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import difflib
 import hashlib
 import json
@@ -107,8 +120,19 @@ def is_videosynth(text: str) -> bool:
     return "cvbs_presets:" in text
 
 
+def is_pal_videosynth(text: str) -> bool:
+    return re.search(r"^\s+video_standard_preset:\s*\"?PAL\"?\s*$",
+                     block(text, "cvbs_presets"), re.MULTILINE) is not None
+
+
+def input_stem(text: str) -> str | None:
+    video = output_file(block(text, "input"), "video_path")
+    return None if video is None else Path(video).stem
+
+
 def find_projects():
     videosynth = {}
+    pal_inputs = set()
     creator = []
     for directory in PROJECT_DIRS:
         for path in sorted(directory.rglob("*.yaml")):
@@ -117,9 +141,16 @@ def find_projects():
                 video = output_file(block(text, "output"), "video_path")
                 if video is None:
                     raise ToolError(f"{path}: no output.video_path")
-                videosynth[Path(video).stem] = path
+                if is_pal_videosynth(text):
+                    pal_inputs.add(Path(video).stem)
+                else:
+                    videosynth[Path(video).stem] = path
             else:
                 creator.append(path)
+    # Only NTSC: drop the projects that read a PAL input (module docstring).
+    creator = [path for path in creator
+               if not ((stem := input_stem(path.read_text())) is not None
+                       and (stem in pal_inputs or stem.startswith("pal_")))]
     return videosynth, creator
 
 
@@ -260,7 +291,8 @@ def run_project(project: Path, out: Path, ld_creator: Path, threads: str, log):
 def compute(args, log):
     videosynth, creator = find_projects()
     root = args.build_dir / "ntsc_hashes"
-    results = {}
+    # The inputs first, one at a time: projects that share one wait for it.
+    work = []
     for project in creator:
         name = project_name(project)
         if args.only and not any(o in name for o in args.only):
@@ -268,11 +300,29 @@ def compute(args, log):
         video = output_file(block(project.read_text(), "input"), "video_path")
         if video is None:
             raise ToolError(f"{project}: no input.video_path under {{output}}")
-        out = prepare_input(Path(video).stem, videosynth, root, log)
+        work.append((name, project, prepare_input(Path(video).stem, videosynth, root, log)))
+
+    logs = root / "logs"
+    logs.mkdir(parents=True, exist_ok=True)
+
+    def one(item):
+        name, project, out = item
         print(f"{name} ...", flush=True)
-        hashes, texts = run_project(project, out, args.ld_creator, args.threads, log)
-        results[name] = {"hashes": hashes, "resolved_text": texts}
-    return results
+        with (logs / (name.replace("/", "__") + ".log")).open("w") as project_log:
+            return run_project(project, out, args.ld_creator, args.threads, project_log)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        futures = [pool.submit(one, item) for item in work]
+        # In the projects' order, whatever order they finish in. On the first
+        # failure the projects not yet started are cancelled, and the error
+        # is raised once the running ones have stopped.
+        try:
+            outcomes = [future.result() for future in futures]
+        except BaseException:
+            pool.shutdown(wait=True, cancel_futures=True)
+            raise
+    return {name: {"hashes": hashes, "resolved_text": texts}
+            for (name, _, _), (hashes, texts) in zip(work, outcomes)}
 
 
 def tree_state() -> str:
@@ -331,6 +381,8 @@ def main(argv) -> int:
     parser.add_argument("--only", action="append", default=[],
                         help="run only projects whose name contains this (repeatable)")
     parser.add_argument("--threads", default="auto")
+    parser.add_argument("--jobs", type=int, default=1,
+                        help="projects run at once (default 1)")
     parser.add_argument("--ignore-video-standard", action="store_true",
                         help="check: drop the resolved project's video_standard line "
                         "(PAL parity plan Task 2.6) before comparing")

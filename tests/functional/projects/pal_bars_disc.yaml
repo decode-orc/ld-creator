@@ -1,0 +1,22 @@
+# ld-creator project for the PAL disc-run functional test: the ideal PAL CAV
+# disc at the inner radius, from the videosynth fixture beside it. The
+# standard comes from the input's .meta; every other key takes its ideal
+# PAL default.
+
+project:
+  name: PalBarsDisc
+  version: "1.0"
+  description: Ideal PAL CAV disc from three frames of 75 % bars
+
+input:
+  video_path: "{output}/pal_bars.cvbs"
+
+disc_cutter:
+  format: cav
+  # IEC 60856 §4.11: the programme area starts at >= 55 mm.
+  start_radius_mm: 55.0
+  # (145 - 55) mm / 54 000 frames (36 minutes at 25 frames/s).
+  track_pitch_um: 1.6667
+
+output:
+  rf_path: "{output}/pal_bars.s16"

@@ -28,7 +28,7 @@ The pits are still placed exactly where they were cut along the track. What chan
 
 ![Linear-model readout response of stripes and of 0.6 and 0.8 µm pits](images/pit-width-transfer.svg)
 
-With pit geometry, the depth of modulation follows from the cross-section, so `optical_readout.hfmi` must not be set. ld-creator predicts the disc's HFMI from the geometry and checks it against the IEC 60857 Figure 18 band. The phase-pit model gives 0.27–0.30 for 0.4–0.8 µm pits at the optimum depth, inside the band (computed by the model, the HFMI equation below). The width matters for the RF as well: the narrower the pits, the weaker the video replica the phase-pit model puts below the carrier.
+With pit geometry, the depth of modulation follows from the cross-section, so `optical_readout.hfmi` must not be set. ld-creator predicts the disc's HFMI from the geometry and checks it against the IEC 60857 Figure 18 band (IEC 60856 Figure 19 on PAL: the same drawing and limits, so the check and its result are the same on both standards). The phase-pit model gives 0.27–0.30 for 0.4–0.8 µm pits at the optimum depth, inside the band (computed by the model, the HFMI equation below). The width matters for the RF as well: the narrower the pits, the weaker the video replica the phase-pit model puts below the carrier.
 
 !!! warning
     With `optical_readout.model: linear`, pits narrower than about 0.69 µm predict an HFMI below the Figure 18 band: 0.105 at 0.4 µm and 0.151 at 0.6 µm (from the linear-model HFMI equation below). That is a limitation of the linear model. To run such widths with it, list `disc_replicator.pit_width_um` in `allow_out_of_tolerance`.
@@ -46,6 +46,22 @@ ld-creator treats the roughness as a fine random pattern fixed to the disc, the 
 - **The IEC limit.** IEC 60857 §12.2.2 requires an unweighted video signal-to-noise ratio of at least 30 dB at blanking. ld-creator predicts it at the run's slower end. At a key of 60 dB the prediction is 35.2 dB at 55 mm and 44.1 dB at 145 mm (CAV). The limit is reached at 54.8 dB at 55 mm, 45.9 dB at 145 mm and 55.3 dB on a 10.1 m/s CLV disc. These figures follow from the signal-to-noise equation below, for the ideal disc's pits.
 
 The noise is off by default: the ideal disc is noiseless.
+
+### On PAL
+
+Replication, the pit geometry and the surface noise are properties of the disc in space, so they are the same on both standards: IEC 60856 repeats IEC 60857's substrate, reflectivity, dropout and HFMI clauses value for value, and the HFMI is defined at 802 pits/mm on both (IEC 60856 Figure 19, Amendment 2).
+
+- **The key keeps its reference.** `noise_cnr_db` is measured on the same reference on both standards: the ideal disc's carrier at 802 pits/mm read at 10.1 m/s, in 30 kHz (**Model choice**). So one key is one disc surface whichever standard is recorded on it, and the NTSC captures' measured levels can set a PAL run. PAL has no reference of the same kind: its slowest CLV disc puts the 7.1 MHz blanking carrier at 845 pits/mm, outside Figure 19's 802 ± 26 pits/mm. At a fixed spatial frequency the carrier-to-noise ratio is proportional to the track speed, so a PAL blanking carrier at 802 pits/mm (CAV 56.4 mm, 8.853 m/s) reads 0.57 dB below the key.
+- **The video signal-to-noise ratio** is predicted with PAL's values: the 7.1 MHz blanking carrier (IEC 60856 §9.2.2), the 800 kHz deviation from blanking to white (§9.2.3), the Figure 12 de-emphasis (§9.2.4) and a 5.5 MHz video band. At the same key it is about 7.8 dB below NTSC's at the inner radius: PAL's smaller deviation (−3.6 dB), wider band (−4.6 dB) and slower track (−4.5 dB) outweigh its de-emphasis (+3.2 dB) and lower carrier (+1.7 dB). IEC 60856 §12.2.2 sets the same 30 dB limit as IEC 60857, applied in the same way at the run's slower end. Predicted on the ideal disc:
+
+| PAL disc | Track speed | Blanking carrier | Video SNR at a key of 60 dB | Key that reaches 30 dB |
+|----------|-------------|------------------|-----------------------------|------------------------|
+| CAV, 55 mm | 8.639 m/s | 821.8 pits/mm | 27.4 dB | 62.6 dB |
+| CAV, 145 mm | 22.777 m/s | 311.7 pits/mm | 39.7 dB | 50.3 dB |
+| CLV, 8.4 m/s | 8.400 m/s | 845.2 pits/mm | 26.5 dB | 63.5 dB |
+| CLV, 9.5 m/s | 9.500 m/s | 747.4 pits/mm | 30.0 dB | 60.0 dB |
+
+So a PAL inner-radius run needs a key of about 63 dB, the top of the range Badger & Allen give for typical discs. No PAL disc's noise level has been measured for ld-creator: the 58–63 dB range is for discs of unstated standard, and the captures behind it are NTSC.
 
 ### The equations
 
@@ -141,13 +157,13 @@ So the density falls as \(1/v\): the outer radius of a CAV disc is cleaner. The 
 |--------|---------|-------|--------|
 | CNR | Carrier-to-noise ratio of the reference carrier in \(B\), `noise_cnr_db` | unset: no noise | typical discs 58–63 dB (Badger & Allen, AES preprint 1935, 1982) |
 | \(\rho\) | The disc's roughness density, in the photocurrent (land = 1) | from CNR | the equation above |
-| \(v_\text{ref}\) | Reference track speed | 10.1 m/s, so the reference carrier is 8.1 MHz | IEC 60857 §4.7.2, the slowest CLV disc |
+| \(v_\text{ref}\) | Reference track speed | 10.1 m/s, so the reference carrier is 8.1 MHz; the same on PAL | IEC 60857 §4.7.2, the slowest NTSC CLV disc; kept on PAL so that one key is one surface (Model choice) |
 | \(B\) | Noise bandwidth of the key | 30 kHz | IEC 60857 Amendment 2 Figure 25 (RBW 30 kHz); the bandwidth of Badger & Allen's figure is inferred from it |
 | \(A_\text{ref}\) | Reference carrier's amplitude, the fundamental of a 50 % stripe train | 0.13571 | Derived: \((2/\pi) H(802\ \text{pits/mm})\) with the IEC 60857 §11 reference optics |
 | \(v\) | The run's track speed | — | [Disc cutting](disc-cutting.md) |
 | `seed` | Chooses which disc's roughness | 0 | Model choice: any seed gives a valid disc; 0 reproduces the committed results ([register `S9.seed`](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/parameter-register.md){target="_blank"} |
 
-**The predicted video signal-to-noise ratio.** With noise far below the carrier, the noise's quadrature part phase-modulates the carrier, so after demodulation it is frequency noise of density \(f^2\,[N(f_b + f) + N(f_b - f)]/A_c^2\) at video frequency \(f\). It is de-emphasised, integrated over the video band, and compared with the deviation of 100 IRE (**Derived**: small-noise FM theory; the flat receiver and unweighted band are a **Model choice**, matching the unweighted limit of §12.2.2):
+**The predicted video signal-to-noise ratio.** With noise far below the carrier, the noise's quadrature part phase-modulates the carrier, so after demodulation it is frequency noise of density \(f^2\,[N(f_b + f) + N(f_b - f)]/A_c^2\) at video frequency \(f\). It is de-emphasised, integrated over the video band, and compared with the deviation of 100 IRE on NTSC, or of 700 mV, blanking to white, on PAL (**Derived**: small-noise FM theory; the flat receiver and unweighted band are a **Model choice**, matching the unweighted limit of §12.2.2):
 
 \[
 \sigma_f^2 = \int_0^{B_v} f^2 \,\lvert D(f) \rvert^2\, \frac{N(f_b + f) + N(f_b - f)}{A_c^2}\, df, \qquad
@@ -159,12 +175,12 @@ ld-creator evaluates it at the slower of the run's two ends, and the key is out 
 
 | Symbol | Meaning | Value | Source |
 |--------|---------|-------|--------|
-| \(f_b\) | Carrier at blanking | 8.1 MHz | IEC 60857 §9.2.2; [FM modulation](fm-modulation.md) |
+| \(f_b\) | Carrier at blanking | NTSC: 8.1 MHz. PAL: 7.1 MHz | IEC 60857 §9.2.2, IEC 60856 §9.2.2; [FM modulation](fm-modulation.md) |
 | \(A_c\) | The run's blanking carrier amplitude, in focus: \(m \cdot (2/\pi) \cdot \lvert H_\text{eff}(f_b/v) \rvert\) in the linear model, the 50 % train's fundamental in the phase-pit model | — | [Optical readout](optical-readout.md) |
-| \(t_1\), \(t_2\) | De-emphasis time constants, the inverse of pre-emphasis | 320 ns, 120 ns | IEC 60857 §9.2.4; [Pre-emphasis](pre-emphasis.md) |
-| \(\Delta_{100}\) | Deviation of 100 IRE, \(\tfrac{100}{140}\) of the sync-to-white deviation | 1.214 MHz | IEC 60857 §9.2.3; [FM modulation](fm-modulation.md) |
-| \(B_v\) | Video band, unweighted | 4.2 MHz | NTSC luminance bandwidth, SMPTE 170M-2004 |
-| — | Minimum video signal-to-noise ratio at blanking, unweighted | 30 dB | IEC 60857 §12.2.2 |
+| \(t_1\), \(t_2\) | De-emphasis time constants, the inverse of pre-emphasis | NTSC: 320 ns, 120 ns. PAL: 400 ns, 100 ns | IEC 60857 §9.2.4; IEC 60856 §9.2.4, Figure 12; [Pre-emphasis](pre-emphasis.md) |
+| \(\Delta_{100}\) | Signal deviation. NTSC: 100 IRE, \(\tfrac{100}{140}\) of the sync-to-white deviation. PAL: blanking to white, 700 mV | NTSC: 1.214 MHz. PAL: 800 kHz | IEC 60857 §9.2.3, IEC 60856 §9.2.3; [FM modulation](fm-modulation.md) |
+| \(B_v\) | Video band, unweighted | NTSC: 4.2 MHz. PAL: 5.5 MHz | NTSC luminance bandwidth, SMPTE 170M-2004. PAL: the System I video band (Model choice) |
+| — | Minimum video signal-to-noise ratio at blanking, unweighted | 30 dB | IEC 60857 §12.2.2, IEC 60856 §12.2.2 |
 
 ### Numerical settings
 
@@ -173,7 +189,7 @@ ld-creator evaluates it at the slower of the run's two ends, and the key is out 
 | Wall integrals in \(Q\) and \(S\) | 16-point Gauss–Legendre over each wall; the floor of \(Q\) in closed form | Model choice: \(S\) matches the closed form of the half-cosine rise within \(10^{-12}\) |
 | Cross-track integral in \(H_\text{eff}\) | 32-point Gauss–Legendre in \(t\), with \(\nu_y = Y(1 - t^2)\) on each half | Model choice: the substitution clusters points towards the cut-off, where the integrand is not smooth. \(H_\text{eff}\) matches an independent finite-width integral within \(2 \times 10^{-6}\), and a whole frame's fundamental and 3rd harmonic match independent SciPy quadrature within \(2 \times 10^{-8}\) |
 | Cross-track integral in \(R\) | 32-point Gauss–Legendre, the same substitution | Model choice: matches an independent Simpson integration within \(10^{-6}\) |
-| Video band integral | 64-point Gauss–Legendre over 0–4.2 MHz | Model choice: within \(2 \times 10^{-9}\) dB of a 4001-point Simpson integration |
+| Video band integral | 64-point Gauss–Legendre over the standard's video band, 0–4.2 MHz (NTSC) or 0–5.5 MHz (PAL) | Model choice: within \(2 \times 10^{-9}\) dB of a 4001-point Simpson integration over 0–4.2 MHz |
 | Rendering the noise | A grid of 0.25 µm along the track; the noise kernel, the inverse transform of \(\sqrt{R}\) at 32 × 16 Gauss–Legendre frequencies, used unchanged within ±5 µm and tapered to zero by a raised cosine over the next 5 µm | Model choice, set by the [optical readout](optical-readout.md#surface-noise); the grid's Nyquist frequency, 2000 cycles/mm, is above the cut-off, so the noise is stationary. The rendered density matches \(N(f)\) within ±0.4 dB in 1 MHz bands to 12 MHz, and an independent check within 0.05 dB |
 
 ## Settings

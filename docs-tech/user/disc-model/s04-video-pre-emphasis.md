@@ -176,9 +176,12 @@ corrected too.
 
 ## PAL (IEC 60856)
 
-Designed, not implemented ([PAL plan](../pal-parity-plan.md) Task 3.2).
-The network, the discretisation and the decisions are NTSC's; t₁ and t₂
-change, and with them every derived value.
+Implemented ([PAL plan](../pal-parity-plan.md) Task 3.2). The network,
+the discretisation and the decisions are NTSC's; t₁ and t₂ change, and with
+them every derived value. Unit tests confirm the derived values below: the
+magnitude follows Figure 12 within 0.006 dB, the shelf is +11.37, +11.55
+and +11.71 dB at the 3.75 MHz pilot, fsc and 5.5 MHz and tends to 4
+(12.04 dB), and a step first appears at 3.865 times its height.
 
 ### Physical process
 
@@ -204,7 +207,7 @@ and t₂, with NTSC's Figure 9 values for comparison:
 | Pole 1/(2πt₂) | 1.592 MHz | 1.326 MHz |
 | Gain at 3.75 MHz (pilot) | 3.703 (+11.37 dB), +16.9° | — |
 | Gain at fsc | 3.780 (+11.55 dB) at 4.433 619 MHz, +14.6° | 2.525 (+8.04 dB) at 3.579 545 MHz, +12.4° |
-| Gain at the video band edge | 3.852 (+11.72 dB) at 5.5 MHz | 2.561 (+8.17 dB) at 4.2 MHz |
+| Gain at the video band edge | 3.852 (+11.71 dB) at 5.5 MHz | 2.561 (+8.17 dB) at 4.2 MHz |
 | Group delay | −300 ns at DC; −64.1 ns at 0.5 MHz; +10.8 ns at 3.75 MHz; +8.2 ns at fsc; +5.6 ns at 5.5 MHz | −200 ns at DC; −54.1 ns at 0.5 MHz; +8.4 ns at fsc |
 
 Over the §9.2.4 tolerances, the high-frequency gain is 3.843–4.163 and the

@@ -123,9 +123,14 @@ None.
 
 ## PAL (IEC 60856)
 
-Designed, not implemented ([PAL plan](../pal-parity-plan.md) Tasks 2.3,
-2.5 and 3.1). The decoding table is the same; the preset, the levels, the
-unit, the origin, the frame and the block contract change.
+Implemented ([PAL plan](../pal-parity-plan.md) Tasks 2.3, 2.5 and 3.1).
+The decoding table is the same; the preset, the levels, the unit, the
+origin, the frame and the block contract change. PAL is accepted in
+`CVBS_U10_4FSC` and `CVBS_S16_4FSC` only, and only for video: a PAL run with
+`input.audio_pair` or `input.efm_path` is refused until Phases 4 and 5.
+Unit tests decode codes 4, 256, 844, 1019 and −248 in both encodings, place
+sample 0 half a sample after 0H, and give the same samples for blocks of 1,
+1135, 1136, 709 379 and 709 380 samples.
 
 ### Physical process
 
@@ -278,8 +283,9 @@ PAL frame, the pilot burst's frequency (240 fH) and peak-to-peak
 ### Diagnostic tap
 
 `cvbs_input`: D1 as raw little-endian `float64` mV samples. The descriptor
-adds the unit and the standard to NTSC's fields (rate, time of sample 0,
-frame count).
+has NTSC's fields (rate, time of sample 0, frame count) and `unit: "mV"`;
+the standard is the run's, in the resolved project's
+`resolved.video_standard`.
 
 ### Open items
 

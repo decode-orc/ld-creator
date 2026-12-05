@@ -1,6 +1,6 @@
 # Carrier Diagnostic
 
-A **carrier diagnostic** writes the frequency-modulated video carrier directly as RF, with the analogue audio subcarriers and the EFM added when the project has them, without any of the stages that model a disc. It is a fault-finding tool, **not a disc**: the RF has no readout loss, no capture filter and no pits.
+A **carrier diagnostic** writes the frequency-modulated video carrier directly as RF, with the analogue audio subcarriers and the EFM added when the project has them (NTSC only), without any of the stages that model a disc. It is a fault-finding tool, **not a disc**: the RF has no readout loss, no capture filter and no pits.
 
 Use it to split a problem in two. If ld-decode recovers the video (or the audio, or the EFM) from the carrier diagnostic but not from a modelled disc, the fault lies in the disc stages (the cut, the readout or the capture). If it fails on the carrier too, the fault lies in the signal processing or in the decoder.
 
@@ -28,15 +28,54 @@ ld-creator --project carrier.yaml
 
 `disc_cutter` is still required and checked, so the same project can be switched to `mode: disc` later.
 
+## PAL
+
+A PAL input gives a PAL carrier diagnostic, video only. The committed functional-test project `tests/functional/projects/pal_bars_carrier.yaml` is one: three frames of 75 % colour bars made by videosynth, with every stage at its ideal PAL default. The videosynth project that writes the input, `pal_bars_videosynth.yaml` beside it, sets the PAL preset, an encoding that can hold the IEC 60856 §9.1.2 pilot burst, and the pilot burst itself:
+
+```yaml
+cvbs_presets:
+  video_standard_preset: PAL
+  sample_encoding_preset: CVBS_S16_4FSC
+  signal_state_preset: STANDARD_STABLE_LOCKED
+
+laserdisc:
+  pilot_burst: true
+```
+
+The ld-creator project is the one above with the PAL recording:
+
+```yaml
+input:
+  video_path: "{output}/pal_bars.cvbs"
+
+disc_cutter:
+  format: cav
+  start_radius_mm: 55.0
+  track_pitch_um: 1.6667
+
+output:
+  rf_path: "{output}/pal_carrier.s16"
+  mode: carrier_diagnostic
+```
+
+Decode it with
+
+```bash
+ld-decode --pal -m 0 pal_carrier.s16 pal_carrier
+```
+
+!!! warning "ld-decode's PAL MTF servo"
+    On PAL, ld-decode adapts its MTF compensation to the decoded 2T pulse unless it is given `--no_mtf_servo`. So `-m 0` alone may not leave a PAL carrier diagnostic uncompensated, as it does on NTSC. Whether `--no_mtf_servo` is also needed is not yet established; it is to be settled by a PAL carrier-diagnostic round-trip baseline.
+
 ## What it contains
 
-The video goes through the signal-processing stages of IEC 60857 §9, with the settings in the project:
+The video goes through the signal-processing stages of §9 of IEC 60857 (NTSC) or IEC 60856 (PAL), with the settings in the project:
 
-1. **Rate conversion** (`video_rate_converter`): from 4fsc to the modelling rate, 24 fsc ≈ 85.909 MHz (Derived: the integer multiple of fsc fast enough for the FM phase error budget, S2 note; fsc from SMPTE 170M).
-2. **Group-delay pre-distortion** (`group_delay_predistorter`, §9.1.7).
+1. **Rate conversion** (`video_rate_converter`): from 4fsc to the modelling rate, 24 fsc: about 85.909 MHz on NTSC, 106.40685 MHz on PAL (Derived: the integer multiple of fsc fast enough for the FM phase error budget, S2 note; fsc from SMPTE 170M and the CVBS specification's `PAL` preset).
+2. **Group-delay pre-distortion** (`group_delay_predistorter`; IEC 60857 §9.1.7, IEC 60856 §9.1.6).
 3. **Pre-emphasis** (`video_pre_emphasis`, §9.2.4).
-4. **Frequency modulation** (`fm_phase_modulator`, §9.2.1–9.2.3): 8.1 MHz at blanking (§9.2.2), 1.7 MHz deviation from sync tip to white (§9.2.3).
-5. **Signal combination** (`recording_signal_combiner`): with `input.audio_pair`, the two audio subcarriers, CX-compressed when `audio_compressor` is on (§8.4), pre-emphasised (§8.3) and frequency-modulated (§8.1), set the slice level *s* (§7.2), and with `input.efm_path` the filtered EFM adds to it (Amendment 2 §13.1; see [Signal combination](../mastering-process/signal-combination.md)). Without either, *s* = 0.
+4. **Frequency modulation** (`fm_phase_modulator`, §9.2.1–9.2.3): on NTSC 8.1 MHz at blanking (§9.2.2) and 1.7 MHz deviation from sync tip to white (§9.2.3); on PAL 7.1 MHz at blanking and 800 kHz deviation from blanking to white (IEC 60856 §9.2.2, §9.2.3).
+5. **Signal combination** (`recording_signal_combiner`): on NTSC, with `input.audio_pair`, the two audio subcarriers, CX-compressed when `audio_compressor` is on (§8.4), pre-emphasised (§8.3) and frequency-modulated (§8.1), set the slice level *s* (§7.2), and with `input.efm_path` the filtered EFM adds to it (Amendment 2 §13.1; see [Signal combination](../mastering-process/signal-combination.md)). Without either, *s* = 0.
 
 The sum before the recorder's limiter (Amendment 2 Figure 22), cos φ − s, is then sampled at 40 MHz and quantised with the [`rf_capture`](../reference/project-file.md#rf_capture) profile. It is scaled by `level_fraction` / (1 + *p*), where *p* bounds |*s*|: 2a with analogue audio alone, a being the subcarrier amplitude, 0.999 with EFM (the level calibration's limit, a Model choice; see the [S6 note](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/s06-recording-signal-combiner.md){target="_blank"}, "Bound on |s|"), and 0 without either. Its peak-to-peak amplitude is therefore at most `level_fraction` of the converter's full scale, except where programme EFM takes |*s*| past 0.999 at some in-tolerance settings; those samples clip and the run reports how many. Without audio this is the bare carrier, cos φ, at `level_fraction`. The file format is in [RF output](../reference/rf-output.md).
 

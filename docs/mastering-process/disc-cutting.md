@@ -12,14 +12,16 @@ The laser beam recorder writes the programme into a layer of photoresist on a ro
 
 Each laser switching time from the [recording limiter](recording-limiter.md) becomes a pit edge at a position along the spiral, its arc length, and at a radius:
 
-![The spiral track and the CAV and CLV speed laws](images/cutting-spiral.svg)
+![The spiral track and the CAV and CLV speed laws, with the NTSC and PAL track speeds](images/cutting-spiral.svg)
 
 | Format | Rotation | Radius after time \(t\) |
 |--------|----------|---------------------|
-| CAV | One revolution per frame (IEC 60857 §4.7.1), so the track passes the spot faster at larger radii: 10.4 m/s at 55 mm, 27.3 m/s at 145 mm | \(r_0 + p f_r t\) |
-| CLV | Constant track speed, 10.1–11.4 m/s (§4.7.2); the disc slows as the radius grows | \(\sqrt{r_0^2 + p v t/\pi}\) |
+| CAV | One revolution per frame (IEC 60857 §4.7.1, IEC 60856 §4.7.1), so the track passes the spot faster at larger radii. NTSC turns at 30000/1001 rev/s: 10.4 m/s at 55 mm, 27.3 m/s at 145 mm. PAL turns at 25 rev/s: 8.6 m/s at 55 mm, 22.8 m/s at 145 mm | \(r_0 + p f_r t\) |
+| CLV | Constant track speed: 10.1–11.4 m/s on NTSC (IEC 60857 §4.7.2, Figure 19), 8.4–9.5 m/s on PAL (IEC 60856 §4.7.2, Figure 20); the disc slows as the radius grows | \(\sqrt{r_0^2 + p v t/\pi}\) |
 
-The track speed matters later. The [optical readout](optical-readout.md) loses more of the signal where the pits are packed closer together, which in CAV is the inner radius.
+Everything else about the spiral (the 55–145 mm programme area, the 1.4–2.0 µm pitch, the CLV angular-acceleration limit) is the same clause for clause in IEC 60857 §4 and IEC 60856 §4.
+
+The track speed matters later. The [optical readout](optical-readout.md) loses more of the signal where the pits are packed closer together, which in CAV is the inner radius. PAL's slower speeds and lower carrier pack the pits slightly closer than NTSC's: the 7.1 MHz PAL blanking carrier (IEC 60856 §9.2.2) at CAV 55 mm is 821.8 pits per mm, against 782 for NTSC's 8.1 MHz.
 
 At the ideal setting each switching time becomes a perfectly sharp pit edge, with no change in length: the cut edges mark the zero crossings of the limited signal (Isailović, *Videodisc and Optical Memory Systems* (1985) §2.3.1.4), and production recorders held the duty cycle at 50/50 with a biasing servo (US 4,456,914). The spiral itself is perfect, with a constant pitch and an exact turntable speed (**Model choice**: the disc's eccentricity and time-base error are added at [playback](playback-mechanics.md), referred to the spindle, so they include any cutting error).
 
@@ -35,7 +37,7 @@ What changes:
 - **A lower threshold** lengthens every pit and shortens every land by the same amount: +64 nm at 0.45 and +129 nm at 0.4 with the 0.6 µm spot (from the length-bias equation below). The pits then occupy more than half the track, which adds a second harmonic to the carrier. A higher threshold does the opposite.
 - **A pit or land too short to develop** is not cut, and both its edges vanish. A setting that would lose one edge of a pit without the other stops the run with an error.
 
-IEC 60857 gives no tolerance for the cutting spot or threshold.
+Neither IEC 60857 nor IEC 60856 gives a tolerance for the cutting spot or threshold. The exposure depends only on arc length, the spot and the threshold, so it is the same on both standards; the spot's 0.6 µm comes from a disc mastered at 1500 r.p.m., which is PAL's 25 rev/s (BBC RD 1986/01 §2.4).
 
 ### The equations
 
@@ -58,11 +60,13 @@ Each recorded switching time \(t_k\) from the [recording limiter](recording-limi
 | \(t\) | Recording time from the start of the run | — | [Recording limiter](recording-limiter.md) |
 | \(r_0\) | Radius at the first frame, `start_radius_mm` | required; the run must end at or inside 145 mm | IEC 60857 §4.10–4.12 |
 | \(p\) | Track pitch, `track_pitch_um` | required; 1.4–2.0 µm in tolerance | IEC 60857 §4.15 |
-| \(f_r\) | CAV rotation rate, one revolution per frame | 30000/1001 Hz ≈ 29.97 Hz | IEC 60857 §4.7.1; the NTSC frame rate |
-| \(v\) | CLV track speed, `linear_velocity_m_s` | required for CLV; 10.1–11.4 m/s in tolerance | IEC 60857 §4.7.2 |
+| \(f_r\) | CAV rotation rate, one revolution per frame | NTSC: 30000/1001 Hz ≈ 29.97 Hz. PAL: 25 Hz | IEC 60857 §4.7.1, IEC 60856 §4.7.1; the frame rate |
+| \(v\) | CLV track speed, `linear_velocity_m_s` | required for CLV; in tolerance 10.1–11.4 m/s on NTSC, 8.4–9.5 m/s on PAL | IEC 60857 §4.7.2, IEC 60856 §4.7.2 |
 | \(x\) | Arc length along the track from the cutting position at \(t = 0\) | — | the equations above |
 
-The CAV speeds quoted above follow from \(2\pi f_r r\): 10.36 m/s at 55 mm and 27.30 m/s at 145 mm.
+The CAV speeds quoted above follow from \(2\pi f_r r\): 10.36 m/s at 55 mm and 27.30 m/s at 145 mm on NTSC; 8.639 m/s at 55 mm and 22.777 m/s at 145 mm on PAL.
+
+The run must end at or inside 145 mm on both standards (§4.12). In CAV a side of 54 000 frames at 1.6667 µm from 55 mm ends at 145.0 mm on either standard. In CLV the end radius depends on the speed: a 64-minute PAL side from 55 mm at 1.6667 µm ends at 141.9 mm at 8.4 m/s, but at 149.6 mm at 9.5 m/s, which ld-creator refuses. A pure CLV spiral always meets the angular-acceleration limit, −0.32 rad/s² (§4.7.3): the worst case allowed by the speed and pitch tolerances is −0.270 rad/s² on NTSC and −0.188 rad/s² on PAL (**Derived**: \(-p v^2 / 2\pi r^3\) at the largest speed and pitch and the 53.5 mm lead-in radius).
 
 Later steps also need the spiral read the other way. The time at which the spot reaches arc length \(x\) is, in CAV, the root of the quadratic above, written in a form that does not lose precision to cancellation; in CLV it is \(x/v\) (**Derived**: the quadratic's root multiplied above and below by its conjugate):
 
@@ -114,7 +118,7 @@ It is 0 at \(\theta = \tfrac12\), +64.0 nm at 0.45 and +129.1 nm at 0.4 with the
 
 ### Aperture corrector
 
-A recorder can boost the high frequencies of its laser drive to make up for the cutting spot's blur. Isailović §2.6 describes such an aperture corrector, and US 4,616,356 gives its form: a linear-phase cosine equaliser whose gain is the inverse of the recording lens's modulation transfer function, biased at half power (US 4,225,873, which it incorporates). Its delay line is about 33 ns for an NTSC carrier of about 8 MHz. Set `aperture_corrector: cosine` (with `gaussian_spot`) to cut through it. The laser drive \(P(x)\), 1 while the laser is on, becomes
+A recorder can boost the high frequencies of its laser drive to make up for the cutting spot's blur. Isailović §2.6 describes such an aperture corrector, and US 4,616,356 gives its form: a linear-phase cosine equaliser whose gain is the inverse of the recording lens's modulation transfer function, biased at half power (US 4,225,873, which it incorporates). Its delay line is about 33 ns for an NTSC carrier of about 8 MHz. No PAL value is published: ld-creator's PAL default scales the delay by the ratio of the blanking carriers, \(\tau = 33\ \text{ns} \times 8.1 / 7.1 = 37.65\ \text{ns}\), so that the taps have the same phase at the PAL blanking carrier as at NTSC's (**Model choice**). Set `aperture_corrector: cosine` (with `gaussian_spot`) to cut through it. The laser drive \(P(x)\), 1 while the laser is on, becomes
 
 \[
 P_\text{eq}(x) = \max\bigl(0,\; P(x) - k\,(P(x - d) + P(x + d) - 1)\bigr), \qquad d = \tau v, \qquad k = 4\pi \frac{s^2 f_c^2}{v^2}, \qquad f_c = \frac{1}{4\tau}
@@ -122,12 +126,12 @@ P_\text{eq}(x) = \max\bigl(0,\; P(x) - k\,(P(x - d) + P(x + d) - 1)\bigr), \qqua
 
 | Symbol | Meaning | Value | Source |
 |--------|---------|-------|--------|
-| \(\tau\) | Corrector delay, `aperture_corrector_delay_ns` | 33 ns | US 4,616,356: "a delay line having a period of approximately 33 ns" |
-| \(v\) | Track speed | 10.36 m/s at CAV 55 mm | the spiral above |
-| \(f_c\) | Crossover, where the gain is unchanged | 7.58 MHz | Derived: \(1/(4\tau)\), where the cosine equaliser's taps cancel |
-| \(k\) | Strength: the inverse Gaussian MTF's slope at \(f_c\) | 0.44 at 55 mm, 0.063 at 145 mm (0.6 µm spot) | Model choice: US 4,616,356 gives the gain as the inverse of the lens MTF but no strength; matching the Gaussian spot's MTF slope at \(f_c\) follows that aim |
+| \(\tau\) | Corrector delay, `aperture_corrector_delay_ns` | NTSC: 33 ns. PAL: 37.65 ns | NTSC: US 4,616,356, "a delay line having a period of approximately 33 ns". PAL: Model choice, \(33 \times 8.1/7.1\) ns |
+| \(v\) | Track speed | 10.36 m/s (NTSC) or 8.639 m/s (PAL) at CAV 55 mm | the spiral above |
+| \(f_c\) | Crossover, where the gain is unchanged | NTSC: 7.58 MHz. PAL: 6.64 MHz | Derived: \(1/(4\tau)\), where the cosine equaliser's taps cancel |
+| \(k\) | Strength: the inverse Gaussian MTF's slope at \(f_c\) | NTSC: 0.44 at 55 mm, 0.063 at 145 mm. PAL: 0.482 at CAV 55 mm, 0.069 at 145 mm, 0.399 at CLV 9.5 m/s (0.6 µm spot) | Model choice: US 4,616,356 gives the gain as the inverse of the lens MTF but no strength; matching the Gaussian spot's MTF slope at \(f_c\) follows that aim |
 
-The drive is biased at half power, and clipped at zero where a land is flanked by pits at \(\pm d\) (**Model choice**: laser power cannot be negative; the patent gives no clipping). A carrier at \(f_c\) passes unchanged. A long run is exposed to \(k\) or \(1 - k\), so ld-creator requires \(k < \theta < 1 - k\) and \(k < \tfrac12\) at the slowest track speed (**Derived**: otherwise a long pit or land would not develop). The 0.8 µm spot at 55 mm is refused. The corrector would also cancel the audio and EFM carried in the duty cycle, which the patent avoids by adding the audio after it, so it is refused for runs with audio or EFM (**Model choice**). Whether a LaserVision recorder used such a corrector is not documented: the patent is for linear recording with the audio added afterwards. Its effect on the chroma is in the [round-trip metrics](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/ntsc-round-trip-metrics.md#recorder-aperture-corrector-outliers-plan-task-53){target="_blank"}: it does not cancel the spot's effect on the decoded chroma.
+The drive is biased at half power, and clipped at zero where a land is flanked by pits at \(\pm d\) (**Model choice**: laser power cannot be negative; the patent gives no clipping). A carrier at \(f_c\) passes unchanged. A long run is exposed to \(k\) or \(1 - k\), so ld-creator requires \(k < \theta < 1 - k\) and \(k < \tfrac12\) at the slowest track speed (**Derived**: otherwise a long pit or land would not develop). The 0.8 µm spot at 55 mm is refused. On PAL the constraint binds harder, because \(k\) grows as \(f_c^2/v^2\) and PAL's slowest speeds have fallen further than its crossover: with the 0.6 µm spot \(k\) reaches ½ at 8.48 m/s, so the corrector is refused on CLV discs slower than that, including 8.4 m/s (\(k = 0.510\)), and at CAV 55 mm it leaves only \(0.482 < \theta < 0.518\). The corrector would also cancel the audio and EFM carried in the duty cycle, which the patent avoids by adding the audio after it, so it is refused for runs with audio or EFM (**Model choice**). Whether a LaserVision recorder used such a corrector is not documented: the patent is for linear recording with the audio added afterwards. Its effect on the chroma is in the [round-trip metrics](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/ntsc-round-trip-metrics.md#recorder-aperture-corrector-outliers-plan-task-53){target="_blank"}: it does not cancel the spot's effect on the decoded chroma.
 
 ### Numerical settings
 
@@ -136,7 +140,7 @@ The drive is biased at half power, and clipped at zero where a land is flanked b
 | CAV inverse \(t(x)\) and CLV neighbour position | The forms above, \(2x/(a + \sqrt{\cdot})\) and \((r' - r_0)(r' + r_0)\) | Model choice: the textbook forms subtract nearly equal numbers; these keep full double precision, so a pit edge's position is exact to a few units in the last place (\(2.2 \times 10^{-16}\) m against an independent check) |
 | Reach of the spot | \(\Phi\) replaced by its step beyond \(\pm 8s\) (±2.04 µm at 0.6 µm) | Model choice: there \(1 - \Phi < 7 \times 10^{-16}\), below double-precision rounding of the exposure |
 | Table of \(\Phi\) | Tabulated over \(\pm 8s\) at about 2 nm (1020 intervals each side at 0.6 µm), built with a 5-point Gauss–Legendre rule on each interval and read by cubic Hermite interpolation | Model choice: the interpolation error is at most \((h/s)^4 \max\lvert\phi'''\rvert/384\) of a long pit's exposure: \(1.4 \times 10^{-11}\) at 0.6 µm and \(1.8 \times 10^{-8}\) at the smallest allowed spot, 0.1 µm, which moves a crossing by less than \(2 \times 10^{-15}\) m |
-| Crossing solver | Newton's method from the isolated-edge crossing, bisection when a step leaves the bracket; stops at a step or bracket of \(10^{-15}\) m, or after 200 iterations | Model choice: far below the [recording limiter's](recording-limiter.md) 4 ps edge-time budget, which is \(4 \times 10^{-11}\) m at 10 m/s; Newton converges in a few steps |
+| Crossing solver | Newton's method from the isolated-edge crossing, bisection when a step leaves the bracket; stops at a step or bracket of \(10^{-15}\) m, or after 200 iterations | Model choice: far below the [recording limiter's](recording-limiter.md) edge-time budget, which is \(4 \times 10^{-11}\) m for NTSC's 4 ps at 10 m/s and \(2.2 \times 10^{-11}\) m for PAL's 2.6 ps at 8.4 m/s; Newton converges in a few steps |
 | \(\Phi^{-1}(\theta)\) | 60 bisection steps of the table over \(\pm 8s\) | Model choice: gives the solver's starting point; the bracket shrinks by \(2^{-60}\), to far below \(10^{-15}\) m |
 | Block independence | A laser edge is resolved once every laser edge within \(8s\) of its bracket is known | Model choice: the cut is the same whatever the block size |
 
@@ -144,7 +148,7 @@ The drive is biased at half power, and clipped at zero where a land is flanked b
 
 | Block | Keys |
 |-------|------|
-| [`disc_cutter`](../reference/project-file.md#disc_cutter) | `format`, `start_radius_mm`, `track_pitch_um` (1.4–2.0 µm in tolerance, §4.15), `linear_velocity_m_s` (CLV only), `exposure_model`, `cutting_spot_fwhm_um`, `exposure_threshold`, `aperture_corrector`, `aperture_corrector_delay_ns` |
+| [`disc_cutter`](../reference/project-file.md#disc_cutter) | `format`, `start_radius_mm`, `track_pitch_um` (1.4–2.0 µm in tolerance, §4.15), `linear_velocity_m_s` (CLV only; 10.1–11.4 m/s in tolerance on NTSC, 8.4–9.5 m/s on PAL), `exposure_model`, `cutting_spot_fwhm_um`, `exposure_threshold`, `aperture_corrector`, `aperture_corrector_delay_ns` (default 33 ns on NTSC, 37.65 ns on PAL) |
 
 The run must end at or inside 145 mm (§4.12); ld-creator checks this against the input's length before it starts.
 

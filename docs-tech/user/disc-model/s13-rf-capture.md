@@ -376,8 +376,9 @@ the samples the converter takes.
 
 ## PAL (IEC 60856)
 
-Designed, not implemented ([PAL plan](../pal-parity-plan.md) Task 3.5).
-The DomesdayDuplicator front end, its 40 MHz sampling, the level rule and
+Implemented ([PAL plan](../pal-parity-plan.md) Task 3.5): three PAL frames
+give 4 800 000 samples, byte-identical at 1, 2 and 8 threads (functional
+tests). The DomesdayDuplicator front end, its 40 MHz sampling, the level rule and
 the quantisers do not depend on the standard. Only the carrier
 diagnostic's grid ratio, the samples per frame and the test frequencies
 change.

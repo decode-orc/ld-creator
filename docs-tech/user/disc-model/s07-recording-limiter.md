@@ -412,10 +412,16 @@ None.
 
 ## PAL (IEC 60856)
 
-Designed, not implemented ([PAL plan](../pal-parity-plan.md) Task 3.3).
-The limiter, its solvers and its checks are NTSC's. The edge-time budget,
-the error table and the bounds past the carrier's peak are re-derived at
-PAL's carriers, deviation and Fm.
+Implemented ([PAL plan](../pal-parity-plan.md) Task 3.3). The limiter,
+its solvers and its checks are NTSC's. The edge-time budget, the error
+table and the bounds past the carrier's peak are re-derived at PAL's
+carriers, deviation and Fm. Unit tests: constant carriers of 5.39, 6.757,
+7.1, 7.9 and 12.36 MHz are cut at half periods within the 2.6 ps budget,
+and so is the S5 output at −300, 0 and 700 mV. The pilot-burst case, a
+6.71 ± 1.32 MHz carrier at 3.75 MHz with both PAL subcarriers at 0.55,
+cuts 9 519 edges, none outside the budget: 145 pits and 140 lands vanish
+inside their bound, the worst error is 0.11 ps, and the worst ratio to the
+bound past the peak is 0.97.
 
 ### Physical process
 

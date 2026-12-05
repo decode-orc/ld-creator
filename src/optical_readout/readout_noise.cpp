@@ -40,14 +40,10 @@ constexpr std::size_t kRoughnessAcrossOrder = 32;
 constexpr std::size_t kKernelPanels = 32;
 constexpr std::size_t kKernelOrder = 16;
 
-// The video band of the predicted signal-to-noise ratio (register
-// S9.video_snr_band): NTSC luminance to 4.2 MHz (SMPTE 170M), unweighted.
-constexpr double kVideoBandHz = 4.2e6;
+// Gauss–Legendre points over the video band of the predicted
+// signal-to-noise ratio (register S9.video_snr_band); the band itself is
+// the standard's (StandardTiming::video_band_hz).
 constexpr std::size_t kVideoBandOrder = 64;
-
-// S5: the deviation spans sync tip (−40 IRE) to white (+100 IRE), so
-// 100 IRE is 100/140 of it.
-constexpr double kHundredIreFraction = 100.0 / 140.0;
 
 constexpr double kNsPerSecond = 1e9;
 constexpr double kLnTen = 2.302585092994046;
@@ -154,7 +150,8 @@ double DetectorNoiseSigma(double cnr_db) {
   return std::sqrt(density * kReadoutRateHz * 0.5);
 }
 
-double PredictedVideoSnrDb(const ProjectConfig& config, double speed_m_s) {
+double PredictedVideoSnrDb(const ProjectConfig& config,
+                           const StandardTiming& timing, double speed_m_s) {
   const OpticalReadoutConfig& optics = config.optical_readout;
   // The reference player: in focus, on the track.
   const ReadoutTransferModel carrier_model(
@@ -198,21 +195,26 @@ double PredictedVideoSnrDb(const ProjectConfig& config, double speed_m_s) {
   };
   const double t1 = config.video_pre_emphasis.t1_ns / kNsPerSecond;
   const double t2 = config.video_pre_emphasis.t2_ns / kNsPerSecond;
+  const double band_hz = timing.video_band_hz;
   static const GaussLegendreRule rule = MakeGaussLegendreRule(kVideoBandOrder);
   double variance = 0.0;
   for (std::size_t i = 0; i < kVideoBandOrder; ++i) {
-    const double f = 0.5 * kVideoBandHz * (rule.nodes[i] + 1.0);
+    const double f = 0.5 * band_hz * (rule.nodes[i] + 1.0);
     const double w1 = kTwoPi * f * t1;
     const double w2 = kTwoPi * f * t2;
     const double de_emphasis = (1.0 + (w2 * w2)) / (1.0 + (w1 * w1));
     variance += rule.weights[i] * f * f * de_emphasis *
                 (one_sided(carrier_hz + f) + one_sided(carrier_hz - f));
   }
-  variance *= 0.5 * kVideoBandHz / (amplitude * amplitude);
-  const double hundred_ire =
-      config.fm_phase_modulator.deviation_hz * kHundredIreFraction;
-  return kDecibelsPerBel * PortableLog(hundred_ire * hundred_ire / variance) /
-         kLnTen;
+  variance *= 0.5 * band_hz / (amplitude * amplitude);
+  // The signal is blanking to white: of S5's deviation span, 100 of 140 IRE
+  // on NTSC (sync tip to white) and 700 of 700 mV on PAL (blanking to
+  // white).
+  const double white_fraction =
+      timing.level_at_white /
+      LaserVisionValuesFor(timing.standard).deviation_span;
+  const double white = config.fm_phase_modulator.deviation_hz * white_fraction;
+  return kDecibelsPerBel * PortableLog(white * white / variance) / kLnTen;
 }
 
 }  // namespace ld_creator

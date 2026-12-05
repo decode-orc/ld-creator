@@ -442,9 +442,13 @@ long pit, less for the shorter FM pits at sync).
 
 ## PAL (IEC 60856)
 
-Designed, not implemented ([PAL plan](../pal-parity-plan.md) Task 3.3).
-The cutter, its equations and its exposure model are the same; the
-rotation rate, the CLV speeds and the aperture corrector's delay change.
+Implemented ([PAL plan](../pal-parity-plan.md) Task 3.3). The cutter,
+its equations and its exposure model are the same; the rotation rate, the
+CLV speeds and the aperture corrector's delay change. Unit tests: CAV
+turns at 25 rev/s and CLV holds 8.4 and 9.5 m/s; the 7.1 MHz blanking
+carrier at 55 mm is 821.82 pits/mm; the corrector's strength is k = 0.4820
+at the inner CAV radius and 0.3986 at 9.5 m/s, and the validator refuses
+it at 8.4 m/s, where k ≥ 0.5.
 
 ### Physical process
 

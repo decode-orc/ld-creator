@@ -188,10 +188,13 @@ None.
 
 ## PAL (IEC 60856)
 
-Designed, not implemented ([PAL plan](../pal-parity-plan.md) Task 3.2).
-The frequency law, the integration rule, the accumulation and the
-interpolant are NTSC's; the two defining points, the unit and the span
-change.
+Implemented ([PAL plan](../pal-parity-plan.md) Task 3.2). The frequency
+law, the integration rule, the accumulation and the interpolant are NTSC's;
+the two defining points, the unit and the span change. Unit tests: −600,
+−300, 0 and 700 mV give 6.414286, 6.757143, 7.1 and 7.9 MHz to < 1 Hz; a
+350 mV tone at 5.5 MHz is integrated within 10⁻⁶ rad of the analytic phase;
+the output does not depend on the block size; the Bessel null falls at the
+IEC deviation (514.72 mV for a tone at Fm/435).
 
 ### Physical process
 

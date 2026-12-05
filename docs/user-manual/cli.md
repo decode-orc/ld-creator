@@ -18,10 +18,10 @@ The full list, with defaults and accepted values, is in [Command-line options](.
 `--validate` loads the project and its input and runs every check:
 
 - the project's structure, key names and types;
-- the input recording: NTSC, composite, 4fsc, whole frames (PAL is recognised from the `.meta` and refused, as not yet supported);
-- each value's range and, where IEC 60857 sets one, its tolerance (unless listed in `allow_out_of_tolerance`), once the `.meta` has given the [video standard](../reference/project-file.md#video-standard);
+- the input recording: NTSC or PAL, composite, 4fsc, in an accepted encoding (on PAL, `CVBS_U10_4FSC` or `CVBS_S16_4FSC`), whole frames; a PAL project must not name `input.audio_pair` or `input.efm_path`, since PAL audio and EFM are not yet implemented (see [Input files](../reference/input-files.md));
+- each value's range and, where the standard (IEC 60857 for NTSC, IEC 60856 for PAL) sets one, its tolerance (unless listed in `allow_out_of_tolerance`), once the `.meta` has given the [video standard](../reference/project-file.md#video-standard);
 - the frame ranges of the input and of each diagnostic tap;
-- the radius at the end of the run against IEC 60857 §4.12 (145 mm);
+- the radius at the end of the run against §4.12 (145 mm);
 - with `input.audio_pair`, the channel pair's WAV against the video, and the run's pre-emphasised programme against the IEC 60857 §8.1 limit of ±150 kHz deviation;
 - with `input.efm_path`, the EFM stream and its frame index, and the EFM filters' time constants;
 - with analogue audio or EFM, that their levels leave the slice level on digital silence below 0.999 (the level calibration's limit; see [Signal combination](../mastering-process/signal-combination.md));

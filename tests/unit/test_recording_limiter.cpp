@@ -34,10 +34,11 @@ constexpr double kTwoPiValue = 2.0 * std::numbers::pi;
 // D3 for a phase law φ(t) and frequency f(t), sampled at Fm.
 template <typename Phase, typename Frequency>
 CarrierPhaseBlock SampleCarrier(std::int64_t samples, Phase phase,
-                                Frequency frequency) {
+                                Frequency frequency,
+                                double rate_hz = kModellingRateHz) {
   CarrierPhaseBlock block;
   for (std::int64_t m = 0; m < samples; ++m) {
-    const double t = static_cast<double>(m) / kModellingRateHz;
+    const double t = static_cast<double>(m) / rate_hz;
     block.phase_rad.push_back(phase(t));
     block.frequency_hz.push_back(frequency(t));
     block.slice_level.push_back(0.0);
@@ -48,9 +49,10 @@ CarrierPhaseBlock SampleCarrier(std::int64_t samples, Phase phase,
 
 // Runs the limiter over `input` split into blocks of `block` samples and
 // returns every edge, checking the completion watermark on the way.
-std::vector<RecordedEdge> RunLimiter(const CarrierPhaseBlock& input,
-                                     std::size_t block) {
-  RecordingLimiter limiter(NtscTiming());
+std::vector<RecordedEdge> RunLimiter(
+    const CarrierPhaseBlock& input, std::size_t block,
+    const StandardTiming& timing = NtscTiming()) {
+  RecordingLimiter limiter(timing);
   std::vector<RecordedEdge> edges;
   RecordedEdgeBlock out;
   for (std::size_t start = 0; start < input.phase_rad.size(); start += block) {
@@ -78,8 +80,8 @@ std::vector<RecordedEdge> RunLimiter(const CarrierPhaseBlock& input,
     for (const RecordedEdge& edge : out.edges) {
       EXPECT_LE(edge.time_s, out.complete_until_s);
     }
-    EXPECT_DOUBLE_EQ(out.complete_until_s,
-                     static_cast<double>(end - 1) / kModellingRateHz);
+    EXPECT_DOUBLE_EQ(out.complete_until_s, static_cast<double>(end - 1) /
+                                               timing.modelling_rate_hz_value);
     edges.insert(edges.end(), out.edges.begin(), out.edges.end());
   }
   limiter.Finish(&out);
@@ -216,10 +218,11 @@ TEST(RecordingLimiterTest, OutputDoesNotDependOnBlockSize) {
 template <typename Phase, typename Frequency, typename Slice, typename Slope>
 CarrierPhaseBlock SampleSlicedCarrier(std::int64_t samples, Phase phase,
                                       Frequency frequency, Slice slice,
-                                      Slope slope) {
-  CarrierPhaseBlock block = SampleCarrier(samples, phase, frequency);
+                                      Slope slope,
+                                      double rate_hz = kModellingRateHz) {
+  CarrierPhaseBlock block = SampleCarrier(samples, phase, frequency, rate_hz);
   for (std::int64_t m = 0; m < samples; ++m) {
-    const double t = static_cast<double>(m) / kModellingRateHz;
+    const double t = static_cast<double>(m) / rate_hz;
     block.slice_level[static_cast<std::size_t>(m)] = slice(t);
     block.slice_slope_per_s[static_cast<std::size_t>(m)] = slope(t);
   }
@@ -512,8 +515,9 @@ ReferenceCut ReferenceCutOf(const Phase& phase, const Difference& difference,
 
 // Runs the limiter as RunLimiter does and returns it, for its counts.
 RecordingLimiter LimiterAfter(const CarrierPhaseBlock& input,
-                              std::vector<RecordedEdge>* edges) {
-  RecordingLimiter limiter(NtscTiming());
+                              std::vector<RecordedEdge>* edges,
+                              const StandardTiming& timing = NtscTiming()) {
+  RecordingLimiter limiter(timing);
   RecordedEdgeBlock out;
   limiter.Process(input, &out);
   *edges = out.edges;
@@ -752,6 +756,169 @@ TEST(RecordingLimiterTest, RejectsAPhaseThatDoesNotIncrease) {
   RecordingLimiter limiter(NtscTiming());
   RecordedEdgeBlock out;
   EXPECT_THROW(limiter.Process(carrier, &out), std::runtime_error);
+}
+
+// PAL parity plan Task 3.3 (S7 note, PAL): the edge-time budget is 2.6 ps,
+// a tenth of ±7 mV (800 Hz of carrier) at the 12.36 MHz worst carrier.
+constexpr double kPalEdgeBudgetS = 2.6e-12;
+
+class PalConstantCarrierTest : public ::testing::TestWithParam<double> {};
+
+// The pilot burst's lowest carrier, sync tip, blanking, white and the
+// largest pre-emphasis excursion.
+TEST_P(PalConstantCarrierTest, EdgeIntervalsAreHalfACarrierPeriod) {
+  const double frequency = GetParam();
+  const double rate = PalTiming().modelling_rate_hz_value;
+  constexpr double kInitialPhase = 0.3;
+  const CarrierPhaseBlock carrier = SampleCarrier(
+      100000,
+      [frequency](double t) {
+        return kInitialPhase + (kTwoPiValue * frequency * t);
+      },
+      [frequency](double /*t*/) { return frequency; }, rate);
+  const std::vector<RecordedEdge> edges =
+      RunLimiter(carrier, 4096, PalTiming());
+  const double duration = 99999.0 / rate;
+  ASSERT_EQ(edges.size(),
+            static_cast<std::size_t>(std::floor(
+                (kInitialPhase + (kTwoPiValue * frequency * duration)) /
+                    std::numbers::pi -
+                0.5)) +
+                1);
+  ExpectAlternatingPolarity(edges);
+  for (std::size_t i = 1; i < edges.size(); ++i) {
+    ASSERT_NEAR(edges[i].time_s - edges[i - 1].time_s, 0.5 / frequency,
+                kPalEdgeBudgetS)
+        << "edge " << i;
+  }
+}
+
+INSTANTIATE_TEST_SUITE_P(PalCarrierFrequencies, PalConstantCarrierTest,
+                         ::testing::Values(5.39e6, 6.757143e6, 7.1e6, 7.9e6,
+                                           12.36e6));
+
+TEST(RecordingLimiterTest, CutsThePalFmModulatorCarrierAtHalfPeriods) {
+  // S5's PAL output at sync tip, blanking and white (8/7 kHz per mV).
+  FmPhaseModulatorConfig config;
+  config.blanking_hz = 7.1e6;
+  config.deviation_hz = 0.8e6;
+  for (const double mv : {-300.0, 0.0, 700.0}) {
+    FmPhaseModulator modulator(config, PalTiming());
+    IreSampleBlock video;
+    video.ire.assign(50000, mv);
+    CarrierPhaseBlock carrier;
+    modulator.Process(video, &carrier);
+    const std::vector<RecordedEdge> edges =
+        RunLimiter(carrier, 1000, PalTiming());
+    const double frequency = 7.1e6 + (mv * 0.8e6 / 700.0);
+    ExpectAlternatingPolarity(edges);
+    for (std::size_t i = 10; i < edges.size(); ++i) {
+      ASSERT_NEAR(edges[i].time_s - edges[i - 1].time_s, 0.5 / frequency,
+                  kPalEdgeBudgetS)
+          << mv << " mV, edge " << i;
+    }
+  }
+}
+
+// S7 note, PAL, "Past the carrier's peak, with the pilot burst's swing":
+// the subcarrier case repeated on a carrier that follows a pre-emphasised
+// pilot burst, 5.39–8.03 MHz at 3.75 MHz, with the PAL subcarriers
+// (43.75 fH and 68.25 fH) at 0.55 each, so |s| reaches 1.1 and pits vanish
+// where the carrier is slowest. Neither φ nor s is reproduced exactly by
+// the Hermite interpolants, so each edge may move by the S7 bound for an
+// error δF = δφ + δs in F = cos φ − s, with δφ = h⁴·max|φ⁗|/384 and
+// δs = h⁴·max|s⁗|/384. The cut must agree with the exact one in its edges,
+// within that bound, and in its vanished pits and lands.
+TEST(RecordingLimiterTest, PalPilotBurstCarrierCutsWithinItsBound) {
+  constexpr double kCentre = 6.71e6;
+  constexpr double kSwing = 1.32e6;
+  constexpr double kPilot = 3.75e6;
+  constexpr double kFirst = 683593.75;
+  constexpr double kSecond = 1066406.25;
+  constexpr double kAmplitude = 0.55;
+  constexpr std::int64_t kSamples = 80000;
+  const double rate = PalTiming().modelling_rate_hz_value;
+  const long double pi = std::numbers::pi_v<long double>;
+  const long double w1 = 2.0L * pi * kFirst;
+  const long double w2 = 2.0L * pi * kSecond;
+  const long double wp = 2.0L * pi * kPilot;
+  const auto frequency = [&](long double t) {
+    return kCentre + (kSwing * std::sin(wp * t));
+  };
+  const auto phase = [&](long double t) {
+    return 0.3L + (2.0L * pi * kCentre * t) +
+           (2.0L * pi * kSwing * (1.0L - std::cos(wp * t)) / wp);
+  };
+  const auto slice = [&](long double t) {
+    return -kAmplitude * (std::sin(w1 * t) + std::sin(w2 * t));
+  };
+  const auto slice_slope = [&](long double t) {
+    return -kAmplitude * ((w1 * std::cos(w1 * t)) + (w2 * std::cos(w2 * t)));
+  };
+  const auto slice_curvature = [&](long double t) {
+    return kAmplitude *
+           ((w1 * w1 * std::sin(w1 * t)) + (w2 * w2 * std::sin(w2 * t)));
+  };
+  const auto difference = [&](long double t) {
+    return std::cos(phase(t)) - slice(t);
+  };
+  const auto slope = [&](long double t) {
+    return (-2.0L * pi * frequency(t) * std::sin(phase(t))) - slice_slope(t);
+  };
+  const auto curvature = [&](long double t) {
+    const long double rate_of_f = kSwing * wp * std::cos(wp * t);
+    const long double omega = 2.0L * pi * frequency(t);
+    return (-omega * omega * std::cos(phase(t))) -
+           (2.0L * pi * rate_of_f * std::sin(phase(t))) - slice_curvature(t);
+  };
+  const CarrierPhaseBlock carrier = SampleSlicedCarrier(
+      kSamples, [&](double t) { return static_cast<double>(phase(t)); },
+      [&](double t) { return static_cast<double>(frequency(t)); },
+      [&](double t) { return static_cast<double>(slice(t)); },
+      [&](double t) { return static_cast<double>(slice_slope(t)); }, rate);
+  const long double h = 1.0L / rate;
+  const long double h4 = h * h * h * h;
+  const long double phase_error =
+      h4 * 2.0L * pi * kSwing * wp * wp * wp / 384.0L;
+  const long double slice_error =
+      h4 * kAmplitude * ((w1 * w1 * w1 * w1) + (w2 * w2 * w2 * w2)) / 384.0L;
+  const long double error = phase_error + slice_error;
+  const long double end = static_cast<long double>(kSamples - 1) / rate;
+  const ReferenceCut reference = ReferenceCutOf(phase, difference, slope, 0.0L,
+                                                end, 1.0L / (64.0L * 8.1e6L));
+  ASSERT_GT(reference.vanished_pits + reference.vanished_lands, 10);
+  std::vector<RecordedEdge> edges;
+  const RecordingLimiter limiter = LimiterAfter(carrier, &edges, PalTiming());
+  ExpectAlternatingPolarity(edges);
+  EXPECT_EQ(limiter.VanishedPits(), reference.vanished_pits);
+  EXPECT_EQ(limiter.VanishedLands(), reference.vanished_lands);
+  ASSERT_EQ(edges.size(), reference.times.size());
+  double worst = 0.0;
+  double worst_ratio = 0.0;
+  std::int64_t outside_budget = 0;
+  for (std::size_t i = 0; i < edges.size(); ++i) {
+    ASSERT_EQ(edges[i].polarity, reference.polarities[i]) << i;
+    const long double t = reference.times[i];
+    const long double first = std::abs(slope(t));
+    const long double bound =
+        2.0L * error /
+        (first +
+         std::sqrt((first * first) + (2.0L * std::abs(curvature(t)) * error)));
+    const auto edge_error = static_cast<double>(std::abs(t - edges[i].time_s));
+    worst = std::max(worst, edge_error);
+    worst_ratio =
+        std::max(worst_ratio, edge_error / static_cast<double>(bound + 1e-15L));
+    if (edge_error > kPalEdgeBudgetS) {
+      ++outside_budget;
+    }
+  }
+  RecordProperty("worst_edge_error_ps", std::to_string(worst * 1e12));
+  RecordProperty("worst_error_over_bound", std::to_string(worst_ratio));
+  RecordProperty("edges_outside_budget", std::to_string(outside_budget));
+  RecordProperty("vanished_pits", std::to_string(limiter.VanishedPits()));
+  RecordProperty("vanished_lands", std::to_string(limiter.VanishedLands()));
+  RecordProperty("edges", std::to_string(edges.size()));
+  EXPECT_LE(worst_ratio, 1.0);
 }
 
 }  // namespace

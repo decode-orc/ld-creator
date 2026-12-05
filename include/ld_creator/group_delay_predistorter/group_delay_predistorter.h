@@ -1,7 +1,8 @@
 /*
  * File:        group_delay_predistorter.h
  * Module:      group_delay_predistorter
- * Purpose:     S3: IEC 60857 9.1.7 group-delay pre-distortion of the video
+ * Purpose:     S3: IEC 60857 9.1.7 and IEC 60856 9.1.6 group-delay
+ *              pre-distortion of the video
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  * SPDX-FileCopyrightText: 2026 Simon Inns
@@ -18,17 +19,27 @@
 
 namespace ld_creator {
 
-// Filter length in taps at 4fsc spacing (register S3.filter_taps): 48 taps
-// span 3.28 µs. Chosen in docs-tech/user/disc-model/s03-group-delay-
-// predistorter.md as the shortest length whose delay error at every §9.1.7
-// table frequency is inside the middle third of its tolerance.
-inline constexpr int kGroupDelayFilterTaps = 48;
+// The filter's design parameters, which depend on the standard's 4fsc and
+// video band (S3 note; registers S3.filter_taps, S3.design_band):
+//
+// - taps at 4fsc spacing: NTSC 48 (3.28 µs), the shortest length whose
+//   delay at every §9.1.7 table frequency is inside the middle third of its
+//   tolerance; PAL 58, the same span at PAL's shorter 4fsc period (3.21 µs);
+// - the least-squares band, 0.95 × 2fsc: NTSC 0–6.8 MHz, PAL 0–8.4 MHz;
+// - the band of full weight: the table's range, and on PAL up to the
+//   5.5 MHz video band, which extends past the last table point (4.8 MHz).
+//   NTSC's video band ends at its last table point (4.2 MHz), so its flat
+//   band is the table's range alone. Above it the target holds the last
+//   delay with weight 0.1.
+struct GroupDelayDesign {
+  int taps = 0;
+  double band_hz = 0.0;
+  // Full weight up to the larger of this and the table's last frequency;
+  // 0 for the table's range alone.
+  double flat_band_hz = 0.0;
+};
+GroupDelayDesign GroupDelayDesignFor(const StandardTiming& timing);
 
-// Least-squares design band (register S3.design_band): the fit runs from 0
-// to 6.8 MHz, beyond the S2 passband (6 MHz). Above the table's last frequency
-// the target holds the last delay, with this weight relative to the table
-// range.
-inline constexpr double kGroupDelayDesignBandHz = 6.8e6;
 inline constexpr double kGroupDelayDesignStepHz = 10.0e3;
 inline constexpr double kGroupDelayOutOfTableWeight = 0.1;
 
@@ -53,9 +64,10 @@ struct GroupDelayFilter {
 };
 
 // Designs the filter for `table` (validated: ascending, first point
-// [0.5, 0]). Weighted least squares over 0–6.8 MHz on a 10 kHz grid, solved by
-// Cholesky; the taps are then divided by their sum so the DC gain is 1 and
-// constant video levels pass unchanged. Deterministic. O(grid · taps²).
+// [0.5, 0]). Weighted least squares over GroupDelayDesignFor(timing)'s band
+// on a 10 kHz grid, solved by Cholesky; the taps are then divided by their sum
+// so the DC gain is 1 and constant video levels pass unchanged. Deterministic.
+// O(grid · taps²).
 GroupDelayFilter DesignGroupDelayFilter(
     const std::vector<GroupDelayPoint>& table, const StandardTiming& timing);
 

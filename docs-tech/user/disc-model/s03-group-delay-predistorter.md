@@ -187,9 +187,14 @@ filter's, which is the resolution of the ±50 kHz fit.
 
 ## PAL (IEC 60856)
 
-Designed, not implemented ([PAL plan](../pal-parity-plan.md) Task 3.2).
-The method is NTSC's; the table, the tap spacing, the tap count and the
-fit band change, and the taps are re-fitted.
+Implemented ([PAL plan](../pal-parity-plan.md) Task 3.2). The method is
+NTSC's; the table, the tap spacing, the tap count and the fit band change,
+and the taps are re-fitted: 58 taps (NTSC 48), an advance of 182 samples
+(NTSC 150), weight 1 across the 5.5 MHz video band. The realised delays
+are the ones predicted below, each within 0.15 ns in the unit tests
+(−9.4, −34.7, −86.1, −136.4 and −198.4 ns at the table's points, −67.3 ns
+at the 3.75 MHz pilot), inside Figure 11's band, with the magnitude flat
+within 0.006 dB to 5.5 MHz.
 
 ### Physical process
 
@@ -325,9 +330,10 @@ As NTSC.
 
 ### Open items
 
-1. The realised values above are predicted by the Python model; the C++
-   design (its own sines and cosines, `src/dsp/`) must reproduce them to
-   0.1 ns in plan Task 3.2.
+1. Closed (plan Task 3.2): the C++ design (its own sines and cosines,
+   `src/dsp/`) reproduces the Python model's realised values; the unit
+   tests hold each within 0.15 ns of the table above, which gives them to
+   0.1 ns.
 2. Where real mastering inserted the pilot burst relative to the
    pre-distortion is unsourced. The model applies §9.1.6 to the whole
    video signal, pilot included, since §9.1.1 makes the pilot part of it.

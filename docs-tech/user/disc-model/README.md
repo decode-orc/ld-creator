@@ -6,11 +6,12 @@ work is planned in
 architecture is in
 [../../design/high-level-design.md](../../design/high-level-design.md) §3.
 
-PAL (IEC 60856) is designed in the
+PAL (IEC 60856) is planned in the
 [PAL plan](../pal-parity-plan.md): each note ends with a "PAL (IEC 60856)"
 section, and the constants both standards use are under
-[Standards](#standards). Until the HLD marks a stage implemented for PAL,
-its PAL section is a design only.
+[Standards](#standards). PAL video (S1–S5, S7–S14) is implemented; the PAL
+audio and EFM stages (A1–A4, E1–E3 and S6's PAL rule) are designed only,
+as the HLD's stage table shows.
 
 Each pipeline stage has one note. A note states what the stage models, where
 each equation and value comes from, and what the stage's implementation must
@@ -91,9 +92,9 @@ budget of S7. Arc length on a full CLV side (≈ 41 km) is resolved to about
 ## Standards
 
 Every frequency and clock below is an exact rational multiple of the line
-frequency fH; none is a rounded constant. The NTSC column is what the
-stages use today. The PAL column is designed ([PAL plan](../pal-parity-plan.md)
-Task 1.2) and was checked with exact rational arithmetic.
+frequency fH; none is a rounded constant. The PAL column
+([PAL plan](../pal-parity-plan.md) Task 1.2) was checked with exact
+rational arithmetic; the stages use its video values on PAL runs.
 
 | Quantity | NTSC (IEC 60857) | PAL (IEC 60856) |
 |----------|------------------|-----------------|

@@ -118,6 +118,20 @@ std::string PrepareEfm(const CvbsMetadata& metadata,
   return {};
 }
 
+// PAL analogue audio and EFM are not yet modelled (PAL parity plan,
+// Phases 4 and 5): a PAL run is video only. Returns an error, or an empty
+// string.
+std::string UnsupportedPalInputError(VideoStandard standard,
+                                     const ProjectConfig& config) {
+  if (standard != VideoStandard::kPal ||
+      (!config.HasAnalogueAudio() && !config.HasEfm())) {
+    return {};
+  }
+  return "input video standard is 'PAL'; PAL audio and EFM are not yet "
+         "supported, only video: remove input.audio_pair and "
+         "input.efm_path";
+}
+
 // For a resolved project: an input that no longer matches its hash.
 std::string CheckInputHash(IByteSourceFactory* sources, const std::string& path,
                            const std::string& expected, const char* key) {
@@ -184,7 +198,8 @@ RunSetupResult PrepareRun(const std::string& project_path,
   if (!format.encoding || !format.standard) {
     return fail(format.error + " (" + run.meta_path + ")");
   }
-  if (const std::string error = UnsupportedStandardError(*format.standard);
+  if (const std::string error =
+          UnsupportedPalInputError(*format.standard, run.config);
       !error.empty()) {
     return fail(error + " (" + run.meta_path + ")");
   }

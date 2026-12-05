@@ -1,0 +1,24 @@
+# Ideal PAL CAV disc at the inner programme radius: video only (PAL audio
+# and EFM are not yet supported). The standard comes from the input's .meta;
+# every omitted block takes its ideal PAL default (see
+# ../project-file-schema.md). The input must be CVBS_U10_4FSC or
+# CVBS_S16_4FSC, so that it can hold the IEC 60856 9.1.2 pilot burst.
+
+project:
+  name: IdealPalCav
+  version: "1.0"
+  description: Ideal PAL CAV disc at the inner programme radius
+
+input:
+  video_path: "{output}/pal_cav.cvbs"
+
+disc_cutter:
+  format: cav
+  # IEC 60856 4.11: the programme area starts at >= 55 mm.
+  start_radius_mm: 55.0
+  # (145 - 55) mm / 54 000 frames of a one-sided PAL CAV disc (36 minutes
+  # at 25 frames/s); inside IEC 60856 4.15 (1.4-2.0 um).
+  track_pitch_um: 1.6667
+
+output:
+  rf_path: "{output}/ideal_pal_cav.s16"

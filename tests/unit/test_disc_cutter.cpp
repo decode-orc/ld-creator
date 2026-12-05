@@ -96,27 +96,30 @@ TEST(CuttingTrajectoryTest, ClvRadiusGrowsOnePitchPerRevolution) {
 }
 
 // Records a constant carrier of `frequency` through S7.
-RecordedEdgeBlock RecordConstantCarrier(double frequency,
-                                        std::int64_t samples = 20000) {
+RecordedEdgeBlock RecordConstantCarrier(
+    double frequency, std::int64_t samples = 20000,
+    const StandardTiming& timing = NtscTiming()) {
   CarrierPhaseBlock carrier;
   for (std::int64_t m = 0; m < samples; ++m) {
-    const double t = static_cast<double>(m) / kModellingRateHz;
+    const double t = static_cast<double>(m) / timing.modelling_rate_hz_value;
     carrier.phase_rad.push_back(2.0 * std::numbers::pi * frequency * t);
     carrier.frequency_hz.push_back(frequency);
     carrier.slice_level.push_back(0.0);
     carrier.slice_slope_per_s.push_back(0.0);
   }
-  RecordingLimiter limiter(NtscTiming());
+  RecordingLimiter limiter(timing);
   RecordedEdgeBlock recorded;
   limiter.Process(carrier, &recorded);
   return recorded;
 }
 
 // Cuts a constant carrier of `frequency` through S7 and S8 (perfect step).
-std::vector<PitEdge> CutConstantCarrier(const DiscCutterConfig& config,
-                                        double frequency) {
-  const RecordedEdgeBlock recorded = RecordConstantCarrier(frequency);
-  DiscCutter cutter(config, NtscTiming());
+std::vector<PitEdge> CutConstantCarrier(
+    const DiscCutterConfig& config, double frequency,
+    const StandardTiming& timing = NtscTiming()) {
+  const RecordedEdgeBlock recorded =
+      RecordConstantCarrier(frequency, 20000, timing);
+  DiscCutter cutter(config, timing);
   PitEdgeBlock cut;
   cutter.Process(recorded, &cut);
   EXPECT_EQ(cut.edges.size(), recorded.edges.size());
@@ -539,6 +542,89 @@ TEST(DiscCutterTest, ApertureCorrectorIsBlockSizeIndependent) {
       ASSERT_EQ(split[i].polarity, whole[i].polarity) << block;
     }
   }
+}
+
+// PAL parity plan Task 3.3 (S8 note, PAL): CAV at 25 rev/s, CLV at
+// 8.4–9.5 m/s; the equations are NTSC's.
+
+TEST(CuttingTrajectoryTest, PalCavTurnsTwentyFiveTimesASecond) {
+  const CuttingTrajectory trajectory(CavConfig(), PalTiming());
+  for (const double revolutions : {1.0, 100.0, 54000.0}) {
+    EXPECT_NEAR(trajectory.RadiusAt(revolutions / 25.0),
+                kStartRadiusM + (revolutions * kPitchM), 1e-15)
+        << revolutions;
+    const double length = trajectory.ArcLengthAt(revolutions / 25.0) -
+                          trajectory.ArcLengthAt((revolutions - 1.0) / 25.0);
+    EXPECT_NEAR(length,
+                2.0 * std::numbers::pi *
+                    (kStartRadiusM + ((revolutions - 0.5) * kPitchM)),
+                1e-9)
+        << revolutions;
+  }
+  // 2π · 25 · 55 mm = 8.6394 m/s; 54 000 frames end at 145.0 mm.
+  EXPECT_NEAR(trajectory.SpeedAt(0.0), 8.6394, 5e-5);
+  EXPECT_NEAR(trajectory.RadiusAt(54000.0 / 25.0), 0.1450018, 1e-7);
+}
+
+TEST(CuttingTrajectoryTest, PalClvRadiusGrowsOnePitchPerRevolution) {
+  for (const double velocity : {8.4, 9.5}) {
+    DiscCutterConfig config = ClvConfig();
+    config.linear_velocity_m_s = velocity;
+    const CuttingTrajectory trajectory(config, PalTiming());
+    constexpr double kDurationS = 1800.0;
+    constexpr int kSteps = 200000;
+    const double h = kDurationS / kSteps;
+    double sum = 0.0;
+    for (int i = 0; i <= kSteps; ++i) {
+      const double weight =
+          (i == 0 || i == kSteps) ? 1.0 : ((i % 2 == 1) ? 4.0 : 2.0);
+      sum += weight * velocity /
+             (2.0 * std::numbers::pi * trajectory.RadiusAt(i * h));
+    }
+    EXPECT_NEAR(trajectory.RadiusAt(kDurationS),
+                kStartRadiusM + (sum * h / 3.0 * kPitchM), 1e-12)
+        << velocity;
+    EXPECT_DOUBLE_EQ(trajectory.ArcLengthAt(kDurationS), velocity * kDurationS);
+  }
+}
+
+TEST(DiscCutterTest, PalCavBlankingCarrierHasTheFigureNineteenFrequency) {
+  // 7.1 MHz at CAV 55 mm and 25 rev/s: 821.82 pits/mm at the first pit,
+  // and f/(2πR·25) at every pit.
+  constexpr double kFrequencyHz = 7.1e6;
+  const std::vector<PitEdge> edges =
+      CutConstantCarrier(CavConfig(), kFrequencyHz, PalTiming());
+  std::vector<const PitEdge*> starts;
+  for (const PitEdge& edge : edges) {
+    if (edge.polarity == EdgePolarity::kPitStart) {
+      starts.push_back(&edge);
+    }
+  }
+  ASSERT_GT(starts.size(), 1000U);
+  for (std::size_t i = 1; i < starts.size(); ++i) {
+    const double pits_per_mm =
+        1e-3 / (starts[i]->arc_length_m - starts[i - 1]->arc_length_m);
+    const double radius_mm =
+        0.5e3 * (starts[i]->radius_m + starts[i - 1]->radius_m);
+    const double figure19 =
+        kFrequencyHz / (2.0 * std::numbers::pi * radius_mm * 25.0);
+    ASSERT_NEAR(pits_per_mm, figure19, 1e-6 * figure19) << "pit " << i;
+  }
+  EXPECT_NEAR(1e-3 / (starts[1]->arc_length_m - starts[0]->arc_length_m),
+              821.82, 0.01);
+}
+
+TEST(DiscCutterTest, PalApertureCorrectorStrengthAtTheInnerRadius) {
+  // S8 note, PAL: 37.648 ns (33 × 81/71; default 37.65) and the 0.6 µm
+  // spot at CAV 55 mm (8.6394 m/s) give k = 0.4820, and the crossover
+  // 1/(4τ) = 6.640 MHz.
+  const double speed = 2.0 * std::numbers::pi * 0.055 * 25.0;
+  EXPECT_NEAR(ApertureCorrectorStrength(0.6, kPalCorrectorDelayNs, speed),
+              0.4820, 1e-4);
+  EXPECT_NEAR(1.0 / (4.0 * kPalCorrectorDelayNs * 1e-9), 6.640e6, 1e3);
+  EXPECT_NEAR(ApertureCorrectorStrength(0.6, kPalCorrectorDelayNs, 9.5), 0.3986,
+              1e-4);
+  EXPECT_GE(ApertureCorrectorStrength(0.6, kPalCorrectorDelayNs, 8.4), 0.5);
 }
 
 }  // namespace

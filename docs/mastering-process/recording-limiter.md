@@ -8,11 +8,11 @@ A LaserDisc's pits are either there or not: the cut has two levels only. So the 
 
 ## What ld-creator does
 
-Each laser switching time is where the carrier crosses the [slice level](signal-combination.md): zero for video alone, and the sum of the audio subcarriers and the filtered EFM on a disc with sound. The laser is on, cutting a pit, while the carrier is above it:
+Each laser switching time is where the carrier crosses the [slice level](signal-combination.md): zero for video alone, and the sum of the audio subcarriers and the filtered EFM on a disc with sound. On PAL the slice level is always zero: PAL analogue audio and EFM are not modelled, and a PAL run that names them is refused. The laser is on, cutting a pit, while the carrier is above it:
 
 ![The carrier, the laser switching at each zero crossing, and the pits cut](images/recording-limiter.svg)
 
-With video only, the crossings are where the carrier phase \(\varphi = (k + \tfrac{1}{2})\pi\). With audio, they move by the slice level, which lengthens or shortens each pit symmetrically about its centre. ld-creator solves each crossing from the [FM modulator's](fm-modulation.md) phase and the slice level, to well within the 4 ps budget that keeps the decoded video's error negligible.
+With video only, the crossings are where the carrier phase \(\varphi = (k + \tfrac{1}{2})\pi\). With audio, they move by the slice level, which lengthens or shortens each pit symmetrically about its centre. ld-creator solves each crossing from the [FM modulator's](fm-modulation.md) phase and the slice level, to well within the budget that keeps the decoded video's error negligible: 4 ps per edge on NTSC, 2.6 ps on PAL.
 
 From here until the [optical readout](optical-readout.md), the disc is carried as a list of these edges, not as samples. Nothing is lost to sampling on the way.
 
@@ -40,7 +40,7 @@ With a slice level, edge \(k\) is where
 \varphi(t_k) = k\pi + \alpha_k\bigl(s(t_k)\bigr), \qquad \alpha_k(s) = \begin{cases} \arccos s & k \text{ even (a pit ends)} \\ \arccos(-s) & k \text{ odd (a pit starts)} \end{cases}
 \]
 
-which is \((k + \tfrac{1}{2})\pi\) again at \(s = 0\) (**Derived**: the two solutions of \(\cos\varphi = s\) on each carrier cycle). Each edge is crossed exactly once while the slice level changes more slowly than the carrier phase, \(\lvert s'\rvert / \sqrt{1 - s^2} < \varphi'\). With the audio subcarriers the left side is about \(2 \times 10^6\ \text{s}^{-1}\), and with EFM digital silence (\(\lvert s\rvert \le 0.78\), \(\lvert s'\rvert \approx 10^7\ \text{s}^{-1}\), from the [signal combination](signal-combination.md) levels) about \(1.6 \times 10^7\ \text{s}^{-1}\), against \(\varphi' = 2\pi \times 7.6\ \text{MHz} \ge 4.8 \times 10^7\ \text{s}^{-1}\) at the sync tip (IEC 60857 §9.2.1–9.2.3).
+which is \((k + \tfrac{1}{2})\pi\) again at \(s = 0\) (**Derived**: the two solutions of \(\cos\varphi = s\) on each carrier cycle). Each edge is crossed exactly once while the slice level changes more slowly than the carrier phase, \(\lvert s'\rvert / \sqrt{1 - s^2} < \varphi'\). With the audio subcarriers the left side is about \(2 \times 10^6\ \text{s}^{-1}\), and with EFM digital silence (\(\lvert s\rvert \le 0.78\), \(\lvert s'\rvert \approx 10^7\ \text{s}^{-1}\), from the [signal combination](signal-combination.md) levels) about \(1.6 \times 10^7\ \text{s}^{-1}\), against \(\varphi' = 2\pi \times 7.6\ \text{MHz} \ge 4.8 \times 10^7\ \text{s}^{-1}\) at the sync tip (IEC 60857 §9.2.1–9.2.3). On PAL the slowest carrier is the trough of the pre-emphasised pilot burst, \(\varphi' \ge 2\pi \times 5.39\ \text{MHz} = 3.39 \times 10^7\ \text{s}^{-1}\) (IEC 60856 §9.1.2, §9.2.2–9.2.4); with the slice level at zero the condition holds trivially.
 
 ### Past the carrier's peak
 
@@ -93,7 +93,7 @@ r'(u) = (6u - 6u^2)(\varphi_{m+1} - \varphi_m) + 2\pi h \bigl((3u^2 - 4u + 1)\, 
 
 | Symbol | Meaning | Value | Source |
 |--------|---------|-------|--------|
-| \(F_m\), \(h\) | Modelling rate and its interval \(1/F_m\) | 945/11 MHz ≈ 85.91 MHz; 11.64 ns | [Rate conversion](rate-conversion.md) |
+| \(F_m\), \(h\) | Modelling rate and its interval \(1/F_m\) | NTSC: 945/11 MHz ≈ 85.91 MHz; 11.64 ns. PAL: 106 406 850 Hz; 9.398 ns | [Rate conversion](rate-conversion.md) |
 | \(\varphi_m\), \(f_m\) | Carrier phase and frequency at sample \(m\) | — | [FM modulation](fm-modulation.md) |
 | \(H_{01}\), \(H_{10}\), \(H_{11}\) | Hermite basis functions | \(3u^2 - 2u^3\), \(u^3 - 2u^2 + u\), \(u^3 - u^2\) | [FM modulation](fm-modulation.md#the-equations) |
 
@@ -122,6 +122,18 @@ The accuracy the edges need comes from the decoded video. An error \(\delta t\) 
 
 So the edge-time budget for rate conversion, FM modulation and this step together is 4 ps per edge (**Derived** from the table, rounded down from 4.1 ps). A decoder averages over several half-cycles, so the bound is conservative.
 
+**On PAL** the same derivation uses PAL's level threshold. The PAL equivalent of ±1 IRE is ±7 mV, 1 % of the 700 mV from blanking to white, set in the [PAL round-trip metrics](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/pal-round-trip-metrics.md){target="_blank"} (**Model choice**). A tenth of it, 0.7 mV, is 0.7 mV × 800 kHz / 700 mV = 800 Hz of carrier (IEC 60856 §9.2.3: 800 kHz from blanking to white), so \(\delta t = 800\ \text{Hz} / 2f^2\) over the PAL carriers, which run from 5.39 MHz to 12.36 MHz once pre-emphasised:
+
+| PAL carrier | Allowed \(\delta t\) |
+|-------------|-----------|
+| 5.39 MHz (trough of the pre-emphasised pilot burst) | 13.8 ps |
+| 7.1 MHz (blanking, IEC 60856 §9.2.2) | 7.9 ps |
+| 7.9 MHz (white) | 6.4 ps |
+| 11.73 MHz (step to white from a settled burst) | 2.9 ps |
+| 12.36 MHz (step to white from the pilot burst's trough, the largest pre-emphasis overshoot) | 2.62 ps |
+
+So the PAL edge-time budget is 2.6 ps per edge (**Derived**), smaller than NTSC's because PAL's deviation per unit of the level threshold is smaller (800 Hz against 1214 Hz) and its highest carrier is higher (12.36 MHz against 12.15 MHz). The budget scales in proportion to the level threshold.
+
 ### Numerical settings
 
 | Setting | Value | Why |
@@ -147,7 +159,19 @@ Over a run of up to one hour, at the 12.15 MHz worst-case carrier, the edge-time
 | Solver | below \(10^{-23}\) s |
 | **Total** | **2.1 ps**, inside the 4 ps budget |
 
-All four bounds are **Derived** (the [S7 note](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/s07-recording-limiter.md){target="_blank"} gives each calculation). The slice level adds the error of its own interpolation, at most 0.03 ps for the subcarriers (\(\delta s \le (\omega h)^4 \lvert a\rvert / 384 = 5 \times 10^{-7}\), the Hermite error bound). Measured in the unit tests, on an 8.1 MHz carrier with both subcarriers at the −26 dB amplitude, the worst edge differs from the exact root of \(\cos\varphi = s\) by 0.013 ps.
+On PAL the run can be longer, up to the longest PAL side (CLV from 55 to 145 mm at 1.4 µm pitch and 8.4 m/s: 4809 s), and the worst-case carrier is 12.36 MHz:
+
+| Source | Bound on PAL |
+|--------|-------|
+| Hermite interpolation of the phase | 1.49 ps |
+| Rounding of the phase and the target, near \(2.2 \times 10^{11}\) rad: \(3.05 \times 10^{-5}\) rad in all | 0.39 ps |
+| Rounding of the edge time, half the spacing of doubles near 4809 s (0.23 ps for runs up to 4096 s, where that spacing halves) | 0.45 ps |
+| Solver | below \(10^{-23}\) s |
+| **Total** | **2.34 ps** (2.11 ps up to 4096 s), inside the 2.6 ps budget |
+
+At the slowest PAL carrier, 5.39 MHz, the same phase errors are larger in time (3.4 ps from the interpolation, 0.90 ps from the phase rounding) but that carrier allows 13.8 ps, so the PAL budget is checked carrier by carrier rather than with one flat figure.
+
+All four bounds are **Derived** (the [S7 note](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/s07-recording-limiter.md){target="_blank"} gives each calculation). The slice level adds the error of its own interpolation, at most 0.03 ps for the subcarriers (\(\delta s \le (\omega h)^4 \lvert a\rvert / 384 = 5 \times 10^{-7}\), the Hermite error bound). Measured in the unit tests, on an 8.1 MHz carrier with both subcarriers at the −26 dB amplitude, the worst edge differs from the exact root of \(\cos\varphi = s\) by 0.013 ps. On PAL the unit tests cut constant carriers of 5.39, 6.757, 7.1, 7.9 and 12.36 MHz, and the FM modulator's output at −300, 0 and 700 mV, at half periods within 2.6 ps.
 
 ## Settings
 

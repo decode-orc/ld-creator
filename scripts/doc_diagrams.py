@@ -176,6 +176,20 @@ def legend(svg: Svg, x, y, entries):
 # Signal processing (S3–S7)
 # ---------------------------------------------------------------------------
 
+def monotone_cubic(xs, ys):
+    """The model's target curve (src/dsp/monotone_cubic.cpp): a monotone cubic
+    with Fritsch–Butland interior slopes and zero slope at both ends."""
+    slopes = [0.0] * len(xs)
+    for i in range(1, len(xs) - 1):
+        h_l, h_r = xs[i] - xs[i - 1], xs[i + 1] - xs[i]
+        s_l, s_r = (ys[i] - ys[i - 1]) / h_l, (ys[i + 1] - ys[i]) / h_r
+        if s_l == 0 or s_r == 0 or (s_l > 0) != (s_r > 0):
+            continue
+        w_l, w_r = 2 * h_r + h_l, h_r + 2 * h_l
+        slopes[i] = (w_l + w_r) / (w_l / s_l + w_r / s_r)
+    return interpolate.CubicHermiteSpline(xs, ys, slopes)
+
+
 def group_delay() -> str:
     """IEC 60857 §9.1.7: the pre-distortion delay table and its tolerance band."""
     table_f = [0.5, 2.0, 3.0, 3.58, 4.0, 4.2]
@@ -191,20 +205,8 @@ def group_delay() -> str:
     lower = [-15] + [d - t for d, t in zip(table_d, tol)]
     svg.polygon([plot.x(f) for f in band_f + band_f[::-1]],
                 [plot.y(v) for v in upper + lower[::-1]], fill=BLUE, opacity=0.12)
-    # The model's curve (src/dsp/monotone_cubic.cpp): a monotone cubic through
-    # (0, 0) and the table, with Fritsch–Butland interior slopes and zero
-    # slope at both ends.
-    xs = [0.0] + table_f
-    ys = [0.0] + table_d
-    slopes = [0.0] * len(xs)
-    for i in range(1, len(xs) - 1):
-        h_l, h_r = xs[i] - xs[i - 1], xs[i + 1] - xs[i]
-        s_l, s_r = (ys[i] - ys[i - 1]) / h_l, (ys[i + 1] - ys[i]) / h_r
-        if s_l == 0 or s_r == 0 or (s_l > 0) != (s_r > 0):
-            continue
-        w_l, w_r = 2 * h_r + h_l, h_r + 2 * h_l
-        slopes[i] = (w_l + w_r) / (w_l / s_l + w_r / s_r)
-    curve = interpolate.CubicHermiteSpline(xs, ys, slopes)
+    # The model's curve: through (0, 0) and the table.
+    curve = monotone_cubic([0.0] + table_f, [0.0] + table_d)
     fs = np.linspace(0.0, 4.2, 160)
     plot.curve(fs, curve(fs), stroke=BLUE, width=2.5)
     for f, d in zip(table_f, table_d):
@@ -218,77 +220,151 @@ def group_delay() -> str:
     return svg.write()
 
 
-def pre_emphasis() -> str:
-    """IEC 60857 §9.2.4: (1 + jωt₁)/(1 + jωt₂)."""
-    t1, t2 = 320e-9, 120e-9
-    svg = Svg(720, 340, "Video pre-emphasis: IEC 60857 Figure 9")
-    plot = Plot(svg, 80, 30, 600, 240, (0.05, 10), (0, 10), xlog=True)
-    plot.axes([0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10], [0, 2, 4, 6, 8, 10],
+def group_delay_pal() -> str:
+    """IEC 60856 §9.1.6: the PAL delay table and Figure 11's tolerance band."""
+    table_f = [0.5, 2.0, 3.0, 4.0, 4.43, 4.8]
+    table_d = [0, -10, -35, -85, -135, -200]
+    svg = Svg(720, 360, "Group-delay pre-distortion (PAL): IEC 60856 Figure 11")
+    plot = Plot(svg, 80, 30, 600, 260, (0, 6), (-260, 30))
+    plot.axes([0, 0.5, 1, 2, 3, 4, 5, 5.5, 6], range(-250, 31, 50),
+              "Video frequency (MHz)", "Delay relative to 0.5 MHz (ns)",
+              xfmt=lambda t: f"{t:g}", yfmt=lambda t: f"{t}".replace("-", "−"))
+    # Figure 11: ±15 ns below 0.5 MHz, narrowing to the reference at
+    # 0.5 MHz, then straight lines between the tolerance points.
+    band_f = [0.0, 0.5, 2.0, 3.0, 4.0, 4.43, 4.8]
+    upper = [15, 0, 5, -20, -65, -115, -150]
+    lower = [-15, 0, -25, -50, -105, -155, -250]
+    svg.polygon([plot.x(f) for f in band_f + band_f[::-1]],
+                [plot.y(v) for v in upper + lower[::-1]], fill=BLUE, opacity=0.12)
+    # The model's target: through (0, 0) and the table, held at −200 ns
+    # above 4.8 MHz through the 5.5 MHz video band.
+    curve = monotone_cubic([0.0] + table_f, [0.0] + table_d)
+    fs = np.linspace(0.0, 4.8, 160)
+    plot.curve(fs, curve(fs), stroke=BLUE, width=2.5)
+    plot.curve([4.8, 5.5], [-200, -200], stroke=BLUE, width=2.5, dash="6 4")
+    for f, d in zip(table_f, table_d):
+        svg.circle(plot.x(f), plot.y(d), 4, fill=BLUE, stroke=PANEL)
+        svg.text(plot.x(f) + 8, plot.y(d) + (20 if f == 4.8 else -8),
+                 f"{d}".replace("-", "−"), size=12, fill=BLUE)
+    svg.line(plot.x(3.75), plot.y(20), plot.x(3.75), plot.y(-250), stroke=MUTED, dash="2 3")
+    svg.text(plot.x(3.75) + 4, plot.y(15), "pilot burst 3.75 MHz", size=12, fill=MUTED)
+    svg.text(plot.x(0.2), plot.y(-150), "Tolerance band (Figure 11)", size=12, fill=MUTED)
+    svg.text(plot.x(0.2), plot.y(-170), "Dashed: −200 ns held to the 5.5 MHz", size=12,
+             fill=MUTED)
+    svg.text(plot.x(0.2), plot.y(-188), "video band, where §9.1.6 is silent.", size=12,
+             fill=MUTED)
+    return svg.write()
+
+
+def pre_emphasis_plot(title, t1, t2, fsc, y_max, label_y, anchor="start"):
+    """(1 + jωt₁)/(1 + jωt₂) on a logarithmic frequency axis."""
+    svg = Svg(720, 340, title)
+    plot = Plot(svg, 80, 30, 600, 240, (0.05, 10), (0, y_max), xlog=True)
+    plot.axes([0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10], range(0, y_max + 1, 2),
               "Video frequency (MHz, logarithmic)", "Gain (dB)", xfmt=lambda t: f"{t:g}")
     fs = np.logspace(math.log10(0.05), math.log10(10), 200)
     w = 2 * np.pi * fs * 1e6
     gain = 20 * np.log10(np.abs((1 + 1j * w * t1) / (1 + 1j * w * t2)))
-    plot.curve([0.05, 10], [20 * math.log10(t1 / t2)] * 2, stroke=MUTED, width=1, dash="5 4")
-    svg.text(plot.x(0.06), plot.y(8.52) - 6, "t₁/t₂ = +8.52 dB", size=12, fill=MUTED)
+    shelf = 20 * math.log10(t1 / t2)
+    plot.curve([0.05, 10], [shelf] * 2, stroke=MUTED, width=1, dash="5 4")
+    svg.text(plot.x(0.06), plot.y(shelf) - 6, f"t₁/t₂ = +{shelf:.2f} dB", size=12, fill=MUTED)
     plot.curve(fs, gain, stroke=ORANGE, width=2.5)
-    for f, label in [(1 / (2 * math.pi * t1) / 1e6, "zero 497 kHz"),
-                     (1 / (2 * math.pi * t2) / 1e6, "pole 1.33 MHz")]:
-        svg.line(plot.x(f), plot.y(0), plot.x(f), plot.y(10), stroke=MUTED, dash="2 3")
-        svg.text(plot.x(f) + 4, plot.y(0.4), label, size=12, fill=MUTED)
-    fsc = 3.579545
+    for f, label in [(1 / (2 * math.pi * t1) / 1e6, "zero"),
+                     (1 / (2 * math.pi * t2) / 1e6, "pole")]:
+        text = f"{label} {f * 1000:.0f} kHz" if f < 1 else f"{label} {f:.2f} MHz"
+        svg.line(plot.x(f), plot.y(0), plot.x(f), plot.y(y_max), stroke=MUTED, dash="2 3")
+        svg.text(plot.x(f) + 4, plot.y(0.4), text, size=12, fill=MUTED)
     g = 20 * math.log10(abs((1 + 2j * math.pi * fsc * 1e6 * t1) /
                             (1 + 2j * math.pi * fsc * 1e6 * t2)))
     svg.circle(plot.x(fsc), plot.y(g), 4, fill=ORANGE, stroke=PANEL)
-    svg.text(plot.x(fsc) + 6, plot.y(g) + 26, f"colour subcarrier +{g:.2f} dB", size=12,
-             fill=ORANGE)
+    svg.text(plot.x(fsc) + (6 if anchor == "start" else 0), plot.y(g) + label_y,
+             f"colour subcarrier +{g:.2f} dB", anchor=anchor, size=12, fill=ORANGE)
     return svg.write()
 
 
-def fm_modulation() -> str:
-    """IEC 60857 §9.2.1–9.2.3: the frequency law and a carrier following the video."""
-    svg = Svg(720, 400, "Frequency modulation of the video carrier")
+def pre_emphasis() -> str:
+    """IEC 60857 §9.2.4: (1 + jωt₁)/(1 + jωt₂)."""
+    return pre_emphasis_plot("Video pre-emphasis: IEC 60857 Figure 9", 320e-9, 120e-9,
+                             3.579545, 10, 26)
+
+
+def pre_emphasis_pal() -> str:
+    """IEC 60856 §9.2.4: (1 + jωt₁)/(1 + jωt₂), t₁ = 400 ns, t₂ = 100 ns."""
+    return pre_emphasis_plot("Video pre-emphasis (PAL): IEC 60856 Figure 12", 400e-9,
+                             100e-9, 4.43361875, 14, -14, anchor="end")
+
+
+def fm_plot(title, unit, levels_named, law, x_range, y_range, y_ticks, x_ticks,
+            footer, excursions, minus=lambda t: t):
+    """The frequency law and a carrier following the video; `minus` sets
+    how negative levels are written."""
+    svg = Svg(720, 400, title)
     # Left: the frequency law.
-    plot = Plot(svg, 80, 30, 260, 250, (-50, 110), (7.4, 9.5))
-    plot.axes([-40, 0, 50, 100], [7.5, 8.0, 8.5, 9.0, 9.5], "Video level (IRE)",
-              "Carrier (MHz)", yfmt=lambda t: f"{t:.1f}")
-    plot.curve([-50, 110], [8.1 + 1.7 / 140 * v for v in (-50, 110)], stroke=BLUE, width=2.5)
-    for ire, label in [(-40, "sync tip 7.614"), (0, "blanking 8.100"), (100, "white 9.314")]:
-        f = 8.1 + 1.7 / 140 * ire
-        svg.circle(plot.x(ire), plot.y(f), 4, fill=BLUE, stroke=PANEL)
-        svg.text(plot.x(ire) + 8, plot.y(f) + 16, label, size=12, fill=BLUE)
+    plot = Plot(svg, 80, 30, 260, 250, x_range, y_range)
+    plot.axes(x_ticks, y_ticks, f"Video level ({unit})", "Carrier (MHz)",
+              yfmt=lambda t: f"{t:.1f}", xfmt=lambda t: minus(f"{t:g}"))
+    plot.curve(list(x_range), [law(v) for v in x_range], stroke=BLUE, width=2.5)
+    for level, label in levels_named:
+        f = law(level)
+        svg.circle(plot.x(level), plot.y(f), 4, fill=BLUE, stroke=PANEL)
+        svg.text(plot.x(level) + 8, plot.y(f) + 16, f"{label} {f:.3f}", size=12, fill=BLUE)
     # Right: a carrier that speeds up as the video rises (frequencies scaled down).
     x0, x1 = 400, 700
     svg.text(x0, 44, "Video level", size=12, fill=MUTED)
-    levels = [(0.0, 0.25, -40), (0.25, 0.55, 0), (0.55, 1.0, 100)]
+    low, high = levels_named[0][0], levels_named[-1][0]
+    steps = [(0.0, 0.25, low), (0.25, 0.55, 0), (0.55, 1.0, high)]
     top, bottom = 60, 140
 
-    def level_y(ire):
-        return bottom - (ire + 40) / 140 * (bottom - top)
+    def level_y(v):
+        return bottom - (v - low) / (high - low) * (bottom - top)
 
     xs, ys = [], []
-    for a, b, ire in levels:
+    for a, b, v in steps:
         xs += [x0 + a * (x1 - x0), x0 + b * (x1 - x0)]
-        ys += [level_y(ire)] * 2
+        ys += [level_y(v)] * 2
     svg.polyline(xs, ys, stroke=INK, width=2)
-    for a, b, ire in levels:
-        svg.text(x0 + (a + b) / 2 * (x1 - x0), level_y(ire) - 6,
-                 f"{ire:+d} IRE" if ire else "0 IRE", anchor="middle", size=12)
+    for a, b, v in steps:
+        text = minus(f"{v:+d} {unit}") if v else f"0 {unit}"
+        svg.text(x0 + (a + b) / 2 * (x1 - x0), level_y(v) - 6, text, anchor="middle", size=12)
     svg.text(x0, 176, "Carrier cos φ (cycles drawn far fewer, swing exaggerated)", size=12,
              fill=MUTED)
     n = 1500
     u = np.linspace(0, 1, n)
-    ire = np.where(u < 0.25, -40.0, np.where(u < 0.55, 0.0, 100.0))
-    freq = 10.0 * (1 + 0.9 * (ire / 140))  # exaggerated deviation
+    v = np.where(u < 0.25, float(low), np.where(u < 0.55, 0.0, float(high)))
+    freq = 10.0 * (1 + 0.9 * (v / (high - low)))  # exaggerated deviation
     phase = 2 * np.pi * np.cumsum(freq) / n * 2.2
     wave = np.cos(phase)
     svg.polyline(x0 + u * (x1 - x0), 230 - 34 * wave, stroke=BLUE, width=1.5)
     svg.text(x0, 300, "Every zero crossing of the carrier", size=12, fill=MUTED)
     svg.text(x0, 316, "becomes a pit edge in the cut.", size=12, fill=MUTED)
-    svg.text(80, 340, "Positive FM: white gives the highest frequency. "
-             "k = 1.7 MHz / 140 IRE = 12.14 kHz per IRE.", size=12)
-    svg.text(80, 360, "Pre-emphasis overshoots on sharp edges reach about 4.8–12.2 MHz.",
-             size=12, fill=MUTED)
+    svg.text(80, 340, footer, size=12)
+    svg.text(80, 360, excursions, size=12, fill=MUTED)
     return svg.write()
+
+
+def fm_modulation() -> str:
+    """IEC 60857 §9.2.1–9.2.3: the frequency law and a carrier following the video."""
+    return fm_plot(
+        "Frequency modulation of the video carrier", "IRE",
+        [(-40, "sync tip"), (0, "blanking"), (100, "white")],
+        lambda ire: 8.1 + 1.7 / 140 * ire, (-50, 110), (7.4, 9.5),
+        [7.5, 8.0, 8.5, 9.0, 9.5], [-40, 0, 50, 100],
+        "Positive FM: white gives the highest frequency. "
+        "k = 1.7 MHz / 140 IRE = 12.14 kHz per IRE.",
+        "Pre-emphasis overshoots on sharp edges reach about 4.8–12.2 MHz.")
+
+
+def fm_modulation_pal() -> str:
+    """IEC 60856 §9.2.1–9.2.3: the PAL frequency law, in mV."""
+    return fm_plot(
+        "Frequency modulation of the video carrier (PAL)", "mV",
+        [(-300, "sync tip"), (0, "blanking"), (700, "white")],
+        lambda mv: 7.1 + 0.8 / 700 * mv, (-400, 800), (6.5, 8.1),
+        [6.6, 7.0, 7.4, 7.8], [-300, 0, 350, 700],
+        "Positive FM: white gives the highest frequency. "
+        "k = 800 kHz / 700 mV = 1.143 kHz per mV.",
+        "Pilot trough (−600 mV) 6.414 MHz; pre-emphasis overshoots on sharp edges "
+        "reach about 2.0–12.4 MHz.", minus=lambda t: t.replace("-", "−"))
 
 
 def recording_limiter() -> str:
@@ -366,9 +442,10 @@ def cutting_spiral() -> str:
     rows = [
         ("CAV", "one revolution per frame (§4.7.1)"),
         ("", "r(t) = r₀ + p·fr·t"),
-        ("", "track speed grows with radius:"),
-        ("", "10.4 m/s at 55 mm, 27.3 m/s at 145 mm"),
-        ("CLV", "constant track speed 10.1–11.4 m/s (§4.7.2)"),
+        ("", "track speed grows with radius, 55 → 145 mm:"),
+        ("", "NTSC 10.4 → 27.3 m/s, PAL 8.6 → 22.8 m/s"),
+        ("CLV", "constant track speed (§4.7.2):"),
+        ("", "NTSC 10.1–11.4 m/s, PAL 8.4–9.5 m/s"),
         ("", "r(t) = √(r₀² + p·v·t/π)"),
         ("", "the disc slows as the radius grows"),
     ]
@@ -377,9 +454,11 @@ def cutting_spiral() -> str:
         if tag:
             svg.text(x, y, tag, weight="bold", fill=BLUE)
         svg.text(x + 44, y, content, size=12)
-    svg.text(x, 270, "p: track pitch, 1.4–2.0 µm (§4.15)", size=12, fill=MUTED)
-    svg.text(x, 290, "fr: frame rate, 30000/1001 Hz", size=12, fill=MUTED)
-    svg.text(x, 310, "Programme area 55–145 mm (§4.10–4.12)", size=12, fill=MUTED)
+    svg.text(x, 288, "p: track pitch, 1.4–2.0 µm (§4.15)", size=12, fill=MUTED)
+    svg.text(x, 306, "fr: frame rate, NTSC 30000/1001 Hz, PAL 25 Hz", size=12, fill=MUTED)
+    svg.text(x, 324, "Programme area 55–145 mm (§4.10–4.12)", size=12, fill=MUTED)
+    svg.text(x, 342, "IEC 60857 (NTSC) and IEC 60856 (PAL), same clauses", size=11,
+             fill=MUTED)
     return svg.write()
 
 
@@ -1190,8 +1269,11 @@ def pulse_width_modulation() -> str:
 
 FIGURES = {
     "group-delay.svg": group_delay,
+    "group-delay-pal.svg": group_delay_pal,
     "pre-emphasis.svg": pre_emphasis,
+    "pre-emphasis-pal.svg": pre_emphasis_pal,
     "fm-modulation.svg": fm_modulation,
+    "fm-modulation-pal.svg": fm_modulation_pal,
     "recording-limiter.svg": recording_limiter,
     "cutting-spiral.svg": cutting_spiral,
     "cutting-exposure.svg": cutting_exposure,

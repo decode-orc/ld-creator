@@ -1,7 +1,8 @@
 /*
  * File:        group_delay_predistorter.cpp
  * Module:      group_delay_predistorter
- * Purpose:     S3: IEC 60857 9.1.7 group-delay pre-distortion of the video
+ * Purpose:     S3: IEC 60857 9.1.7 and IEC 60856 9.1.6 group-delay
+ *              pre-distortion of the video
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  * SPDX-FileCopyrightText: 2026 Simon Inns
@@ -30,9 +31,16 @@ constexpr double kSecondsPerNs = 1.0e-9;
 constexpr double kTurnsPerNsMhz = kSecondsPerNs * kHzPerMhz;
 
 // Ridge term, relative to the Gram matrix diagonal. It bounds the response
-// in the 6.8 MHz–2fsc band the fit leaves free (the input has no content
-// there), which otherwise makes the system nearly singular.
+// in the band between the fit's end and 2fsc, which the fit leaves free (the
+// input has no content there), which otherwise makes the system nearly
+// singular.
 constexpr double kRidgeFraction = 1.0e-6;
+
+// Register S3.filter_taps and S3.design_band, per standard (S3 note).
+constexpr int kNtscFilterTaps = 48;
+constexpr double kNtscDesignBandHz = 6.8e6;
+constexpr int kPalFilterTaps = 58;
+constexpr double kPalDesignBandHz = 8.4e6;
 
 MonotoneCubic DelayCurve(const std::vector<GroupDelayPoint>& table) {
   std::vector<double> x{0.0};
@@ -46,6 +54,17 @@ MonotoneCubic DelayCurve(const std::vector<GroupDelayPoint>& table) {
 
 }  // namespace
 
+GroupDelayDesign GroupDelayDesignFor(const StandardTiming& timing) {
+  if (timing.standard == VideoStandard::kPal) {
+    return {.taps = kPalFilterTaps,
+            .band_hz = kPalDesignBandHz,
+            .flat_band_hz = timing.video_band_hz};
+  }
+  return {.taps = kNtscFilterTaps,
+          .band_hz = kNtscDesignBandHz,
+          .flat_band_hz = 0.0};
+}
+
 double TargetGroupDelayNs(const std::vector<GroupDelayPoint>& table,
                           double frequency_hz) {
   return DelayCurve(table).Value(frequency_hz / kHzPerMhz);
@@ -55,7 +74,8 @@ GroupDelayFilter DesignGroupDelayFilter(
     const std::vector<GroupDelayPoint>& table, const StandardTiming& timing) {
   assert(!table.empty());
   const MonotoneCubic curve = DelayCurve(table);
-  constexpr auto kTaps = static_cast<std::size_t>(kGroupDelayFilterTaps);
+  const GroupDelayDesign design = GroupDelayDesignFor(timing);
+  const auto taps = static_cast<std::size_t>(design.taps);
   // Tap spacing: one 4fsc period, which is M Fm periods.
   const double tap_interval_s = 1.0 / timing.sample_rate_hz_value;
   const double modelling_rate_hz = timing.modelling_rate_hz_value;
@@ -68,7 +88,7 @@ GroupDelayFilter DesignGroupDelayFilter(
     min_delay_ns = std::min(min_delay_ns, point.delay_ns);
   }
   const double span_centre_s =
-      (0.5 * static_cast<double>(kTaps - 1) * tap_interval_s) -
+      (0.5 * static_cast<double>(taps - 1) * tap_interval_s) -
       (0.5 * min_delay_ns * kSecondsPerNs);
   GroupDelayFilter filter;
   filter.tap_stride = timing.modelling_rate_multiple;
@@ -78,33 +98,34 @@ GroupDelayFilter DesignGroupDelayFilter(
       static_cast<std::int64_t>(std::round(span_centre_s * modelling_rate_hz));
   const double bulk_delay_s =
       static_cast<double>(filter.advance_samples) / modelling_rate_hz;
-  const double table_end_hz = table.back().frequency_mhz * kHzPerMhz;
+  const double flat_end_hz =
+      std::max(table.back().frequency_mhz * kHzPerMhz, design.flat_band_hz);
 
   // Normal equations of min Σᵢ wᵢ |H(fᵢ) − D(fᵢ)|² over real taps cₖ, with
   // H(f) = Σ cₖ e^{−j2πfkT} and D(f) = e^{j2πθ(f)}:
   //   Σₗ cₗ Σᵢ wᵢ cos 2πfᵢ(k−l)T = Σᵢ wᵢ cos 2π(θ(fᵢ) + fᵢkT),
   // θ(f) = −(f·τ_c + ∫₀ᶠ t_d) in turns.
   const auto grid_points = static_cast<std::size_t>(
-      std::llround(kGroupDelayDesignBandHz / kGroupDelayDesignStepHz));
-  std::vector<double> gram_row(kTaps, 0.0);
-  std::vector<double> rhs(kTaps, 0.0);
+      std::llround(design.band_hz / kGroupDelayDesignStepHz));
+  std::vector<double> gram_row(taps, 0.0);
+  std::vector<double> rhs(taps, 0.0);
   for (std::size_t i = 0; i <= grid_points; ++i) {
     const double frequency = static_cast<double>(i) * kGroupDelayDesignStepHz;
     const double weight =
-        frequency <= table_end_hz ? 1.0 : kGroupDelayOutOfTableWeight;
+        frequency <= flat_end_hz ? 1.0 : kGroupDelayOutOfTableWeight;
     const double target_turns =
         -((frequency * bulk_delay_s) +
           (kTurnsPerNsMhz * curve.Integral(frequency / kHzPerMhz)));
-    for (std::size_t k = 0; k < kTaps; ++k) {
+    for (std::size_t k = 0; k < taps; ++k) {
       const double tap_turns =
           frequency * static_cast<double>(k) * tap_interval_s;
       gram_row[k] += weight * CosTurns(tap_turns);
       rhs[k] += weight * CosTurns(target_turns + tap_turns);
     }
   }
-  SquareMatrix gram(kTaps);
-  for (std::size_t row = 0; row < kTaps; ++row) {
-    for (std::size_t column = 0; column < kTaps; ++column) {
+  SquareMatrix gram(taps);
+  for (std::size_t row = 0; row < taps; ++row) {
+    for (std::size_t column = 0; column < taps; ++column) {
       gram.At(row, column) =
           gram_row[row > column ? row - column : column - row];
     }

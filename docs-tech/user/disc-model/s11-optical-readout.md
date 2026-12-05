@@ -1428,8 +1428,14 @@ or surface noise it carries them.
 
 ## PAL (IEC 60856)
 
-Designed, not implemented ([PAL plan](../pal-parity-plan.md) Task 3.4).
-IEC 60856's playback measurement system is IEC 60857's, value by value, so
+Implemented ([PAL plan](../pal-parity-plan.md) Task 3.4); the readout
+invariant tests (passivity, shift, reversal and speed) run on PAL pit
+patterns as well as NTSC's, for both models. The kernel window's
+110 cycles/mm is 2.5 MHz at PAL's outer CAV speed (22.78 m/s), so the
+sync-tip carrier's lower chroma sideband (6.757 − 4.434 = 2.32 MHz) reaches
+102 cycles/mm at 145 mm. It lies in the region below 110 cycles/mm, where
+the transfer is within 3.05 × 10⁻³ of H (−0.026 dB at most), as the
+subcarriers and EFM do on NTSC. IEC 60856's playback measurement system is IEC 60857's, value by value, so
 the pupil, H, the kernels, the aberrations, the pit cross-section, the
 crosstalk transfer, the phase-pit model and the HFMI are unchanged: all
 are functions of the optics and of spatial frequency. What changes is

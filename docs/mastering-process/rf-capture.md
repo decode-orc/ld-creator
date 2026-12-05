@@ -26,6 +26,21 @@ The level is set the way a Domesday Duplicator user sets the gain: the RF's peak
 
 The `ideal` profile is for fault-finding: it shows whether a problem comes from the capture device's response. Its specification is a **Model choice** (below).
 
+### On PAL
+
+The capture does not depend on the standard: the Domesday Duplicator captures PAL discs with the same board at the same 40 MHz, and IEC 60856 sets nothing on the capture. A PAL frame is exactly 1 600 000 samples (40 MHz / 25 Hz; 3 200 000 at the 80 MHz readout rate). An NTSC frame is \(4\,004\,000/3\), not a whole number of samples.
+
+The board's response falls differently across the PAL signal than across NTSC's, because the PAL carrier and chroma sit lower. Relative to 1 MHz, from the fitted response below:
+
+| PAL signal | Frequency | Response |
+|------------|-----------|----------|
+| Lower chroma sidebands, sync tip to white | 2.32–3.47 MHz | −0.70 to −1.34 dB |
+| Carrier, sync tip to white | 6.757–7.9 MHz | −1.60 to −1.15 dB |
+| Upper chroma sidebands, sync tip to white | 11.19–12.33 MHz | −2.61 to −3.02 dB |
+| Pre-emphasis overshoot | 12.36 MHz | −3.01 dB |
+
+So a PAL upper chroma sideband is 1.7–2.0 dB below the lower one on the same carrier, against 0.6–1.2 dB for NTSC's 3.58 MHz chroma (lower sidebands 4.02–5.72 MHz at −1.58 to −1.83 dB, upper 11.18–12.88 MHz at −2.48 to −2.96 dB). A decoder that does not compensate the capture filter sees that tilt in its chroma.
+
 ### The equations
 
 **Centring.** The player's RF is centred on its mean before the filters, and taken to sit at its mean before the run starts and after it ends, so the filters start as on a disc that was already playing:
@@ -115,7 +130,7 @@ M = \left\lceil \frac{A - 7.95}{14.36} \cdot \frac{F_r}{2\,\Delta f} \right\rcei
 |--------|---------|-------|--------|
 | \(F_r\) | Rate the filters run at, the readout rate | 80 MHz | [Optical readout](optical-readout.md) |
 | \(f_\text{cut}\) | Cut-off, the middle of the transition | 17.5 MHz | Model choice: the middle of the transition below (register `S13.ideal_filter`) |
-| \(\Delta f\) | Transition width, 15 to 20 MHz | 5 MHz | Model choice: flat to 15 MHz, which covers the 12.2 MHz highest instantaneous carrier frequency with pre-emphasis overshoot ([S5 note](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/s05-fm-phase-modulator.md){target="_blank"}); stopped from 20 MHz, the capture's Nyquist frequency (register `S13.ideal_filter`) |
+| \(\Delta f\) | Transition width, 15 to 20 MHz | 5 MHz | Model choice: flat to 15 MHz, which covers the highest instantaneous carrier frequency with pre-emphasis overshoot, 12.2 MHz on NTSC and 12.36 MHz on PAL ([S5 note](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/s05-fm-phase-modulator.md){target="_blank"}); stopped from 20 MHz, the capture's Nyquist frequency (register `S13.ideal_filter`) |
 | \(A\) | Stop-band level designed for | 100 dB | Model choice: 98 dB, below 16-bit quantisation, is required; designing for 98 dB itself leaves too little margin at the band edges |
 | \(\beta\) | Kaiser window parameter | 10.06 | Kaiser 1974, from \(A\) |
 | \(M\) | Half-length | 52 (105 taps) | Kaiser 1974, from \(A\) and \(\Delta f\) |
@@ -131,7 +146,7 @@ d_1 = \frac{a_0 - a_s K}{a_s K + a_0}
 
 with \(K = 2F_r\). For the coupling \(b_s = a_s = \tau_c\), \(b_0 = 0\) and \(a_0 = 1\); for the shelf \(b_s = a_s = \tau_p\), \(b_0 = \tau_p/\tau_z\) and \(a_0 = 1\), with \(\tau_p = C_{402}R_{405}\) and \(\tau_z = C_{402}(R_{405} + R_{406})\). The bandwidth pole and the LC filter, \(H_\text{bw}H_\text{LC}\), become filter taps exactly as the [player profile](player-front-end.md#the-equations) does: sampled at \(2^{15}\) frequencies, rolled off by the smooth step between 36 and 40 MHz, inverse-transformed and truncated at \(10^{-9}\) of the taps' total (**Model choice**, the same settings and reasons).
 
-**Sampling.** The converter takes every second filtered sample, starting at \(\tau = 0\) (40 MHz: DomesdayDuplicator hardware guide, "ADC" and FPGA clocking; the start at \(\tau = 0\) is a **Model choice**). This is exact, not an approximation: the signal is band-limited below 40 MHz, and the anti-alias filter has already removed what lies above 20 MHz, as the real hardware does.
+**Sampling.** The converter takes every second filtered sample, starting at \(\tau = 0\) (40 MHz: DomesdayDuplicator hardware guide, "ADC" and FPGA clocking; the start at \(\tau = 0\) is a **Model choice**). This is exact, not an approximation: the signal is band-limited below 40 MHz, and the anti-alias filter has already removed what lies above 20 MHz, as the real hardware does. On PAL, \(\tau = 0\) is half a 4fsc period before the input's first sample ([Programme input](programme-input.md)).
 
 \[
 u[n] = g \cdot y[2n], \qquad F_s = \frac{F_r}{2} = 40 \text{ MHz}

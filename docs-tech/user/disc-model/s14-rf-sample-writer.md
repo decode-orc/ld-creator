@@ -69,7 +69,7 @@ None: the output is the file.
 ## PAL (IEC 60856)
 
 The resolved project's `resolved.video_standard` is implemented
-([PAL plan](../pal-parity-plan.md) Task 2.6); PAL runs are designed
+([PAL plan](../pal-parity-plan.md) Task 2.6), and so are PAL video runs
 (Task 3.5). The writer is
 standard-neutral: the `.s16` format and the DdD word mapping do not depend
 on the standard. ld-decode reads a PAL `.s16` at the same 40 MHz; the

@@ -52,20 +52,26 @@ bool OnPath(const std::string& tool) {
 
 class DiscOutputTest : public ::testing::Test {
  protected:
+  // The videosynth project the fixture generates its input from.
+  virtual const char* VideosynthProject() const {
+    return "ntsc_bars_videosynth.yaml";
+  }
+
   void SetUp() override {
     if (!OnPath("videosynth")) {
       GTEST_SKIP() << "videosynth is not on PATH (use the dev shell)";
     }
     // One directory per test, so ctest can run them in parallel.
+    const ::testing::TestInfo* info =
+        ::testing::UnitTest::GetInstance()->current_test_info();
     dir_ = fs::path(test::kBinaryDir) / "functional" / "disc_output" /
-           ::testing::UnitTest::GetInstance()->current_test_info()->name();
+           info->test_suite_name() / info->name();
     fs::remove_all(dir_);
     fs::create_directories(dir_);
-    ASSERT_EQ(
-        RunCommand("videosynth --project \"" +
-                   (ProjectsDir() / "ntsc_bars_videosynth.yaml").string() +
-                   "\" --output-root \"" + dir_.string() + "\""),
-        EXIT_SUCCESS);
+    ASSERT_EQ(RunCommand("videosynth --project \"" +
+                         (ProjectsDir() / VideosynthProject()).string() +
+                         "\" --output-root \"" + dir_.string() + "\""),
+              EXIT_SUCCESS);
   }
 
   int RunDisc(const fs::path& project, int threads) {
@@ -143,6 +149,85 @@ TEST_F(DiscOutputTest, WritesEveryLaterStageTapWithoutChangingTheRf) {
   for (const char* name : {"d4", "d5", "d8", "d9", "capture"}) {
     EXPECT_TRUE(fs::exists(dir_ / (std::string(name) + ".tap.yaml"))) << name;
   }
+}
+
+// PAL parity plan Task 3.5: the ideal PAL CAV disc, from three frames of
+// PAL bars with the IEC 60856 §9.1.2 pilot burst.
+class PalDiscOutputTest : public DiscOutputTest {
+ protected:
+  const char* VideosynthProject() const override {
+    return "pal_bars_videosynth.yaml";
+  }
+};
+
+// Three PAL frames: 3 × 40 MHz/25 = 4 800 000 samples.
+constexpr std::uintmax_t kPalExpectedSamples = 4'800'000;
+
+TEST_F(PalDiscOutputTest, WritesRfOfTheExpectedLengthWithoutClipping) {
+  ASSERT_EQ(RunDisc(ProjectsDir() / "pal_bars_disc.yaml", 4), EXIT_SUCCESS);
+  const std::string rf = ReadFile(dir_ / "pal_bars.s16");
+  ASSERT_EQ(rf.size(), 2U * kPalExpectedSamples);
+  std::int64_t clipped = 0;
+  for (std::size_t i = 0; i < rf.size(); i += 2) {
+    std::int16_t word = 0;
+    std::memcpy(&word, rf.data() + i, sizeof(word));
+    EXPECT_EQ(word % 64, 0);
+    if (word == kLowestWord || word == kHighestWord) {
+      ++clipped;
+    }
+  }
+  EXPECT_EQ(clipped, 0);
+  const std::string resolved = ReadFile(dir_ / "pal_bars.resolved.yaml");
+  EXPECT_EQ(resolved.find("NOT A DISC"), std::string::npos);
+  EXPECT_NE(resolved.find("video_standard: \"PAL\""), std::string::npos);
+  // The PAL defaults (IEC 60856 9.2.1 and 9.2.4).
+  EXPECT_NE(resolved.find("blanking_hz: 7100000"), std::string::npos);
+  EXPECT_NE(resolved.find("t1_ns: 400"), std::string::npos);
+}
+
+// PAL parity plan Task 3.5 acceptance: byte-identical at 1, 2 and 8
+// threads, and from the resolved project.
+TEST_F(PalDiscOutputTest,
+       RfIsTheSameForAnyThreadCountAndFromTheResolvedProject) {
+  ASSERT_EQ(RunDisc(ProjectsDir() / "pal_bars_disc.yaml", 1), EXIT_SUCCESS);
+  const std::string single = ReadFile(dir_ / "pal_bars.s16");
+  const std::string resolved_text = ReadFile(dir_ / "pal_bars.resolved.yaml");
+  for (const int threads : {2, 8}) {
+    ASSERT_EQ(RunDisc(ProjectsDir() / "pal_bars_disc.yaml", threads),
+              EXIT_SUCCESS);
+    EXPECT_EQ(ReadFile(dir_ / "pal_bars.s16"), single) << threads;
+  }
+  fs::copy_file(dir_ / "pal_bars.resolved.yaml", dir_ / "rerun.yaml");
+  ASSERT_EQ(RunDisc(dir_ / "rerun.yaml", 3), EXIT_SUCCESS);
+  EXPECT_EQ(ReadFile(dir_ / "pal_bars.s16"), single);
+  EXPECT_EQ(ReadFile(dir_ / "pal_bars.resolved.yaml"), resolved_text);
+}
+
+TEST_F(PalDiscOutputTest, WritesOneFrameTapsAtThePalFrameLength) {
+  ASSERT_EQ(RunDisc(ProjectsDir() / "pal_bars_disc.yaml", 4), EXIT_SUCCESS);
+  const std::string untapped = ReadFile(dir_ / "pal_bars.s16");
+  std::string text = ReadFile(ProjectsDir() / "pal_bars_disc.yaml");
+  text +=
+      "\ndiagnostics:\n  taps:\n"
+      "    - {stage: optical_readout, path: \"{output}/d8\", frame_count: "
+      "1}\n"
+      "    - {stage: rf_capture, path: \"{output}/capture\", frame_count: 1}\n";
+  std::ofstream(dir_ / "tapped.yaml") << text;
+  ASSERT_EQ(RunDisc(dir_ / "tapped.yaml", 4), EXIT_SUCCESS);
+  EXPECT_EQ(ReadFile(dir_ / "pal_bars.s16"), untapped);
+  // One PAL frame at 80 MHz: 80 MHz/25 = 3 200 000 samples.
+  EXPECT_EQ(fs::file_size(dir_ / "d8.f64"), 8U * 3200000U);
+  EXPECT_EQ(fs::file_size(dir_ / "capture.f64"), 8U * 3200000U);
+}
+
+// The committed PAL carrier-diagnostic project on the same input: S1–S5
+// only, flagged as not a disc, the same length.
+TEST_F(PalDiscOutputTest, CommittedCarrierDiagnosticProjectRuns) {
+  ASSERT_EQ(RunDisc(ProjectsDir() / "pal_bars_carrier.yaml", 4), EXIT_SUCCESS);
+  EXPECT_EQ(fs::file_size(dir_ / "pal_carrier.s16"), 2U * kPalExpectedSamples);
+  const std::string resolved = ReadFile(dir_ / "pal_carrier.resolved.yaml");
+  EXPECT_NE(resolved.find("NOT A DISC"), std::string::npos);
+  EXPECT_NE(resolved.find("video_standard: \"PAL\""), std::string::npos);
 }
 
 }  // namespace

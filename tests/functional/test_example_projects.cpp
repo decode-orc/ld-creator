@@ -40,7 +40,8 @@ fs::path ExamplesDir() {
 }
 
 // Writes a .meta with the CVBS spec schema (user_version 12) and one row.
-void WriteMetadata(const fs::path& path, std::int64_t frames) {
+void WriteMetadata(const fs::path& path, std::int64_t frames,
+                   const std::string& preset = "NTSC") {
   fs::remove(path);
   sqlite3* database = nullptr;
   ASSERT_EQ(sqlite3_open(path.string().c_str(), &database), SQLITE_OK);
@@ -54,7 +55,9 @@ void WriteMetadata(const fs::path& path, std::int64_t frames) {
       "has_nonstandard_values BOOLEAN, capture_notes TEXT);"
       "INSERT INTO cvbs_file (preset, sample_encoding_preset, "
       "signal_state_preset, signal_type, decoder, "
-      "number_of_sequential_frames) VALUES ('NTSC', 'CVBS_S16_4FSC', "
+      "number_of_sequential_frames) VALUES ('" +
+      preset +
+      "', 'CVBS_S16_4FSC', "
       "'STANDARD_STABLE_LOCKED', 'composite', 'other', " +
       std::to_string(frames) +
       ");"
@@ -119,6 +122,21 @@ void WriteInputMedia(const fs::path& dir, std::int64_t frames) {
   WriteEfmIndex(dir / "ntsc_cav.efm.meta", stream);
 }
 
+// PAL frame size in bytes (CVBS spec PAL preset: 709 379 two-byte words).
+constexpr std::int64_t kPalFrameBytes = 709'379LL * 2LL;
+
+// Creates <dir>/pal_cav.cvbs (sparse, all zero words: blanking in S16) and
+// its .meta, as ideal-pal-cav.yaml's {output}/pal_cav.cvbs.
+void WritePalInputMedia(const fs::path& dir, std::int64_t frames) {
+  fs::create_directories(dir);
+  const fs::path video = dir / "pal_cav.cvbs";
+  {
+    std::ofstream create(video, std::ios::binary | std::ios::trunc);
+  }
+  fs::resize_file(video, static_cast<std::uintmax_t>(frames * kPalFrameBytes));
+  WriteMetadata(dir / "pal_cav.meta", frames, "PAL");
+}
+
 int RunExecutable(const std::string& arguments) {
   const std::string command = std::string("\"") + test::kExecutablePath +
                               "\" " + arguments + " >/dev/null 2>&1";
@@ -147,6 +165,29 @@ class ExampleProjectsTest : public ::testing::Test {
 
 TEST_F(ExampleProjectsTest, ValidatesTheIdealCavExample) {
   EXPECT_EQ(Validate(ExamplesDir() / "ideal-ntsc-cav.yaml"), EXIT_SUCCESS);
+}
+
+// PAL parity plan Task 3.5.
+TEST_F(ExampleProjectsTest, ValidatesTheIdealPalCavExample) {
+  WritePalInputMedia(output_root_, kExampleFrames);
+  EXPECT_EQ(Validate(ExamplesDir() / "ideal-pal-cav.yaml"), EXIT_SUCCESS);
+  EXPECT_FALSE(fs::exists(output_root_ / "ideal_pal_cav.s16"));
+}
+
+// The PAL defaults' tolerances apply: IEC 60856 9.2.4 sets t₁ = 400 ns, so
+// NTSC's 320 ns is out of tolerance on PAL.
+TEST_F(ExampleProjectsTest, RejectsAPalProjectWithTheNtscPreEmphasis) {
+  WritePalInputMedia(output_root_, kExampleFrames);
+  const fs::path project = output_root_ / "pal_ntsc_t1.yaml";
+  {
+    std::ofstream file(project);
+    file << "input: {video_path: \"{output}/pal_cav.cvbs\"}\n"
+            "disc_cutter: {format: cav, start_radius_mm: 55, "
+            "track_pitch_um: 1.6667}\n"
+            "video_pre_emphasis: {t1_ns: 320, t2_ns: 100}\n"
+            "output: {rf_path: \"{output}/x.s16\"}\n";
+  }
+  EXPECT_EQ(Validate(project), EXIT_FAILURE);
 }
 
 TEST_F(ExampleProjectsTest, ValidatesTheAllKeysExample) {

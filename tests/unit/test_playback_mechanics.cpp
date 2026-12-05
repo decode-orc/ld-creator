@@ -197,5 +197,69 @@ TEST(PlaybackMechanicsTest, StageConvertsTheWatermarkThroughTheTrajectory) {
               1e-15);
 }
 
+// PAL parity plan Task 3.3 (S10 note, PAL): the model is NTSC's, at 25 rev/s.
+
+TEST(PlaybackMechanicsTest, PalEccentricityGivesTheDerivedTimeBaseError) {
+  // 50 µm at 55 mm CAV, 25 rev/s: 11.57 µs p-p, 2r·asin(e/r)/v within 2 ns.
+  const CuttingTrajectory cutting(Cav(55.0), PalTiming());
+  const ImpairedSpotTrajectory spot(cutting, Eccentric(50.0));
+  double low = 0.0;
+  double high = 0.0;
+  const double revolution = 1.0 / 25.0;
+  for (double t = 0.0; t < revolution; t += revolution / 2000.0) {
+    const double error = spot.TimeAtArcLength(cutting.ArcLengthAt(t)) - t;
+    low = std::min(low, error);
+    high = std::max(high, error);
+  }
+  const double r = 55e-3;
+  const double v = cutting.SpeedAt(0.0);
+  EXPECT_NEAR(high - low, 2.0 * r * std::asin(50e-6 / r) / v, 2e-9);
+  EXPECT_NEAR(high - low, 11.57e-6, 0.01e-6);
+}
+
+TEST(PlaybackMechanicsTest, PalCarrierModulationAtTheRotationRateIsEOverR) {
+  // The 7.1 MHz blanking carrier at 55 and 145 mm: relative modulation e/r
+  // within 0.2 %; at 55 mm 9.418·10⁻⁴, ±6.69 kHz.
+  constexpr double kFrequencyHz = 7.1e6;
+  for (const double radius_mm : {55.0, 145.0}) {
+    const CuttingTrajectory cutting(Cav(radius_mm), PalTiming());
+    const double e = 51.8e-6;
+    const ImpairedSpotTrajectory spot(cutting, Eccentric(51.8));
+    const double revolution = 1.0 / 25.0;
+    double low = 1.0;
+    double high = 1.0;
+    double previous = spot.TimeAtArcLength(cutting.ArcLengthAt(0.0));
+    for (std::int64_t k = 1;
+         k < static_cast<std::int64_t>(revolution * kFrequencyHz) - 1; k += 1) {
+      const double t = static_cast<double>(k) / kFrequencyHz;
+      const double tau = spot.TimeAtArcLength(cutting.ArcLengthAt(t));
+      if (k % 97 == 0) {
+        const double read = 1.0 / (tau - previous) / kFrequencyHz;
+        low = std::min(low, read);
+        high = std::max(high, read);
+      }
+      previous = tau;
+    }
+    const double predicted = e / (radius_mm * 1e-3);
+    EXPECT_NEAR(0.5 * (high - low), predicted, 0.002 * predicted) << radius_mm;
+  }
+}
+
+TEST(PlaybackMechanicsTest, PalNeighbourTrackIsOneFrameAway) {
+  // CAV at 25 rev/s: the track one pitch out is the arc length one frame,
+  // 1/25 s, later (S11 note, PAL, "Crosstalk").
+  const CuttingTrajectory cutting(Cav(55.0), PalTiming());
+  for (const double t : {0.1, 1.0, 10.0}) {
+    EXPECT_NEAR(cutting.RadiusAt(t + (1.0 / 25.0)) - cutting.RadiusAt(t),
+                1.6667e-6, 1e-15)
+        << t;
+    EXPECT_NEAR(
+        cutting.ArcLengthAt(t + (1.0 / 25.0)) - cutting.ArcLengthAt(t),
+        2.0 * std::numbers::pi * (cutting.RadiusAt(t) + (0.5 * 1.6667e-6)),
+        1e-9)
+        << t;
+  }
+}
+
 }  // namespace
 }  // namespace ld_creator

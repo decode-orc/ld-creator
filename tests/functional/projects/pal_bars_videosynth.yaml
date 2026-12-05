@@ -1,0 +1,27 @@
+# videosynth project for the PAL disc-run functional test
+# (tests/functional/test_disc_output.cpp): three frames of 75 % colour bars
+# with the IEC 60856 §9.1.2 pilot burst, no impairments, generated into the
+# build tree at test time. The pilot's trough (-600 mV) lies below the
+# 10-bit range, so the input is CVBS_S16_4FSC.
+
+project:
+  name: LdCreatorPalDiscRunFixture
+  version: "1.0"
+  description: Three frames of PAL 75 % bars for the ld-creator disc run
+
+cvbs_presets:
+  video_standard_preset: PAL
+  sample_encoding_preset: CVBS_S16_4FSC
+  signal_state_preset: STANDARD_STABLE_LOCKED
+
+laserdisc:
+  pilot_burst: true
+
+output:
+  video_path: "{output}/pal_bars.cvbs"
+
+sections:
+  - name: PalBars
+    type: progressive
+    source: "{bundled}/exr/720x576/75_BARS.exr"
+    duration_frames: 3

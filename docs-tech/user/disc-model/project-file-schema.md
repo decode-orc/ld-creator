@@ -69,12 +69,13 @@ The mechanism is implemented ([PAL plan](../pal-parity-plan.md) Task 2.6):
 the standard is read from the `.meta`, the defaults below are filled for
 it, the tolerances that are fixed intervals or tables (S3–S5, the CLV
 velocity, §4.19.1, the HFMI figure) are checked against it, and every
-message cites it. PAL input is still refused after detection (Phase 3), so
-every run is NTSC and the published reference gives the NTSC values. The
-PAL checks that depend on the model rather than a table (the §12.2.2
-signal-to-noise prediction on PAL's carrier and band, the corrector's
-speeds) and the §13.4 exclusivity rule land with the PAL phases that
-enable them (Tasks 3.3, 3.4 and 5.1).
+message cites it. PAL video runs are implemented
+([PAL plan](../pal-parity-plan.md) Phase 3), with the checks that depend on
+the model rather than a table: the §12.2.2 signal-to-noise prediction on
+PAL's carrier, deviation and 5.5 MHz band, and the aperture corrector's
+speeds. A PAL project that names `input.audio_pair` or `input.efm_path` is
+refused until PAL audio and EFM are implemented; the §13.4 exclusivity
+rule lands with them (Task 5.1).
 
 - **The standard comes from the input.** It is the `.meta` preset of
   `input.video_path`: `NTSC` (IEC 60857) or `PAL` (IEC 60856). `PAL_M` and

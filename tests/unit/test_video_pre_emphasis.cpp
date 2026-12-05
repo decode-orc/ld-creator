@@ -115,5 +115,52 @@ TEST(VideoPreEmphasisTest, OutputDoesNotDependOnBlockSize) {
   EXPECT_EQ(RunStage(input, 333), reference);
 }
 
+// PAL parity plan Task 3.2: IEC 60856 9.2.4, Figure 12 (S4 note, PAL).
+
+VideoPreEmphasisConfig PalConfig() { return {.t1_ns = 400.0, .t2_ns = 100.0}; }
+
+TEST(VideoPreEmphasisTest, PalMagnitudeMatchesTheFigureTwelveShelf) {
+  // Within 0.05 dB of |H(jω)| from 0.1 to 6 MHz (realised: 0.0056 dB).
+  const PreEmphasisCoefficients coefficients =
+      DesignPreEmphasis(PalConfig(), PalTiming());
+  for (double f = 0.1e6; f <= 6.0e6; f += 0.01e6) {
+    const double error_db =
+        20.0 * std::log10(DiscretePreEmphasisMagnitude(coefficients, f) /
+                          AnaloguePreEmphasisMagnitude(PalConfig(), f));
+    EXPECT_LT(std::abs(error_db), 0.006) << f / 1e6 << " MHz";
+  }
+  EXPECT_EQ(DiscretePreEmphasisMagnitude(coefficients, 0.0), 1.0);
+}
+
+TEST(VideoPreEmphasisTest, PalShelfHasTheDerivedValues) {
+  // S4 note, PAL: +11.37 dB at the 3.75 MHz pilot burst, +11.55 dB at fsc,
+  // +11.71 dB at the 5.5 MHz band edge, t₁/t₂ = 4 at high frequency.
+  const auto db = [](double f) {
+    return 20.0 * std::log10(AnaloguePreEmphasisMagnitude(PalConfig(), f));
+  };
+  EXPECT_NEAR(db(3.75e6), 11.37, 0.005);
+  EXPECT_NEAR(db(4.43361875e6), 11.55, 0.005);
+  EXPECT_NEAR(db(5.5e6), 11.715, 0.005);
+  EXPECT_NEAR(AnaloguePreEmphasisMagnitude(PalConfig(), 1e12), 4.0, 1e-6);
+}
+
+TEST(VideoPreEmphasisTest, PalStepFirstAppearsAt3865TimesItsHeight) {
+  // 1 + 3·g at PAL Fm = 3.865 (S4 note, PAL verification), within 4 % of
+  // t₁/t₂ = 4; a constant 700 mV passes exactly.
+  VideoPreEmphasis stage{PalConfig(), PalTiming()};
+  std::vector<double> input(1000, 0.0);
+  std::fill(input.begin() + 100, input.end(), 700.0);
+  IreSampleBlock in{.first_sample = 0, .ire = input};
+  IreSampleBlock out;
+  stage.Process(in, &out);
+  EXPECT_NEAR(out.ire[100] / 700.0, 3.865, 0.0005);
+  EXPECT_NEAR(out.ire[100] / 700.0, 4.0, 0.04 * 4.0);
+  EXPECT_NEAR(out.ire.back(), 700.0, 1e-9);
+  const PreEmphasisCoefficients coefficients =
+      DesignPreEmphasis(PalConfig(), PalTiming());
+  EXPECT_DOUBLE_EQ(out.ire[100] / 700.0,
+                   1.0 + (coefficients.shelf * coefficients.gain));
+}
+
 }  // namespace
 }  // namespace ld_creator

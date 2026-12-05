@@ -310,5 +310,32 @@ TEST(ProfiledFrontEndTest, Vlp830ProfileFiltersAboutTheMean) {
   EXPECT_NEAR(mean, 0.6, 1e-5);
 }
 
+// PAL parity plan Task 3.4 (S12 note, PAL): the profile is in Hz, so it
+// holds for PAL unchanged; a 7.1 MHz tone, PAL's blanking carrier, comes
+// out at |P(7.1 MHz)|, −0.19 dB.
+TEST(ProfiledFrontEndTest, Vlp830ProfileReadsThePalBlankingCarrier) {
+  constexpr double kFrequency = 7.1e6;
+  EXPECT_NEAR(Decibels(Vlp830Response(kFrequency)), -0.19, 0.005);
+  PlayerFrontEndConfig config;
+  config.profile = PlayerProfile::kBbcVlp830;
+  std::vector<double> input(40000);
+  for (std::size_t n = 0; n < input.size(); ++n) {
+    input[n] = 0.6 + (0.1 * std::cos(2.0 * std::numbers::pi * kFrequency *
+                                     static_cast<double>(n) / kReadoutRateHz));
+  }
+  ProfiledFrontEnd front_end(config, 0.6,
+                             std::make_unique<ReferenceFrontEnd>());
+  const std::vector<double> output = RunFrontEnd(&front_end, input, 4096);
+  ASSERT_EQ(output.size(), input.size());
+  std::vector<double> values;
+  std::vector<double> times;
+  for (std::size_t n = 2000; n < 38000; ++n) {
+    values.push_back(output[n] - 0.6);
+    times.push_back(static_cast<double>(n) / kReadoutRateHz);
+  }
+  const test::SinusoidFit fit = test::FitSinusoid(values, times, kFrequency);
+  EXPECT_NEAR(fit.amplitude, 0.1 * Magnitude(Vlp830Response(kFrequency)), 1e-6);
+}
+
 }  // namespace
 }  // namespace ld_creator

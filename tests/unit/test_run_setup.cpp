@@ -15,6 +15,7 @@
 #include <map>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -153,15 +154,72 @@ TEST_F(RunSetupTest, PreparesAValidRunWithEncodingAndFrameCounts) {
   EXPECT_EQ(result.run.value().config.output.rf_path, "/o/out.s16");
 }
 
-TEST_F(RunSetupTest, RejectsPalAfterDetectingIt) {
+// Three PAL frames of 709 379 samples, in place of the NTSC input.
+constexpr std::size_t kPalFrameBytes = std::size_t{709'379} * 2;
+
+TEST_F(RunSetupTest, PreparesAPalVideoRunWithThePalDefaults) {
+  // PAL parity plan Task 3.1: PAL video is accepted; omitted keys take
+  // IEC 60856's values.
   metadata_.metadata.preset = "PAL";
+  bytes_.files["/m/in.cvbs"] = std::vector<std::byte>(3 * kPalFrameBytes);
+
+  const RunSetupResult result = Prepare();
+
+  if (!result.run.has_value()) {
+    FAIL() << result.diagnostics.errors.front();
+  }
+  const PreparedRun& run = result.run.value();
+  EXPECT_EQ(run.standard, VideoStandard::kPal);
+  EXPECT_EQ(run.file_frame_count, 3);
+  EXPECT_EQ(run.config.video_pre_emphasis.t1_ns, 400.0);
+  EXPECT_EQ(run.config.fm_phase_modulator.blanking_hz, 7.1e6);
+  EXPECT_EQ(run.config.fm_phase_modulator.deviation_hz, 0.8e6);
+}
+
+TEST_F(RunSetupTest, RejectsAnNtscSizedFileAsPal) {
+  metadata_.metadata.preset = "PAL";
+  metadata_.metadata.number_of_sequential_frames = std::nullopt;
 
   const RunSetupResult result = Prepare();
 
   EXPECT_FALSE(result.run.has_value());
-  EXPECT_TRUE(Contains(result.diagnostics.errors,
-                       "Input error: input video standard is 'PAL'; PAL is "
-                       "detected but not yet supported"));
+  EXPECT_TRUE(Contains(result.diagnostics.errors, "is truncated"));
+}
+
+TEST_F(RunSetupTest, RejectsPalAudioAndEfmUntilTheyAreModelled) {
+  metadata_.metadata.preset = "PAL";
+  bytes_.files["/m/in.cvbs"] = std::vector<std::byte>(3 * kPalFrameBytes);
+  for (const std::string input :
+       {"input: {video_path: /m/in.cvbs, audio_pair: 1}\n",
+        "input: {video_path: /m/in.cvbs, efm_path: /m/in.efm}\n"}) {
+    reader_.files["/p/project.yaml"] =
+        input +
+        "disc_cutter: {format: cav, start_radius_mm: 55, track_pitch_um: "
+        "1.6667}\n"
+        "output: {rf_path: \"{output}/out.s16\"}\n";
+    const RunSetupResult result = PrepareRun(
+        "/p/project.yaml", {.project_dir = "/p", .output_root = "/o"}, "build1",
+        {.project_reader = &reader_,
+         .metadata_reader = &metadata_,
+         .byte_sources = &bytes_,
+         .efm_index_reader = &efm_index_});
+    EXPECT_FALSE(result.run.has_value()) << input;
+    EXPECT_TRUE(Contains(result.diagnostics.errors,
+                         "Input error: input video standard is 'PAL'; PAL "
+                         "audio and EFM are not yet supported"))
+        << input;
+  }
+}
+
+TEST_F(RunSetupTest, RejectsPalInAnEncodingThatClipsThePilotBurst) {
+  metadata_.metadata.preset = "PAL";
+  metadata_.metadata.sample_encoding_preset = "CVBS_U16_4FSC";
+  bytes_.files["/m/in.cvbs"] = std::vector<std::byte>(3 * kPalFrameBytes);
+
+  const RunSetupResult result = Prepare();
+
+  EXPECT_FALSE(result.run.has_value());
+  EXPECT_TRUE(Contains(result.diagnostics.errors, "IEC 60856 §9.1.2"));
 }
 
 TEST_F(RunSetupTest, CarriesTheDetectedStandard) {

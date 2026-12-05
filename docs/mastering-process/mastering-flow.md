@@ -2,7 +2,7 @@
 
 A LaserDisc is made in a chain of physical steps. The programme's video is processed and frequency-modulated. Its sound, on two analogue channels and on later discs as EFM digital audio, is processed in branches of its own and joined to the video carrier before the cut. A laser beam recorder then cuts it as pits into a glass master, and the master is copied into the stampers that press the discs. A player reads a disc with a laser spot, and a capture device digitises the player's RF signal.
 
-ld-creator models that chain as a sequence of **processes**, in the same order. Each one takes the previous one's output and hands its own to the next. This page lists them; each process has a page of its own that explains what it does, which part of mastering or playback it stands for, and which effects it can simulate.
+ld-creator models that chain as a sequence of **processes**, in the same order, for NTSC discs (IEC 60857) and PAL discs (IEC 60856). The standard comes from the programme input. On PAL only the video is modelled: the analogue audio and EFM processes (6–11) run on NTSC only. Each one takes the previous one's output and hands its own to the next. This page lists them; each process has a page of its own that explains what it does, which part of mastering or playback it stands for, and which effects it can simulate.
 
 ## The flow at a glance
 
@@ -69,17 +69,17 @@ flowchart TB
 
 | # | Process | What it does | Real-world counterpart | Project block |
 |---|---------|--------------|------------------------|---------------|
-| 1 | [Programme input](programme-input.md) | Reads the CVBS recording and converts it to IRE | The programme tape delivered to the mastering facility | `input` |
-| 2 | [Rate conversion](rate-conversion.md) | Resamples the video to the modelling rate, about 85.9 MHz | None: the mastering electronics are analogue. This step only lets the model represent them accurately | — |
-| 3 | [Group-delay pre-distortion](group-delay-predistortion.md) | Advances the high video frequencies (IEC 60857 §9.1.7) | The mastering equaliser that pre-compensates a player's video low-pass filter | `group_delay_predistorter` |
+| 1 | [Programme input](programme-input.md) | Reads the CVBS recording and converts it to IRE (NTSC) or mV (PAL) | The programme tape delivered to the mastering facility | `input` |
+| 2 | [Rate conversion](rate-conversion.md) | Resamples the video to the modelling rate, 24 fsc: about 85.9 MHz (NTSC) or 106.4 MHz (PAL) | None: the mastering electronics are analogue. This step only lets the model represent them accurately | — |
+| 3 | [Group-delay pre-distortion](group-delay-predistortion.md) | Advances the high video frequencies (IEC 60857 §9.1.7; IEC 60856 §9.1.6) | The mastering equaliser that pre-compensates a player's video low-pass filter | `group_delay_predistorter` |
 | 4 | [Pre-emphasis](pre-emphasis.md) | Boosts the high video frequencies (§9.2.4) | The pre-emphasis network before the FM modulator | `video_pre_emphasis` |
-| 5 | [FM modulation](fm-modulation.md) | Frequency-modulates the main carrier: 8.1 MHz at blanking, 1.7 MHz deviation (§9.2) | The video FM modulator | `fm_phase_modulator` |
-| 6 | [Audio input](audio-input.md) | Reads the programme's two sound channels from a WAV pair, in step with the video | The programme's sound, delivered with its picture | `input` (`audio_pair`) |
-| 7 | [CX compression](cx-compression.md) | Optionally compresses the sound 2:1 above a knee by the CX system (§8.4, Appendix B); off by default | The programme maker's CX encoder | `audio_compressor` |
-| 8 | [Audio pre-emphasis](audio-pre-emphasis.md) | Boosts the high audio frequencies, 1 + jωt₁ with t₁ = 75 µs (§8.3) | The audio pre-emphasis network | `audio_pre_emphasis` |
-| 9 | [Audio FM modulation](audio-fm-modulation.md) | Frequency-modulates the subcarriers at 2.30 and 2.81 MHz, ±100 kHz at full scale; checks the §8.1 ±150 kHz limit (§8) | The audio FM oscillators | `audio_subcarrier_modulator` |
-| 10 | [EFM input](efm-input.md) | Reads the EFM t-values and places them on the 4.3218 Mbit/s channel-bit clock (Amendment 2 §13.2) | The EFM encoder's channel bits | `input` (`efm_path`) |
-| 11 | [EFM signal shaping](efm-signal-shaping.md) | Low-passes the EFM with a group-delay pre-distortion, then high-passes and shelves it (Amendment 2 §13.1, Figures 23 and 24) | The recorder's EFM filters | `efm_signal_shaper` |
+| 5 | [FM modulation](fm-modulation.md) | Frequency-modulates the main carrier (§9.2): 8.1 MHz at blanking and 1.7 MHz deviation on NTSC, 7.1 MHz and 800 kHz on PAL | The video FM modulator | `fm_phase_modulator` |
+| 6 | [Audio input](audio-input.md) | Reads the programme's two sound channels from a WAV pair, in step with the video. NTSC only | The programme's sound, delivered with its picture | `input` (`audio_pair`) |
+| 7 | [CX compression](cx-compression.md) | Optionally compresses the sound 2:1 above a knee by the CX system (§8.4, Appendix B); off by default. NTSC only | The programme maker's CX encoder | `audio_compressor` |
+| 8 | [Audio pre-emphasis](audio-pre-emphasis.md) | Boosts the high audio frequencies, 1 + jωt₁ with t₁ = 75 µs (§8.3). NTSC only | The audio pre-emphasis network | `audio_pre_emphasis` |
+| 9 | [Audio FM modulation](audio-fm-modulation.md) | Frequency-modulates the subcarriers at 2.30 and 2.81 MHz, ±100 kHz at full scale; checks the §8.1 ±150 kHz limit (§8). NTSC only | The audio FM oscillators | `audio_subcarrier_modulator` |
+| 10 | [EFM input](efm-input.md) | Reads the EFM t-values and places them on the 4.3218 Mbit/s channel-bit clock (Amendment 2 §13.2). NTSC only | The EFM encoder's channel bits | `input` (`efm_path`) |
+| 11 | [EFM signal shaping](efm-signal-shaping.md) | Low-passes the EFM with a group-delay pre-distortion, then high-passes and shelves it (Amendment 2 §13.1, Figures 23 and 24). NTSC only | The recorder's EFM filters | `efm_signal_shaper` |
 | 12 | [Signal combination](signal-combination.md) | Adds the subcarriers and the EFM to the carrier by pulse-width modulation, at their IEC levels (§7.2; Amendment 2 §13.1.5, §13.4); passes video alone through unchanged | The combiner before the recorder's limiter | `recording_signal_combiner` |
 | 13 | [Recording limiter](recording-limiter.md) | Turns the carrier into on/off laser switching times, one where it crosses the slice level | The limiter that drives the recorder's laser modulator | — |
 | 14 | [Disc cutting](disc-cutting.md) | Places each edge on the spiral track at the CAV or CLV speed; can model the cutting spot's exposure and the recorder's aperture corrector | The laser beam recorder exposing photoresist on a rotating glass master | `disc_cutter` |
@@ -94,11 +94,11 @@ The project blocks are described key by key in the [project file reference](../r
 
 ## Ideal disc and simulated effects
 
-By default every process runs at its **ideal setting**: a disc nominal in every IEC 60857 parameter, read by the IEC reference player and captured by a noiseless Domesday Duplicator. Several processes can also simulate a mastering or playback effect, each off until its keys are set:
+By default every process runs at its **ideal setting**: a disc nominal in every parameter of its standard, IEC 60857 or IEC 60856, read by the IEC reference player and captured by a noiseless Domesday Duplicator. Several processes can also simulate a mastering or playback effect, each off until its keys are set:
 
 | Effect | Process |
 |--------|---------|
-| CX noise reduction of the analogue audio (a programme maker's option, IEC 60857 §8.4) | [CX compression](cx-compression.md) |
+| CX noise reduction of the analogue audio (a programme maker's option, IEC 60857 §8.4; NTSC only) | [CX compression](cx-compression.md) |
 | Cutting-spot exposure and resist threshold | [Disc cutting](disc-cutting.md#cutting-exposure) |
 | The recorder's aperture corrector (video only) | [Disc cutting](disc-cutting.md#aperture-corrector) |
 | Pit width, depth and wall slope | [Replication](replication.md#pit-geometry), read as [phase pits](optical-readout.md#phase-pits) |
@@ -110,17 +110,17 @@ By default every process runs at its **ideal setting**: a disc nominal in every 
 | A measured player's response | [Player front end](player-front-end.md#player-profile) |
 | Detector noise | [Player front end](player-front-end.md#detector-noise) |
 
-Every value is checked against its IEC 60857 tolerance where the standard sets one. The noise is random but reproducible: each process with noise has a `seed` key, so the same project always gives the same RF. A summary of the effects and how to use them is in [Disc model](../user-manual/disc-model.md#disc-impairments).
+Every value is checked against its IEC 60857 (NTSC) or IEC 60856 (PAL) tolerance where the standard sets one. The noise is random but reproducible: each process with noise has a `seed` key, so the same project always gives the same RF. A summary of the effects and how to use them is in [Disc model](../user-manual/disc-model.md#disc-impairments).
 
 !!! note "Not yet modelled"
-    - **PAL** (IEC 60856) is planned.
+    - **PAL analogue audio and EFM** (IEC 60856 §8 and Amendment 2 §13) are planned. PAL video is implemented; a PAL run is video only.
     - **Dropouts** from disc defects, as an RF-domain impairment, are planned ([dropouts plan](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/ntsc-disc-dropouts-plan.md){target="_blank"}). To test a decoder against dropouts today, add them in videosynth, so that the reference you compare against already contains them.
     - **A time-base error with real players' spectrum**: harmonics of the rotation rate, the servo's wander and slow drift. Today [Playback mechanics](playback-mechanics.md#eccentricity-and-time-base-error) gives the eccentricity and one sinusoid; the rest is planned ([time-base plan](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/ntsc-time-base-plan.md){target="_blank"}). A player's servo dynamics themselves are out of scope; only their effect on the RF is modelled.
     - **Capture-device imperfections**: the modelled Domesday Duplicator has no converter, amplifier or clock errors beyond its filter and quantisation.
 
 ## Where the numbers come from
 
-Every process page ends with *The equations* and *Numerical settings*, and every value there names its source. Most come from a document: IEC 60857 and its amendments, cited by section (§), or another named standard, datasheet or report. Values that no document gives are marked by how they were set:
+Every process page ends with *The equations* and *Numerical settings*, and every value there names its source. Most come from a document: IEC 60857 or IEC 60856 and their amendments, cited by section (§), or another named standard, datasheet or report. Values that no document gives are marked by how they were set:
 
 | Label | Meaning |
 |-------|---------|

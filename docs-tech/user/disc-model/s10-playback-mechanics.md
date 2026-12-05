@@ -336,10 +336,13 @@ error there. Frames are selected by playback time.
 
 ## PAL (IEC 60856)
 
-Designed, not implemented ([PAL plan](../pal-parity-plan.md) Task 3.3).
-The trajectory, eccentricity, focus, tilt and tracking models are the
-same. The rotation rate, the §4.19.1 limits and corners, and the default
-time-base error frequency change.
+Implemented ([PAL plan](../pal-parity-plan.md) Task 3.3). The trajectory,
+eccentricity, focus, tilt and tracking models are the same. The rotation
+rate, the §4.19.1 limits and corners, and the default time-base error
+frequency change. Unit tests: eccentricity gives the derived 11.57 µs p-p,
+the carrier is modulated at the rotation rate by e/r at 7.1 MHz, the
+neighbour track is one frame away, and the validator applies each
+§4.19.1 limit at both radii.
 
 ### Physical process
 

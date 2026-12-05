@@ -145,26 +145,32 @@ InputFormatResult CheckCompositeInput(const CvbsMetadata& metadata) {
   if (encoding == "CVBS_U10_4FSC") {
     return found(SampleEncoding::kU10);
   }
-  if (encoding == "CVBS_U16_4FSC") {
-    return found(SampleEncoding::kU16);
-  }
   if (encoding == "CVBS_S16_4FSC") {
     return found(SampleEncoding::kS16);
+  }
+  // IEC 60856-1986 9.1.2: the PAL pilot burst's trough lies below code 0
+  // (−600 mV, code −248), which these two encodings cannot store, so a PAL
+  // file in them has the pilot clipped at sync (S1 note, PAL).
+  const bool clips_pilot =
+      encoding == "CVBS_U16_4FSC" || encoding == "CVBS_TPG21_4FSC";
+  if (clips_pilot && standard == VideoStandard::kPal) {
+    return failure("input sample_encoding_preset is '" + encoding +
+                   "', which cannot store the IEC 60856 §9.1.2 pilot burst "
+                   "below sync; PAL input must be CVBS_U10_4FSC or "
+                   "CVBS_S16_4FSC");
+  }
+  if (encoding == "CVBS_U16_4FSC") {
+    return found(SampleEncoding::kU16);
   }
   if (encoding == "CVBS_TPG21_4FSC") {
     return found(SampleEncoding::kTpg21);
   }
   return failure("input sample_encoding_preset is '" + encoding +
                  "'; it must be CVBS_U10_4FSC, CVBS_U16_4FSC, CVBS_S16_4FSC "
-                 "or CVBS_TPG21_4FSC");
-}
-
-std::string UnsupportedStandardError(VideoStandard standard) {
-  if (standard == VideoStandard::kPal) {
-    return "input video standard is 'PAL'; PAL is detected but not yet "
-           "supported, only NTSC";
-  }
-  return {};
+                 "or CVBS_TPG21_4FSC" +
+                 (standard == VideoStandard::kPal
+                      ? std::string(" (PAL: CVBS_U10_4FSC or CVBS_S16_4FSC)")
+                      : std::string()));
 }
 
 }  // namespace ld_creator

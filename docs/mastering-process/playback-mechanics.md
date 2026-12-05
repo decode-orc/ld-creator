@@ -12,7 +12,7 @@ This step decides which point of the track is under the reading spot at each mom
 
 At the ideal setting the player is locked to the disc: playback time equals recording time, and the spot follows the track exactly as it was cut (**Model choice**: the ideal player).
 
-The player model for the effects below has no tangential correction. The spindle turns at its nominal speed, which is how IEC 60857 §4.18 and §4.19 are measured, so the RF carries the disc's whole time-base error (**Model choice**: a real player phase-locks its motor to the replayed syncs and corrects the rest with a tangential mirror, BBC Research Report RD 1986/01 §3.2.1). A decoder's time-base correction has to remove it.
+The player model for the effects below has no tangential correction. The spindle turns at its nominal speed, which is how IEC 60857 §4.18 and §4.19 (IEC 60856 §4.18 and §4.19 on PAL) are measured, so the RF carries the disc's whole time-base error (**Model choice**: a real player phase-locks its motor to the replayed syncs and corrects the rest with a tangential mirror, BBC Research Report RD 1986/01 §3.2.1). A decoder's time-base correction has to remove it.
 
 ### Eccentricity and time-base error
 
@@ -20,12 +20,14 @@ If the track's centre is a distance *e* from the spindle axis, the track passes 
 
 ![An off-centre track, and the time error and carrier shift it gives over one revolution](images/eccentricity.svg)
 
-- Every frequency in the RF, the carrier and the line rate alike, swings by ±*e*/*r*. At 55 mm and 51.7 µm that is ±0.094 %, ±7.6 kHz on the 8.1 MHz blanking carrier, or ±0.63 IRE at the 12 143 Hz/IRE of [FM modulation](fm-modulation.md#the-equations) (from the track-speed equation below).
-- The time at which each part of the track is read swings by \(2r\arcsin(e/r)/v\) peak to peak: 9.65 µs for 50 µm at 55 mm (CAV), from the time-base equation below.
+- Every frequency in the RF, the carrier and the line rate alike, swings by ±*e*/*r*. At 55 mm and 51.7 µm that is ±0.094 %, ±7.6 kHz on the 8.1 MHz blanking carrier, or ±0.63 IRE at the 12 143 Hz/IRE of [FM modulation](fm-modulation.md#the-equations) (from the track-speed equation below). On PAL, at 55 mm and 51.8 µm, it is ±6.69 kHz on the 7.1 MHz blanking carrier, or ±5.85 mV at 800 kHz per 700 mV.
+- The time at which each part of the track is read swings by \(2r\arcsin(e/r)/v\) peak to peak: 9.65 µs for 50 µm at 55 mm (CAV), from the time-base equation below. A PAL CAV disc turns more slowly, at 25 rev/s (IEC 60856 §4.7.1), so the same 50 µm gives 11.57 µs.
 
 A separate sinusoidal **time-base error** can be added at any frequency. It stands for any other cause, such as a spindle speed error. One sinusoid is a **Model choice**: real players also show harmonics of the rotation rate and servo wander, which one sinusoid cannot carry together (measured on captures including GGV1069 on the LD-V4300D, LD-V4400 and CLD-V2800).
 
-The total is checked against IEC 60857 §4.19.1: 10 µs peak to peak at 55 mm, and 4 µs (CAV) or 10 µs (CLV) at 145 mm, with a 12 dB per octave roll-off above 30 Hz (10 Hz at 145 mm on CLV). In CAV this limit is reached before the §4.18.1 radial-deviation limit of 160 µm per revolution: at 55 mm it allows *e* up to 51.78 µm, and at 145 mm up to 54.61 µm (from the time-base equation below), so 51.7 µm and 54.6 µm are the largest values to 0.1 µm that pass. The [project file reference](../reference/project-file.md#playback_mechanics) gives the exact rule.
+The total is checked against IEC 60857 §4.19.1: 10 µs peak to peak at 55 mm, and 4 µs (CAV) or 10 µs (CLV) at 145 mm, with a 12 dB per octave roll-off above 30 Hz (10 Hz at 145 mm on CLV). In CAV this limit is reached before the §4.18.1 radial-deviation limit of 160 µm per revolution: at 55 mm it allows *e* up to 51.78 µm, and at 145 mm up to 54.61 µm (from the time-base equation below), so 51.7 µm and 54.6 µm are the largest values to 0.1 µm that pass.
+
+On PAL, IEC 60856 §4.19.1 gives 12 µs peak to peak at 55 mm, and 4.6 µs (CAV) or 12 µs (CLV) at 145 mm, with the roll-off above 25 Hz (9 Hz at 145 mm on CLV). These describe nearly the same eccentricity as NTSC's: 12 µs is 10 µs × 30/25. In CAV the limit allows *e* up to 51.84 µm at 55 mm and 52.39 µm at 145 mm, so 51.8 µm and 52.3 µm are the largest values to 0.1 µm that pass. The [project file reference](../reference/project-file.md#playback_mechanics) gives the exact rule.
 
 ### Focus error and tilt
 
@@ -36,7 +38,7 @@ The reading spot is focused through the 1.2 mm substrate. If the information pla
 - A **focus error** blurs the spot, lowering the readout's response a little, more at high spatial frequencies. IEC 60857 §11.3.2 allows ±1.3 µm at the inner radius (CAV) and ±2.5 µm at the outer, and ±1.3 µm on CLV.
 - A **tilt** makes light cross the substrate at a slant, which gives the spot a comet-shaped aberration (coma). Tilt across the track (radial) and along it (tangential) are set separately. A tangential tilt makes the spot lopsided along the track, so it delays the RF slightly as well as blurring it. §11.3.1 allows a combined tilt of 10 mrad.
 
-Both are static over a run. Focus changes during playback, the vertical deviation of §4.16, are followed by the player's focus servo and are not modelled (**Model choice**: the servo's residual is the static focus error). The [optical readout](optical-readout.md) page shows how much each one changes the response. A positive radial tilt tilts the disc normal outward.
+Both are static over a run. Focus changes during playback, the vertical deviation of §4.16, are followed by the player's focus servo and are not modelled (**Model choice**: the servo's residual is the static focus error). IEC 60856 §4.16.4 adds a maximum vertical velocity of 0.18 m/s on PAL, which for the same reason is not modelled. The focus and tilt limits (§11.3.1, §11.3.2) are the same on both standards. The [optical readout](optical-readout.md) page shows how much each one changes the response. A positive radial tilt tilts the disc normal outward.
 
 ### Tracking offset
 
@@ -67,7 +69,7 @@ At the ideal setting, \(e = 0\) and \(A = 0\), this is \(x_s(\tau) = x(\tau)\): 
 | \(e\) | Distance of the track's centre from the spindle axis, `eccentricity_um` | 0 | Model choice: the ideal; at most 80 µm, half the IEC 60857 §4.18.1 radial deviation of 160 µm per revolution, and within §4.19.1 (below). Real players measured 17.6–69.5 µm, median 56.6 µm (10 CAV captures on eight players, including GGV1069 on the LD-V4300D, LD-V4400 and CLD-V2800) |
 | \(\phi_e\) | Disc angle of the offset at \(t = 0\), in turns: `eccentricity_phase_deg`/360 | 0 | Model choice: any phase is valid; 0 reproduces the committed results ([register `S10.eccentricity_phase`](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/parameter-register.md){target="_blank"}) |
 | \(A\) | Peak-to-peak time-base error, `time_base_error_us_pp` | 0 | Model choice: the ideal; within IEC 60857 §4.19.1 with the eccentricity (below) |
-| \(f_w\) | Its frequency, `time_base_error_hz` | 30 Hz | Model choice: the IEC 60857 §4.19.1 roll-off corner, where the limit is unweighted |
+| \(f_w\) | Its frequency, `time_base_error_hz` | NTSC: 30 Hz. PAL: 25 Hz | Model choice: the §4.19.1 roll-off corner at 55 mm (IEC 60857, IEC 60856), where the limit is unweighted |
 | \(\phi_w\) | Its phase in turns, `time_base_error_phase_deg`/360 | 0 | Model choice: any phase is valid; 0 reproduces the committed results ([register `S10.time_base_error`](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/parameter-register.md){target="_blank"}) |
 
 **The track speed.** The speed at which the track passes the spot is the derivative of \(x_s\) (**Derived**). With \(v = dx/dt\) the cut track speed, \(\dot r = dr/dt\), and \(q = (e/r)\sin\psi\):
@@ -86,7 +88,7 @@ all evaluated at \(t'\). The disc turns at \(v/(2\pi r)\) revolutions per second
 \text{TBE}_\text{pp} = \frac{2 r \arcsin(e/r)}{v}
 \]
 
-which in CAV, with \(v = 2\pi f_r r\), is \(\arcsin(e/r)/(\pi f_r)\): 9.65 µs for 50 µm at 55 mm.
+which in CAV, with \(v = 2\pi f_r r\), is \(\arcsin(e/r)/(\pi f_r)\): 9.65 µs for 50 µm at 55 mm on NTSC (\(f_r\) = 30000/1001 Hz), 11.57 µs on PAL (\(f_r\) = 25 Hz).
 
 **The §4.19.1 check.** IEC 60857 §4.19.1 states the limit at 55 mm and 145 mm, with a roll-off of 12 dB per octave above a corner frequency. ld-creator weights each component by \(W\) (the 12 dB per octave roll-off, as \((f_\text{c}/f)^2\)), adds the eccentricity's component, at the rotation rate \(f_\text{rot} = v/(2\pi r)\), to the sinusoid's, and checks the total at the run's first and last radius (**Model choice**: the standard gives the limit and roll-off, not how components combine; adding them is the conservative reading):
 
@@ -95,12 +97,16 @@ which in CAV, with \(v = 2\pi f_r r\), is \(\arcsin(e/r)/(\pi f_r)\): 9.65 µs f
 W(f) = \begin{cases} 1 & f \le f_\text{c}(r) \\ \bigl(f_\text{c}(r)/f\bigr)^2 & f > f_\text{c}(r) \end{cases}
 \]
 
-The limit \(L\) and the corner \(f_\text{c}\) are interpolated linearly in radius between 55 and 145 mm and held beyond them. In CAV this limit binds before §4.18.1: \(\arcsin(e/r) \le \pi f_r L\) allows \(e\) up to 51.78 µm at 55 mm and 54.61 µm at 145 mm, so 51.7 µm and 54.6 µm are the largest values to 0.1 µm that pass.
+The limit \(L\) and the corner \(f_\text{c}\) are interpolated linearly in radius between 55 and 145 mm and held beyond them. In CAV this limit binds before §4.18.1: \(\arcsin(e/r) \le \pi f_r L\) allows \(e\) up to 51.78 µm at 55 mm and 54.61 µm at 145 mm on NTSC, and 51.84 µm and 52.39 µm on PAL, so 51.7 µm and 54.6 µm (NTSC) and 51.8 µm and 52.3 µm (PAL) are the largest values to 0.1 µm that pass.
 
-| Format | \(L\) at 55 mm | \(L\) at 145 mm | \(f_\text{c}\) at 55 mm | \(f_\text{c}\) at 145 mm | Source |
-|--------|----------------|-----------------|--------------------------|---------------------------|--------|
-| CAV | 10 µs | 4 µs | 30 Hz | 30 Hz | IEC 60857 §4.19.1 |
-| CLV | 10 µs | 10 µs | 30 Hz | 10 Hz | IEC 60857 §4.19.1 |
+| Standard | Format | \(L\) at 55 mm | \(L\) at 145 mm | \(f_\text{c}\) at 55 mm | \(f_\text{c}\) at 145 mm | Source |
+|----------|--------|----------------|-----------------|--------------------------|---------------------------|--------|
+| NTSC | CAV | 10 µs | 4 µs | 30 Hz | 30 Hz | IEC 60857 §4.19.1 |
+| NTSC | CLV | 10 µs | 10 µs | 30 Hz | 10 Hz | IEC 60857 §4.19.1 |
+| PAL | CAV | 12 µs | 4.6 µs | 25 Hz | 25 Hz | IEC 60856 §4.19.1 |
+| PAL | CLV | 12 µs | 12 µs | 25 Hz | 9 Hz | IEC 60856 §4.19.1 |
+
+In CLV the rotation rate \(v/(2\pi r)\) can lie above the corner, so the weighting applies. On PAL the eccentricity allowed at the limit is 50.40 µm at 55 mm and 8.4 m/s (24.31 Hz, below the corner), 68.92 µm at 55 mm and 9.5 m/s (27.49 Hz), 52.89 µm at 145 mm and 8.4 m/s (9.22 Hz) and 76.51 µm at 145 mm and 9.5 m/s (10.43 Hz).
 
 The interpolation between the two radii is a **Model choice**, and matters only between them ([register `S10.time_base_weighting`](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/parameter-register.md){target="_blank"}): the standard states the limit only at the two radii.
 
@@ -117,7 +123,7 @@ Here a ray leaves the objective in the direction \(\mathbf{s} = \bigl(\text{NA}\
 \lvert\Delta z\rvert \le \text{DOF}(r), \qquad \sqrt{\theta_r^2 + \theta_t^2} \le 10\ \text{mrad}
 \]
 
-with the depth of focus DOF 1.3 µm at 55 mm rising linearly to 2.5 µm at 145 mm for CAV, and 1.3 µm for CLV (IEC 60857 §11.3.2 at 110 and 290 mm diameter; the linear rise between is a **Model choice**). The 10 mrad tilt limit is §11.3.1; Amendment 2 §4.16.4 allows the disc ±1° of radial tilt, but the disc is specified only within §11.3.1, so that is the tolerance.
+with the depth of focus DOF 1.3 µm at 55 mm rising linearly to 2.5 µm at 145 mm for CAV, and 1.3 µm for CLV (IEC 60857 §11.3.2 at 110 and 290 mm diameter; the linear rise between is a **Model choice**). The 10 mrad tilt limit is §11.3.1; Amendment 2 §4.16.4 (IEC 60856 Amendment 2 §4.16.5 on PAL) allows the disc ±1° of radial tilt, but the disc is specified only within §11.3.1, so that is the tolerance.
 
 | Symbol | Meaning | Value | Source |
 |--------|---------|-------|--------|
@@ -151,7 +157,7 @@ For pits read as stripes the integral is \(H_2(\nu, 0)\) and \(y_0\) has no effe
 
 | Block | Keys |
 |-------|------|
-| [`playback_mechanics`](../reference/project-file.md#playback_mechanics) | `eccentricity_um`, `eccentricity_phase_deg`, `time_base_error_us_pp`, `time_base_error_hz`, `time_base_error_phase_deg`, `focus_error_um`, `radial_tilt_mrad`, `tangential_tilt_mrad`, `tracking_offset_um`. All 0 by default, except `time_base_error_hz` (30 Hz) |
+| [`playback_mechanics`](../reference/project-file.md#playback_mechanics) | `eccentricity_um`, `eccentricity_phase_deg`, `time_base_error_us_pp`, `time_base_error_hz`, `time_base_error_phase_deg`, `focus_error_um`, `radial_tilt_mrad`, `tangential_tilt_mrad`, `tracking_offset_um`. All 0 by default, except `time_base_error_hz` (30 Hz on NTSC, 25 Hz on PAL; it matters only when `time_base_error_us_pp` is set) |
 
 Focus error, tilt and tracking offset cannot be combined with the diagnostic `player_front_end.mtf_equaliser: inverse`, which inverts the nominal readout only.
 

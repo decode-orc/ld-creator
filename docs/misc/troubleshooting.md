@@ -136,13 +136,13 @@ Only the keys listed under [`allow_out_of_tolerance`](../reference/project-file.
 
 A pre-emphasis network's first time constant must be the longer, or it would cut the high frequencies instead of boosting them (IEC 60857 §9.2.4; Amendment 2 Figure 24).
 
-#### `group_delay_predistorter.delay_ns must start at [0.5, 0] and have at least two points, with frequencies ascending within 0.5–4.2 MHz`
+#### `group_delay_predistorter.delay_ns must start at [0.5, 0] and have at least two points, with frequencies ascending within 0.5–4.2 MHz` (PAL: `0.5–4.8 MHz`)
 
-The table is relative to 0.5 MHz, as IEC 60857 §9.1.7 Figure 8 is, and covers the video band to 4.2 MHz.
+The table is relative to 0.5 MHz, as IEC 60857 §9.1.7 Figure 8 and IEC 60856 §9.1.6 Figure 11 are, and covers the video band to 4.2 MHz (NTSC) or 4.8 MHz (PAL).
 
-#### `group_delay_predistorter.delay_ns is outside the IEC 60857 §9.1.7 Figure 8 tolerance …` / `group_delay_predistorter.enabled = false is outside …`
+#### `group_delay_predistorter.delay_ns is outside the IEC 60857 §9.1.7 Figure 8 tolerance …` / `is outside the IEC 60856 §9.1.6 Figure 11 tolerance …` / `group_delay_predistorter.enabled = false is outside …`
 
-The table must use Figure 8's six frequencies, each delay within its tolerance (±15 ns at 2, 3 and 3.58 MHz, ±30 ns at 4 MHz, ±50 ns at 4.2 MHz). §9.1.7 says pre-distortion "shall" be applied, so turning it off is outside tolerance too.
+The table must use the figure's six frequencies, each delay within its tolerance: on NTSC, ±15 ns at 2, 3 and 3.58 MHz, ±30 ns at 4 MHz, ±50 ns at 4.2 MHz; on PAL, ±15 ns at 2 and 3 MHz, ±20 ns at 4 and 4.43 MHz, ±50 ns at 4.8 MHz. §9.1.7 (NTSC) and §9.1.6 (PAL) say pre-distortion "shall" be applied, so turning it off is outside tolerance too. A PAL project given NTSC's table (or NTSC's pre-emphasis, carrier or deviation) is out of tolerance: leave those keys out to take the standard's values.
 
 #### `audio_subcarrier_modulator.polarity = negative on a disc with EFM is outside …`
 
@@ -150,9 +150,9 @@ IEC 60857 Amendment 2 §13.5 fixes the polarity of the analogue subcarriers on a
 
 #### `disc_cutter.linear_velocity_m_s is required when disc_cutter.format is clv` / `applies to clv only; …`
 
-A CLV disc needs its linear velocity; a CAV disc turns once per frame (IEC 60857 §4.7.1) and takes none.
+A CLV disc needs its linear velocity; a CAV disc turns once per frame (§4.7.1) and takes none. The CLV tolerance is 10.1–11.4 m/s on NTSC and 8.4–9.5 m/s on PAL (§4.7.2).
 
-#### `disc_cutter.start_radius_mm = …: the run of N frames ends at radius … mm, which is outside the IEC 60857 §4.12 limit of 145 mm`
+#### `disc_cutter.start_radius_mm = …: the run of N frames ends at radius … mm, which is outside the IEC 60857 §4.12 limit of 145 mm` (or `IEC 60856 §4.12`)
 
 The programme would run past the outer edge of the programme area. Start further in, use fewer frames, or a smaller track pitch.
 
@@ -165,6 +165,8 @@ The aperture corrector equalises the laser drive against the cutting spot's blur
 #### `disc_cutter.aperture_corrector = cosine: the corrector's strength k = … at … m/s needs k < 0.5 and k < exposure_threshold < 1 − k …`
 
 The corrector's strength grows with the spot's size and its delay, and falls with the track speed. Past these bounds the corrected drive no longer crosses the threshold once per edge ([Disc cutting](../mastering-process/disc-cutting.md#aperture-corrector)). Reduce `disc_cutter.cutting_spot_fwhm_um` or `disc_cutter.aperture_corrector_delay_ns`, or move `exposure_threshold` towards 0.5.
+
+The bound is tighter on PAL, whose track speeds are lower (25 rev/s CAV, 8.4–9.5 m/s CLV). With the default 0.6 µm spot and PAL delay (37.65 ns), \( k \) = 0.4820 at CAV 55 mm, so only thresholds of 0.482–0.518 pass, and a CLV disc at 8.4 m/s, where \( k \) = 0.5098, is refused at any threshold; the 0.6 µm spot passes only from 8.482 m/s (Derived, S8 note).
 
 #### `disc_cutter.aperture_corrector = cosine is defined for the video FM only: …; remove input.audio_pair and input.efm_path`
 
@@ -188,11 +190,11 @@ With pit geometry the HFMI follows from the pit's width, depth and walls. Remove
 
 The readout model reaches its largest HFMI at full pit contrast. The message gives that largest value for the configured optics. Leave `hfmi` out to use it.
 
-#### `optical_readout.hfmi = … is outside the IEC 60857 Figure 18 band …`
+#### `optical_readout.hfmi = … is outside the IEC 60857 Figure 18 band …` (PAL: `IEC 60856 Figure 19 band`)
 
-The value is outside the Figure 18 band at the configured track pitch. The band, read from the figure, runs from 0.16–0.40 at 1.4 µm to 0.18–0.42 at 2.0 µm, linear in pitch between them (IEC 60857 Amendment 2 Figure 18, read from the figure to ±0.01). Figure 18 defines the band only for pitches 1.4–2.0 µm.
+The value is outside the Figure 18 band (on PAL, IEC 60856 Amendment 2 Figure 19, which has the same limits) at the configured track pitch. The band, read from the figure, runs from 0.16–0.40 at 1.4 µm to 0.18–0.42 at 2.0 µm, linear in pitch between them (IEC 60857 Amendment 2 Figure 18, read from the figure to ±0.01). Figure 18 defines the band only for pitches 1.4–2.0 µm.
 
-#### `the HFMI predicted from the pit geometry, …, is outside the IEC 60857 Figure 18 band`
+#### `the HFMI predicted from the pit geometry, …, is outside the IEC 60857 Figure 18 band` (PAL: `IEC 60856 Figure 19 band`)
 
 With `optical_readout.model: linear`, a pit narrower than about 0.69 µm reads below the Figure 18 band at 1.67 µm pitch. List `disc_replicator.pit_width_um` in `allow_out_of_tolerance` to run it anyway, or leave out `model` to read the pits with the phase-pit model, which puts 0.4–0.8 µm pits inside the band. With the phase-pit model, pits much wider than the spot (about 1.3 µm and more, vertical walls) read below the band. These widths are Derived from the readout models (S9 note, "Predicted HFMI"; S11 note).
 
@@ -214,27 +216,27 @@ The diagnostic equaliser inverts the nominal, noiseless readout only. Pit geomet
 
 ### Playback
 
-#### `playback_mechanics.eccentricity_um = … is outside the IEC 60857 §4.18.1 limit … or the §4.19.1 time-base error limit …`
+#### `playback_mechanics.eccentricity_um = … is outside the IEC 60857 §4.18.1 limit … or the §4.19.1 time-base error limit …` (or `IEC 60856`)
 
-The radial deviation (twice the eccentricity) exceeds 160 µm (§4.18.1), or the eccentricity's time-base error exceeds §4.19.1 at the run's first or last radius. §4.19.1 gives 10 µs p-p at 55 mm and 4 µs (CAV) or 10 µs (CLV) at 145 mm; ld-creator interpolates linearly between the two radii (Model choice, S10 note). At 55 mm (CAV) §4.19.1 is reached first, at 51.78 µm (Derived from the time-base error \( 2r\arcsin(e/r)/v \), S10 note); 51.7 µm is the largest value to 0.1 µm that passes.
+The radial deviation (twice the eccentricity) exceeds 160 µm (§4.18.1), or the eccentricity's time-base error exceeds §4.19.1 at the run's first or last radius. On NTSC §4.19.1 gives 10 µs p-p at 55 mm and 4 µs (CAV) or 10 µs (CLV) at 145 mm; on PAL (IEC 60856 §4.19.1) 12 µs p-p at 55 mm and 4.6 µs (CAV) or 12 µs (CLV) at 145 mm. ld-creator interpolates linearly between the two radii (Model choice, S10 note). At 55 mm (CAV) §4.19.1 is reached first, at 51.78 µm on NTSC and 51.84 µm on PAL (Derived from the time-base error \( 2r\arcsin(e/r)/v \), S10 note); 51.7 µm (NTSC) and 51.8 µm (PAL) are the largest values to 0.1 µm that pass.
 
-#### `playback_mechanics.time_base_error_us_pp = … is outside the IEC 60857 §4.19.1 limit …`
+#### `playback_mechanics.time_base_error_us_pp = … is outside the IEC 60857 §4.19.1 limit …` (or `IEC 60856`)
 
-The sinusoidal time-base error, weighted by the 12 dB/octave roll-off above the corner frequency that §4.19.1 states and added to the eccentricity's, exceeds the limit at the run's first or last radius. How the weighting and the eccentricity's share are combined is ld-creator's reading of §4.19.1 (Model choice, S10 note, "§4.19.1 as implemented").
+The sinusoidal time-base error, weighted by the 12 dB/octave roll-off above the corner frequency that §4.19.1 states (30 Hz on NTSC, 25 Hz on PAL, falling at 145 mm on CLV to 10 Hz and 9 Hz) and added to the eccentricity's, exceeds the limit at the run's first or last radius. How the weighting and the eccentricity's share are combined is ld-creator's reading of §4.19.1 (Model choice, S10 note, "§4.19.1 as implemented").
 
-#### `playback_mechanics.focus_error_um = … is outside the IEC 60857 §11.3.2 depth of focus …`
+#### `playback_mechanics.focus_error_um = … is outside the IEC 60857 §11.3.2 depth of focus …` (or `IEC 60856`)
 
-The focus error exceeds the depth of focus at one end of the run: ±1.3 µm at 55 mm, rising to ±2.5 µm at 145 mm for CAV, and ±1.3 µm for CLV (§11.3.2).
+The focus error exceeds the depth of focus at one end of the run: ±1.3 µm at 55 mm, rising to ±2.5 µm at 145 mm for CAV, and ±1.3 µm for CLV (§11.3.2, the same on both standards).
 
-#### `… (total tilt … mrad) is outside the IEC 60857 §11.3.1 limit of 10 mrad`
+#### `… (total tilt … mrad) is outside the IEC 60857 §11.3.1 limit of 10 mrad` (or `IEC 60856`)
 
 The combined radial and tangential tilt, \( \sqrt{\text{radial}^2 + \text{tangential}^2} \), exceeds 10 mrad. Both keys are reported; list both in `allow_out_of_tolerance` to allow it.
 
 ### Noise
 
-#### `disc_replicator.noise_cnr_db = … (predicted video signal-to-noise ratio … dB at … m/s) is outside the IEC 60857 §12.2.2 minimum of 30 dB`
+#### `disc_replicator.noise_cnr_db = … (predicted video signal-to-noise ratio … dB at … m/s) is outside the IEC 60857 §12.2.2 minimum of 30 dB` (or `IEC 60856`)
 
-The surface noise is stronger than the standard allows a disc: the video signal-to-noise ratio it predicts at the run's slower end (the inner radius for CAV) is below 30 dB. On the ideal disc the key must be at least 54.8 dB at 55 mm (CAV), 45.9 dB at 145 mm, and 55.3 dB on a 10.1 m/s CLV disc (Derived, S9 note, "Video signal-to-noise ratio"). List `disc_replicator.noise_cnr_db` in `allow_out_of_tolerance` to run a noisier disc.
+The surface noise is stronger than the standard allows a disc: the video signal-to-noise ratio it predicts at the run's slower end (the inner radius for CAV) is below 30 dB. On the ideal NTSC disc the key must be at least 54.8 dB at 55 mm (CAV), 45.9 dB at 145 mm, and 55.3 dB on a 10.1 m/s CLV disc. On PAL the same key predicts less (its signal, de-emphasis, 5.5 MHz band and slower speeds), so the key must be at least 62.6 dB at 55 mm (CAV), 50.3 dB at 145 mm, 63.5 dB on an 8.4 m/s CLV disc and 60.0 dB on a 9.5 m/s CLV disc: a PAL inner-radius run at 60 dB is refused (Derived, S9 note, "Video signal-to-noise ratio" and its PAL section). List `disc_replicator.noise_cnr_db` in `allow_out_of_tolerance` to run a noisier disc.
 
 #### `… .seed = … must be 0 or more`
 
@@ -312,21 +314,31 @@ Input errors start with `Input error:`. The first one found stops the checks.
 
 ### Video
 
+The input errors from the `.meta`'s declarations (standard, signal type, signal state, encoding, and PAL with audio or EFM) end with the `.meta`'s path in parentheses, shown below as `(….meta)` where it is quoted.
+
 #### `Input error: cannot open metadata …` / `metadata … has no readable cvbs_file table` / `has no cvbs_file row` / `has more than one cvbs_file row`
 
 The `.meta` beside the `.cvbs` is missing, is not an SQLite database, or does not describe exactly one recording. It must have the same base name as the `.cvbs`. If `--output-root` is relative, remember that it is relative to the project file's directory.
 
 #### `Input error: input video standard is '…'; it must be NTSC or PAL`
 
-The `.meta` preset names a video standard LaserVision does not record. Only `NTSC` and `PAL` recordings can be put on a disc.
+The `.meta` preset names a video standard LaserVision does not record, such as `PAL_M` or `SECAM`. Only `NTSC` (IEC 60857) and `PAL` (IEC 60856) recordings can be put on a disc.
 
-#### `Input error: input video standard is 'PAL'; PAL is detected but not yet supported, only NTSC`
+#### `Input error: input video standard is 'PAL'; PAL audio and EFM are not yet supported, only video: remove input.audio_pair and input.efm_path (….meta)`
 
-ld-creator reads the standard from the `.meta` preset and recognises PAL, but models only NTSC so far. PAL support is planned.
+The input is PAL and the project names `input.audio_pair`, `input.efm_path` or both. ld-creator models PAL video only; PAL analogue audio and EFM are planned. Remove both keys to record the video alone.
 
-#### `Input error: input signal_type is …` / `signal_state_preset is …` / `sample_encoding_preset is …`
+#### `Input error: input signal_type is '…'; a LaserVision disc records composite video` / `input signal_state_preset is '…'; it must be STANDARD_STABLE_LOCKED or STANDARD_STABLE_UNLOCKED (4fsc, time-base stable)`
 
-The recording must be composite, time-base stable at 4fsc (`STANDARD_STABLE_LOCKED` or `STANDARD_STABLE_UNLOCKED`), in a 4fsc encoding (`CVBS_U10_4FSC`, `CVBS_U16_4FSC`, `CVBS_S16_4FSC` or `CVBS_TPG21_4FSC`); see [Input files](../reference/input-files.md).
+The recording must be composite and time-base stable at 4fsc; see [Input files](../reference/input-files.md#video).
+
+#### `Input error: input sample_encoding_preset is '…'; it must be CVBS_U10_4FSC, CVBS_U16_4FSC, CVBS_S16_4FSC or CVBS_TPG21_4FSC` (on PAL followed by ` (PAL: CVBS_U10_4FSC or CVBS_S16_4FSC)`)
+
+The recording is not in a 4fsc encoding with a defined level mapping. NTSC accepts the four listed; PAL accepts `CVBS_U10_4FSC` and `CVBS_S16_4FSC` only (next entry).
+
+#### `Input error: input sample_encoding_preset is '…', which cannot store the IEC 60856 §9.1.2 pilot burst below sync; PAL input must be CVBS_U10_4FSC or CVBS_S16_4FSC`
+
+The input is PAL in `CVBS_U16_4FSC` or `CVBS_TPG21_4FSC`. The IEC 60856 §9.1.2 pilot burst swings 600 mV peak-to-peak about sync tip, down to about −600 mV, below the lowest value those encodings store (about −305 mV and −310 mV), so its trough would be clipped at sync. Regenerate the recording in `CVBS_S16_4FSC` or `CVBS_U10_4FSC`, with the pilot burst on (videosynth: `laserdisc: {pilot_burst: true}`); see [Input files](../reference/input-files.md#levels).
 
 #### `Input error: cannot open input file …` / `short read from input file …`
 

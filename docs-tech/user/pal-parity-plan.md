@@ -643,6 +643,68 @@ two runs, by 8 and 25 minutes.
   - `doc_diagrams.py --check` passes;
   - each touched page is read against the code (AGENTS.md §9.2.1).
 
+### Phase 3 result
+
+Done 2026-12-05, on top of `71505ef`. PAL video runs end to end on the
+ideal disc and on the carrier diagnostic; PAL analogue audio and EFM are
+refused until Phases 4 and 5.
+
+| Check | Result |
+|---|---|
+| NTSC hashes, all 34 projects (`record` with the `71505ef` binary and with the Phase 3 binary, compared) | 34 of 34 match, 994 files (RF, taps, resolved projects); both records run side by side with `--jobs 10` in 53 min |
+| Unit tests | 538 of 538 pass |
+| Functional tests | 41 of 41 pass |
+| PAL RF, 3 frames of bars (`pal_bars_disc.yaml`) | 4 800 000 samples; byte-identical at 1, 2, 4 and 8 threads and from the resolved project |
+| ld-decode on a 12-frame PAL run (`--pal`, defaults) | Locks, sequence continuous, burst residual ≤ 0.16°; blanking 256 and white 844 in its U10 output |
+| `doc_diagrams.py --check`, `mkdocs build --strict` | Pass |
+
+**Measured against the stage notes.**
+
+- S3: the realised delays match the predicted ones (−9.4, −34.7, −86.1,
+  −136.4, −198.4 ns; −67.3 ns at the pilot), each within 0.15 ns.
+- S4: +11.37, +11.55 and +11.71 dB at 3.75 MHz, fsc and 5.5 MHz; the
+  note's +11.72 dB at 5.5 MHz was a rounding slip (11.7146) and is
+  corrected.
+- S7: the pilot-burst case (6.71 ± 1.32 MHz at 3.75 MHz, both PAL
+  subcarriers at 0.55) cuts 9 519 edges, none outside 2.6 ps; 145 pits and
+  140 lands vanish inside their bound; worst error 0.11 ps; worst ratio to
+  the bound past the peak 0.97.
+- S9: the predicted PAL SNR matches the note's table within 0.05 dB, 7.8 dB
+  below NTSC at the same key; one key renders the same noise on both
+  standards.
+- S12: `bbc_vlp830` reads 7.1 MHz at |P| (−0.19 dB) within 10⁻⁶.
+
+**Departures from the task list.**
+
+- **S3's flat band.** The fit's weight is 1 up to the larger of the last
+  table point and a per-standard flat band (0 on NTSC, the 5.5 MHz video
+  band on PAL), set by `GroupDelayDesignFor`; NTSC's weights are unchanged.
+- **The SNR prediction takes the timing.** `PredictedVideoSnrDb` takes the
+  run's `StandardTiming` for its video band (`video_band_hz`, new) and the
+  standard's deviation span for the signal.
+- **Input refusals.** PAL is refused in `CVBS_U16_4FSC` and
+  `CVBS_TPG21_4FSC` (they clip the §9.1.2 pilot), and a PAL run that names
+  `input.audio_pair` or `input.efm_path` is refused, until Phases 4 and 5.
+- **`ntsc_hashes.py` skips PAL.** A videosynth project whose preset is PAL,
+  and every ld-creator project that reads its output or a `pal_*` input,
+  is not an NTSC project and is left out; the script still finds the same
+  34 NTSC projects. It also gained `--jobs N`: each `ld-creator` run keeps
+  only one or two cores busy, so N projects run at once, each with its own
+  log. Two records side by side with `--jobs 10` took 53 min, against
+  about 3 h for one record serially. They oversubscribed the 32 cores
+  (load 74): the end-to-end projects use about 5 cores each, which starved
+  the single-threaded `ntsc_round_trip_cav_inner_corrector` (20 min alone,
+  about 50 min here). Fewer jobs, or starting that project first, would
+  shorten it further.
+- **Functional-test directories.** The disc-output and carrier-diagnostic
+  tests write to a directory per test suite and test, as the PAL suites
+  reuse the NTSC test names.
+- **Open, for Phases 4 and 5.** The S7 note's PAL 5.39 MHz total (5.2 ps)
+  includes the EFM slice term, which PAL video runs cannot have; the slice
+  analysis is re-checked when PAL subcarriers and EFM land. Validator
+  messages print unrounded doubles (for example `k = 0.5097865827062235`),
+  on both standards.
+
 ---
 
 ## Phase 4 — PAL analogue audio (A1–A4, S6)

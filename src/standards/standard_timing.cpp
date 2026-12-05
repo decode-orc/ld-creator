@@ -37,6 +37,9 @@ constexpr std::int64_t kNtscOriginDenominator = 90;
 constexpr double kNtscBlankingCode = 240.0;
 constexpr double kNtscWhiteCode = 800.0;
 constexpr double kNtscIreAtWhite = 100.0;
+// SMPTE 170M-2004: the NTSC luminance band, 4.2 MHz (register
+// S9.video_snr_band).
+constexpr double kNtscVideoBandHz = 4.2e6;
 // CVBS spec, "Synchronous Audio": 8008 samples every 5 NTSC frames.
 constexpr std::int64_t kNtscAudioSamplesPerSequence = 8008;
 constexpr std::int64_t kNtscAudioFramesPerSequence = 5;
@@ -69,6 +72,9 @@ constexpr std::int64_t kPalOriginDenominator = 2;
 constexpr double kPalBlankingCode = 256.0;
 constexpr double kPalWhiteCode = 844.0;
 constexpr double kPalMillivoltsAtWhite = 700.0;
+// ITU-R BT.1700 (System I): the PAL luminance band, 5.5 MHz (register
+// S9.video_snr_band (PAL); plan Task 1.5, decision 3).
+constexpr double kPalVideoBandHz = 5.5e6;
 // CVBS spec, audio data: 1920 samples in every PAL frame.
 constexpr std::int64_t kPalAudioSamplesPerFrame = 1920;
 // IEC 60856-1986 Amendment 2 13.2: Fs = 1764/625 fH = 44 100 Hz, so 1764
@@ -142,6 +148,7 @@ StandardTiming BuildNtscTiming() {
   timing.white_code = kNtscWhiteCode;
   timing.level_unit = "IRE";
   timing.level_at_white = kNtscIreAtWhite;
+  timing.video_band_hz = kNtscVideoBandHz;
   timing.audio_samples_per_sequence = kNtscAudioSamplesPerSequence;
   timing.audio_frames_per_sequence = kNtscAudioFramesPerSequence;
   timing.efm_sample_sequence = {
@@ -168,6 +175,7 @@ StandardTiming BuildPalTiming() {
   timing.white_code = kPalWhiteCode;
   timing.level_unit = "mV";
   timing.level_at_white = kPalMillivoltsAtWhite;
+  timing.video_band_hz = kPalVideoBandHz;
   timing.audio_samples_per_sequence = kPalAudioSamplesPerFrame;
   timing.audio_frames_per_sequence = 1;
   timing.efm_sample_sequence = {.frames = 1,

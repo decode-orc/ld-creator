@@ -628,7 +628,8 @@ and in a carrier-diagnostic run.
 ## PAL (IEC 60856)
 
 Designed, not implemented ([PAL plan](../pal-parity-plan.md) Phase 4,
-Task 4.4, and Phase 5, Tasks 5.1 and 5.4).
+Task 4.4, and Phase 5, Tasks 5.1 and 5.4). A PAL run is video only until
+then: S6 adds nothing, and the slice level is 0.
 
 ### Physical process
 

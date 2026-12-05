@@ -132,16 +132,17 @@ TEST(SurfaceNoiseTest, DetectorSigmaGivesTheConfiguredCarrierToNoiseRatio) {
 // Renders noise alone (no pits) at a constant speed.
 std::vector<double> RenderNoise(const ReadoutTransferModel& model, double cnr,
                                 std::uint64_t seed, std::int64_t samples,
-                                std::size_t block_edges) {
+                                std::size_t block_edges,
+                                const StandardTiming& timing = NtscTiming(),
+                                double speed = kInnerSpeed) {
   DiscCutterConfig cutter;
   cutter.start_radius_mm = 55.0;
   cutter.track_pitch_um = 1.6667;
-  const CuttingTrajectory cutting(cutter, NtscTiming());
-  const test::ConstantSpeedTrajectory spot(kInnerSpeed);
+  const CuttingTrajectory cutting(cutter, timing);
+  const test::ConstantSpeedTrajectory spot(speed);
   const EdgeResponseTable response = MakeReadoutEdgeResponse(model);
   const EdgeResponseTable kernel = MakeRoughnessKernel(model);
-  const double length =
-      static_cast<double>(samples) * kInnerSpeed / kReadoutRateHz;
+  const double length = static_cast<double>(samples) * speed / kReadoutRateHz;
   MultiTrackRenderer renderer(
       {ReadTrack{.response = &response, .turns = 0, .dc_gain = 1.0}}, &cutting,
       &spot, 0.0, {.sample_count = samples, .end_arc_length_m = length},
@@ -152,7 +153,7 @@ std::vector<double> RenderNoise(const ReadoutTransferModel& model, double cnr,
   std::vector<double> levels;
   PhotocurrentBlock out;
   for (const ScanBlock& block :
-       test::PitTrain(1.0 / 700e3, length, kInnerSpeed, block_edges)) {
+       test::PitTrain(1.0 / 700e3, length, speed, block_edges)) {
     renderer.Process(block, &out);
     levels.insert(levels.end(), out.level.begin(), out.level.end());
   }
@@ -178,12 +179,12 @@ TEST(SurfaceNoiseTest, RenderedNoiseDependsOnlyOnTheSeedAndPosition) {
 // The rendered noise has the one-sided density 2ρ·R(f/v)/v (S11 note,
 // "Disc noise"): averaged over 64 periodograms, within ±0.4 dB (about four
 // standard errors of the band average) in each 1 MHz band to 12 MHz.
-TEST(SurfaceNoiseTest, RenderedNoiseHasThePredictedSpectrum) {
+void ExpectPredictedSpectrum(const StandardTiming& timing, double speed) {
   const ReadoutTransferModel model = Reference();
   constexpr std::size_t kSegment = 4096;
   constexpr std::size_t kSegments = 64;
   const std::vector<double> noise =
-      RenderNoise(model, 60.0, 3, kSegment * kSegments, 1000);
+      RenderNoise(model, 60.0, 3, kSegment * kSegments, 1000, timing, speed);
   std::vector<double> density(kSegment / 2, 0.0);
   for (std::size_t s = 0; s < kSegments; ++s) {
     std::vector<ComplexValue> spectrum(kSegment);
@@ -204,7 +205,10 @@ TEST(SurfaceNoiseTest, RenderedNoiseHasThePredictedSpectrum) {
   }
   const double rho = RoughnessDensity(60.0);
   const double bin = kReadoutRateHz / kSegment;
-  for (double low = 1e6; low < 12e6; low += 1e6) {
+  // To 12 MHz, or the optical cutoff fc·v where that is lower (PAL's
+  // 8.6394 m/s: 10.9 MHz), beyond which both are zero.
+  for (double low = 1e6; low + 1e6 <= std::min(12e6, Cutoff() * speed);
+       low += 1e6) {
     double measured = 0.0;
     double predicted = 0.0;
     int count = 0;
@@ -212,14 +216,29 @@ TEST(SurfaceNoiseTest, RenderedNoiseHasThePredictedSpectrum) {
       const double f = static_cast<double>(k) * bin;
       if (f >= low && f < low + 1e6) {
         measured += density[k];
-        predicted +=
-            2.0 * rho * RoughnessSpectrum(model, f / kInnerSpeed) / kInnerSpeed;
+        predicted += 2.0 * rho * RoughnessSpectrum(model, f / speed) / speed;
         ++count;
       }
     }
     ASSERT_GT(count, 0);
     EXPECT_NEAR(10.0 * std::log10(measured / predicted), 0.0, 0.4) << low;
   }
+}
+
+TEST(SurfaceNoiseTest, RenderedNoiseHasThePredictedSpectrum) {
+  ExpectPredictedSpectrum(NtscTiming(), kInnerSpeed);
+}
+
+// PAL parity plan Task 3.4: the noise reference is standard-neutral (802
+// pits/mm, 10.1 m/s, 30 kHz), so one key is one disc surface on both
+// standards. Read at the same speed, a PAL disc's noise is the NTSC disc's,
+// sample for sample; read at PAL's own speed (CAV 55 mm, 25 rev/s:
+// 8.6394 m/s) it has the same spatial density 2ρ·R(ν), seen through v.
+TEST(SurfaceNoiseTest, AKeyGivesTheSameNoiseDensityOnBothStandards) {
+  const ReadoutTransferModel model = Reference();
+  EXPECT_EQ(RenderNoise(model, 60.0, 9, 20000, 13, PalTiming()),
+            RenderNoise(model, 60.0, 9, 20000, 13, NtscTiming()));
+  ExpectPredictedSpectrum(PalTiming(), 8.6394);
 }
 
 TEST(SurfaceNoiseTest, GaussianSequenceIsTheSplitMix64Stream) {

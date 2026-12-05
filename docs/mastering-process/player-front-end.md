@@ -15,7 +15,7 @@ flowchart LR
 
 ## What ld-creator does
 
-ld-creator stops at the RF test point, as a real capture does. By default the preamplifier is the IEC 60857 §11.2 reference, which asks only for an "adequate bandwidth"; ld-creator takes that as flat, unity gain and noiseless (the ideal). Its gain does not matter, because the [capture](rf-capture.md) sets the level.
+ld-creator stops at the RF test point, as a real capture does. By default the preamplifier is the IEC 60857 §11.2 reference (IEC 60856 §11.2 on PAL, in the same words), which asks only for an "adequate bandwidth"; ld-creator takes that as flat, unity gain and noiseless (the ideal). Its gain does not matter, because the [capture](rf-capture.md) sets the level.
 
 There is no equaliser at the ideal setting (**Model choice**: a capture is taken before the player's equaliser, as above). The RF keeps the full readout loss, which ld-decode expects and compensates itself: its `-m/--MTF` option, on by default, is an MTF compensation for unequalised RF.
 
@@ -25,7 +25,8 @@ There is no equaliser at the ideal setting (**Model choice**: a capture is taken
 
 ![The bbc_vlp830 response and the digitised BBC Fig. 8](images/vlp830-response.svg)
 
-- **What changes in the RF.** The upper sidebands are slightly weaker: −0.23 dB at 8.1 MHz and −0.63 dB at 12 MHz. The RF is also delayed by about 22 ns, a little more at the higher frequencies (both from the fitted response, [below](#the-equations)).
+- **What changes in the RF.** The upper sidebands are slightly weaker: −0.23 dB at 8.1 MHz and −0.63 dB at 12 MHz. The RF is also delayed by about 22 ns, a little more at the higher frequencies (both from the fitted response, [below](#the-equations)). At the PAL carrier frequencies it is −0.18 dB at the sync tip (6.757 MHz), −0.19 dB at blanking (7.1 MHz), −0.22 dB at white (7.9 MHz) and −0.71 dB at the 12.36 MHz pre-emphasis overshoot, with a delay of 21.4–27.3 ns; across the PAL chroma sidebands of the blanking carrier (2.67 and 11.53 MHz) it tilts by 0.50 dB.
+- **On each standard.** The profile is an electrical response in hertz, measured by shining a modulated light at the photodiodes, so it does not depend on the disc or the standard. The VLP830 is a PAL player (BBC RD 1986/01 §3.2.1: it replays "a composite PAL signal"), so on PAL the profile is the response of a real PAL player of the period. On NTSC the same response stands in for a domestic player, as no NTSC player's front end has been measured.
 - **The phase.** The figure shows only the magnitude. ld-creator assumes minimum phase, as for any simple amplifier stage (**Model choice**; no measured phase exists).
 - **Below 100 kHz.** The figure's fall at very low frequencies is left out (**Model choice**): the FM signal has nothing there, and the Domesday Duplicator capture is AC-coupled at 3.18 kHz.
 
@@ -33,11 +34,11 @@ The reference player of the Domesday Duplicator, the Pioneer LD-V4300D, has no p
 
 ### Detector noise
 
-The photodiode, the preamplifier and the laser add noise that does not come from the disc. Set `noise_cnr_db` to add it: white Gaussian noise (**Model choice**: no LaserVision measurement of its spectrum exists; Isailović, *Videodisc and Optical Memory Systems* (1985) §6.3, finds He-Ne laser noise white within 10 dB to 20 MHz), at a carrier-to-noise ratio in 30 kHz (IEC 60857 Amendment 2 §13.1.5, Figure 25) on the same reference as the disc's [surface noise](replication.md#surface-noise). Unlike the surface noise, it is the same at every radius and across the whole band, up to 40 MHz, the Nyquist frequency of the 80 MHz readout rate, where the capture filter removes it. A real player's is 10–20 dB below the disc's noise (BBC RD 1986/01 §3.3), so 70–80 dB goes with a disc at 60 dB. `seed` chooses the noise.
+The photodiode, the preamplifier and the laser add noise that does not come from the disc. Set `noise_cnr_db` to add it: white Gaussian noise (**Model choice**: no LaserVision measurement of its spectrum exists; Isailović, *Videodisc and Optical Memory Systems* (1985) §6.3, finds He-Ne laser noise white within 10 dB to 20 MHz), at a carrier-to-noise ratio in 30 kHz (IEC 60857 Amendment 2 §13.1.5, Figure 25) on the same reference as the disc's [surface noise](replication.md#surface-noise), which is the same on both standards, so a key gives the same \(\sigma\) on NTSC and PAL. Unlike the surface noise, it is the same at every radius and across the whole band, up to 40 MHz, the Nyquist frequency of the 80 MHz readout rate, where the capture filter removes it. A real player's is 10–20 dB below the disc's noise (BBC RD 1986/01 §3.3), so 70–80 dB goes with a disc at 60 dB. `seed` chooses the noise.
 
 ### Diagnostic equaliser
 
-`mtf_equaliser: inverse` removes the readout's frequency response exactly, up to 84 % of the optical cut-off, and tapers to nothing at the cut-off (from the kernel design [below](#the-equations)). It is a fault-finding tool, not a player. Decode its RF with ld-decode `-m 0`, and compare it with a normal run decoded with ld-decode's defaults. The comparison shows whether a fault lies in the readout model or in the decoder's compensation of it. The decoder options for each case are in [Disc model](../user-manual/disc-model.md#decoding).
+`mtf_equaliser: inverse` removes the readout's frequency response exactly, up to 84 % of the optical cut-off, and tapers to nothing at the cut-off (from the kernel design [below](#the-equations)). The readout's response is the same on both standards, so the equaliser is too; it follows the run's own track speed. It is a fault-finding tool, not a player. Decode its RF with ld-decode `-m 0`, and compare it with a normal run decoded with ld-decode's defaults. On PAL, ld-decode also adapts its MTF compensation to the decoded ITS 2T pulse unless `--no_mtf_servo` is given, so `-m 0` alone may not leave the channel uncompensated; which flags a PAL diagnostic run needs has not yet been settled. The comparison shows whether a fault lies in the readout model or in the decoder's compensation of it. The decoder options for each case are in [Disc model](../user-manual/disc-model.md#decoding).
 
 The inverse equaliser inverts the nominal, noiseless readout only, so it cannot be combined with [pit geometry](replication.md#pit-geometry), [surface noise](replication.md#surface-noise), focus error, tilt, tracking offset or detector noise. It can be combined with a player profile.
 
@@ -70,9 +71,9 @@ S = \frac{A_\text{ref}^2/2}{B \cdot 10^{\text{CNR}/10}}, \qquad
 
 | Symbol | Meaning | Value | Source |
 |--------|---------|-------|--------|
-| \(A_\text{ref}\) | Amplitude of the reference carrier: the ideal disc's 802 pits/mm carrier at 10.1 m/s | 0.13571 (land = 1) | Model choice: the disc's surface-noise reference, so the two noise keys compare directly; its value is derived on [Surface noise](replication.md#surface-noise) (register `S9.noise_reference`) |
+| \(A_\text{ref}\) | Amplitude of the reference carrier: the ideal disc's 802 pits/mm carrier at 10.1 m/s, on both standards | 0.13571 (land = 1) | Model choice: the disc's surface-noise reference, so the two noise keys compare directly; its value is derived on [Surface noise](replication.md#surface-noise) (register `S9.noise_reference`) |
 | \(B\) | Measuring bandwidth | 30 kHz | IEC 60857 Amendment 2 §13.1.5, Figure 25 |
-| CNR | The `noise_cnr_db` key | unset (noiseless); 20–100 dB | Model choice: noiseless is the ideal, as IEC 60857 sets no limit on the player's noise; 20–100 dB is a validation range. A real player's is 10–20 dB below the disc's noise (BBC RD 1986/01 §3.3) |
+| CNR | The `noise_cnr_db` key | unset (noiseless); 20–100 dB | Model choice: noiseless is the ideal, as neither IEC 60857 nor IEC 60856 sets a limit on the player's noise; 20–100 dB is a validation range. A real player's is 10–20 dB below the disc's noise (BBC RD 1986/01 §3.3) |
 | \(S\) | One-sided density of the noise | — | Derived, above |
 
 At 60, 70 and 80 dB, \(\sigma\) is \(3.50 \times 10^{-3}\), \(1.11 \times 10^{-3}\) and \(3.50 \times 10^{-4}\) (from the equations above).
@@ -89,7 +90,7 @@ P(f) = \frac{1}{\left(1 + j\dfrac{f}{f_r}\right)\left(1 + j\dfrac{f}{f_0 Q} - \d
 | \(f_0\) | The pole pair's frequency | 16.63 MHz | as above |
 | \(Q\) | The pole pair's quality factor | 1.139 | as above |
 
-The three values are a least-squares fit, in dB, to 24 points read from the figure between 1 and 24 MHz, within 0.13 dB rms and 0.42 dB at worst. That is inside the reading error of the scan: ±0.2 dB on the flat part and ±0.7 dB on the roll-off, estimated from the scan's resolution (4.71 pixels per dB; one pixel column is 3 % of frequency; register `S12.vlp830_points`). A response with only poles is minimum phase, which the figure, giving only the magnitude, cannot show; it is assumed, as for any simple amplifier stage (**Model choice**; a measured phase is an open item). From it: \(|P|\) is −0.23 dB at 8.1 MHz and −0.63 dB at 12 MHz, and the group delay \(-\mathrm{d}\arg P/\mathrm{d}\omega\) is 22.4 ns at 8.1 MHz and 26.8 ns at 12 MHz.
+The three values are a least-squares fit, in dB, to 24 points read from the figure between 1 and 24 MHz, within 0.13 dB rms and 0.42 dB at worst. That is inside the reading error of the scan: ±0.2 dB on the flat part and ±0.7 dB on the roll-off, estimated from the scan's resolution (4.71 pixels per dB; one pixel column is 3 % of frequency; register `S12.vlp830_points`). A response with only poles is minimum phase, which the figure, giving only the magnitude, cannot show; it is assumed, as for any simple amplifier stage (**Model choice**; a measured phase is an open item). From it: \(|P|\) is −0.23 dB at 8.1 MHz and −0.63 dB at 12 MHz, and the group delay \(-\mathrm{d}\arg P/\mathrm{d}\omega\) is 22.4 ns at 8.1 MHz and 26.8 ns at 12 MHz. At the PAL blanking carrier, 7.1 MHz, \(|P|\) is −0.19 dB and the group delay 21.6 ns.
 
 **From a response to filter taps.** The profile's taps \(p_\ell\) come from \(P\) by an inverse discrete Fourier transform (**Model choice**: frequency-sampling design, which reproduces any response given as a formula; the smooth step \(\psi\) is chosen because its transform falls faster than any power, so the taps decay fast). \(P\) is sampled at \(N\) frequencies across \(F_r\), rolled off to zero by a smooth step \(T\) below the Nyquist frequency, and transformed:
 
