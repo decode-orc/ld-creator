@@ -9,10 +9,10 @@ architecture is in
 PAL (IEC 60856) is planned in the
 [PAL plan](../pal-parity-plan.md): each note ends with a "PAL (IEC 60856)"
 section, and the constants both standards use are under
-[Standards](#standards). PAL video (S1–S5, S7–S14) and PAL analogue audio
-(A1–A4, and S6 with the subcarriers) are implemented; the PAL EFM stages
-(E1–E3, S6's EFM level and its PAL exclusivity rule) are designed only, as
-the HLD's stage table shows.
+[Standards](#standards). PAL video (S1–S5, S7–S14), PAL analogue audio
+(A1–A4, and S6 with the subcarriers) and PAL EFM (E1, E2, and S6's EFM level
+and its PAL exclusivity rule) are implemented, as the HLD's stage table
+shows.
 
 Each pipeline stage has one note. A note states what the stage models, where
 each equation and value comes from, and what the stage's implementation must

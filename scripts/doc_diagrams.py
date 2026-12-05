@@ -1234,6 +1234,35 @@ def low_band_pal() -> str:
     return svg.write()
 
 
+def low_band_pal_efm() -> str:
+    """E2, S6 (PAL): the EFM below the PAL video carrier, with no subcarriers."""
+    svg = Svg(720, 340, "The low band on a PAL disc with EFM: the EFM and the video carrier")
+    plot = Plot(svg, 80, 40, 600, 200, (0, 10), (-60, 30))
+    plot.axes(range(0, 11, 1), range(-60, 31, 15), "Frequency (MHz)",
+              "EFM filters (dB re 0.5 MHz)", yfmt=minus)
+    fs = np.linspace(0.02e6, 3.5e6, 350)
+    h = np.abs(audio_efm_derivations.efm_shaper(fs))
+    ref = abs(audio_efm_derivations.efm_shaper(np.array([0.5e6]))[0])
+    plot.curve(fs / 1e6, np.maximum(20 * np.log10(h / ref), -60), stroke=GREEN, width=2.5)
+    svg.text(plot.x(1.25), plot.y(10), "EFM, filtered (E2)", size=12, fill=GREEN)
+    fh = 15625.0
+    for name, fa in (("I", 43.75 * fh), ("II", 68.25 * fh)):  # IEC 60856 §8
+        svg.line(plot.x(fa / 1e6), plot.y0, plot.x(fa / 1e6), plot.y0 + plot.h, stroke=MUTED,
+                 dash="2 3")
+        svg.text(plot.x(fa / 1e6) + (-4 if name == "I" else 4), plot.y0 - 6,
+                 f"{name} {fa / 1e6:.3f}", anchor="end" if name == "I" else "start", size=12,
+                 fill=MUTED)
+    lo, hi = 7.1 - 0.3 * 8 / 7, 7.9  # sync tip to white (IEC 60856 §9.2.2, §9.2.3)
+    svg.rect(plot.x(lo), plot.y0, plot.x(hi) - plot.x(lo), plot.h, fill=ORANGE, opacity=0.15)
+    svg.text(plot.x((lo + hi) / 2), plot.y0 - 6, f"video carrier {lo:.2f}–{hi:.1f}",
+             anchor="middle", size=12, fill=ORANGE)
+    svg.text(80, 300, "Dashed: where the audio subcarriers would be; with EFM they are not "
+             "recorded (Amendment 2 §13.4).", size=12)
+    svg.text(80, 318, "EFM: the Figure 24 low-pass, the Figure 25 high-pass and shelf, "
+             "at −27 dB. FM sidebands not drawn.", size=12, fill=MUTED)
+    return svg.write()
+
+
 def efm_low_pass() -> str:
     """E2: the Figure 23 low-pass against the §13.1.2 table, magnitude and delay."""
     svg = Svg(720, 380, "EFM low-pass: IEC 60857 Amendment 2 Figure 23 against §13.1.2")
@@ -1353,6 +1382,7 @@ FIGURES = {
     "audio-pre-emphasis.svg": audio_pre_emphasis,
     "low-band.svg": low_band,
     "low-band-pal.svg": low_band_pal,
+    "low-band-pal-efm.svg": low_band_pal_efm,
     "efm-low-pass.svg": efm_low_pass,
     "efm-shaping.svg": efm_shaping,
     "pulse-width-modulation.svg": pulse_width_modulation,

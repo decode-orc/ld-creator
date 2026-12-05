@@ -1,0 +1,21 @@
+# ld-creator project for the PAL audio and EFM input functional test: the
+# videosynth fixture pal_efm_audio_videosynth.yaml beside it, with the EFM
+# stream of channel pair 0 and no analogue audio (IEC 60856 Amendment 2
+# §13.4), checked against the video and recorded.
+
+project:
+  name: PalEfmInputs
+  version: "1.0"
+  description: PAL EFM input checked against the video
+
+input:
+  video_path: "{output}/pal_efm_audio.cvbs"
+  efm_path: "{output}/pal_efm_audio.efm"
+
+disc_cutter:
+  format: cav
+  start_radius_mm: 55.0
+  track_pitch_um: 1.6667
+
+output:
+  rf_path: "{output}/pal_efm_inputs.s16"

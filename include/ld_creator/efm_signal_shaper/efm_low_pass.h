@@ -1,7 +1,7 @@
 /*
  * File:        efm_low_pass.h
  * Module:      efm_signal_shaper
- * Purpose:     The EFM recorder low-pass of IEC 60857 Amendment 2 Figure 23
+ * Purpose:     The EFM recorder low-pass of IEC 60857/60856 Amendment 2
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  * SPDX-FileCopyrightText: 2026 Simon Inns
@@ -15,7 +15,8 @@
 
 namespace ld_creator {
 
-// IEC 60857-1986 Amendment 2 13.1.2 and Figure 23: the EFM low-pass, the
+// IEC 60857-1986 Amendment 2 13.1.2 and Figure 23: the EFM low-pass (IEC
+// 60856-1986 Amendment 2 Figure 24 has the same components), the
 // recommended network read as a doubly terminated ladder in normalised units
 // (1 Ω source and load, ω = 1 at the unit frequency), with the centre-tapped
 // coils T1–T4 tightly coupled (register E2.lowpass; E2 note, "H_LP from the

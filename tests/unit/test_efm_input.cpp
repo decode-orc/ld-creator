@@ -28,14 +28,16 @@ using test::Boundary;
 using test::MakeStream;
 using test::Stream;
 
-std::string Check(const Stream& stream) {
+std::string Check(const Stream& stream,
+                  const StandardTiming& timing = NtscTiming()) {
   test::MemoryByteSource source(stream.bytes);
-  return CheckEfmStream(NtscTiming(), &source, stream.index);
+  return CheckEfmStream(timing, &source, stream.index);
 }
 
 // Every run placed from frame 0.
-std::vector<EfmRun> PlaceAll(const Stream& stream) {
-  EfmRunPlacer placer(NtscTiming(), 0);
+std::vector<EfmRun> PlaceAll(const Stream& stream,
+                             const StandardTiming& timing = NtscTiming()) {
+  EfmRunPlacer placer(timing, 0);
   std::vector<EfmRun> runs;
   for (const EfmFrameRow& row : stream.index.rows) {
     const std::span<const std::byte> bytes(
@@ -276,9 +278,10 @@ TEST(EfmInputTest, AlternatesThePolarityAcrossAStretch) {
 
 // The runs EfmInput gives for a run of `count` frames from `first`.
 std::vector<EfmRun> ReadInput(const Stream& stream, std::int64_t first,
-                              std::int64_t count, double lead_in_s = 0.0) {
+                              std::int64_t count, double lead_in_s = 0.0,
+                              const StandardTiming& timing = NtscTiming()) {
   test::MemoryByteSource source(stream.bytes);
-  EfmInput input(&source, &stream.index, NtscTiming(), first, count, lead_in_s);
+  EfmInput input(&source, &stream.index, timing, first, count, lead_in_s);
   std::vector<EfmRun> all;
   std::vector<EfmRun> runs;
   while (input.ReadRuns(&runs)) {
@@ -333,6 +336,102 @@ TEST(EfmInputTest, GivesTheRunsOfTheLeadInBeforeTheRun) {
       }
       EXPECT_EQ(ReadInput(stream, first, count, lead_in_s), expected)
           << first << ", " << lead_in_s;
+    }
+  }
+}
+
+// --- PAL (IEC 60856 Amendment 2 13.2; E1 note, PAL). ----------------------
+
+// Fs = 1764/625 fH: 1764 samples, 294 EFM frames and 172 872 channel bits in
+// every PAL frame, so A_k = 294k exactly, with no sequence.
+TEST(EfmInputTest, PalFramesHoldTwoHundredAndNinetyFourEfmFrames) {
+  for (const std::int64_t frame :
+       {std::int64_t{0}, std::int64_t{1}, std::int64_t{2}, std::int64_t{99},
+        std::int64_t{100}, std::int64_t{120'225}, kMaximumRunFrames}) {
+    EXPECT_EQ(EfmSamplesBefore(PalTiming(), frame), 1764 * frame) << frame;
+    EXPECT_EQ(EfmFramesBefore(PalTiming(), frame), 294 * frame) << frame;
+    EXPECT_EQ(test::Boundary(frame, PalTiming()), 172'872 * frame) << frame;
+  }
+  EXPECT_EQ(PalTiming().efm_bits_per_frame, MakeRational(172'872, 1));
+}
+
+// Bit 0 is at the PAL origin, ½ of a 4fsc sample after 0H, and a frame is
+// exactly 172 872 bits on the 4 321 800 bit/s clock.
+TEST(EfmInputTest, PalBitTimesAreOnTheExactChannelClock) {
+  const double origin = 0.5 / 17'734'475.0;
+  EXPECT_EQ(EfmBitTimeS(PalTiming(), 0, 0), origin);
+  for (const std::int64_t frame :
+       {std::int64_t{1}, std::int64_t{25}, std::int64_t{120'225}}) {
+    EXPECT_EQ(EfmBitTimeS(PalTiming(), 172'872 * frame, frame), origin)
+        << frame;
+  }
+  EXPECT_NEAR(EfmBitTimeS(PalTiming(), 4'321'800, 0), origin + 1.0, 1e-15);
+  EXPECT_NEAR(EfmBitTimeS(PalTiming(), 0, 30), origin - (30.0 / 25.0), 1e-15);
+}
+
+// A stream that follows the contract on the PAL spans passes the checks, and
+// its t-values sum to the PAL span: 172 872 bits a frame (rule 5).
+TEST(EfmInputTest, PalStreamMeetsItsSpansExactly) {
+  const Stream stream = MakeStream(30, {}, PalTiming());
+  EXPECT_EQ(Check(stream, PalTiming()), "");
+  std::int64_t total = 0;
+  for (const std::byte value : stream.bytes) {
+    total += static_cast<std::int64_t>(value);
+  }
+  EXPECT_EQ(total, 30 * 172'872);
+  // Every row ends within the last 11 bits of its span (rule 3).
+  std::int64_t position = 0;
+  for (const EfmFrameRow& row : stream.index.rows) {
+    for (std::int64_t index = row.t_value_offset;
+         index < row.t_value_offset + row.t_value_count; ++index) {
+      position += static_cast<std::int64_t>(stream.bytes[index]);
+    }
+    const std::int64_t end = 172'872 * (row.frame_id + 1);
+    EXPECT_LE(position, end) << row.frame_id;
+    EXPECT_GE(position, end - 11) << row.frame_id;
+  }
+  // On the NTSC spans the same rows are misplaced from frame 0 on.
+  EXPECT_TRUE(Contains(Check(stream), "frame 0: its t-values end at"));
+}
+
+// Rule 4 on the PAL spans: the gap's first frame closes the stretch at
+// 172 872·g, and the stream restarts at the span of the frame after it.
+TEST(EfmInputTest, PalRestartsAfterFramesWithNoTValues) {
+  const Stream stream = MakeStream(9, {3, 4}, PalTiming());
+  ASSERT_EQ(Check(stream, PalTiming()), "");
+  const std::vector<EfmRun> runs = PlaceAll(stream, PalTiming());
+  std::size_t gap = 0;
+  while (runs[gap].level != 0) {
+    ++gap;
+  }
+  EXPECT_EQ(runs[gap - 1].start_bit + runs[gap - 1].length_bits, 3 * 172'872);
+  EXPECT_EQ(runs[gap].start_bit, 3 * 172'872);
+  EXPECT_EQ(runs[gap].length_bits, 2 * 172'872);
+  EXPECT_EQ(runs[gap + 1].start_bit, 5 * 172'872);
+  EXPECT_EQ(runs[gap + 1].level, 1);
+}
+
+// Run placement across frames and after a gap, with and without E2's
+// lead-in: the runs that overlap [−lead-in, T_run) on the PAL clock.
+TEST(EfmInputTest, PalGivesTheRunsThatOverlapTheRun) {
+  const Stream stream = MakeStream(12, {6}, PalTiming());
+  const std::vector<EfmRun> placed = PlaceAll(stream, PalTiming());
+  for (const double lead_in_s : {0.0, 3e-3, 0.05}) {
+    for (const std::int64_t first : {0, 1, 3, 6, 7, 9}) {
+      const std::int64_t count = 2;
+      const double end = static_cast<double>(count) / 25.0;
+      std::vector<EfmRun> expected;
+      for (const EfmRun& run : placed) {
+        if (EfmBitTimeS(PalTiming(), run.start_bit, first) < end &&
+            EfmBitTimeS(PalTiming(), run.start_bit + run.length_bits, first) >
+                -lead_in_s) {
+          expected.push_back(run);
+        }
+      }
+      const std::vector<EfmRun> runs =
+          ReadInput(stream, first, count, lead_in_s, PalTiming());
+      EXPECT_EQ(runs, expected) << first << ", " << lead_in_s;
+      ASSERT_FALSE(runs.empty()) << first;
     }
   }
 }

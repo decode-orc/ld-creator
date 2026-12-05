@@ -388,8 +388,12 @@ grid.
 
 ## PAL (IEC 60856)
 
-Designed, not implemented ([PAL plan](../pal-parity-plan.md) Phase 5,
-Task 5.3).
+Implemented ([PAL plan](../pal-parity-plan.md) Phase 5, Task 5.3). E2
+needed no new code: `EfmGridFor` derives the PAL grid from the run's
+`StandardTiming` (Phase 2), and the filters are IEC 60857's.
+`efm_signal_shaper.cpp` checks at compile time that each IEC 60856 EFM
+value (t₁, t₂, t₃, the cut-off and the −27 dB level) equals the IEC 60857
+value the shaper and the project defaults use.
 
 ### Physical process
 
@@ -549,14 +553,25 @@ The nominal Figure 24 and Figure 25 (PAL) responses.
 
 ### Verification
 
-Plan Task 5.3:
+Unit tests (`test_efm_signal_shaper.cpp`, PAL; plan Task 5.3):
 
-- the modal propagation exact on the PAL grid: a single step at bit 0
-  (grid position 86 436 = 28 812·3, on Fm sample 3: the end, fraction 1,
-  of interval 2) against its closed form, and identical output for blocks of 1, 7, 4096 and the whole run;
-- the response equals the NTSC response (the same H_E object), so the
-  NTSC netlist and §13.1.2 tests cover PAL;
-- int64 headroom: grid positions at the last bit of a 4809 s side.
+- the response from the IEC 60856 values equals the NTSC response
+  exactly: the same g, slowest time constant and 13 modes, and H_E equal
+  bit for bit from 1 kHz to 3 MHz;
+- the modal propagation exact on the PAL grid: a single step at bit 0 lies
+  at the end (fraction 1) of interval 2 and follows its closed form at PAL
+  Fm to 10⁻¹² (sampled every 997th sample over 400 000 samples);
+- the periodic steady state of T3/T11 and of a random 40-run pattern on
+  the PAL grid against its Fourier series, to 10⁻¹⁰ and 5 × 10⁻⁸, as NTSC;
+- identical output for blocks of 1, 7, 4096 and the whole run;
+- int64 headroom: the same runs placed at frame 10⁶ − 1 (the longest run
+  E1 holds, 1.7 × 10¹¹ bits in) give the same values, slopes and
+  transitions, bit for bit, as at frame 0. The grid's own headroom at
+  10⁶ frames is checked when it is built (`StandardDerivationsTest`).
+
+Functional (`test_efm_disc_output.cpp`, `PalEfmDiscOutputTest`): the DE2
+tap of one PAL frame holds 4 256 274 samples and peaks at |e| between 0.3
+and 0.4 (the reference's 0.3593).
 
 The independent checks (t-values from the pit pattern, the spectrum
 against |H_E|²) are repeated on PAL (plan Task 6.4).

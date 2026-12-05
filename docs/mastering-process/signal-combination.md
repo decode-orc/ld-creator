@@ -4,7 +4,7 @@ Step 12 of 20 · Mastering signal processing · previous: [EFM signal shaping](e
 
 ## In real mastering
 
-On a disc with sound, the two analogue audio subcarriers, and on later discs the EFM digital audio, are added to the video carrier by **symmetrical double-edge pulse-width modulation** (IEC 60857 §7.2.1, IEC 60856 §7.2.1; Amendment 2 §13.1.5). They do not add to the carrier like a mixer. Instead they shift its zero crossings, moving each rising and falling crossing of a cycle by equal amounts in opposite directions. That changes the ratio of pit length to land length (the duty cycle) and leaves the pit spacing, which carries the video, untouched. The recorder adds the video carrier, the two subcarriers from [Audio FM modulation](audio-fm-modulation.md) and the filtered EFM from [EFM signal shaping](efm-signal-shaping.md) before its limiter (Amendment 2 Figure 22). Each subcarrier is recorded 26 dB below the carrier (§7.2.2); on an NTSC disc with EFM they are 4 dB lower (IEC 60857 Amendment 2 §13.4), and the EFM is 27 dB below the carrier (§13.1.5). On PAL the subcarriers are also 26 dB below the carrier (IEC 60856 §7.2.2), but a PAL disc carries the subcarriers or the EFM, never both (IEC 60856 Amendment 2 §13.4).
+On a disc with sound, the two analogue audio subcarriers, and on later discs the EFM digital audio, are added to the video carrier by **symmetrical double-edge pulse-width modulation** (IEC 60857 §7.2.1, IEC 60856 §7.2.1; Amendment 2 §13.1.5). They do not add to the carrier like a mixer. Instead they shift its zero crossings, moving each rising and falling crossing of a cycle by equal amounts in opposite directions. That changes the ratio of pit length to land length (the duty cycle) and leaves the pit spacing, which carries the video, untouched. The recorder adds the video carrier, the two subcarriers from [Audio FM modulation](audio-fm-modulation.md) and the filtered EFM from [EFM signal shaping](efm-signal-shaping.md) before its limiter (IEC 60857 Amendment 2 Figure 22; IEC 60856 Amendment 2 Figure 23, which has no audio branches). Each subcarrier is recorded 26 dB below the carrier (§7.2.2); on an NTSC disc with EFM they are 4 dB lower (IEC 60857 Amendment 2 §13.4), and the EFM is 27 dB below the carrier (§13.1.5). On PAL the subcarriers are also 26 dB below the carrier (IEC 60856 §7.2.2) and the EFM also 27 dB below it (IEC 60856 Amendment 2 §13.1.5), but a PAL disc carries the subcarriers or the EFM, never both: with EFM "the analogue audio subcarriers shall not be recorded" (IEC 60856 Amendment 2 §13.4).
 
 ## What ld-creator does
 
@@ -12,9 +12,9 @@ The [recording limiter](recording-limiter.md) places each pit edge where the car
 
 - **Video only** (no `input.audio_pair`, no `input.efm_path`): \(s\) is exactly zero, and the step passes the carrier through unchanged, so the pits occupy half of the track. The RF is byte-identical to a project without any audio keys.
 - **With analogue audio** (`input.audio_pair` set): the slice level is the sum of the two subcarriers, scaled so that each lies −26 dB below the carrier in the spectrum of the cut pits (IEC 60857 §7.2.2; IEC 60856 §7.2.2 on PAL), or −30 dB on an NTSC disc with EFM (IEC 60857 Amendment 2 §13.4).
-- **With EFM** (`input.efm_path` set, NTSC): the filtered EFM is added, scaled so that it lies −27 dB below the carrier in Figure 25's measurement during digital silence (Amendment 2 §13.1.5).
+- **With EFM** (`input.efm_path` set): the filtered EFM is added, scaled so that it lies −27 dB below the carrier during digital silence, in the measurement of IEC 60857 Amendment 2 Figure 25 (IEC 60856 Amendment 2 Figure 26 on PAL; §13.1.5 of each).
 
-On PAL the slice level is zero or the two subcarriers; it never has an EFM term. PAL EFM is planned: a PAL project that names `input.efm_path`, with or without `input.audio_pair`, is refused before the run (`PAL EFM is not yet supported, only video and analogue audio: remove input.efm_path`).
+On PAL the slice level is zero, the two subcarriers, or the filtered EFM alone: a PAL project that names both `input.audio_pair` and `input.efm_path` is a validation error before the run, which `allow_out_of_tolerance` cannot waive (IEC 60856 Amendment 2 §13.4; see [Troubleshooting](../misc/troubleshooting.md#analogue-audio-and-efm)).
 
 ```mermaid
 flowchart LR
@@ -30,13 +30,13 @@ The audio and EFM stages run inside this step, in step with the video: each bloc
 
 ### The slice level
 
-The recorder cuts a pit where the sum before its limiter is positive (Amendment 2 Figure 22), \(\cos\varphi + a_A(\cos\theta_I + \cos\theta_{II}) + a_E\,e > 0\), so the slice level and its slope are (Derived)
+The recorder cuts a pit where the sum before its limiter is positive (IEC 60857 Amendment 2 Figure 22, IEC 60856 Amendment 2 Figure 23), \(\cos\varphi + a_A(\cos\theta_I + \cos\theta_{II}) + a_E\,e > 0\), so the slice level and its slope are (Derived)
 
 \[
 s = -a_A\bigl(\cos\theta_I + \cos\theta_{II}\bigr) - a_E\,e, \qquad s' = a_A\bigl(\theta_I'\sin\theta_I + \theta_{II}'\sin\theta_{II}\bigr) - a_E\,e'
 \]
 
-A term is absent when its input is not named; on PAL the EFM term is always absent. The video carrier is taken as a sinusoid before the limiter (Model choice: no document gives the modulator's waveform, and [FM modulation](fm-modulation.md) already models \(\cos\varphi\)); a triangle carrier would make the baseband below exactly linear in \(s\).
+A term is absent when its input is not named; on PAL at most one of the two terms is present. The video carrier is taken as a sinusoid before the limiter (Model choice: no document gives the modulator's waveform, and [FM modulation](fm-modulation.md) already models \(\cos\varphi\)); a triangle carrier would make the baseband below exactly linear in \(s\).
 
 The limiter cuts a pit while \(\cos\varphi > s\), so within each carrier cycle the pit spans \(-\arccos s < \varphi < \arccos s\), a fraction
 
@@ -68,7 +68,7 @@ The slice level with analogue audio is
 s = -a_A\bigl(\cos\theta_I + \cos\theta_{II}\bigr)
 \]
 
-with the PAL subcarriers from [Audio FM modulation](audio-fm-modulation.md), and \(\lvert s\rvert \le 2a_A = 0.20\). The level equation \(L_A = 20\log_{10}\bigl(\beta_1(a_A)/(2E[\sqrt{1 - s^2}])\bigr)\) holds no frequency: it needs only that the two subcarrier phases are uniform and independent over the measurement, which holds on PAL too (S6 developer note). So the same \(a_A\) = 0.099367 gives −26 dB on both standards (Derived), and run setup solves it the same way.
+with the PAL subcarriers from [Audio FM modulation](audio-fm-modulation.md), and \(\lvert s\rvert \le 2a_A = 0.20\). With EFM it is \(s = -a_E\,e\) alone ([The level with EFM (PAL)](#the-level-with-efm-pal)). The level equation \(L_A = 20\log_{10}\bigl(\beta_1(a_A)/(2E[\sqrt{1 - s^2}])\bigr)\) holds no frequency: it needs only that the two subcarrier phases are uniform and independent over the measurement, which holds on PAL too (S6 developer note). So the same \(a_A\) = 0.099367 gives −26 dB on both standards (Derived), and run setup solves it the same way.
 
 The check is made on the pit pattern the model itself cuts: [Audio FM modulation](audio-fm-modulation.md) on silent audio, this step at the solved \(a_A\), and the [recording limiter](recording-limiter.md) cutting the unmodulated carrier at blanking, 7.1 MHz, with the lines integrated exactly from its edges over 20 lines. Each subcarrier reads −26.000000 dB, and \(2f_I - f_{II}\) −84.04 dB. The other lines come from the S6 developer note's independent pit-train calculation at the same frequencies, re the carrier line (\(f_c\) is the carrier):
 
@@ -101,20 +101,41 @@ L_A = 20\log_{10}\frac{\beta_1}{2C}, \qquad L_E = 20\log_{10}\frac{a_E\,G\,\sqrt
 
 \(G\) is the EFM's gain through the arcsin, taken as its projection on \(a_E e\). On the cut pits of the reference stream, with silent audio and an unmodulated carrier, the EFM reads −27.016 dB and each subcarrier −30.0006 dB. With digital silence and silent audio \(|s| \le 2a_A + a_E \max|e| = 0.78\), a duty cycle \(d\) between 0.21 and 0.79. Programme EFM peaks higher than silence: on the 11 s round-trip programme (`ntsc_audio_efm_round_trip_videosynth.yaml`) at the IEC levels \(|s|\) reaches 0.988. Some settings inside their IEC tolerances raise those peaks to the carrier's peak: on that programme `efm_level_db` −26 vanishes 131 pits and lands in 11 s, `analogue_level_db` −29 with EFM three, and `efm_signal_shaper.pre_emphasis_t2_us` 4.9 one, as a real recorder would cut them.
 
+### The level with EFM (PAL)
+
+On a PAL disc with EFM the analogue audio subcarriers are not recorded (IEC 60856 Amendment 2 §13.4), so the slice level is the filtered EFM alone. §13.4 also asks for programme status code mode 2 (0010, Appendix C) on such a disc; the code is in the CVBS input's VBI, written by videosynth, and ld-creator neither decodes nor checks it.
+
+\[
+s = -a_E\,e
+\]
+
+The EFM is recorded at −27 ± 1 dB "during digital silence" (IEC 60856 Amendment 2 §13.1.5), measured as Figure 26 shows: 400–500 kHz, a 30 kHz resolution and video bandwidth, against the unmodulated main carrier. Figure 26 is NTSC's Figure 25, so ld-creator reads it the same way, and the level equations of [The levels with EFM (NTSC)](#the-levels-with-efm-ntsc) apply with \(a_A = 0\), that is \(x = a_E e\). The statistics come from PAL's own digital-silence reference stream: 60 PAL frames of silent pair 0 recorded as EFM audio by the pinned videosynth (`pal_efm_digital_silence_videosynth.yaml`, 2 040 319 t-values), through the nominal [EFM signal shaping](efm-signal-shaping.md) filters. NTSC's \(a_E\) would put the PAL EFM at −26.958 dB, so PAL has its own.
+
+| Symbol | Meaning | Value | Source |
+|--------|---------|-------|--------|
+| \(L_E\) | EFM level against the carrier, during digital silence | −27 dB ± 1 dB | IEC 60856 Amendment 2 §13.1.5, Figure 26 |
+| \(P_{RBW}\) | Power of \(e\) in a 30 kHz Gaussian bandwidth, at its peak over 400–500 kHz (446 kHz) | \(1.062501 \times 10^{-3}\) | Derived from the PAL reference stream through the nominal filters |
+| \(\lvert e\rvert\) | The reference's distribution of \(\lvert e\rvert\) | 64 equal-probability bins (peak 0.359, rms 0.130) | Derived from the PAL reference stream |
+| \(a_E\) | The EFM gain that gives \(L_E\) | 1.835808 at −27 dB | Derived: solved from the equations above with \(a_A = 0\) |
+
+A PAL run with EFM logs `Slice level: subcarrier amplitude 0.000000, EFM gain 1.835808`. The check is made on the pit pattern the model itself cuts from the reference stream: [EFM signal shaping](efm-signal-shaping.md), this step at the solved \(a_E\), and the [recording limiter](recording-limiter.md) cutting the unmodulated carrier at blanking, 7.1 MHz. Read as Figure 26 shows, the EFM is at −27.015 dB at 446 kHz. At the subcarrier frequencies, 0.684 and 1.066 MHz, there is nothing but the EFM's own spectrum, −81.5 dB and −114.8 dB re the carrier. On digital silence \(\lvert s\rvert \le a_E \max\lvert e\rvert = 1.8358 \times 0.3593 = 0.66\), a duty cycle \(d\) between 0.27 and 0.73; the calibration limit allows at most −19.44 dB of EFM on PAL.
+
+![The low band on a PAL disc with EFM: the EFM filter response below the PAL video carrier's band of 6.76 to 7.9 MHz, with dashed lines at 0.684 and 1.066 MHz where the analogue audio subcarriers would be but are not recorded](images/low-band-pal-efm.svg)
+
 ### Numerical settings
 
 | Setting | Value | Why |
 |---------|-------|-----|
 | \(a_A\) solver | False position (Illinois) on \(0 < a \le 0.4995\), to \(10^{-14} a\); expectations by the 512 × 512 periodic trapezoidal rule | Model choice. Exact to rounding for these smooth periodic functions |
 | PAL level check | The cut pit pattern over 20 lines, a common period of the carrier at blanking and both subcarriers (9088, 875 and 1365 cycles), its lines integrated exactly from the edges | Model choice. A whole common period leaves no leakage between the lines; the subcarriers come back within \(10^{-4}\) dB of −26 dB. The same \(a_A\) solver serves both standards |
-| Levels with EFM (NTSC) | \(a_A\) and \(a_E\) by false position in turn until neither moves; the phases by a 64 × 64 rule, \(|e|\) by 64 equal-probability bins of the reference | Model choice. Both levels returned to \(10^{-9}\) dB; the bins reproduce \(E[e^2]\) exactly and \(E[e^4]\) to 0.2 % |
+| Levels with EFM | NTSC: \(a_A\) and \(a_E\) by false position in turn until neither moves; the phases by a 64 × 64 rule, \(|e|\) by 64 equal-probability bins of the reference | Model choice. Both levels returned to \(10^{-9}\) dB; the bins reproduce \(E[e^2]\) exactly and \(E[e^4]\) to 0.2 %. On PAL \(a_A = 0\): only \(a_E\) is solved, over the PAL reference's bins, and the phases do not enter |
 | Calibration limit | The amplitudes are solved where \(\lvert s\rvert\) stays below 0.999 on digital silence | Model choice. The level equations above hold while no pit or land vanishes; 0.4995 is the \(a_A\) at which \(2a_A\) reaches 0.999. Without EFM this allows up to −9.25 dB, above the key's range. It does not limit the slice level of the programme: where programme EFM reaches the carrier's peak, the [recording limiter](recording-limiter.md#past-the-carriers-peak) cuts the vanished pit or land |
 
 ## Settings
 
 | Block | Keys |
 |-------|------|
-| [`recording_signal_combiner`](../reference/project-file.md#recording_signal_combiner) | `analogue_level_db` (with audio; −26 ± 1, or −30 ± 1 with EFM on NTSC; always −26 ± 1 on PAL), `efm_level_db` (with EFM, NTSC; −27 ± 1) |
+| [`recording_signal_combiner`](../reference/project-file.md#recording_signal_combiner) | `analogue_level_db` (with audio; −26 ± 1, or −30 ± 1 with EFM on NTSC; always −26 ± 1 on PAL, where it never applies with EFM), `efm_level_db` (with EFM, both standards; −27 ± 1) |
 
 On NTSC a run with any EFM input, audio or data, uses the −30 dB default for the whole run, its gaps included (Model choice: Amendment 2 §13.4 sets the level for a disc with EFM).
 

@@ -6,7 +6,7 @@ Step 9 of 20 · Analogue audio · previous: [Audio pre-emphasis](audio-pre-empha
 
 Each pre-emphasised sound channel frequency-modulates its own oscillator, a subcarrier locked to the video's line rate: on NTSC channel I at 2.30 MHz and channel II at 2.81 MHz (IEC 60857 §8), on PAL channel I at 0.684 MHz and channel II at 1.066 MHz (IEC 60856 §8). Full modulation swings it ±100 kHz, and no peak may reach ±150 kHz (§8.1 in both standards). Both subcarriers have the same polarity, which §8.2 allows to be positive (a higher signal gives a higher frequency) or negative.
 
-On NTSC the subcarriers sit in the gap between the EFM below them and the video carrier's lower sidebands above. On PAL they sit well below the video carrier's band, and a PAL disc carries them or the EFM, never both (IEC 60856 Amendment 2 §13.4).
+On NTSC the subcarriers sit in the gap between the EFM below them and the video carrier's lower sidebands above. On PAL they sit well below the video carrier's band, and a PAL disc carries them or the EFM, never both (IEC 60856 Amendment 2 §13.4); [Signal combination](signal-combination.md#the-level-with-efm-pal) draws the low band of a PAL disc with EFM.
 
 ![Where the EFM, the audio subcarriers and the video carrier sit (NTSC)](images/low-band.svg)
 

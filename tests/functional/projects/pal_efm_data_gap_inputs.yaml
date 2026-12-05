@@ -1,0 +1,20 @@
+# ld-creator project for the PAL audio and EFM input functional test: the
+# PAL EFM data stream with a gap from the videosynth fixture beside it,
+# checked against the video and recorded across the gap.
+
+project:
+  name: PalEfmDataGapInputs
+  version: "1.0"
+  description: PAL EFM data with a gap checked against the video
+
+input:
+  video_path: "{output}/pal_efm_data_gap.cvbs"
+  efm_path: "{output}/pal_efm_data_gap.efm"
+
+disc_cutter:
+  format: cav
+  start_radius_mm: 55.0
+  track_pitch_um: 1.6667
+
+output:
+  rf_path: "{output}/pal_efm_data_gap.s16"

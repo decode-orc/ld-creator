@@ -1,7 +1,7 @@
 # RF Output
 
 !!! warning "Partly implemented"
-    The RF carries the video signal of either standard, NTSC (IEC 60857) or PAL (IEC 60856), as the input's `.meta` gives it. With `input.audio_pair` it also carries the two analogue audio channels, on both standards. On NTSC it also carries, with `input.efm_path`, the EFM digital channel. PAL EFM is planned: on PAL a disc carries the analogue subcarriers or the EFM, never both (IEC 60856 Amendment 2 §13.4), and a PAL project that names `input.efm_path` is refused.
+    The RF carries the video signal of either standard, NTSC (IEC 60857) or PAL (IEC 60856), as the input's `.meta` gives it. With `input.audio_pair` it also carries the two analogue audio channels, on both standards. With `input.efm_path` it carries the EFM digital channel, on both standards. On PAL a disc carries the analogue subcarriers or the EFM, never both (IEC 60856 Amendment 2 §13.4): a PAL project that names both is a validation error.
 
 ## File formats
 
@@ -45,11 +45,11 @@ With `output.mode: carrier_diagnostic`,
 
 \[ u = \texttt{level\_fraction} \cdot \frac{\cos\varphi(t) - s(t)}{1 + b} \]
 
-the sum before the recording limiter (IEC 60857 Amendment 2 Figure 22): \( \varphi \) is the FM modulator's carrier phase and \( s \) the slice level of [signal combination](../mastering-process/signal-combination.md), 0 for video alone. \( b \) bounds \( \lvert s \rvert \): 0 for video alone, twice the subcarrier amplitude with analogue audio only, and 0.999 with EFM, the level calibration's limit (**Model choice**, see [signal combination](../mastering-process/signal-combination.md)). The peak-to-peak amplitude is therefore at most `level_fraction` of full scale, except where programme EFM takes \( \lvert s \rvert \) past 0.999 at some in-tolerance settings; those samples clip and are counted (for video alone exactly: 75 % by default, codes 128–896 with the Domesday Duplicator profile). No disc stage is applied: there is no readout loss, noise or capture filter. The file is **not a disc**.
+the sum before the recording limiter (IEC 60857 Amendment 2 Figure 22; IEC 60856 Amendment 2 Figure 23): \( \varphi \) is the FM modulator's carrier phase and \( s \) the slice level of [signal combination](../mastering-process/signal-combination.md), 0 for video alone. \( b \) bounds \( \lvert s \rvert \): 0 for video alone, twice the subcarrier amplitude with analogue audio only, and 0.999 with EFM (on PAL with the EFM alone), the level calibration's limit (**Model choice**, see [signal combination](../mastering-process/signal-combination.md)). The peak-to-peak amplitude is therefore at most `level_fraction` of full scale, except where programme EFM takes \( \lvert s \rvert \) past 0.999 at some in-tolerance settings; those samples clip and are counted (for video alone exactly: 75 % by default, codes 128–896 with the Domesday Duplicator profile). No disc stage is applied: there is no readout loss, noise or capture filter. The file is **not a disc**.
 
 ## Modulation parameters
 
-The RF follows the LaserVision standards. The video and analogue audio rows apply to both standards; the EFM rows are recorded on NTSC only, and PAL's values are given for reference.
+The RF follows the LaserVision standards. Every row applies to both standards, except that a PAL disc records the analogue audio or the EFM, never both (IEC 60856 Amendment 2 §13.4).
 
 | Parameter | PAL (IEC 60856) | NTSC (IEC 60857) |
 |-----------|-----------------|------------------|
@@ -60,9 +60,12 @@ The RF follows the LaserVision standards. The video and analogue audio rows appl
 | Audio channel II | 1 066 406.25 Hz: 68.25 fH (§8) | 2.8125 MHz: 178.75 fH, which §8 gives as 2 812 499 Hz nominal (§8) |
 | Audio deviation | ±100 kHz at 100 %, peak below ±150 kHz (§8.1) | ±100 kHz at 100 %, peak below ±150 kHz (§8.1) |
 | Audio subcarrier level | −26 dB re main carrier (§7.2.2) | −26 dB re main carrier (§7.2.2) |
-| EFM low-pass | planned: −3 dB at 1.75 MHz (Amendment 2 §13.1.2) | −3 dB at 1.75 MHz (Amendment 2 §13.1.2) |
-| Audio subcarrier level with EFM | not recorded: the analogue subcarriers are not recorded with EFM (Amendment 2 §13.4); PAL EFM is planned | −30 dB re main carrier (Amendment 2 §13.4) |
-| EFM level | planned | −27 dB re main carrier, in Figure 25's 30 kHz measurement (Amendment 2 §13.1.5) |
-| EFM channel bit rate | planned | 4 321 800 bit/s, \( \tfrac{343\,343}{1250} f_H \) (Amendment 2 §13.2) |
+| EFM low-pass | −3 dB at 1.75 MHz (Amendment 2 §13.1.2), the recommended network of Amendment 2 Figure 24 | −3 dB at 1.75 MHz (Amendment 2 §13.1.2), the recommended network of Amendment 2 Figure 23 |
+| EFM high-pass and shelf | \( t_1 \) = 75 µs, \( t_2 \) = 5 µs, \( t_3 \) = 318 ns (Amendment 2 Figure 25) | \( t_1 \) = 75 µs, \( t_2 \) = 5 µs, \( t_3 \) = 318 ns (Amendment 2 Figure 24) |
+| Audio subcarrier level with EFM | not recorded (Amendment 2 §13.4) | −30 dB re main carrier (Amendment 2 §13.4) |
+| EFM level | −27 ± 1 dB re main carrier during digital silence, in Figure 26's 30 kHz measurement (Amendment 2 §13.1.5) | −27 ± 1 dB re main carrier during digital silence, in Figure 25's 30 kHz measurement (Amendment 2 §13.1.5) |
+| EFM channel bit rate | 4 321 800 bit/s, \( \tfrac{172\,872}{625} f_H \): 172 872 bits per frame (Amendment 2 §13.2) | 4 321 800 bit/s, \( \tfrac{343\,343}{1250} f_H \) (Amendment 2 §13.2) |
 
 The −26 dB subcarrier level is recorded as the subcarrier amplitude \( a_A = 0.099367 \) on both standards: the level's closed form holds no frequency, so PAL's solve gives NTSC's value (see [signal combination](../mastering-process/signal-combination.md)).
+
+The −27 dB EFM level is recorded as the EFM gain \( a_E \), solved on each standard's own digital-silence reference stream: on PAL \( a_E = 1.835808 \) with the EFM alone; on NTSC \( a_E = 1.843791 \) alone and 1.836891 with −30 dB analogue audio (see [signal combination](../mastering-process/signal-combination.md#the-level-with-efm-pal)).

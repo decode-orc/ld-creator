@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="340" viewBox="0 0 720 340" role="img" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
+<title>The low band on a PAL disc with EFM: the EFM and the video carrier</title>
+<rect x="0.5" y="0.5" width="719" height="339" rx="6" fill="#ffffff" stroke="#d0d7de"/>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#24292f"/></marker><radialGradient id="spot"><stop offset="0" stop-color="#cf222e" stop-opacity="0.85"/><stop offset="0.45" stop-color="#cf222e" stop-opacity="0.45"/><stop offset="1" stop-color="#cf222e" stop-opacity="0"/></radialGradient></defs>
+<line x1="80.0" y1="40.0" x2="80.0" y2="240.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="80.0" y="256.0" text-anchor="middle" font-size="12" fill="#57606a" font-weight="normal">0</text>
+<line x1="140.0" y1="40.0" x2="140.0" y2="240.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="140.0" y="256.0" text-anchor="middle" font-size="12" fill="#57606a" font-weight="normal">1</text>
+<line x1="200.0" y1="40.0" x2="200.0" y2="240.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="200.0" y="256.0" text-anchor="middle" font-size="12" fill="#57606a" font-weight="normal">2</text>
+<line x1="260.0" y1="40.0" x2="260.0" y2="240.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="260.0" y="256.0" text-anchor="middle" font-size="12" fill="#57606a" font-weight="normal">3</text>
+<line x1="320.0" y1="40.0" x2="320.0" y2="240.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="320.0" y="256.0" text-anchor="middle" font-size="12" fill="#57606a" font-weight="normal">4</text>
+<line x1="380.0" y1="40.0" x2="380.0" y2="240.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="380.0" y="256.0" text-anchor="middle" font-size="12" fill="#57606a" font-weight="normal">5</text>
+<line x1="440.0" y1="40.0" x2="440.0" y2="240.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="440.0" y="256.0" text-anchor="middle" font-size="12" fill="#57606a" font-weight="normal">6</text>
+<line x1="500.0" y1="40.0" x2="500.0" y2="240.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="500.0" y="256.0" text-anchor="middle" font-size="12" fill="#57606a" font-weight="normal">7</text>
+<line x1="560.0" y1="40.0" x2="560.0" y2="240.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="560.0" y="256.0" text-anchor="middle" font-size="12" fill="#57606a" font-weight="normal">8</text>
+<line x1="620.0" y1="40.0" x2="620.0" y2="240.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="620.0" y="256.0" text-anchor="middle" font-size="12" fill="#57606a" font-weight="normal">9</text>
+<line x1="680.0" y1="40.0" x2="680.0" y2="240.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="680.0" y="256.0" text-anchor="middle" font-size="12" fill="#57606a" font-weight="normal">10</text>
+<line x1="80.0" y1="240.0" x2="680.0" y2="240.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="74.0" y="244.0" text-anchor="end" font-size="12" fill="#57606a" font-weight="normal">−60</text>
+<line x1="80.0" y1="206.7" x2="680.0" y2="206.7" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="74.0" y="210.7" text-anchor="end" font-size="12" fill="#57606a" font-weight="normal">−45</text>
+<line x1="80.0" y1="173.3" x2="680.0" y2="173.3" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="74.0" y="177.3" text-anchor="end" font-size="12" fill="#57606a" font-weight="normal">−30</text>
+<line x1="80.0" y1="140.0" x2="680.0" y2="140.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="74.0" y="144.0" text-anchor="end" font-size="12" fill="#57606a" font-weight="normal">−15</text>
+<line x1="80.0" y1="106.7" x2="680.0" y2="106.7" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="74.0" y="110.7" text-anchor="end" font-size="12" fill="#57606a" font-weight="normal">0</text>
+<line x1="80.0" y1="73.3" x2="680.0" y2="73.3" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="74.0" y="77.3" text-anchor="end" font-size="12" fill="#57606a" font-weight="normal">15</text>
+<line x1="80.0" y1="40.0" x2="680.0" y2="40.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="74.0" y="44.0" text-anchor="end" font-size="12" fill="#57606a" font-weight="normal">30</text>
+<rect x="80.0" y="40.0" width="600.0" height="200.0" rx="0.0" fill="none" stroke="#57606a" fill-opacity="1.0"/>
+<text x="380.0" y="274.0" text-anchor="middle" font-size="13" fill="#24292f" font-weight="normal">Frequency (MHz)</text>
+<text x="36.0" y="140.0" text-anchor="middle" fill="#24292f" transform="rotate(-90 36.0 140.0)">EFM filters (dB re 0.5 MHz)</text>
+<polyline points="81.2,63.9 81.8,66.8 82.4,69.7 83.0,72.5 83.6,75.1 84.2,77.4 84.8,79.5 85.4,81.5 86.0,83.2 86.6,84.8 87.2,86.3 87.8,87.6 88.4,88.9 89.0,90.0 89.6,91.1 90.2,92.1 90.8,93.1 91.4,94.0 92.0,94.8 92.6,95.6 93.2,96.3 93.8,97.0 94.4,97.6 95.0,98.2 95.6,98.8 96.2,99.4 96.8,99.9 97.4,100.4 98.0,100.8 98.6,101.3 99.1,101.7 99.7,102.1 100.3,102.5 100.9,102.8 101.5,103.2 102.1,103.5 102.7,103.8 103.3,104.1 103.9,104.4 104.5,104.7 105.1,104.9 105.7,105.2 106.3,105.4 106.9,105.7 107.5,105.9 108.1,106.1 108.7,106.3 109.3,106.5 109.9,106.6 110.5,106.8 111.1,107.0 111.7,107.1 112.3,107.3 112.9,107.4 113.5,107.6 114.1,107.7 114.7,107.8 115.3,108.0 115.9,108.1 116.5,108.2 117.1,108.3 117.7,108.4 118.3,108.5 118.9,108.6 119.5,108.7 120.1,108.8 120.7,108.9 121.3,109.0 121.9,109.0 122.5,109.1 123.1,109.2 123.7,109.3 124.3,109.3 124.9,109.4 125.5,109.5 126.1,109.5 126.7,109.6 127.3,109.6 127.9,109.7 128.5,109.7 129.1,109.8 129.7,109.9 130.3,109.9 130.9,109.9 131.5,110.0 132.1,110.0 132.7,110.1 133.3,110.1 133.8,110.2 134.4,110.2 135.0,110.2 135.6,110.3 136.2,110.3 136.8,110.3 137.4,110.4 138.0,110.4 138.6,110.4 139.2,110.5 139.8,110.5 140.4,110.5 141.0,110.6 141.6,110.6 142.2,110.6 142.8,110.6 143.4,110.7 144.0,110.7 144.6,110.7 145.2,110.7 145.8,110.8 146.4,110.8 147.0,110.8 147.6,110.8 148.2,110.8 148.8,110.9 149.4,110.9 150.0,110.9 150.6,110.9 151.2,110.9 151.8,110.9 152.4,110.9 153.0,111.0 153.6,111.0 154.2,111.0 154.8,111.0 155.4,111.0 156.0,111.0 156.6,111.0 157.2,111.0 157.8,111.0 158.4,111.0 159.0,111.0 159.6,111.1 160.2,111.1 160.8,111.1 161.4,111.1 162.0,111.1 162.6,111.1 163.2,111.1 163.8,111.1 164.4,111.1 165.0,111.1 165.6,111.1 166.2,111.1 166.8,111.1 167.4,111.2 168.0,111.2 168.5,111.2 169.1,111.2 169.7,111.2 170.3,111.2 170.9,111.2 171.5,111.2 172.1,111.2 172.7,111.2 173.3,111.2 173.9,111.3 174.5,111.3 175.1,111.3 175.7,111.3 176.3,111.4 176.9,111.4 177.5,111.5 178.1,111.6 178.7,111.8 179.3,112.0 179.9,112.2 180.5,112.6 181.1,113.0 181.7,113.5 182.3,114.2 182.9,115.1 183.5,116.0 184.1,117.2 184.7,118.5 185.3,120.0 185.9,121.6 186.5,123.4 187.1,125.2 187.7,127.2 188.3,129.2 188.9,131.3 189.5,133.5 190.1,135.7 190.7,137.9 191.3,140.2 191.9,142.4 192.5,144.7 193.1,147.0 193.7,149.3 194.3,151.6 194.9,154.0 195.5,156.3 196.1,158.7 196.7,161.1 197.3,163.5 197.9,165.9 198.5,168.4 199.1,170.9 199.7,173.4 200.3,176.0 200.9,178.6 201.5,181.3 202.1,184.1 202.7,186.9 203.2,189.8 203.8,192.8 204.4,196.0 205.0,199.3 205.6,202.8 206.2,206.5 206.8,210.5 207.4,214.9 208.0,219.8 208.6,225.4 209.2,232.1 209.8,240.0 210.4,240.0 211.0,240.0 211.6,240.0 212.2,240.0 212.8,240.0 213.4,240.0 214.0,237.4 214.6,235.4 215.2,234.0 215.8,233.0 216.4,232.4 217.0,232.0 217.6,231.9 218.2,232.1 218.8,232.4 219.4,232.9 220.0,233.5 220.6,234.3 221.2,235.3 221.8,236.4 222.4,237.7 223.0,239.2 223.6,240.0 224.2,240.0 224.8,240.0 225.4,240.0 226.0,240.0 226.6,240.0 227.2,240.0 227.8,240.0 228.4,240.0 229.0,240.0 229.6,240.0 230.2,240.0 230.8,240.0 231.4,240.0 232.0,240.0 232.6,240.0 233.2,240.0 233.8,240.0 234.4,240.0 235.0,240.0 235.6,240.0 236.2,240.0 236.8,239.1 237.4,237.8 237.9,236.7 238.5,235.6 239.1,234.6 239.7,233.7 240.3,232.9 240.9,232.2 241.5,231.5 242.1,230.8 242.7,230.2 243.3,229.7 243.9,229.2 244.5,228.7 245.1,228.2 245.7,227.8 246.3,227.5 246.9,227.1 247.5,226.8 248.1,226.5 248.7,226.2 249.3,225.9 249.9,225.7 250.5,225.5 251.1,225.3 251.7,225.1 252.3,224.9 252.9,224.8 253.5,224.7 254.1,224.5 254.7,224.4 255.3,224.3 255.9,224.3 256.5,224.2 257.1,224.1 257.7,224.1 258.3,224.0 258.9,224.0 259.5,224.0 260.1,224.0 260.7,224.0 261.3,224.0 261.9,224.0 262.5,224.1 263.1,224.1 263.7,224.2 264.3,224.2 264.9,224.3 265.5,224.3 266.1,224.4 266.7,224.5 267.3,224.6 267.9,224.7 268.5,224.8 269.1,224.9 269.7,225.0 270.3,225.2 270.9,225.3 271.5,225.4 272.1,225.6 272.6,225.7 273.2,225.9 273.8,226.0 274.4,226.2 275.0,226.4 275.6,226.5 276.2,226.7 276.8,226.9 277.4,227.1 278.0,227.3 278.6,227.5 279.2,227.7 279.8,227.9 280.4,228.2 281.0,228.4 281.6,228.6 282.2,228.9 282.8,229.1 283.4,229.3 284.0,229.6 284.6,229.9 285.2,230.1 285.8,230.4 286.4,230.7 287.0,231.0 287.6,231.2 288.2,231.5 288.8,231.8 289.4,232.2 290.0,232.5" fill="none" stroke="#1a7f37" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="155.0" y="84.4" text-anchor="start" font-size="12" fill="#1a7f37" font-weight="normal">EFM, filtered (E2)</text>
+<line x1="121.0" y1="40.0" x2="121.0" y2="240.0" stroke="#57606a" stroke-width="1.0" stroke-dasharray="2 3"/>
+<text x="117.0" y="34.0" text-anchor="end" font-size="12" fill="#57606a" font-weight="normal">I 0.684</text>
+<line x1="144.0" y1="40.0" x2="144.0" y2="240.0" stroke="#57606a" stroke-width="1.0" stroke-dasharray="2 3"/>
+<text x="148.0" y="34.0" text-anchor="start" font-size="12" fill="#57606a" font-weight="normal">II 1.066</text>
+<rect x="485.4" y="40.0" width="68.6" height="200.0" rx="0.0" fill="#bc4c00" stroke="none" fill-opacity="0.15"/>
+<text x="519.7" y="34.0" text-anchor="middle" font-size="12" fill="#bc4c00" font-weight="normal">video carrier 6.76–7.9</text>
+<text x="80.0" y="300.0" text-anchor="start" font-size="12" fill="#24292f" font-weight="normal">Dashed: where the audio subcarriers would be; with EFM they are not recorded (Amendment 2 §13.4).</text>
+<text x="80.0" y="318.0" text-anchor="start" font-size="12" fill="#57606a" font-weight="normal">EFM: the Figure 24 low-pass, the Figure 25 high-pass and shelf, at −27 dB. FM sidebands not drawn.</text>
+</svg>

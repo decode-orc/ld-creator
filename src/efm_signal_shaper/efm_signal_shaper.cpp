@@ -22,11 +22,24 @@
 
 #include "ld_creator/dsp/portable_math.h"
 #include "ld_creator/efm_signal_shaper/efm_low_pass.h"
+#include "ld_creator/standards/iec_60856.h"
 #include "ld_creator/standards/iec_60857.h"
 
 namespace ld_creator {
 
 namespace {
+
+// The EFM filters are the same on both standards (E2 note, PAL): IEC 60856
+// Amendment 2 Figure 24 has IEC 60857 Amendment 2 Figure 23's components,
+// and Figure 25 its t₁, t₂ and t₃. The shaper, and the project defaults,
+// use the IEC 60857 names, so each IEC 60856 value must equal them.
+static_assert(iec60856::kEfmHighPassT1Us == iec60857::kEfmHighPassT1Us);
+static_assert(iec60856::kEfmPreEmphasisT2Us == iec60857::kEfmPreEmphasisT2Us);
+static_assert(iec60856::kEfmPreEmphasisT3Ns == iec60857::kEfmPreEmphasisT3Ns);
+static_assert(iec60856::kEfmLowPassCutoffMhz == iec60857::kEfmLowPassCutoffMhz);
+// IEC 60856 and IEC 60857 Amendment 2 13.1.5: −27 dB on both, the default
+// of recording_signal_combiner.efm_level_db.
+static_assert(iec60856::kEfmLevelDb == iec60857::kEfmLevelDb);
 
 constexpr double kMicrosecondsPerSecond = 1e6;
 constexpr double kNanosecondsPerSecond = 1e9;

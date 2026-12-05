@@ -17,6 +17,7 @@
 
 #include "ld_creator/efm_input/efm_index.h"
 #include "ld_creator/efm_input/efm_input.h"
+#include "ld_creator/standards/standard_timing.h"
 #include "ntsc_constants.h"
 
 namespace ld_creator::test {
@@ -27,8 +28,10 @@ struct Stream {
   EfmIndex index{.user_version = 1, .rows = {}};
 };
 
-inline std::int64_t Boundary(std::int64_t frame) {
-  return kEfmChannelBitsPerFrame * EfmFramesBefore(NtscTiming(), frame);
+// 588·A_k, the first channel bit of video frame k's span.
+inline std::int64_t Boundary(std::int64_t frame,
+                             const StandardTiming& timing = NtscTiming()) {
+  return kEfmChannelBitsPerFrame * EfmFramesBefore(timing, frame);
 }
 
 // Builds a stream that meets the E1 timing contract (videosynth HLD, ".efm
@@ -36,9 +39,10 @@ inline std::int64_t Boundary(std::int64_t frame) {
 // t-values end 3–5 bits before its span's end; the first frame of a gap
 // holds the one t-value (3–5 bits) that closes the stretch at its own span
 // start, and the gap's other rows are empty; the last row ends exactly at
-// its span's end.
+// its span's end. The spans are those of `timing`'s standard.
 inline Stream MakeStream(std::int64_t frames,
-                         const std::set<std::int64_t>& empty = {}) {
+                         const std::set<std::int64_t>& empty = {},
+                         const StandardTiming& timing = NtscTiming()) {
   Stream stream;
   std::int64_t position = 0;
   bool in_stretch = false;
@@ -46,6 +50,9 @@ inline Stream MakeStream(std::int64_t frames,
   const auto next_t = [&pattern] {
     pattern = (pattern + 1) % 9;
     return kEfmShortestRun + pattern;
+  };
+  const auto boundary = [&timing](std::int64_t frame) {
+    return Boundary(frame, timing);
   };
   const auto push = [&stream, &position](std::int64_t t) {
     stream.bytes.push_back(static_cast<std::byte>(t));
@@ -56,15 +63,15 @@ inline Stream MakeStream(std::int64_t frames,
     if (empty.contains(frame)) {
       if (in_stretch) {
         // The run in progress, closed at this frame's span start.
-        push(Boundary(frame) - position);
+        push(boundary(frame) - position);
         in_stretch = false;
       }
     } else {
       if (!in_stretch) {
-        position = Boundary(frame);
+        position = boundary(frame);
         in_stretch = true;
       }
-      const std::int64_t end = Boundary(frame + 1) - kEfmShortestRun;
+      const std::int64_t end = boundary(frame + 1) - kEfmShortestRun;
       while (true) {
         std::int64_t t = next_t();
         if (position + t > end) {
@@ -77,7 +84,7 @@ inline Stream MakeStream(std::int64_t frames,
       }
       if (frame + 1 == frames) {
         // The last run, closed at the span's end.
-        push(Boundary(frame + 1) - position);
+        push(boundary(frame + 1) - position);
       }
     }
     stream.index.rows.push_back(

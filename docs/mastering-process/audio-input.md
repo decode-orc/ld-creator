@@ -10,7 +10,7 @@ The programme's sound arrives with its picture, as two channels: stereo left and
 
 Off unless `input.audio_pair` names a channel pair. The pair's WAV, written by videosynth beside the `.cvbs` (`<name>_audio_<pair>.wav`, 48 kHz, 24-bit), is read in step with the video: channel I is the WAV's first channel (left in stereo, by the CVBS spec's channel assignment and IEC 60857 §7.1 a; IEC 60856 §7.1 a on PAL) and channel II its second. Each sample becomes a fraction of full scale, and each gets the exact time at which it plays against the video. The step is the same on NTSC and PAL; only the number of samples per frame and the time origin differ (*The equations*).
 
-On PAL a disc carries the analogue subcarriers or the EFM, never both (IEC 60856 Amendment 2 §13.4). PAL EFM is planned; a PAL project that names `input.efm_path`, with or without `input.audio_pair`, is refused.
+On PAL a disc carries the analogue subcarriers or the EFM, never both: on a PAL disc with EFM "the analogue audio subcarriers shall not be recorded" (IEC 60856 Amendment 2 §13.4). A PAL project that names both `input.audio_pair` and `input.efm_path` is a validation error, which `allow_out_of_tolerance` cannot waive. On NTSC both can be recorded.
 
 Nothing is filtered, limited or resampled here. IEC 60857 and IEC 60856 give no audio bandwidth (Isailović, *Videodisc and Optical Memory Systems* (1985) §1.9.1, gives 20 kHz), so the WAV is recorded as given, up to its 24 kHz limit (Model choice: the WAV is the programme).
 

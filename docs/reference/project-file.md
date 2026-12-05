@@ -3,7 +3,7 @@
 An ld-creator run is described by a YAML **project file**: the input, every stage parameter and the output. Nothing that affects the RF comes from the command line or the environment, so the project file and the media it names determine the RF.
 
 !!! warning "Partly implemented"
-    ld-creator reads and checks project files, checks them against their input (`--validate`), and runs them. A disc run (`output.mode: disc`, the default) models the ideal disc of the input's standard, NTSC or PAL. On both standards it records the two analogue audio channels when `input.audio_pair` is set. On NTSC it records the EFM digital channel when `input.efm_path` is set; PAL EFM is planned.
+    ld-creator reads and checks project files, checks them against their input (`--validate`), and runs them. A disc run (`output.mode: disc`, the default) models the ideal disc of the input's standard, NTSC or PAL. On both standards it records the two analogue audio channels when `input.audio_pair` is set. On both standards it records the EFM digital channel when `input.efm_path` is set. A PAL project cannot set both (IEC 60856 Amendment 2 §13.4).
 
 ```yaml
 project:
@@ -55,10 +55,13 @@ The keys whose default or tolerance depends on the standard are listed below; ea
 | [`playback_mechanics`](#playback_mechanics) time-base error limits | §4.19.1: CAV 10 µs p-p at 55 mm, 4 µs at 145 mm; CLV 10 µs | §4.19.1: CAV 12 µs p-p at 55 mm, 4.6 µs at 145 mm; CLV 12 µs |
 | [`playback_mechanics.time_base_error_hz`](#playback_mechanics) | 30 | 25 |
 | [`audio_subcarrier_modulator.polarity`](#audio_subcarrier_modulator) | `negative` is out of tolerance on a disc with EFM (Amendment 2 §13.5) | `negative` is within tolerance (§8.2) |
-| [`recording_signal_combiner.analogue_level_db`](#recording_signal_combiner) | −30 with `input.efm_path` (Amendment 2 §13.4), −26 without (§7.2.2) | −26 (§7.2.2) |
+| [`recording_signal_combiner.analogue_level_db`](#recording_signal_combiner) | −30 with `input.efm_path` (Amendment 2 §13.4), −26 without (§7.2.2) | −26 (§7.2.2); never with EFM |
+| [`input.audio_pair`](#input) with [`input.efm_path`](#input) | both allowed; the subcarriers at −30 dB (Amendment 2 §13.4) | not both: an error that `allow_out_of_tolerance` cannot waive (Amendment 2 §13.4) |
+| [`efm_signal_shaper`](#efm_signal_shaper) clauses | Amendment 2 Figures 23 and 24 | the same values, Amendment 2 Figures 24 and 25 |
+| [`recording_signal_combiner.efm_level_db`](#recording_signal_combiner) clauses | −27 ± 1 dB, Amendment 2 §13.1.5, Figure 25 | the same values, Amendment 2 §13.1.5, Figure 26 |
 
-!!! warning "PAL EFM is not available"
-    PAL EFM is planned. A PAL project can name `input.audio_pair`, but not `input.efm_path`: the input check refuses it, with or without `input.audio_pair`, with `Input error: input video standard is 'PAL'; PAL EFM is not yet supported, only video and analogue audio: remove input.efm_path`, followed by the `.meta` path in parentheses. On PAL a disc carries the analogue subcarriers or the EFM, never both (IEC 60856 Amendment 2 §13.4). The EFM keys below (`input.efm_path`, `efm_signal_shaper.*` and `recording_signal_combiner.efm_level_db`), and their values, are NTSC's.
+!!! note "PAL: analogue audio or EFM"
+    On a PAL disc with EFM "the analogue audio subcarriers shall not be recorded" (IEC 60856 Amendment 2 §13.4), so a PAL project names `input.audio_pair` or `input.efm_path`, not both. A PAL project that names both is refused with `Project validation error: input.audio_pair and input.efm_path are both set, but on a PAL disc with EFM the analogue audio subcarriers shall not be recorded (IEC 60856 Amendment 2 §13.4); remove one of them. allow_out_of_tolerance cannot waive this rule`. It is a rule, not a tolerance, so `allow_out_of_tolerance` cannot waive it. The EFM keys below (`efm_signal_shaper.*` and `recording_signal_combiner.efm_level_db`) have the same defaults and tolerances on both standards.
 
 ### Paths
 
@@ -83,7 +86,7 @@ A path without a root is relative to the project file's directory; an absolute p
 | [`audio_compressor`](#audio_compressor) | No; only with `input.audio_pair` | A2 | IEC 60857 §8.4 CX compression |
 | [`audio_pre_emphasis`](#audio_pre_emphasis) | No; only with `input.audio_pair` | A3 | IEC 60857 §8.3 audio pre-emphasis |
 | [`audio_subcarrier_modulator`](#audio_subcarrier_modulator) | No; only with `input.audio_pair` | A4 | IEC 60857 §8 audio subcarriers |
-| [`efm_signal_shaper`](#efm_signal_shaper) | No; only with `input.efm_path` (NTSC) | E2 | IEC 60857 Amendment 2 §13.1 EFM filters |
+| [`efm_signal_shaper`](#efm_signal_shaper) | No; only with `input.efm_path` | E2 | IEC 60857 Amendment 2 §13.1 (IEC 60856 Amendment 2 §13.1) EFM filters |
 | [`recording_signal_combiner`](#recording_signal_combiner) | No | S6 | Audio and EFM levels |
 | [`disc_cutter`](#disc_cutter) | Yes | S8 | Disc format and geometry; cutting exposure |
 | [`disc_replicator`](#disc_replicator) | No | S9 | Pressed pit geometry; the disc's surface noise |
@@ -118,7 +121,7 @@ None of these affects the output.
 | `first_frame` | integer | No | 0 | ≥ 0, and less than the file's frame count | Model choice: the start of the file |
 | `frame_count` | integer | No | every frame from `first_frame` | ≥ 1, and within the file | Model choice: the rest of the file |
 | `audio_pair` | integer | No | absent: no analogue audio | 0–7, a channel pair with a `.meta` row and a WAV | Range: CVBS specification, audio data (pairs 0–7). Default: Model choice, nothing is recorded unless named |
-| `efm_path` | string | No | absent: no EFM | A `.efm` file, with its `.efm.meta` beside it. NTSC only: a PAL project cannot name it (PAL EFM is planned) | CVBS specification, EFM extension. Default: Model choice, as `audio_pair` |
+| `efm_path` | string | No | absent: no EFM | A `.efm` file, with its `.efm.meta` beside it. Both standards; on PAL not with `audio_pair` (IEC 60856 Amendment 2 §13.4) | CVBS specification, EFM extension. Default: Model choice, as `audio_pair` |
 
 The recording must be NTSC or PAL composite video at 4fsc; see [Input files](input-files.md). `first_frame` and `frame_count` count the standard's frames.
 
@@ -194,23 +197,23 @@ Only with `input.efm_path`; without it, the block is an error.
 
 | Key | Type | Default | Range | IEC tolerance | Source |
 |-----|------|---------|-------|---------------|--------|
-| `high_pass_t1_us` | float | 75 | 1–1000 | 70–80 (IEC 60857 Amendment 2 Figure 24) | Amendment 2 Figure 24 |
-| `pre_emphasis_t2_us` | float | 5 | 0.1–100, and `pre_emphasis_t2_us` × 1000 greater than `pre_emphasis_t3_ns` (Figure 24 boosts between \( 1/t_2 \) and \( 1/t_3 \)) | 4.9–5.1 (Figure 24) | Amendment 2 Figure 24 |
-| `pre_emphasis_t3_ns` | float | 318 | 10–5000 | 312–324 (Figure 24) | Amendment 2 Figure 24 |
-| `low_pass_cutoff_mhz` | float | 1.75 | 1.0–3.0 | 1.7497–1.7578 (**Derived** from IEC 60857 Amendment 2 §13.1.2: 1.75 MHz at −3 ± 0.5 dB and 2 MHz at −26 ± 2 dB) | Amendment 2 §13.1.2 |
+| `high_pass_t1_us` | float | 75 | 1–1000 | 70–80 (IEC 60857 Amendment 2 Figure 24; IEC 60856 Amendment 2 Figure 25 on PAL) | Amendment 2 Figure 24 (PAL: Figure 25) |
+| `pre_emphasis_t2_us` | float | 5 | 0.1–100, and `pre_emphasis_t2_us` × 1000 greater than `pre_emphasis_t3_ns` (Figure 24 boosts between \( 1/t_2 \) and \( 1/t_3 \)) | 4.9–5.1 (Figure 24; PAL: Figure 25) | Amendment 2 Figure 24 (PAL: Figure 25) |
+| `pre_emphasis_t3_ns` | float | 318 | 10–5000 | 312–324 (Figure 24; PAL: Figure 25) | Amendment 2 Figure 24 (PAL: Figure 25) |
+| `low_pass_cutoff_mhz` | float | 1.75 | 1.0–3.0 | 1.7497–1.7578 (**Derived** from IEC 60857 Amendment 2 §13.1.2, the same in IEC 60856 Amendment 2 §13.1.2: 1.75 MHz at −3 ± 0.5 dB and 2 MHz at −26 ± 2 dB) | Amendment 2 §13.1.2 |
 
-The low-pass is the Figure 23 network (see [EFM signal shaping](../mastering-process/efm-signal-shaping.md)), whose component tolerances the standard does not give. `low_pass_cutoff_mhz` scales the whole network in frequency, moving the point the nominal network puts at −3 dB (1.75 MHz) to its value; the tolerance is the range of scalings that still meets every §13.1.2 point: the 2 MHz point sets its lower end and the 1.75 MHz point its upper end, rounded inwards to 0.1 kHz. The EFM's recorded level is solved from a reference stream through the nominal filters, so a filter key away from its default also changes the recorded EFM level slightly. A time constant that falls within 0.1 % of another pole of the EFM filters is refused, since the filters' realisation would lose accuracy there (**Model choice**).
+The keys, defaults and tolerances are the same on both standards: IEC 60856 Amendment 2 Figure 24 has the components of IEC 60857 Amendment 2 Figure 23, and its Figure 25 equals IEC 60857 Amendment 2 Figure 24; on PAL the messages cite IEC 60856 Amendment 2 Figure 25 and §13.1.2. The low-pass is the Figure 23 network (see [EFM signal shaping](../mastering-process/efm-signal-shaping.md)), whose component tolerances the standard does not give. `low_pass_cutoff_mhz` scales the whole network in frequency, moving the point the nominal network puts at −3 dB (1.75 MHz) to its value; the tolerance is the range of scalings that still meets every §13.1.2 point: the 2 MHz point sets its lower end and the 1.75 MHz point its upper end, rounded inwards to 0.1 kHz. The EFM's recorded level is solved from a reference stream through the nominal filters, so a filter key away from its default also changes the recorded EFM level slightly. A time constant that falls within 0.1 % of another pole of the EFM filters is refused, since the filters' realisation would lose accuracy there (**Model choice**).
 
 ## `recording_signal_combiner`
 
 | Key | Type | Default | Range | IEC tolerance | Source |
 |-----|------|---------|-------|---------------|--------|
-| `analogue_level_db` | float | NTSC: −30 with `input.efm_path`, −26 without. PAL: −26 | −60 to −10 | ±1 dB about the default (IEC 60857 Amendment 2 §13.4 with EFM, §7.2.2 without; IEC 60856 §7.2.2 on PAL) | Amendment 2 §13.4 with EFM; §7.2.2 without |
-| `efm_level_db` | float | −27 | −60 to −10 | −28 to −26 (IEC 60857 Amendment 2 §13.1.5) | Amendment 2 §13.1.5, Figure 25 |
+| `analogue_level_db` | float | NTSC: −30 with `input.efm_path`, −26 without. PAL: −26 (never with EFM) | −60 to −10 | ±1 dB about the default (IEC 60857 Amendment 2 §13.4 with EFM, §7.2.2 without; IEC 60856 §7.2.2 on PAL) | Amendment 2 §13.4 with EFM; §7.2.2 without |
+| `efm_level_db` | float | −27 | −60 to −10 | −28 to −26 (IEC 60857 Amendment 2 §13.1.5; IEC 60856 Amendment 2 §13.1.5 on PAL) | Amendment 2 §13.1.5, Figure 25 (PAL: Figure 26) |
 
-The levels are each subcarrier's and the EFM signal's level against the main carrier in the recorded spectrum: the spectrum of the cut pit pattern, with the subcarrier line read with silent audio. `analogue_level_db` needs `input.audio_pair`, and `efm_level_db` needs `input.efm_path`. On NTSC a disc with EFM records the analogue subcarriers at −30 dB for the whole run, including frames without EFM. On PAL the subcarriers are recorded at −26 dB, and a level outside the tolerance is reported as, for example, `recording_signal_combiner.analogue_level_db = -27.5 is outside the IEC 60856 §7.2.2 tolerance -27–-25`.
+The levels are each subcarrier's and the EFM signal's level against the main carrier in the recorded spectrum: the spectrum of the cut pit pattern, with the subcarrier line read with silent audio. `analogue_level_db` needs `input.audio_pair`, and `efm_level_db` needs `input.efm_path`. On NTSC a disc with EFM records the analogue subcarriers at −30 dB for the whole run, including frames without EFM. On PAL a disc with EFM records no subcarriers (IEC 60856 Amendment 2 §13.4), so `analogue_level_db` never applies with EFM; without EFM the subcarriers are recorded at −26 dB, and a level outside the tolerance is reported as, for example, `recording_signal_combiner.analogue_level_db = -27.5 is outside the IEC 60856 §7.2.2 tolerance -27–-25`.
 
-The subcarrier amplitude that gives `analogue_level_db`, and with EFM the EFM gain that gives `efm_level_db`, are solved exactly (see [Signal combination](../mastering-process/signal-combination.md#the-slice-level)). The amplitudes are solved where the slice level stays below 0.999 on the reference digital silence (**Model choice**: the level equations hold while no pit or land vanishes). Without EFM every analogue level in the key's range can be recorded: that limit allows up to −9.25 dB (**Derived**). With EFM, a pair of levels that would need more than 0.999 is refused (−26 dB EFM and −29 dB analogue, the tolerances' upper ends, need 0.86; **Derived**). The limit does not apply to the programme during a run: programme EFM at the default levels reaches 0.988 on the round-trip test programme, and where a slice level reaches the carrier's peak the pit or land there vanishes, as a real recorder would cut it ([recording limiter](../mastering-process/recording-limiter.md#past-the-carriers-peak)). The run's summary counts the vanished pits and lands.
+The subcarrier amplitude that gives `analogue_level_db`, and with EFM the EFM gain that gives `efm_level_db`, are solved exactly (see [Signal combination](../mastering-process/signal-combination.md#the-slice-level)). The amplitudes are solved where the slice level stays below 0.999 on the reference digital silence (**Model choice**: the level equations hold while no pit or land vanishes). Without EFM every analogue level in the key's range can be recorded: that limit allows up to −9.25 dB (**Derived**). With EFM, a pair of levels that would need more than 0.999 is refused (on NTSC −26 dB EFM and −29 dB analogue, the tolerances' upper ends, need 0.86; on PAL, with the EFM alone, the limit allows at most −19.44 dB; **Derived**). Each standard is calibrated on its own reference stream (see [Signal combination](../mastering-process/signal-combination.md#the-level-with-efm-pal)). The limit does not apply to the programme during a run: programme EFM at the default levels reaches 0.988 on the round-trip test programme, and where a slice level reaches the carrier's peak the pit or land there vanishes, as a real recorder would cut it ([recording limiter](../mastering-process/recording-limiter.md#past-the-carriers-peak)). The run's summary counts the vanished pits and lands.
 
 ## `disc_cutter`
 

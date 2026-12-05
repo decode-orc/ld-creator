@@ -166,22 +166,37 @@ std::optional<double> AnalogueSubcarrierAmplitude(double level_db) {
                         kLevelCalibrationSliceLimit / 2.0);
 }
 
-const std::array<double, kReferenceEfmBins>& ReferenceEfmMagnitudes() {
-  // scripts/audio_efm_derivations.py efm-statistics on the reference
-  // digital-silence stream (recording_signal_combiner.h): the rms of |e|
-  // in each of 64 equal-probability bins, in ascending order.
-  static const std::array<double, kReferenceEfmBins> bins = {
-      0.001223, 0.004636, 0.007391, 0.010388, 0.014466, 0.017083, 0.019368,
-      0.022690, 0.026096, 0.028585, 0.032587, 0.035173, 0.037927, 0.039568,
-      0.042099, 0.045581, 0.048286, 0.051819, 0.054080, 0.056325, 0.058764,
-      0.060842, 0.063558, 0.067361, 0.070230, 0.072847, 0.075604, 0.078341,
-      0.081205, 0.083574, 0.086102, 0.090842, 0.094294, 0.097194, 0.101506,
-      0.105792, 0.110110, 0.113127, 0.116307, 0.121563, 0.126588, 0.129832,
-      0.133753, 0.136639, 0.140713, 0.147528, 0.152516, 0.155639, 0.161692,
-      0.166407, 0.169887, 0.173677, 0.178479, 0.185799, 0.193011, 0.201302,
-      0.210558, 0.218505, 0.229034, 0.238536, 0.250107, 0.257910, 0.263555,
-      0.284312};
-  return bins;
+const EfmReferenceStatistics& ReferenceEfmStatisticsFor(
+    VideoStandard standard) {
+  // scripts/audio_efm_derivations.py efm-statistics on each standard's
+  // digital-silence stream (recording_signal_combiner.h).
+  static const EfmReferenceStatistics ntsc = {
+      .band_power = 1.052320e-3,
+      .magnitudes = {0.001223, 0.004636, 0.007391, 0.010388, 0.014466, 0.017083,
+                     0.019368, 0.022690, 0.026096, 0.028585, 0.032587, 0.035173,
+                     0.037927, 0.039568, 0.042099, 0.045581, 0.048286, 0.051819,
+                     0.054080, 0.056325, 0.058764, 0.060842, 0.063558, 0.067361,
+                     0.070230, 0.072847, 0.075604, 0.078341, 0.081205, 0.083574,
+                     0.086102, 0.090842, 0.094294, 0.097194, 0.101506, 0.105792,
+                     0.110110, 0.113127, 0.116307, 0.121563, 0.126588, 0.129832,
+                     0.133753, 0.136639, 0.140713, 0.147528, 0.152516, 0.155639,
+                     0.161692, 0.166407, 0.169887, 0.173677, 0.178479, 0.185799,
+                     0.193011, 0.201302, 0.210558, 0.218505, 0.229034, 0.238536,
+                     0.250107, 0.257910, 0.263555, 0.284312}};
+  static const EfmReferenceStatistics pal = {
+      .band_power = 1.062501e-3,
+      .magnitudes = {0.001222, 0.004569, 0.007388, 0.010413, 0.014564, 0.017129,
+                     0.019402, 0.022731, 0.026139, 0.028654, 0.032723, 0.035292,
+                     0.038010, 0.039613, 0.042187, 0.045679, 0.048399, 0.051934,
+                     0.054142, 0.056421, 0.058814, 0.060891, 0.063608, 0.067412,
+                     0.070310, 0.072961, 0.075703, 0.078445, 0.081298, 0.083658,
+                     0.086202, 0.091074, 0.094478, 0.097390, 0.101721, 0.106012,
+                     0.110283, 0.113281, 0.116531, 0.121984, 0.126738, 0.130018,
+                     0.133915, 0.136776, 0.141048, 0.147771, 0.152752, 0.155793,
+                     0.161888, 0.166505, 0.170003, 0.173806, 0.178639, 0.186001,
+                     0.193176, 0.201709, 0.210850, 0.218769, 0.229218, 0.238547,
+                     0.249978, 0.257762, 0.263459, 0.283984}};
+  return standard == VideoStandard::kPal ? pal : ntsc;
 }
 
 namespace {
@@ -193,11 +208,12 @@ struct EfmExpectations {
   double gain = 0.0;         // G
 };
 
-EfmExpectations ExpectationsWithEfm(double subcarrier_amplitude,
+EfmExpectations ExpectationsWithEfm(const EfmReferenceStatistics& reference,
+                                    double subcarrier_amplitude,
                                     double efm_amplitude,
                                     bool need_fundamental) {
   const auto& nodes = EfmQuadratureNodes();
-  const auto& bins = ReferenceEfmMagnitudes();
+  const auto& bins = reference.magnitudes;
   // Without subcarriers the phases do not enter: one node of weight 1.
   const std::size_t phase_nodes =
       subcarrier_amplitude == 0.0 ? 1 : nodes.size();
@@ -236,17 +252,19 @@ EfmExpectations ExpectationsWithEfm(double subcarrier_amplitude,
 }
 
 // The EFM level as an amplitude ratio, a_E·G·√(P_RBW/2)/C.
-double EfmRatio(double subcarrier_amplitude, double efm_amplitude) {
-  const EfmExpectations e =
-      ExpectationsWithEfm(subcarrier_amplitude, efm_amplitude, false);
-  return efm_amplitude * e.gain * std::sqrt(0.5 * kReferenceEfmBandPower) /
+double EfmRatio(const EfmReferenceStatistics& reference,
+                double subcarrier_amplitude, double efm_amplitude) {
+  const EfmExpectations e = ExpectationsWithEfm(reference, subcarrier_amplitude,
+                                                efm_amplitude, false);
+  return efm_amplitude * e.gain * std::sqrt(0.5 * reference.band_power) /
          e.carrier;
 }
 
 // The analogue level as an amplitude ratio, β₁/(2C), with EFM present.
-double AnalogueRatioWithEfm(double subcarrier_amplitude, double efm_amplitude) {
+double AnalogueRatioWithEfm(const EfmReferenceStatistics& reference,
+                            double subcarrier_amplitude, double efm_amplitude) {
   const EfmExpectations e =
-      ExpectationsWithEfm(subcarrier_amplitude, efm_amplitude, true);
+      ExpectationsWithEfm(reference, subcarrier_amplitude, efm_amplitude, true);
   return e.fundamental / (2.0 * e.carrier);
 }
 
@@ -256,22 +274,24 @@ double RatioAsDb(double ratio) {
 
 }  // namespace
 
-RecordingLevelsDb LevelsWithEfmDb(double subcarrier_amplitude,
+RecordingLevelsDb LevelsWithEfmDb(const EfmReferenceStatistics& reference,
+                                  double subcarrier_amplitude,
                                   double efm_amplitude) {
   assert(efm_amplitude > 0.0);
-  const EfmExpectations e = ExpectationsWithEfm(
-      subcarrier_amplitude, efm_amplitude, subcarrier_amplitude > 0.0);
+  const EfmExpectations e =
+      ExpectationsWithEfm(reference, subcarrier_amplitude, efm_amplitude,
+                          subcarrier_amplitude > 0.0);
   RecordingLevelsDb levels;
   if (subcarrier_amplitude > 0.0) {
     levels.analogue_db = RatioAsDb(e.fundamental / (2.0 * e.carrier));
   }
-  levels.efm_db =
-      RatioAsDb(efm_amplitude * e.gain *
-                std::sqrt(0.5 * kReferenceEfmBandPower) / e.carrier);
+  levels.efm_db = RatioAsDb(efm_amplitude * e.gain *
+                            std::sqrt(0.5 * reference.band_power) / e.carrier);
   return levels;
 }
 
 std::optional<RecordingAmplitudes> RecordingAmplitudesFor(
+    const EfmReferenceStatistics& reference,
     std::optional<double> analogue_level_db,
     std::optional<double> efm_level_db) {
   RecordingAmplitudes amplitudes;
@@ -286,10 +306,10 @@ std::optional<RecordingAmplitudes> RecordingAmplitudesFor(
     }
     return amplitudes;
   }
-  const double largest_magnitude = ReferenceEfmMagnitudes().back();
+  const double largest_magnitude = reference.magnitudes.back();
   // First order: a_E = √(2·10^(L/10)/P_RBW), a_A = 2·10^(L/20) (S6 note).
   amplitudes.efm =
-      LevelAsRatio(*efm_level_db) / std::sqrt(0.5 * kReferenceEfmBandPower);
+      LevelAsRatio(*efm_level_db) / std::sqrt(0.5 * reference.band_power);
   if (analogue_level_db) {
     amplitudes.subcarrier = 2.0 * LevelAsRatio(*analogue_level_db);
   }
@@ -306,7 +326,9 @@ std::optional<RecordingAmplitudes> RecordingAmplitudesFor(
         return std::nullopt;
       }
       const std::optional<double> subcarrier = SolveAmplitude(
-          [efm](double a) { return AnalogueRatioWithEfm(a, efm); },
+          [&reference, efm](double a) {
+            return AnalogueRatioWithEfm(reference, a, efm);
+          },
           LevelAsRatio(*analogue_level_db), high);
       if (!subcarrier) {
         return std::nullopt;
@@ -320,7 +342,9 @@ std::optional<RecordingAmplitudes> RecordingAmplitudesFor(
       return std::nullopt;
     }
     const std::optional<double> efm = SolveAmplitude(
-        [subcarrier](double a) { return EfmRatio(subcarrier, a); },
+        [&reference, subcarrier](double a) {
+          return EfmRatio(reference, subcarrier, a);
+        },
         LevelAsRatio(*efm_level_db), high);
     if (!efm) {
       return std::nullopt;

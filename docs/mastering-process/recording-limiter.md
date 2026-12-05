@@ -8,7 +8,7 @@ A LaserDisc's pits are either there or not: the cut has two levels only. So the 
 
 ## What ld-creator does
 
-Each laser switching time is where the carrier crosses the [slice level](signal-combination.md): zero for video alone, and the sum of the audio subcarriers and the filtered EFM on a disc with sound. On PAL the slice level is zero for video alone and the sum of the audio subcarriers with analogue audio; a PAL run has no EFM term (PAL EFM is planned, and a PAL project that names `input.efm_path` is refused). The laser is on, cutting a pit, while the carrier is above it:
+Each laser switching time is where the carrier crosses the [slice level](signal-combination.md): zero for video alone, and the sum of the audio subcarriers and the filtered EFM on a disc with sound. On PAL the slice level is zero for video alone, the sum of the audio subcarriers with analogue audio, and the filtered EFM alone with EFM, since a PAL disc with EFM records no subcarriers (IEC 60856 Amendment 2 §13.4). The laser is on, cutting a pit, while the carrier is above it:
 
 ![The carrier, the laser switching at each zero crossing, and the pits cut](images/recording-limiter.svg)
 

@@ -26,10 +26,10 @@ at the end of the stage's table; a quantity that exists only on PAL has a
 and tolerance on both standards, under the corresponding IEC 60856 clause
 or figure, as checked in the stage note's `PAL (IEC 60856)` section. PAL
 rows cite IEC 60856 explicitly. The video rows (S1–S5 and S7–S14) and the
-analogue audio rows (A1–A4, `S6.analogue_level` and `S6.a_A`) are
-implemented ([PAL plan](../pal-parity-plan.md) Phases 3 and 4); the EFM rows
-(E1–E3, `S6.efm_level`, `S6.a_E`, `S6.efm_reference` and
-`S6.exclusive_inputs`) are designed, not implemented (Phase 5). Their status is that of the value's source, as for NTSC rows. PAL video levels are in mV (blanking 0, white
+analogue audio rows (A1–A4, `S6.analogue_level` and `S6.a_A`) and the EFM
+rows (E1, E2, `S6.efm_level`, `S6.a_E`, `S6.efm_reference` and
+`S6.exclusive_inputs`) are implemented ([PAL plan](../pal-parity-plan.md)
+Phases 3–5). Their status is that of the value's source, as for NTSC rows. PAL video levels are in mV (blanking 0, white
 700, sync tip −300), NTSC's in IRE (plan Task 1.5, decision 1).
 
 ## Project-level keys
@@ -242,8 +242,8 @@ implemented ([PAL plan](../pal-parity-plan.md) Phases 3 and 4); the EFM rows
 | S6.analogue_level (PAL) | Audio subcarrier level | −26; not recorded with EFM | ±1 | dB re carrier | IEC 60856 §7.2.2; IEC 60856 Amd 2 §13.4 | sourced | `recording_signal_combiner.analogue_level_db` |
 | S6.efm_level (PAL) | EFM level | −27 | ±1 | dB re carrier, 30 kHz RBW at 400–500 kHz | IEC 60856 Amd 2 §13.1.5, Figure 26 | sourced | `recording_signal_combiner.efm_level_db` |
 | S6.a_A (PAL) | Subcarrier amplitude in the slice level | 0.099367 (−26 dB), NTSC's solve; checked at PAL frequencies (−26.0000 dB) | solve to 10⁻¹⁴ | — | [S6](s06-recording-signal-combiner.md#pal-iec-60856) | derived | fixed |
-| S6.a_E (PAL) | EFM amplitude in the slice level | EFM alone: 1.835808 (−27 dB; G = 1.024486, C = 0.970471) | solve to 10⁻¹³ | — | [S6](s06-recording-signal-combiner.md#pal-iec-60856), on S6.efm_reference (PAL) | derived | fixed |
-| S6.efm_reference (PAL) | Reference digital-silence statistics | P_RBW = 1.062501 × 10⁻³ at 446 kHz; \|e\| in 64 equal-probability bins (peak 0.3593, rms 0.12999), from a PAL digital-silence stream. NTSC's cannot be reused: on the PAL stream it records the EFM 0.042 dB high, outside the ±0.02 dB acceptance | — | — | `scripts/audio_efm_derivations.py efm-statistics` on `pal_efm_digital_silence_videosynth.yaml`, committed as PAL constants by plan Task 5.4; [S6](s06-recording-signal-combiner.md#pal-iec-60856) | derived | fixed |
+| S6.a_E (PAL) | EFM amplitude in the slice level | EFM alone: 1.835808 (−27 dB; G = 1.024486, C = 0.970471); on the cut pit pattern −27.0147 dB | solve to 10⁻¹³ | — | [S6](s06-recording-signal-combiner.md#pal-iec-60856), on S6.efm_reference (PAL) | derived | fixed |
+| S6.efm_reference (PAL) | Reference digital-silence statistics | P_RBW = 1.062501 × 10⁻³ at 446 kHz; \|e\| in 64 equal-probability bins (peak 0.3593, rms 0.12999), from a PAL digital-silence stream. NTSC's cannot be reused: on the PAL stream it records the EFM 0.042 dB high, outside the ±0.02 dB acceptance | — | — | `scripts/audio_efm_derivations.py efm-statistics` on `pal_efm_digital_silence_videosynth.yaml`, committed as the PAL constants of `ReferenceEfmStatisticsFor`; [S6](s06-recording-signal-combiner.md#pal-iec-60856) | derived | fixed |
 | S6.exclusive_inputs (PAL) | Analogue audio or EFM | never both: `input.audio_pair` with `input.efm_path` is a validation error that `allow_out_of_tolerance` cannot waive | — | — | IEC 60856 Amd 2 §13.4 (status code 0010, Appendix C) | sourced | `input.audio_pair`, `input.efm_path` |
 
 ## S7 — Recording limiter

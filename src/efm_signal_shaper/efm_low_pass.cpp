@@ -1,7 +1,7 @@
 /*
  * File:        efm_low_pass.cpp
  * Module:      efm_signal_shaper
- * Purpose:     The EFM recorder low-pass of IEC 60857 Amendment 2 Figure 23
+ * Purpose:     The EFM recorder low-pass of IEC 60857/60856 Amendment 2
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  * SPDX-FileCopyrightText: 2026 Simon Inns

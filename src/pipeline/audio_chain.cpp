@@ -155,6 +155,7 @@ RecordingSignalStages::RecordingSignalStages(const PreparedRun& run,
         config.HasEfm() ? values.analogue_audio_level_with_efm_db
                         : values.analogue_audio_level_db);
     const std::optional<RecordingAmplitudes> solved = RecordingAmplitudesFor(
+        ReferenceEfmStatisticsFor(run.standard),
         config.HasAnalogueAudio() ? std::optional<double>(analogue_db)
                                   : std::nullopt,
         config.HasEfm() ? std::optional<double>(combiner.efm_level_db)

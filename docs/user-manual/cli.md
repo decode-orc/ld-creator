@@ -18,7 +18,8 @@ The full list, with defaults and accepted values, is in [Command-line options](.
 `--validate` loads the project and its input and runs every check:
 
 - the project's structure, key names and types;
-- the input recording: NTSC or PAL, composite, 4fsc, in an accepted encoding (on PAL, `CVBS_U10_4FSC` or `CVBS_S16_4FSC`), whole frames; a PAL project must not name `input.efm_path`, since PAL EFM is not yet implemented (see [Input files](../reference/input-files.md));
+- the input recording: NTSC or PAL, composite, 4fsc, in an accepted encoding (on PAL, `CVBS_U10_4FSC` or `CVBS_S16_4FSC`), whole frames (see [Input files](../reference/input-files.md));
+- on PAL, that the project does not name both `input.audio_pair` and `input.efm_path`: a PAL disc with EFM records no analogue audio subcarriers (IEC 60856 Amendment 2 §13.4), and `allow_out_of_tolerance` cannot waive this;
 - each value's range and, where the standard (IEC 60857 for NTSC, IEC 60856 for PAL) sets one, its tolerance (unless listed in `allow_out_of_tolerance`), once the `.meta` has given the [video standard](../reference/project-file.md#video-standard);
 - the frame ranges of the input and of each diagnostic tap;
 - the radius at the end of the run against §4.12 (145 mm);
@@ -33,7 +34,7 @@ Every problem is reported, each naming its key path, for example:
 Project validation error: video_pre_emphasis.t1_ns = 340 is outside the IEC 60857 §9.2.4 tolerance 312–328 (list video_pre_emphasis.t1_ns in allow_out_of_tolerance to allow it)
 ```
 
-On success ld-creator logs the input, the disc's radius range and the output path, then `Project is valid`, and exits with status 0. With analogue audio it also logs the WAV and the programme's peak deviation (and CX, when on); with EFM, the `.efm` and its indexed frames; with either, the slice level's subcarrier amplitude and EFM gain. Every message is explained in [Troubleshooting](../misc/troubleshooting.md).
+On success ld-creator logs the input, the disc's radius range and the output path, then `Project is valid`, and exits with status 0. With analogue audio it also logs the WAV and the programme's peak deviation (and CX, when on); with EFM, the `.efm` and its indexed frames; with either, the slice level's subcarrier amplitude and EFM gain (a PAL disc with EFM logs `Slice level: subcarrier amplitude 0.000000, EFM gain 1.835808`). Every message is explained in [Troubleshooting](../misc/troubleshooting.md).
 
 ## Running a project
 

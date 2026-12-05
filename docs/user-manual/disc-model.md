@@ -3,7 +3,7 @@
 A disc run (`output.mode: disc`, the default) turns the video recording into the RF a capture device would record from a LaserDisc mastered with it. Each physical step between the two is a stage of its own, with its settings in a block of the [project file](../reference/project-file.md).
 
 !!! warning "Partly implemented"
-    The disc carries video, NTSC (IEC 60857) or PAL (IEC 60856) as the input's `.meta` gives it. With `input.audio_pair` it also carries the two analogue audio channels, on both standards. On NTSC it also carries, with `input.efm_path`, the EFM digital channel; PAL EFM is planned. By default every stage runs at its ideal setting. The impairments below can be turned on: cutting exposure, the recorder's aperture corrector, pit geometry, surface noise, eccentricity, time-base error, focus error, tilt, tracking offset, crosstalk from the neighbouring tracks, a measured player's response and detector noise. There are no dropouts yet, and the time-base error is the eccentricity plus one sinusoid, not the full spectrum real players show; both are planned.
+    The disc carries video, NTSC (IEC 60857) or PAL (IEC 60856) as the input's `.meta` gives it. With `input.audio_pair` it also carries the two analogue audio channels, on both standards. With `input.efm_path` it carries the EFM digital channel, on both standards; on PAL with the EFM the analogue audio is not recorded (IEC 60856 Amendment 2 §13.4). By default every stage runs at its ideal setting. The impairments below can be turned on: cutting exposure, the recorder's aperture corrector, pit geometry, surface noise, eccentricity, time-base error, focus error, tilt, tracking offset, crosstalk from the neighbouring tracks, a measured player's response and detector noise. There are no dropouts yet, and the time-base error is the eccentricity plus one sinusoid, not the full spectrum real players show; both are planned.
 
 ## What a disc run does
 
@@ -22,7 +22,7 @@ A PAL input (`.meta` preset `PAL`) is modelled to IEC 60856 with the same stages
 - a CAV disc turns at 25 rev/s, and CLV discs run at 8.4–9.5 m/s (§4.7), so the track is slower than on NTSC;
 - the RF has exactly 1 600 000 samples per frame.
 
-A PAL disc records the analogue audio with `input.audio_pair` (see [Analogue audio](#analogue-audio)). PAL EFM is planned: a PAL project that names `input.efm_path` is refused, with or without `input.audio_pair`. On PAL a disc carries the analogue subcarriers or the EFM, never both (IEC 60856 Amendment 2 §13.4).
+A PAL disc records the analogue audio with `input.audio_pair` or the EFM with `input.efm_path` (see [Analogue audio](#analogue-audio)), never both: on a PAL disc with EFM "the analogue audio subcarriers shall not be recorded" (IEC 60856 Amendment 2 §13.4). A PAL project that names both is a validation error, which `allow_out_of_tolerance` cannot waive.
 
 An ideal PAL CAV project at the inner radius:
 
@@ -70,7 +70,7 @@ Each channel is pre-emphasised (75 µs, §8.3), frequency-modulates its subcarri
 - **CX.** `audio_compressor: {enabled: true}` compresses the programme with the CX noise-reduction system before pre-emphasis (§8.4, Appendix B), as a programme maker's CX encoder would; `mode: bilingual` gives each channel its own control path. The disc's programme status code, which videosynth writes, should then say CX on. See [CX compression](../mastering-process/cx-compression.md).
 - **Taps.** The `audio_input`, `audio_compressor`, `audio_subcarrier_modulator` and `recording_signal_combiner` [diagnostic taps](../reference/diagnostic-taps.md) write the audio as read, the audio as recorded (after CX), each subcarrier's deviation, and the slice level.
 
-- **EFM (NTSC only).** With `input.efm_path`, the EFM t-values are recorded by pulse-width modulation too, at −27 dB during digital silence (Amendment 2 §13.1.5), and the analogue subcarriers drop to −30 dB (§13.4). EFM digital audio and EFM data are recorded the same way. The `efm_input` and `efm_signal_shaper` taps write the runs and the filtered EFM signal.
+- **EFM.** With `input.efm_path`, the EFM t-values are recorded by pulse-width modulation too, at −27 dB during digital silence (IEC 60857 Amendment 2 §13.1.5; IEC 60856 Amendment 2 §13.1.5), through the same filters on both standards. On NTSC the analogue subcarriers drop to −30 dB (IEC 60857 Amendment 2 §13.4); on PAL they are not recorded (IEC 60856 Amendment 2 §13.4), so a PAL project names `input.audio_pair` or `input.efm_path`, not both. EFM digital audio and EFM data are recorded the same way. The `efm_input` and `efm_signal_shaper` taps write the runs and the filtered EFM signal. `tests/functional/projects/pal_efm_disc.yaml` is an ideal PAL CAV disc with EFM.
 
 On NTSC the audio and EFM, with and without CX, are round-tripped through ld-decode; see [Round-trip testing](round-trip-testing.md#audio-and-efm).
 

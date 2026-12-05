@@ -1,0 +1,43 @@
+# videosynth project for the PAL audio and EFM input functional test
+# (tests/functional/test_audio_efm_inputs.cpp): EFM data with a gap, the
+# PAL counterpart of ntsc_efm_data_gap_videosynth.yaml. Frames 0-5 and 9-14
+# carry EFM; frames 6-8 do not. By the videosynth `.efm` timing contract,
+# row 6 holds only the t-value that closes the run in progress, rows 7-8 are
+# empty, and the stream restarts at frame 9's span start, 9 × 172 872
+# channel bits. Generated into the build tree at test time.
+
+project:
+  name: PalEfmDataGap
+  version: "1.0"
+  description: PAL EFM data with a gap
+cvbs_presets:
+  video_standard_preset: PAL
+  sample_encoding_preset: CVBS_U10_4FSC
+  signal_state_preset: STANDARD_STABLE_LOCKED
+output:
+  video_path: "{output}/pal_efm_data_gap.cvbs"
+laserdisc:
+  efm_data:
+    image: "{bundled}/efm/DATA_SECTORS.dat"
+    first_address: 152
+sections:
+  - name: DataA
+    type: progressive
+    source: "{bundled}/exr/720x576/75_BARS.exr"
+    duration_frames: 6
+    laserdisc:
+      area: programme_area
+      efm_data: {}
+  - name: NoEfm
+    type: progressive
+    source: "{bundled}/exr/720x576/75_BARS.exr"
+    duration_frames: 3
+    laserdisc:
+      area: programme_area
+  - name: DataB
+    type: progressive
+    source: "{bundled}/exr/720x576/75_BARS.exr"
+    duration_frames: 6
+    laserdisc:
+      area: programme_area
+      efm_data: {}

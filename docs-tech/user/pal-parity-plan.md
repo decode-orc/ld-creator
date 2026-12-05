@@ -887,6 +887,92 @@ standards, and added the tests, projects and documents.
   `!!! note`.
 - **Acceptance:** the same as Task 3.6.
 
+### Phase 5 result
+
+Done 2026-12-05, on top of `c95b31d`. PAL EFM runs end to end:
+`input.efm_path` on a PAL input records the EFM alone at −27 dB, and a PAL
+project that also names `input.audio_pair` is refused at validation, citing
+IEC 60856 Amendment 2 §13.4.
+
+As in Phase 4, E1 and E2 needed no new code: Phase 2 had already built
+them from the run's `StandardTiming`. Phase 5 lifted the input refusal,
+added the exclusivity rule to the validator, gave S6 a reference per
+standard (`ReferenceEfmStatisticsFor`) with PAL's committed from its own
+digital-silence stream, pinned E2's constants to both standards, and added
+the tests, projects, figure and documents.
+
+| Check | Result |
+|---|---|
+| NTSC hashes, all 34 projects (the Phase 5 binary against the `71505ef` record) | 34 of 34 match, 994 files (RF, taps, resolved projects); one check with `--jobs 6` |
+| Unit tests | 571 of 571 pass (13 new) |
+| Functional tests | 59 of 59 pass (11 new) |
+| PAL EFM RF, 2 frames (`pal_efm_disc.yaml`) | 3 200 000 samples per frame; byte-identical at 1 and 7 threads and from the resolved project (3 threads), and in the carrier diagnostic at 1 and 6; differs from the video-only run |
+| `doc_diagrams.py --check`, `mkdocs build --strict` | Pass (29 figures); 19 published pages updated, and `misc/troubleshooting.md` gives the new message |
+
+**Measured against the stage notes.**
+
+- E1: A_k = 294k and 588·A_k = 172 872k up to 10⁶ frames; bit 0 at
+  (1/2)/4fsc, and bit 172 872·F on a run from frame F at the same
+  instant exactly. The pinned videosynth's PAL streams pass every check:
+  digital silence (60 frames, 2 040 319 t-values), EFM audio (7 frames,
+  238 294) and EFM data with a gap at frames 6–8 (15 frames, 436 901),
+  the last from frames 5, 7 and 9 and recorded from frames 5 and 8. A
+  stream on the NTSC spans fails at frame 0.
+- E2: the IEC 60856 values give the NTSC H_E bit for bit. On the PAL grid
+  a step at bit 0 lands at the end of interval 2 and follows its closed
+  form to 10⁻¹²; T3/T11 and a random 40-run pattern match their Fourier
+  series to 10⁻¹⁰ and 5 × 10⁻⁸; the output does not depend on the block
+  split; the same runs at frame 10⁶ − 1 give the same output, bit for bit,
+  as at frame 0.
+- S6:
+  - the PAL reference reproduces the Phase 1 design values exactly:
+    P_RBW = 1.062501 × 10⁻³ at 446 kHz, the last bin 0.283984;
+  - a_E alone = 1.835808, and the closed form gives −27 dB back to
+    10⁻⁹ dB; NTSC's a_E on the PAL reference would read −26.958 dB;
+  - on the cut pit pattern of the whole PAL reference stream (E1, E2, S6
+    and S7, the 7.1 MHz carrier unmodulated), the EFM reads
+    **−27.0147 dB** at 446 kHz in Figure 26's analyser (acceptance
+    ±0.02 dB; NTSC −27.0157 dB in the same test), and the subcarrier
+    frequencies read −81.51 dB and −114.75 dB: no line;
+  - on `pal_efm_disc.yaml` the S6 tap equals −1.835808·e from the E2 tap
+    to 10⁻⁶ and peaks below 0.67 (the note's 0.66 bound on silence).
+- The exclusivity rule: one error, with and without
+  `allow_out_of_tolerance` listing either level key or both, in the
+  validator, run setup and the CLI. NTSC with both inputs is still
+  accepted at −30 and −27 dB.
+
+**Departures from the task list.**
+
+- **E1's span test.** Task 5.2 asked for the spans "for k = 0 … 200";
+  PAL has no sequence, so the test samples k up to 10⁶ instead, where the
+  int64 headroom matters.
+- **The inputs project.** NTSC's `ntsc_audio_efm_inputs.yaml` has analogue
+  audio and EFM; a PAL disc cannot. Its PAL counterpart is
+  `pal_efm_inputs.yaml` with `pal_efm_audio_videosynth.yaml` (EFM audio
+  only). The fixture's 48 kHz WAV is used to show the refusal of both
+  inputs from the CLI. The gap fixture is `pal_efm_data_gap_videosynth.yaml`
+  with `pal_efm_data_gap_inputs.yaml`.
+- **The PAL fixtures have no pilot burst** and use `CVBS_U10_4FSC`: the
+  burst belongs to the analogue audio (IEC 60856 §9.1.2), which a PAL EFM
+  disc does not carry. The Phase 1 measurement used the same video.
+- **E2's and S6's constants.** As A2 in Phase 4, the shaper and the
+  project defaults keep IEC 60857's names; `efm_signal_shaper.cpp` checks
+  at compile time that each IEC 60856 EFM value equals them, and a unit
+  test checks that the PAL response is the NTSC one.
+- **The S6 interface.** `LevelsWithEfmDb` and `RecordingAmplitudesFor`
+  take the reference statistics; the NTSC constants
+  (`kReferenceEfmBandPower`, `ReferenceEfmMagnitudes`) became the NTSC
+  entry of `ReferenceEfmStatisticsFor`, with the same values, so the NTSC
+  solve is unchanged. The NTSC unit test now also pins the register's
+  0.059260, 1.836891 and 1.843791.
+- **Figures.** `low-band-pal-efm.svg` is new: the EFM filters below the
+  PAL video carrier, with the subcarrier positions marked as not recorded.
+  The EFM low-pass and shaping figures are the same on PAL, so they are
+  not redrawn.
+- **The programme status code** (§13.4, mode 2) stays unchecked, as the
+  S6 note's open item says: it is in the VBI, which ld-creator does not
+  decode.
+
 ---
 
 ## Phase 6 — Independent verification

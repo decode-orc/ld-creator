@@ -75,9 +75,11 @@ the model rather than a table: the §12.2.2 signal-to-noise prediction on
 PAL's carrier, deviation and 5.5 MHz band, and the aperture corrector's
 speeds. PAL analogue audio is implemented (Phase 4): `input.audio_pair`,
 the A2–A4 blocks and `recording_signal_combiner.analogue_level_db` take the
-IEC 60856 values below. A PAL project that names `input.efm_path` is
-refused, with or without `input.audio_pair`, until PAL EFM is implemented;
-the §13.4 exclusivity rule lands with it (Task 5.1).
+IEC 60856 values below. PAL EFM is implemented (Phase 5):
+`input.efm_path`, the `efm_signal_shaper` keys and
+`recording_signal_combiner.efm_level_db` take the IEC 60856 values, which
+equal IEC 60857's, and a PAL project that names both `input.audio_pair` and
+`input.efm_path` is a validation error (IEC 60856 Amendment 2 §13.4; below).
 
 - **The standard comes from the input.** It is the `.meta` preset of
   `input.video_path`: `NTSC` (IEC 60857) or `PAL` (IEC 60856). `PAL_M` and

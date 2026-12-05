@@ -1,0 +1,38 @@
+# videosynth project for the PAL audio and EFM input functional test
+# (tests/functional/test_audio_efm_inputs.cpp): seven frames of PAL 75 % bars
+# with a 1 kHz tone on channel pair 0, recorded as EFM digital audio, 1764
+# samples of 44.1 kHz and 294 EFM frames per frame (IEC 60856 Amendment 2
+# §13.2). A PAL disc with EFM records no analogue subcarriers (Amendment 2
+# §13.4), so the fixture has no pilot burst; videosynth still writes the
+# channel pair's 48 kHz WAV beside the video, which the tests use to show the
+# refusal of both inputs. Generated into the build tree at test time.
+
+project:
+  name: LdCreatorPalEfmAudioInputFixture
+  version: "1.0"
+  description: Seven frames of PAL bars with EFM digital audio
+
+cvbs_presets:
+  video_standard_preset: PAL
+  sample_encoding_preset: CVBS_U10_4FSC
+  signal_state_preset: STANDARD_STABLE_LOCKED
+
+output:
+  video_path: "{output}/pal_efm_audio.cvbs"
+
+laserdisc:
+  efm_audio:
+    pair: 0
+
+sections:
+  - name: BarsWithTone
+    type: progressive
+    source: "{bundled}/exr/720x576/75_BARS.exr"
+    duration_frames: 7
+    laserdisc:
+      area: programme_area
+    audio:
+      channel_pairs:
+        - pair: 0
+          left:  { waveform: sine, frequency: 1000.0, amplitude: 0.5 }
+          right: { waveform: sine, frequency: 1000.0, amplitude: 0.5 }

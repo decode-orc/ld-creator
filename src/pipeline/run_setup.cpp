@@ -118,17 +118,6 @@ std::string PrepareEfm(const CvbsMetadata& metadata,
   return {};
 }
 
-// PAL EFM is not yet modelled (PAL parity plan, Phase 5): a PAL run carries
-// video, or video and analogue audio. Returns an error, or an empty string.
-std::string UnsupportedPalInputError(VideoStandard standard,
-                                     const ProjectConfig& config) {
-  if (standard != VideoStandard::kPal || !config.HasEfm()) {
-    return {};
-  }
-  return "input video standard is 'PAL'; PAL EFM is not yet supported, "
-         "only video and analogue audio: remove input.efm_path";
-}
-
 // For a resolved project: an input that no longer matches its hash.
 std::string CheckInputHash(IByteSourceFactory* sources, const std::string& path,
                            const std::string& expected, const char* key) {
@@ -194,11 +183,6 @@ RunSetupResult PrepareRun(const std::string& project_path,
   const InputFormatResult format = CheckCompositeInput(*metadata.metadata);
   if (!format.encoding || !format.standard) {
     return fail(format.error + " (" + run.meta_path + ")");
-  }
-  if (const std::string error =
-          UnsupportedPalInputError(*format.standard, run.config);
-      !error.empty()) {
-    return fail(error + " (" + run.meta_path + ")");
   }
   run.standard = *format.standard;
   run.encoding = *format.encoding;
@@ -283,7 +267,8 @@ RunSetupResult PrepareRun(const std::string& project_path,
         run.config.HasEfm() ? std::optional<double>(combiner.efm_level_db)
                             : std::nullopt;
     const std::optional<RecordingAmplitudes> amplitudes =
-        RecordingAmplitudesFor(analogue, efm);
+        RecordingAmplitudesFor(ReferenceEfmStatisticsFor(run.standard),
+                               analogue, efm);
     if (!amplitudes) {
       return fail(
           "recording_signal_combiner: the levels (analogue_level_db, "

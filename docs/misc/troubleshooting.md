@@ -248,9 +248,13 @@ Seeds are non-negative integers.
 
 `audio_compressor`, `audio_pre_emphasis`, `audio_subcarrier_modulator` and `recording_signal_combiner.analogue_level_db` apply only to a run with analogue audio, and `efm_signal_shaper` and `recording_signal_combiner.efm_level_db` only to a run with EFM. Name the input in the `input` block, or remove the setting.
 
+#### `input.audio_pair and input.efm_path are both set, but on a PAL disc with EFM the analogue audio subcarriers shall not be recorded (IEC 60856 Amendment 2 §13.4); remove one of them. allow_out_of_tolerance cannot waive this rule`
+
+The input is PAL and the project names both `input.audio_pair` and `input.efm_path`. On a PAL disc with EFM "the analogue audio subcarriers shall not be recorded" (IEC 60856 Amendment 2 §13.4), so a PAL disc carries the analogue audio or the EFM, never both. This is a rule, not a tolerance: `allow_out_of_tolerance` cannot waive it. Remove one of the two keys: record the programme either as analogue audio (`input.audio_pair`) or as EFM (`input.efm_path`). Remove with it the settings that only the removed input uses (`audio_compressor`, `audio_pre_emphasis`, `audio_subcarrier_modulator` and `recording_signal_combiner.analogue_level_db` for the analogue audio; `efm_signal_shaper` and `recording_signal_combiner.efm_level_db` for the EFM), or the project is refused with an error such as `efm_signal_shaper needs input.efm_path: without EFM it has no effect`. An NTSC disc records both, the subcarriers at −30 dB with EFM (IEC 60857 Amendment 2 §13.4).
+
 #### `recording_signal_combiner: the levels (analogue_level_db, efm_level_db) need a slice level of 0.999 or more on digital silence, beyond the level calibration (register S6.slice_limit)`
 
-On a disc with EFM, the analogue and EFM levels together would drive the slice level to the carrier's peak on digital silence. The level equations assume no pit or land vanishes there, so ld-creator cannot set those levels. The 0.999 bound is ld-creator's own (Model choice: the margin below 1 at which the level equations still hold; S6 note, "Bound on |s|"). Lower `efm_level_db` or `analogue_level_db`. At the nominal levels digital silence reaches 0.78 (Derived, S6 note), and the IEC tolerances (−26 dB EFM, −29 dB analogue at most) stay within the bound. A run can also stop with `recording_signal_combiner: analogue_level_db = … and efm_level_db = … need a slice level beyond the level calibration …`, which means the same.
+On a disc with EFM, the analogue and EFM levels together would drive the slice level to the carrier's peak on digital silence. The level equations assume no pit or land vanishes there, so ld-creator cannot set those levels. The 0.999 bound is ld-creator's own (Model choice: the margin below 1 at which the level equations still hold; S6 note, "Bound on |s|"). Lower `efm_level_db` or `analogue_level_db`. At the nominal levels digital silence reaches 0.78 on NTSC and 0.66 on PAL, where the disc has no subcarriers (Derived, S6 note); on PAL the bound allows at most −19.44 dB of EFM. The IEC tolerances (−26 dB EFM, −29 dB analogue at most) stay within the bound. A run can also stop with `recording_signal_combiner: analogue_level_db = … and efm_level_db = … need a slice level beyond the level calibration …`, which means the same.
 
 #### `efm_signal_shaper: a time constant coincides with another pole of the EFM filters …`
 
@@ -324,10 +328,6 @@ The `.meta` beside the `.cvbs` is missing, is not an SQLite database, or does no
 
 The `.meta` preset names a video standard LaserVision does not record, such as `PAL_M` or `SECAM`. Only `NTSC` (IEC 60857) and `PAL` (IEC 60856) recordings can be put on a disc.
 
-#### `Input error: input video standard is 'PAL'; PAL EFM is not yet supported, only video and analogue audio: remove input.efm_path (….meta)`
-
-The input is PAL and the project names `input.efm_path`, with or without `input.audio_pair`. ld-creator records PAL video and analogue audio; PAL EFM is planned. Remove `input.efm_path`, and any `efm_signal_shaper` block or `recording_signal_combiner.efm_level_db`, to record the video with or without the analogue audio. On PAL a disc carries the analogue subcarriers or the EFM, never both (IEC 60856 Amendment 2 §13.4).
-
 #### `Input error: input signal_type is '…'; a LaserVision disc records composite video` / `input signal_state_preset is '…'; it must be STANDARD_STABLE_LOCKED or STANDARD_STABLE_UNLOCKED (4fsc, time-base stable)`
 
 The recording must be composite and time-base stable at 4fsc; see [Input files](../reference/input-files.md#video).
@@ -382,7 +382,7 @@ The stream is not a clean encoder output. ld-creator records the t-values as the
 
 #### `Input error: ….efm frame …: its t-values end at channel bit …` / `… has no t-values, but the stream before it was not closed`
 
-A frame's t-values do not fit its share of the 4 321 800 bit/s channel clock: they end more than 11 bits before its span ends or run past it, or the file's last row does not end exactly at its span end. Or a gap is malformed: its first frame must hold the one t-value that ends the stream at that frame's span start. The stream was not written to the line-locked clock of IEC 60857 Amendment 2 §13.2 and videosynth's `.efm` timing contract, for example by an older videosynth; see [Input files](../reference/input-files.md#efm). During a run the same checks report as `Run failed: efm_input: …`.
+A frame's t-values do not fit its share of the 4 321 800 bit/s channel clock: they end more than 11 bits before its span ends or run past it, or the file's last row does not end exactly at its span end. Or a gap is malformed: its first frame must hold the one t-value that ends the stream at that frame's span start. The stream was not written to the line-locked clock of IEC 60857 Amendment 2 §13.2 (IEC 60856 Amendment 2 §13.2 on PAL) and videosynth's `.efm` timing contract, for example by an older videosynth; see [Input files](../reference/input-files.md#efm). During a run the same checks report as `Run failed: efm_input: …`.
 
 ## Run messages
 

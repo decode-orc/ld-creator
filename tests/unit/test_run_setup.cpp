@@ -247,31 +247,78 @@ TEST_F(RunSetupTest, RejectsAPalWavOfTheNtscLength) {
                        "short: it needs samples up to 5760"));
 }
 
-TEST_F(RunSetupTest, RejectsPalEfmUntilItIsModelled) {
+// A PAL run with EFM alone: the stream is checked on the PAL spans (A_k =
+// 294k), and S6 solves a_E on the PAL reference (S6 note, PAL).
+TEST_F(RunSetupTest, PreparesAPalRunWithEfm) {
   metadata_.metadata.preset = "PAL";
   bytes_.files["/m/in.cvbs"] = std::vector<std::byte>(3 * kPalFrameBytes);
-  for (const std::string input :
-       {"input: {video_path: /m/in.cvbs, efm_path: /m/in.efm}\n",
-        "input: {video_path: /m/in.cvbs, audio_pair: 1, efm_path: "
-        "/m/in.efm}\n"}) {
-    reader_.files["/p/project.yaml"] =
-        input +
-        "disc_cutter: {format: cav, start_radius_mm: 55, track_pitch_um: "
-        "1.6667}\n"
-        "output: {rf_path: \"{output}/out.s16\"}\n";
-    const RunSetupResult result = PrepareRun(
-        "/p/project.yaml", {.project_dir = "/p", .output_root = "/o"}, "build1",
-        {.project_reader = &reader_,
-         .metadata_reader = &metadata_,
-         .byte_sources = &bytes_,
-         .efm_index_reader = &efm_index_});
-    EXPECT_FALSE(result.run.has_value()) << input;
-    EXPECT_TRUE(Contains(result.diagnostics.errors,
-                         "Input error: input video standard is 'PAL'; PAL "
-                         "EFM is not yet supported, only video and analogue "
-                         "audio: remove input.efm_path"))
-        << input;
+  AddEfm(test::MakeStream(3, {}, PalTiming()));
+  reader_.files["/p/project.yaml"] =
+      "input: {video_path: /m/in.cvbs, efm_path: /m/in.efm}\n"
+      "disc_cutter: {format: cav, start_radius_mm: 55, track_pitch_um: "
+      "1.6667}\n"
+      "output: {rf_path: \"{output}/out.s16\"}\n";
+
+  const RunSetupResult result = PrepareRun(
+      "/p/project.yaml", {.project_dir = "/p", .output_root = "/o"}, "build1",
+      {.project_reader = &reader_,
+       .metadata_reader = &metadata_,
+       .byte_sources = &bytes_,
+       .efm_index_reader = &efm_index_});
+
+  if (!result.run.has_value()) {
+    FAIL() << result.diagnostics.errors.front();
   }
+  const PreparedRun& run = result.run.value();
+  EXPECT_EQ(run.standard, VideoStandard::kPal);
+  EXPECT_EQ(run.efm_index.rows.size(), 3U);
+  EXPECT_FALSE(run.config.recording_signal_combiner.analogue_level_db);
+  EXPECT_EQ(run.amplitudes.subcarrier, 0.0);
+  EXPECT_NEAR(run.amplitudes.efm, 1.835808, 5e-7);
+  EXPECT_TRUE(result.diagnostics.warnings.empty());
+
+  // An NTSC-timed stream breaks the PAL spans at frame 0.
+  AddEfm(test::MakeStream(3));
+  const RunSetupResult ntsc_stream = PrepareRun(
+      "/p/project.yaml", {.project_dir = "/p", .output_root = "/o"}, "build1",
+      {.project_reader = &reader_,
+       .metadata_reader = &metadata_,
+       .byte_sources = &bytes_,
+       .efm_index_reader = &efm_index_});
+  EXPECT_FALSE(ntsc_stream.run.has_value());
+  EXPECT_TRUE(Contains(ntsc_stream.diagnostics.errors,
+                       "/m/in.efm frame 0: its t-values end at channel bit"));
+}
+
+// IEC 60856 Amendment 2 13.4: a PAL disc with EFM records no analogue
+// subcarriers, so a PAL project with both inputs is refused before the
+// inputs are read.
+TEST_F(RunSetupTest, RejectsPalAnalogueAudioWithEfm) {
+  metadata_.metadata.preset = "PAL";
+  metadata_.metadata.audio_channel_pairs = {1};
+  bytes_.files["/m/in.cvbs"] = std::vector<std::byte>(3 * kPalFrameBytes);
+  bytes_.files["/m/in_audio_1.wav"] = test::SilentWav(5760);
+  AddEfm(test::MakeStream(3, {}, PalTiming()));
+  reader_.files["/p/project.yaml"] =
+      "input: {video_path: /m/in.cvbs, audio_pair: 1, efm_path: "
+      "/m/in.efm}\n"
+      "disc_cutter: {format: cav, start_radius_mm: 55, track_pitch_um: "
+      "1.6667}\n"
+      "output: {rf_path: \"{output}/out.s16\"}\n";
+
+  const RunSetupResult result = PrepareRun(
+      "/p/project.yaml", {.project_dir = "/p", .output_root = "/o"}, "build1",
+      {.project_reader = &reader_,
+       .metadata_reader = &metadata_,
+       .byte_sources = &bytes_,
+       .efm_index_reader = &efm_index_});
+
+  EXPECT_FALSE(result.run.has_value());
+  EXPECT_TRUE(Contains(result.diagnostics.errors,
+                       "input.audio_pair and input.efm_path are both set, "
+                       "but on a PAL disc with EFM the analogue audio "
+                       "subcarriers shall not be recorded (IEC 60856 "
+                       "Amendment 2 §13.4)"));
 }
 
 TEST_F(RunSetupTest, RejectsPalInAnEncodingThatClipsThePilotBurst) {

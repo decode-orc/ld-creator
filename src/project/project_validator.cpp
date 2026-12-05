@@ -373,6 +373,22 @@ void ValidateAudioAndEfmInputs(const InputConfig& input, Checker* checker) {
     checker->Error("input.efm_path = '" + *input.efm_path +
                    "' must name a .efm file");
   }
+  // IEC 60856 Amendment 2 13.4: on a PAL disc with EFM "the analogue audio
+  // subcarriers shall not be recorded". A rule, not a tolerance:
+  // allow_out_of_tolerance cannot waive it (S6 note, PAL). IEC 60857
+  // Amendment 2 13.4 instead records them at −30 dB.
+  if (input.audio_pair && input.efm_path &&
+      !LaserVisionValuesFor(checker->Limits().standard)
+           .analogue_audio_with_efm) {
+    checker->Error(
+        "input.audio_pair and input.efm_path are both set, but on a " +
+        VideoStandardName(checker->Limits().standard) +
+        " disc with EFM the analogue audio subcarriers shall not be "
+        "recorded (" +
+        checker->Iec() +
+        " Amendment 2 §13.4); remove one of them. allow_out_of_tolerance "
+        "cannot waive this rule");
+  }
 }
 
 // A1–A4 settings. Parsing has already rejected them without
@@ -457,9 +473,12 @@ void ValidateEfmSettings(const EfmSignalShaperConfig& config,
 // S6 levels. Fills the analogue level's default (decision 4).
 void ValidateCombiner(ProjectConfig* config, Checker* checker) {
   RecordingSignalCombinerConfig& combiner = config->recording_signal_combiner;
-  if (config->HasAnalogueAudio()) {
-    const LaserVisionValues& values =
-        LaserVisionValuesFor(checker->Limits().standard);
+  const LaserVisionValues& values =
+      LaserVisionValuesFor(checker->Limits().standard);
+  // On PAL, analogue audio with EFM is already an error (IEC 60856
+  // Amendment 2 13.4), and there is no level to check it against.
+  if (config->HasAnalogueAudio() &&
+      (!config->HasEfm() || values.analogue_audio_with_efm)) {
     const double nominal = config->HasEfm()
                                ? values.analogue_audio_level_with_efm_db
                                : values.analogue_audio_level_db;

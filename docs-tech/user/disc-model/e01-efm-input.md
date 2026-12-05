@@ -293,8 +293,10 @@ videosynth issues #35–#37 and are now stated in its timing contract
 
 ## PAL (IEC 60856)
 
-Designed, not implemented ([PAL plan](../pal-parity-plan.md) Phase 5,
-Task 5.2).
+Implemented ([PAL plan](../pal-parity-plan.md) Phase 5, Task 5.2). E1
+needed no new code: since the standard-neutral core (Phase 2), `EfmInput`,
+`EfmRunPlacer` and `CheckEfmStream` take the run's `StandardTiming`, whose
+`efm_sample_sequence` is 1764 samples in every PAL frame.
 
 ### Physical process
 
@@ -429,18 +431,38 @@ No EFM.
 
 ### Verification
 
-The NTSC unit tests on the PAL clocks (plan Task 5.2):
+Unit tests (`test_efm_input.cpp`, PAL; plan Task 5.2):
 
-- A_k = 294k and the span bounds for k = 0 … 200; 200 frames end at
-  34 574 400 bits;
-- run placement across frames and after a gap (restart at 172 872·r),
-  a one-frame gap and a gap at the start;
-- the run times and Fm-grid positions against the formulas above, exactly.
+- S_k = 1764k, A_k = 294k and 588·A_k = 172 872k for k = 0, 1, 2, 99,
+  100, 120 225 and 10⁶ (the longest run E1 holds), and the per-frame bit
+  count 172 872/1 exactly;
+- the run times: bit 0 at (1/2)/4fsc exactly; bit 172 872·F on a run from
+  frame F at the same instant, exactly, for F = 1, 25 and 120 225; one
+  second of bits and 30 frames back to 10⁻¹⁵ s;
+- a 30-frame stream built on the PAL spans passes every check, its
+  t-values sum to 30 × 172 872 bits, and each row ends within the last
+  11 bits of its span; the same stream read on the NTSC spans fails at
+  frame 0;
+- a gap at frames 3–4: the stretch closes at 3 × 172 872 with an ordinary
+  run, the level-0 run spans [3, 5) × 172 872, and the stream restarts at
+  5 × 172 872 at +1;
+- `EfmInput` gives exactly the runs that overlap [−lead-in, T_run) for
+  runs from frames 0, 1, 3, 6 (the gap), 7 and 9, with lead-ins of 0, 3 ms
+  and 50 ms, across a gap at frame 6;
+- run setup accepts a 3-frame PAL stream and refuses an NTSC-timed one at
+  frame 0.
 
-Functional: the pinned videosynth's PAL digital silence and
-`pal_efm_data`-style gap projects are validated from several first frames,
-inside and after the gap (plan Task 5.5). The two streams above already
-pass rules 3–5 by an independent check.
+Functional (`test_audio_efm_inputs.cpp`, plan Task 5.5):
+
+- `pal_efm_inputs.yaml` on the pinned videosynth's 7-frame PAL EFM audio
+  stream (238 294 t-values): valid as a whole and from frame 2, refused
+  when its `.efm` is missing, and recorded (11 200 000 samples);
+- `pal_efm_data_gap_inputs.yaml` on the PAL counterpart of the NTSC gap
+  fixture (EFM data, frames 6–8 without EFM; 436 901 t-values): valid as
+  a whole and from frames 5, 7 and 9; discs of two frames from frames 5
+  and 8 (inside the gap, with only the gap in E2's lead-in) are written;
+- `pal_efm_disc.yaml`: the DE1 tap of frame 1 holds contiguous runs of
+  3–11 bits, alternating ±1, covering channel bits [172 872, 345 744).
 
 ### Diagnostic tap
 

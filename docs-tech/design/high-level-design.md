@@ -97,7 +97,7 @@ S6's amplitudes for the levels.
   outside an IEC tolerance are errors unless their key path is listed in
   `allow_out_of_tolerance`.
 
-### 2.2 Inputs — *implemented for NTSC composite video, analogue audio and EFM, and PAL composite video and analogue audio; designed for PAL EFM*
+### 2.2 Inputs — *implemented for NTSC and PAL composite video, analogue audio and EFM*
 
 All inputs follow the CVBS file format specification
 (`docs-tech/cvbs-file-format-specification/docs/index.md`).
@@ -115,12 +115,11 @@ All inputs follow the CVBS file format specification
   (`cvbs_video_input.cpp`, S1). It detects NTSC and PAL composite at 4fsc
   with a time-base-stable signal state. PAL video is accepted in
   `CVBS_U10_4FSC` and `CVBS_S16_4FSC` only, which can store the IEC 60856
-  §9.1.2 pilot burst below sync; a PAL run that names `input.efm_path` is
-  refused until PAL EFM is implemented. The
+  §9.1.2 pilot burst below sync. The
   project's standard-dependent defaults and tolerances are
   applied once the `.meta` has been read (`--validate` included).
-- PAL video and analogue audio input are implemented, PAL EFM input
-  designed ([PAL plan](../user/pal-parity-plan.md)). The PAL preset's 4fsc is not line-locked: 709 379 samples per frame, 1135.0064 per
+- PAL video, analogue audio and EFM input are implemented
+  ([PAL plan](../user/pal-parity-plan.md)). The PAL preset's 4fsc is not line-locked: 709 379 samples per frame, 1135.0064 per
   line on average, with sample n at `t = (n + ½)/4fsc`. S1 already reads
   blocks by sample count within a frame, not by line, on both standards.
   PAL levels are carried in mV
@@ -210,7 +209,7 @@ the limiter (§2.3).
 
 ---
 
-## 3. Signal model — *implemented for NTSC video, analogue audio and EFM on the ideal disc, with disc impairments, noise and crosstalk, and for PAL video and analogue audio; designed for PAL EFM*
+## 3. Signal model — *implemented for NTSC and PAL video, analogue audio and EFM on the ideal disc, with disc impairments, noise and crosstalk*
 
 ### 3.1 Pipeline
 
@@ -231,9 +230,9 @@ parameter.
 | A2 | `audio_compressor` | §8.4 and Appendix B CX compression (optional; off by default) | implemented | implemented |
 | A3 | `audio_pre_emphasis` | §8.3 pre-emphasis, 1 + jωt₁, t₁ = 75 µs | implemented | implemented |
 | A4 | `audio_subcarrier_modulator` | §8 FM subcarriers (NTSC 146.25 fH and 178.75 fH, PAL 43.75 fH and 68.25 fH) | implemented | implemented |
-| E1 | `efm_input` | EFM t-values to runs on the 4.3218 Mbit/s grid | implemented | designed |
-| E2 | `efm_signal_shaper` | Amd 2 §13.1.2 low-pass and high-pass and pre-emphasis (NTSC Figures 23–24, PAL Figures 24–25) | implemented | designed |
-| S6 | `recording_signal_combiner` | §7.2.1 / Amd 2 §13.1.5 PWM of audio and EFM (video only: pass-through) | implemented | implemented: pass-through, or the subcarriers at −26 dB; EFM designed |
+| E1 | `efm_input` | EFM t-values to runs on the 4.3218 Mbit/s grid | implemented | implemented |
+| E2 | `efm_signal_shaper` | Amd 2 §13.1.2 low-pass and high-pass and pre-emphasis (NTSC Figures 23–24, PAL Figures 24–25) | implemented | implemented |
+| S6 | `recording_signal_combiner` | §7.2.1 / Amd 2 §13.1.5 PWM of audio and EFM (video only: pass-through) | implemented | implemented: pass-through, the subcarriers at −26 dB, or the EFM alone at −27 dB; never both (Amd 2 §13.4) |
 | S7 | `recording_limiter` | Binary cut: pit-edge times at cos φ = s | implemented | implemented |
 | S8 | `disc_cutter` | Laser beam recorder: time → track position (§4.7, §4.15); cutting exposure | implemented (perfect step; Gaussian-spot exposure) | implemented |
 | S9 | `disc_replicator` | Master → stamper → pressed disc | implemented (exact copy; optional pit cross-section) | implemented |
@@ -252,10 +251,10 @@ ratios) from it when it is built. The NTSC runs are byte-identical to those
 of the compile-time constants the object replaced
 (`scripts/ntsc_hashes.py`). The PAL column is in each stage note's "PAL
 (IEC 60856)" section and the [PAL plan](../user/pal-parity-plan.md): the
-video stages are implemented (Phase 3), and so is the analogue audio
-(A1–A4 and S6 with the subcarriers; Phase 4); the EFM stages, S6's EFM
-level and its PAL exclusivity rule are designed. A PAL run is video only or
-video with analogue audio until then. The standard is read from the
+video stages are implemented (Phase 3), and so are the analogue audio
+(A1–A4 and S6 with the subcarriers; Phase 4) and the EFM (E1, E2, S6's
+EFM level and its PAL exclusivity rule; Phase 5). A PAL run is video only,
+video with analogue audio, or video with EFM. The standard is read from the
 `.meta` preset and recorded in the resolved project as
 `resolved.video_standard`; a project cannot set it.
 
@@ -392,7 +391,7 @@ subcarrier phases for each D3 block.
   "2 812 499 Hz (nominal)". The second is a rounding error: with
   fH = 4.5 MHz / 286, 178.75 fH is exactly 2 812 500 Hz.
 
-### 3.4 EFM path — *implemented (NTSC); designed (PAL)*
+### 3.4 EFM path — *implemented (NTSC and PAL)*
 
 ```
 .efm t-values → E1 runs at 4 321 800 bit/s → E2 low-pass + high-pass + pre-emphasis (Amendment 2 §13.1) → PWM in S6
@@ -402,7 +401,8 @@ subcarrier phases for each D3 block.
   stream's datum and the run lengths before it, and checks each frame's
   t-value sum against its channel-bit span (the timing contract with
   videosynth).
-- Filters per IEC 60857 Amendment 2 §13.1.2 (low-pass −3 dB at
+- Filters per IEC 60857 Amendment 2 §13.1.2 (IEC 60856 Amendment 2
+  §13.1.2 and Figures 24–25 on PAL, the same values; low-pass −3 dB at
   1.75 MHz, < −50 dB above 2.3 MHz, with specified group-delay
   pre-distortion) and Figure 24: high-pass t₁ = 75 µs, and a falling
   shelf (1 + jωt₃)/(1 + jωt₂) with t₂ = 5 µs and t₃ = 318 ns. E2
@@ -422,8 +422,8 @@ subcarrier phases for each D3 block.
   PAL disc with EFM "the analogue audio subcarriers shall not be recorded"
   (IEC 60856 Amendment 2 §13.4; programme status code mode 2, Appendix C).
   A PAL project with both `input.audio_pair` and `input.efm_path` is a
-  validation error that `allow_out_of_tolerance` cannot waive. NTSC records
-  both, the analogue at −30 dB.
+  validation error that `allow_out_of_tolerance` cannot waive
+  (implemented). NTSC records both, the analogue at −30 dB.
 - Channel-bit clock relationship to video: the EFM clock is locked to fH.
   Amendment 2 §13.2 sets the audio sample rate to Fs = 7007/2500 fH for NTSC
   and 1764/625 fH for PAL, both exactly 44 100 Hz. The channel-bit rate is
@@ -431,7 +431,8 @@ subcarrier phases for each D3 block.
   do not align with video frames: NTSC has 245.245 EFM frames per video
   frame, so the pattern repeats every 200 video frames (49 049 EFM frames).
   PAL has exactly 294 EFM frames (172 872 channel bits) per video frame, and
-  E2's event grid becomes Fm/f_bit = 709 379/28 812 (designed).
+  E2's event grid becomes Fm/f_bit = 709 379/28 812, a 1/(28 812·Fm)
+  grid with the datum 3 Fm samples after 0H (implemented).
   The frame index in `.efm.meta` assigns t-values to video frames. Each
   run's position follows from the bit clock and the run lengths before it
   ([plan](../user/ntsc-audio-and-efm-plan.md), Task 1.4).
@@ -464,7 +465,9 @@ b = −(2/π)·arcsin s + Σ (4/(nπ))·sin(n·arccos s)·cos nφ
 On PAL only one of the two terms is present: a_A alone for −26 dB
 (§7.2.2; implemented), the NTSC solve, since the closed form holds no
 frequency, which reads −26.000000 dB on PAL's cut pit pattern; or a_E alone
-for −27 dB (Amendment 2 §13.1.5; designed), solved on PAL statistics
+for −27 dB (Amendment 2 §13.1.5; implemented), 1.835808, solved on the
+statistics of PAL's own digital-silence reference stream, which reads
+−27.015 dB on its cut pit pattern
 ([S6](../user/disc-model/s06-recording-signal-combiner.md#pal-iec-60856)).
 
 The levels are measured on the cut pit pattern (D4). With an audio or EFM

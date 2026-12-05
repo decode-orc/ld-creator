@@ -31,9 +31,6 @@ The `.cvbs` must hold whole frames of 16-bit words:
 
 A partial final frame is an error naming the frame; so is a frame count that disagrees with `number_of_sequential_frames`, when the metadata gives one.
 
-!!! warning "PAL EFM is not available"
-    A PAL run records the video and, with `input.audio_pair`, the analogue audio. PAL EFM is planned: a PAL project that names `input.efm_path` is refused (see [Troubleshooting](../misc/troubleshooting.md#video)). On PAL a disc carries the analogue subcarriers or the EFM, never both (IEC 60856 Amendment 2 §13.4). The [EFM](#efm) section below describes NTSC input.
-
 ### Levels
 
 Each stored word is decoded to the 10-bit value \( v \) as its encoding defines (CVBS specification, sample encoding presets), then converted to the standard's level unit. Values outside 0–1023, such as the LaserVision VBI burst below sync tip that `CVBS_S16_4FSC` can carry, or the PAL pilot burst, keep their value and sign; they are not clamped. The `.meta` `black_level` override does not affect the conversion, because black is a picture level, not a reference of the scale.
@@ -96,7 +93,7 @@ The programme is recorded as given: nothing is filtered, limited or resampled. `
 
 ## EFM
 
-EFM is read on NTSC runs only. The `.efm` and its `.efm.meta` follow the CVBS specification's EFM extension. Each byte holds a t-value in bits 3–0 and the producer's doubt in bits 7–4. The index must:
+EFM is read on NTSC and PAL runs. The `.efm` and its `.efm.meta` follow the CVBS specification's EFM extension. Each byte holds a t-value in bits 3–0 and the producer's doubt in bits 7–4. The index must:
 
 - have `user_version` 1 or later;
 - reference the video `.meta`'s `cvbs_file_id` in every row;
@@ -107,8 +104,10 @@ The stream is the encoder's output, the truth that ld-decode is measured against
 
 - have doubt 0 on every t-value;
 - have every t-value within T3–T11;
-- fit the channel-bit clock of IEC 60857 Amendment 2 §13.2, 4 321 800 bit/s. Video frame *k* spans the EFM frames from \( A_k = \lfloor S_k / 6 \rfloor \) (6 stereo samples and 588 channel bits per EFM frame, IEC 60908), where \( S_k \) is the number of 44.1 kHz samples before frame *k* (1472 or 1471 per frame, 147 147 per 100 frames, from videosynth's `.efm` timing contract). Each row's t-values must end within the last 11 channel bits of its span, and the file's last row must end exactly at its span's end;
+- fit the channel-bit clock of IEC 60857 Amendment 2 §13.2 (IEC 60856 Amendment 2 §13.2 on PAL), 4 321 800 bit/s on both standards. Video frame *k* spans the EFM frames from \( A_k = \lfloor S_k / 6 \rfloor \) (6 stereo samples and 588 channel bits per EFM frame, IEC 60908), where \( S_k \) is the number of 44.1 kHz samples before frame *k*, from videosynth's `.efm` timing contract. On NTSC a frame has 1472 or 1471 samples, 147 147 per 100 frames. On PAL every frame has exactly 1764 samples (\( F_s = \tfrac{1764}{625} f_H \), IEC 60856 Amendment 2 §13.2), so 294 EFM frames and 172 872 channel bits, and \( A_k = 294k \): frame *k*'s span starts at channel bit 172 872 *k*. Each row's t-values must end within the last 11 channel bits of its span, and the file's last row must end exactly at its span's end;
 - at a gap, frames that carry no EFM (EFM data), have only the t-value that closes the stream in the gap's first row, ending exactly at that frame's span start, and no t-values in the gap's other rows. A gap at the start of the stream has only empty rows.
 
-Channel bit 0 is the first bit of the first frame sync, at frame 0's first stored video sample. After a gap, the stream restarts at the first EFM frame of the next frame that carries EFM. These are the rules of videosynth's `.efm` timing contract. Errors name the frame and the byte offset of the t-value.
+Channel bit 0 is the first bit of the first frame sync, at frame 0's first stored video sample: on NTSC 57/90 of a 4fsc sample after 0H, on PAL the stored origin, ½ of a 4fsc sample after 0H of frame line 1 (see [Timing](#timing)). After a gap, the stream restarts at the first EFM frame of the next frame that carries EFM. These are the rules of videosynth's `.efm` timing contract, the same on both standards. Errors name the frame and the byte offset of the t-value.
+
+On PAL, `input.efm_path` cannot be combined with `input.audio_pair`: a PAL disc with EFM records no analogue audio subcarriers (IEC 60856 Amendment 2 §13.4), and a project that names both is a validation error that `allow_out_of_tolerance` cannot waive (see [Troubleshooting](../misc/troubleshooting.md#analogue-audio-and-efm)). `--validate` on `tests/functional/projects/pal_efm_inputs.yaml` prints `EFM: …pal_efm_audio.efm (7 frames indexed)`.
 

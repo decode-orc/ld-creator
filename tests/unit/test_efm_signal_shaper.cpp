@@ -25,6 +25,7 @@
 #include "ld_creator/efm_input/efm_input.h"
 #include "ld_creator/efm_signal_shaper/efm_low_pass.h"
 #include "ld_creator/efm_signal_shaper/efm_signal_shaper.h"
+#include "ld_creator/standards/standard_timing.h"
 #include "ld_creator/video_rate_converter/video_rate_converter.h"
 #include "ntsc_constants.h"
 
@@ -431,9 +432,10 @@ std::vector<EfmRun> Repeated(const std::vector<int>& pattern, int repeats) {
 }
 
 // Time of grid position `position`, in channel bits after bit 0.
-double BitsAt(std::int64_t position) {
-  return static_cast<double>(position - kEfmGridOrigin) /
-         static_cast<double>(kEfmGridPerBit);
+double BitsAt(std::int64_t position,
+              const EfmGrid& grid = EfmGridFor(NtscTiming())) {
+  return static_cast<double>(position - grid.origin) /
+         static_cast<double>(grid.per_bit);
 }
 
 // The periodic steady state of e for NRZ `pattern` (period P bits) at time
@@ -519,12 +521,15 @@ class PeriodicReference {
   std::vector<std::pair<double, Complex>> terms_;
 };
 
-// Renders `samples` Fm samples from sample 0 in blocks of `block`.
+// Renders `samples` Fm samples from sample 0 in blocks of `block`, for a run
+// from `first_frame` of `timing`'s standard.
 EfmSignalBlock RenderAll(const EfmShaperResponse& response,
                          std::vector<EfmRun> runs, std::int64_t samples,
-                         std::int64_t block, std::size_t chunk = 64) {
+                         std::int64_t block, std::size_t chunk = 64,
+                         const StandardTiming& timing = NtscTiming(),
+                         std::int64_t first_frame = 0) {
   VectorRunSource source(std::move(runs), chunk);
-  EfmSignalShaper shaper(response, NtscTiming(), 0, &source);
+  EfmSignalShaper shaper(response, timing, first_frame, &source);
   EfmSignalBlock all;
   EfmSignalBlock part;
   for (std::int64_t first = 0; first < samples; first += block) {
@@ -576,8 +581,13 @@ TEST(EfmSignalShaperTest, AnIsolatedStepGivesTheStepResponse) {
 }
 
 void ExpectPeriodicSteadyState(const std::vector<int>& pattern, int harmonics,
-                               double tolerance) {
+                               double tolerance,
+                               const StandardTiming& timing = NtscTiming()) {
   const EfmShaperResponse response(NominalShaper());
+  const EfmGrid grid = EfmGridFor(timing);
+  // Fm samples per channel bit: NTSC 75 000/3773, PAL 709 379/28 812.
+  const double samples_per_bit =
+      static_cast<double>(grid.per_bit) / static_cast<double>(grid.per_sample);
   int period_bits = 0;
   for (const int t : pattern) {
     period_bits += t;
@@ -586,18 +596,18 @@ void ExpectPeriodicSteadyState(const std::vector<int>& pattern, int harmonics,
   const int repeats = 2 + static_cast<int>(45.0 * 75e-6 * 4321800.0 /
                                            static_cast<double>(period_bits));
   const auto samples = static_cast<std::int64_t>(
-      (static_cast<double>(repeats) * period_bits * 75000.0 / 3773.0));
-  const EfmSignalBlock out =
-      RenderAll(response, Repeated(pattern, repeats), samples, 4096);
+      (static_cast<double>(repeats) * period_bits * samples_per_bit));
+  const EfmSignalBlock out = RenderAll(response, Repeated(pattern, repeats),
+                                       samples, 4096, 64, timing);
   const PeriodicReference reference(pattern, response.HighFrequencyGainPerS(),
                                     harmonics);
   const std::int64_t check_from =
-      samples - static_cast<std::int64_t>(2.0 * period_bits * 75000.0 / 3773.0);
+      samples - static_cast<std::int64_t>(2.0 * period_bits * samples_per_bit);
   double worst = 0.0;
   const std::int64_t stride =
       std::max<std::int64_t>(1, (samples - check_from) / 1500);
   for (std::int64_t n = check_from; n < samples - 100; n += stride) {
-    const double bits = BitsAt(kEfmGridPerSample * n);
+    const double bits = BitsAt(grid.per_sample * n, grid);
     worst = std::max(worst, std::abs(out.value[static_cast<std::size_t>(n)] -
                                      reference.At(bits)));
   }
@@ -667,6 +677,121 @@ TEST(EfmSignalShaperTest, TransitionsCarryTheKink) {
   EXPECT_NEAR(std::abs(out.transitions.back().slope_after_per_s -
                        out.transitions.back().slope_before_per_s),
               response.HighFrequencyGainPerS(), 1e-6);
+}
+
+// --- PAL (E2 note, PAL): the same filters on the PAL event grid. ---------
+
+// IEC 60856 Amendment 2 Figures 24 and 25 equal IEC 60857 Amendment 2
+// Figures 23 and 24, so the PAL defaults give the NTSC response exactly.
+TEST(EfmSignalShaperTest, PalResponseIsTheNtscResponse) {
+  const LaserVisionValues& pal = LaserVisionValuesFor(VideoStandard::kPal);
+  const EfmSignalShaperConfig config{
+      .high_pass_t1_us = pal.efm_high_pass_t1_us,
+      .pre_emphasis_t2_us = pal.efm_pre_emphasis_t2_us,
+      .pre_emphasis_t3_ns = pal.efm_pre_emphasis_t3_ns,
+      .low_pass_cutoff_mhz = pal.efm_low_pass_cutoff_mhz};
+  const EfmShaperResponse pal_response(config);
+  const EfmShaperResponse ntsc_response(NominalShaper());
+  EXPECT_EQ(pal_response.HighFrequencyGainPerS(),
+            ntsc_response.HighFrequencyGainPerS());
+  EXPECT_EQ(pal_response.SlowestTimeConstantS(),
+            ntsc_response.SlowestTimeConstantS());
+  ASSERT_EQ(pal_response.Modes().size(), ntsc_response.Modes().size());
+  for (double f = 1e3; f < 3e6; f *= 1.1) {
+    const Complex a = ToStd(pal_response.AtFrequency(f));
+    const Complex b = ToStd(ntsc_response.AtFrequency(f));
+    EXPECT_EQ(a, b) << f;
+  }
+}
+
+// Bit 0 lies 3 Fm samples after 0H on the PAL grid (M·o = 6 × ½), at the
+// end of interval 2; the step response follows at PAL's Fm.
+TEST(EfmSignalShaperTest, PalStepGivesTheStepResponse) {
+  const EfmShaperResponse response(NominalShaper());
+  const double rate_hz = PalTiming().modelling_rate_hz_value;
+  const std::int64_t samples = 400'000;
+  const EfmSignalBlock out = RenderAll(
+      response, {{.start_bit = 0, .length_bits = 1'000'000, .level = 1}},
+      samples, 4096, 64, PalTiming());
+  ASSERT_EQ(out.transitions.size(), 1U);
+  EXPECT_EQ(out.transitions[0].interval, 2);
+  EXPECT_EQ(out.transitions[0].fraction, 1.0);
+  EXPECT_NEAR(out.transitions[0].slope_after_per_s,
+              response.HighFrequencyGainPerS(), 1e-9);
+  double worst = 0.0;
+  for (std::int64_t n = 0; n < samples; n += 997) {
+    const double t = (static_cast<double>(n) - 3.0) / rate_hz;
+    double expected = 0.0;
+    if (t > 0.0) {
+      for (const EfmShaperMode& mode : response.Modes()) {
+        const Complex p = ToStd(mode.pole_per_s);
+        const Complex r = ToStd(mode.residue_per_s);
+        expected += (mode.paired ? 2.0 : 1.0) *
+                    (r * (std::exp(p * t) - 1.0) / p).real();
+      }
+    }
+    worst = std::max(
+        worst, std::abs(out.value[static_cast<std::size_t>(n)] - expected));
+  }
+  EXPECT_LT(worst, 1e-12);
+}
+
+// The modal propagation is exact on the PAL grid: the periodic steady state
+// matches its Fourier series as on NTSC.
+TEST(EfmSignalShaperTest, PalPeriodicPatternMatchesItsFourierSeries) {
+  ExpectPeriodicSteadyState({3, 11}, 20000, 1e-10, PalTiming());
+  std::mt19937 generator(1234);
+  std::uniform_int_distribution<int> run(3, 11);
+  std::vector<int> pattern(40);
+  for (int& t : pattern) {
+    t = run(generator);
+  }
+  ExpectPeriodicSteadyState(pattern, 40000, 5e-8, PalTiming());
+}
+
+TEST(EfmSignalShaperTest, PalOutputDoesNotDependOnTheSplit) {
+  const EfmShaperResponse response(NominalShaper());
+  std::mt19937 generator(99);
+  std::uniform_int_distribution<int> run(3, 11);
+  std::vector<int> pattern(5000);
+  for (int& t : pattern) {
+    t = run(generator);
+  }
+  const std::vector<EfmRun> runs = Repeated(pattern, 1);
+  const EfmSignalBlock whole =
+      RenderAll(response, runs, 200'000, 200'000, 5000, PalTiming());
+  for (const auto& [block, chunk] :
+       std::vector<std::pair<std::int64_t, std::size_t>>{
+           {1, 1}, {7, 3}, {4096, 64}}) {
+    const EfmSignalBlock split =
+        RenderAll(response, runs, 200'000, block, chunk, PalTiming());
+    EXPECT_EQ(split.value, whole.value) << block;
+    EXPECT_EQ(split.slope_per_s, whole.slope_per_s) << block;
+    ASSERT_EQ(split.transitions.size(), whole.transitions.size());
+  }
+}
+
+// int64 headroom: a frame is exactly 172 872 bits and 4 256 274 Fm samples,
+// so the same runs from the last frame of the longest run give the same
+// output, bit for bit, as from frame 0.
+TEST(EfmSignalShaperTest, PalRunFromTheLongestRunsLastFrameIsExact) {
+  const EfmShaperResponse response(NominalShaper());
+  std::vector<EfmRun> runs = Repeated({3, 7, 11, 4, 5, 9}, 300);
+  const EfmSignalBlock at_start =
+      RenderAll(response, runs, 50'000, 4096, 64, PalTiming());
+  const std::int64_t last_frame = kMaximumRunFrames - 1;
+  for (EfmRun& run : runs) {
+    run.start_bit += 172'872 * last_frame;
+  }
+  const EfmSignalBlock at_end =
+      RenderAll(response, runs, 50'000, 4096, 64, PalTiming(), last_frame);
+  EXPECT_EQ(at_end.value, at_start.value);
+  EXPECT_EQ(at_end.slope_per_s, at_start.slope_per_s);
+  ASSERT_EQ(at_end.transitions.size(), at_start.transitions.size());
+  for (std::size_t i = 0; i < at_start.transitions.size(); ++i) {
+    EXPECT_EQ(at_end.transitions[i].interval, at_start.transitions[i].interval);
+    EXPECT_EQ(at_end.transitions[i].fraction, at_start.transitions[i].fraction);
+  }
 }
 
 }  // namespace

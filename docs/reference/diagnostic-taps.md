@@ -2,7 +2,7 @@
 
 A **tap** writes the signal between two stages to a file, so each stage can be inspected on its own. Taps are declared in the project's [`diagnostics`](project-file.md#diagnostics) block and never change the RF.
 
-A disc run can write every tap below; a PAL run writes every tap except the EFM taps, since PAL EFM is planned. A [carrier-diagnostic](../user-manual/carrier-diagnostic.md) run stops after `recording_signal_combiner`, so only the first eleven can be tapped there. The `audio_input`, `audio_compressor` and `audio_subcarrier_modulator` taps need analogue audio (`input.audio_pair`), and the `efm_input` and `efm_signal_shaper` taps need EFM (`input.efm_path`).
+A disc run, NTSC or PAL, can write every tap below. A [carrier-diagnostic](../user-manual/carrier-diagnostic.md) run stops after `recording_signal_combiner`, so only the first eleven can be tapped there. The `audio_input`, `audio_compressor` and `audio_subcarrier_modulator` taps need analogue audio (`input.audio_pair`), and the `efm_input` and `efm_signal_shaper` taps need EFM (`input.efm_path`). A PAL run has one or the other, never both (IEC 60856 Amendment 2 §13.4).
 
 Each tap writes two files next to its base `path`: a data file and a YAML descriptor, `<path>.tap.yaml`. All binary data is little-endian.
 
@@ -18,8 +18,8 @@ Each tap writes two files next to its base `path`: a data file and a YAML descri
 | `audio_input` | DA1 | sampled, 2 channels | The WAV samples the run reads, channels I and II as fractions of full scale (unit `full scale = 1`), at 48 kHz (CVBS specification, audio data). Sample *n* is WAV sample *n* of the file |
 | `audio_compressor` | DA1 | sampled, 2 channels | The programme as recorded: the `audio_input` samples after CX compression (IEC 60857 Appendix B; IEC 60856 Appendix B on PAL), on the same sample index. With `audio_compressor.enabled: false` it equals the `audio_input` tap |
 | `audio_subcarrier_modulator` | DA2 | sampled, 2 channels | The frequency deviation of each subcarrier from its centre frequency, \( \sigma k_d y \) (polarity, deviation per unit and pre-emphasised programme; see [audio FM modulation](../mastering-process/audio-fm-modulation.md)), in Hz, at the modelling rate |
-| `efm_input` | DE1 | runs | NTSC only (PAL EFM is planned). The EFM runs the run reads: each t-value as a run at ±1 and each gap between stretches as a run at 0, on the channel-bit clock (4 321 800 bit/s, IEC 60857 Amendment 2 §13.2) |
-| `efm_signal_shaper` | DE2 | sampled | NTSC only (PAL EFM is planned). The filtered EFM signal *e* (unit `e`), at the modelling rate: the NRZ through the IEC 60857 Amendment 2 Figure 23 low-pass and the Figure 24 high-pass and shelf, before the EFM gain |
+| `efm_input` | DE1 | runs | The EFM runs the run reads: each t-value as a run at ±1 and each gap between stretches as a run at 0, on the channel-bit clock (4 321 800 bit/s on both standards, IEC 60857 Amendment 2 §13.2; IEC 60856 Amendment 2 §13.2) |
+| `efm_signal_shaper` | DE2 | sampled | The filtered EFM signal *e* (unit `e`), at the modelling rate: the NRZ through the recommended low-pass (IEC 60857 Amendment 2 Figure 23; IEC 60856 Amendment 2 Figure 24) and the high-pass and shelf (IEC 60857 Amendment 2 Figure 24; IEC 60856 Amendment 2 Figure 25), the same filters on both standards, before the EFM gain |
 | `recording_signal_combiner` | D3 | sampled | The slice level *s* the limiter cuts at, relative to the carrier's amplitude (unit `carrier amplitude = 1`); 0 for video only. With analogue audio alone it is the two subcarriers' sum, \( \lvert s \rvert \le 2 \cdot 0.099367 \) at the default −26 dB on either standard |
 | `recording_limiter` | D4 | edges | Recorded transition times |
 | `disc_cutter` | D5 | edges | Pit edges on the disc |
@@ -102,7 +102,11 @@ On NTSC, channel bit \( b \) is at time
 
 \[ t = \frac{57/90}{4 f_{sc}} + \frac{b}{4\,321\,800\ \text{Hz}} - F \cdot \frac{1001}{30\,000}\ \text{s} \]
 
-for a run from frame \( F \) (`input_first_frame`), with the time origin above (**Derived**: bit 0 at frame 0's first stored sample, videosynth's `.efm` timing contract; the frame period from SMPTE 170M-2004). The tap holds the runs that overlap its frames.
+for a run from frame \( F \) (`input_first_frame`), with the time origin above (**Derived**: bit 0 at frame 0's first stored sample, videosynth's `.efm` timing contract; the frame period from SMPTE 170M-2004). On PAL, where every frame holds 172 872 channel bits (IEC 60856 Amendment 2 §13.2), it is at
+
+\[ t = \frac{1/2}{4 f_{sc}} + \frac{b}{4\,321\,800\ \text{Hz}} - \frac{F}{25}\ \text{s} \]
+
+(**Derived**: bit 0 at the PAL stored origin, ½ of a 4fsc sample after 0H of frame line 1). The tap holds the runs that overlap its frames.
 
 The descriptor has the identity keys of a sampled tap, with `kind: runs`, plus:
 

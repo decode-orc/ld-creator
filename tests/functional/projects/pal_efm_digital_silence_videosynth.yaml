@@ -1,0 +1,38 @@
+# videosynth project for the PAL EFM reference stream: 60 frames of PAL 75 %
+# bars whose channel pair 0 is silent, recorded as EFM digital audio
+# (digital silence, IEC 60856 Amendment 2 §13.1.5 and Figure 26). The PAL S6
+# EFM level is calibrated on this stream (scripts/audio_efm_derivations.py
+# efm-statistics; S6 note, "PAL"), and tests/functional/test_efm_disc_output.cpp
+# checks it on the cut pit pattern. A PAL disc with EFM carries no analogue
+# subcarriers (Amendment 2 §13.4), so the fixture has no pilot burst.
+# Generated into the build tree at test time, never committed.
+
+project:
+  name: LdCreatorPalEfmDigitalSilence
+  version: "1.0"
+  description: Sixty frames of PAL bars with EFM digital silence
+
+cvbs_presets:
+  video_standard_preset: PAL
+  sample_encoding_preset: CVBS_U10_4FSC
+  signal_state_preset: STANDARD_STABLE_LOCKED
+
+output:
+  video_path: "{output}/pal_efm_digital_silence.cvbs"
+
+laserdisc:
+  efm_audio:
+    pair: 0
+
+sections:
+  - name: DigitalSilence
+    type: progressive
+    source: "{bundled}/exr/720x576/75_BARS.exr"
+    duration_frames: 60
+    laserdisc:
+      area: programme_area
+    audio:
+      channel_pairs:
+        - pair: 0
+          left:  { waveform: sine, frequency: 1000.0, amplitude: 0.0 }
+          right: { waveform: sine, frequency: 1000.0, amplitude: 0.0 }

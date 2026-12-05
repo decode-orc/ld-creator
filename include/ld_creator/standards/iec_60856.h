@@ -15,9 +15,9 @@ namespace ld_creator::iec60856 {
 
 // Nominal values only; their tolerances are checked by the project
 // validator. Each names its parameter-register row; a row without a (PAL)
-// suffix has the same value on both standards. PAL runs carry video and
-// analogue audio; the EFM values are not used until PAL EFM is modelled
-// (PAL parity plan, Phase 5).
+// suffix has the same value on both standards. The CX and EFM values
+// equal IEC 60857's, whose names the stages use; audio_compressor.cpp and
+// efm_signal_shaper.cpp check that at compile time.
 
 // IEC 60856-1986 9.2.4, Figure 12: video pre-emphasis zero time constant t1
 // (register S4.t1 (PAL)).

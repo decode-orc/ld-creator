@@ -12,6 +12,7 @@
 #include <sys/wait.h>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -242,16 +243,26 @@ class PalAudioInputsTest : public ::testing::Test {
     if (!OnPath("videosynth")) {
       GTEST_SKIP() << "videosynth is not on PATH (use the dev shell)";
     }
+    // One directory per suite and test: the PAL suites reuse test names.
+    const ::testing::TestInfo* info =
+        ::testing::UnitTest::GetInstance()->current_test_info();
     dir_ = fs::path(test::kBinaryDir) / "functional" / "audio_efm_inputs" /
-           "pal" /
-           ::testing::UnitTest::GetInstance()->current_test_info()->name();
+           "pal" / info->test_suite_name() / info->name();
     fs::remove_all(dir_);
     fs::create_directories(dir_);
     const CommandResult generated =
         RunCaptured("videosynth --project \"" +
-                    (ProjectsDir() / "pal_audio_videosynth.yaml").string() +
+                    (ProjectsDir() / VideosynthProject()).string() +
                     "\" --output-root \"" + dir_.string() + "\"");
     ASSERT_EQ(generated.exit_code, EXIT_SUCCESS) << generated.output;
+  }
+
+  // The videosynth fixture, and the committed project that reads it.
+  [[nodiscard]] virtual std::string VideosynthProject() const {
+    return "pal_audio_videosynth.yaml";
+  }
+  [[nodiscard]] virtual std::string InputsProject() const {
+    return "pal_audio_disc.yaml";
   }
 
   CommandResult RunLdCreator(const fs::path& project,
@@ -261,15 +272,20 @@ class PalAudioInputsTest : public ::testing::Test {
                        "\" --output-root \"" + dir_.string() + "\" " + options);
   }
 
-  // The committed PAL audio project with its run replaced by `run` (lines of
-  // the input block) and `extra` input lines added.
+  // The committed project with `extra` lines added to its input block, and
+  // its run, if it names one, replaced by `run`.
   fs::path ProjectWithInput(const std::string& run,
                             const std::string& extra = "") {
-    std::ifstream in(ProjectsDir() / "pal_audio_disc.yaml");
+    std::ifstream in(ProjectsDir() / InputsProject());
     std::string text((std::istreambuf_iterator<char>(in)),
                      std::istreambuf_iterator<char>());
-    const std::string anchor = "  first_frame: 1\n  frame_count: 2\n";
-    text.replace(text.find(anchor), anchor.size(), run + extra);
+    const std::string range = "  first_frame: 1\n  frame_count: 2\n";
+    if (const std::size_t at = text.find(range); at != std::string::npos) {
+      text.replace(at, range.size(), run + extra);
+    } else {
+      const std::string anchor = "input:\n";
+      text.replace(text.find(anchor), anchor.size(), anchor + run + extra);
+    }
     const fs::path path = dir_ / "project.yaml";
     std::ofstream(path) << text;
     return path;
@@ -325,18 +341,147 @@ TEST_F(PalAudioInputsTest, ReportsAWavThatDoesNotMatchTheVideo) {
   EXPECT_NE(result.output.find("(input.audio_pair = 0)"), std::string::npos);
 }
 
-// PAL EFM is refused until it is modelled (PAL parity plan, Phase 5), with
-// or without analogue audio.
-TEST_F(PalAudioInputsTest, RefusesPalEfm) {
-  const CommandResult result = RunLdCreator(
-      ProjectWithInput("", "  efm_path: \"{output}/pal_audio.efm\"\n"),
-      "--validate");
+// IEC 60856 Amendment 2 13.4: a PAL disc with EFM records no analogue
+// subcarriers. Naming both inputs is a validation error that
+// allow_out_of_tolerance cannot waive.
+TEST_F(PalAudioInputsTest, RefusesAnalogueAudioWithEfm) {
+  for (const std::string allowed :
+       {"",
+        "\nallow_out_of_tolerance:\n"
+        "  - recording_signal_combiner.analogue_level_db\n"
+        "recording_signal_combiner:\n  analogue_level_db: -20\n"}) {
+    std::ifstream in(
+        ProjectWithInput("", "  efm_path: \"{output}/pal_audio.efm\"\n"));
+    std::string text((std::istreambuf_iterator<char>(in)),
+                     std::istreambuf_iterator<char>());
+    std::ofstream(dir_ / "both.yaml") << text + allowed;
+    const CommandResult result = RunLdCreator(dir_ / "both.yaml", "--validate");
 
-  EXPECT_NE(result.exit_code, EXIT_SUCCESS);
-  EXPECT_NE(result.output.find("PAL EFM is not yet supported, only video and "
-                               "analogue audio: remove input.efm_path"),
+    EXPECT_NE(result.exit_code, EXIT_SUCCESS);
+    EXPECT_NE(result.output.find(
+                  "input.audio_pair and input.efm_path are both set, but on a "
+                  "PAL disc with EFM the analogue audio subcarriers shall not "
+                  "be recorded (IEC 60856 Amendment 2 §13.4)"),
+              std::string::npos)
+        << result.output;
+  }
+}
+
+// PAL parity plan Task 5.5: seven PAL frames of bars with a tone on channel
+// pair 0 as EFM digital audio from the pinned videosynth, 294 EFM frames
+// per frame, checked against the video and recorded.
+class PalEfmInputsTest : public PalAudioInputsTest {
+ protected:
+  [[nodiscard]] std::string VideosynthProject() const override {
+    return "pal_efm_audio_videosynth.yaml";
+  }
+  [[nodiscard]] std::string InputsProject() const override {
+    return "pal_efm_inputs.yaml";
+  }
+};
+
+TEST_F(PalEfmInputsTest, ValidatesTheCommittedProjectAgainstVideosynth) {
+  const CommandResult result =
+      RunLdCreator(ProjectsDir() / "pal_efm_inputs.yaml", "--validate");
+
+  EXPECT_EQ(result.exit_code, EXIT_SUCCESS) << result.output;
+  EXPECT_NE(result.output.find("(7 frames indexed)"), std::string::npos)
+      << result.output;
+  EXPECT_NE(result.output.find("(PAL, 7 of 7 frames from frame 0)"),
             std::string::npos)
       << result.output;
+  // EFM alone at −27 dB on the PAL reference (S6 note, PAL).
+  EXPECT_NE(result.output.find("Slice level: subcarrier amplitude 0.000000, "
+                               "EFM gain 1.8358"),
+            std::string::npos)
+      << result.output;
+}
+
+TEST_F(PalEfmInputsTest, ValidatesARunThatStartsPartWayThroughTheFile) {
+  const CommandResult result = RunLdCreator(
+      ProjectWithInput("  first_frame: 2\n  frame_count: 4\n"), "--validate");
+
+  EXPECT_EQ(result.exit_code, EXIT_SUCCESS) << result.output;
+}
+
+TEST_F(PalEfmInputsTest, ReportsAMissingEfmFile) {
+  fs::remove(dir_ / "pal_efm_audio.efm");
+
+  const CommandResult result =
+      RunLdCreator(ProjectsDir() / "pal_efm_inputs.yaml", "--validate");
+
+  EXPECT_NE(result.exit_code, EXIT_SUCCESS);
+  EXPECT_NE(result.output.find("pal_efm_audio.efm (input.efm_path)"),
+            std::string::npos)
+      << result.output;
+}
+
+// The fixture's 48 kHz WAV is beside the video, but a PAL project cannot
+// record it with the EFM.
+TEST_F(PalEfmInputsTest, RefusesTheChannelPairAsAnalogueAudioToo) {
+  const CommandResult result =
+      RunLdCreator(ProjectWithInput("", "  audio_pair: 0\n"), "--validate");
+
+  EXPECT_NE(result.exit_code, EXIT_SUCCESS);
+  EXPECT_NE(result.output.find("IEC 60856 Amendment 2 §13.4"),
+            std::string::npos)
+      << result.output;
+}
+
+TEST_F(PalEfmInputsTest, WritesADiscWithTheEfm) {
+  const CommandResult result =
+      RunLdCreator(ProjectsDir() / "pal_efm_inputs.yaml", "--threads 8");
+
+  EXPECT_EQ(result.exit_code, EXIT_SUCCESS) << result.output;
+  // Seven PAL frames: 7/25 s at 40 MHz, 11 200 000 samples.
+  EXPECT_EQ(fs::file_size(dir_ / "pal_efm_inputs.s16"), 2U * 11'200'000U);
+}
+
+// PAL parity plan Task 5.5: PAL EFM data with a three-frame gap (frames
+// 6–8) from the pinned videosynth, the gap rules on the PAL spans.
+class PalEfmDataGapTest : public PalAudioInputsTest {
+ protected:
+  [[nodiscard]] std::string VideosynthProject() const override {
+    return "pal_efm_data_gap_videosynth.yaml";
+  }
+  [[nodiscard]] std::string InputsProject() const override {
+    return "pal_efm_data_gap_inputs.yaml";
+  }
+
+  fs::path GapProject(int first, int count) {
+    return ProjectWithInput("  first_frame: " + std::to_string(first) +
+                            "\n  frame_count: " + std::to_string(count) + "\n");
+  }
+};
+
+TEST_F(PalEfmDataGapTest, ValidatesAStreamWithAGap) {
+  const CommandResult result = RunLdCreator(
+      ProjectsDir() / "pal_efm_data_gap_inputs.yaml", "--validate");
+
+  EXPECT_EQ(result.exit_code, EXIT_SUCCESS) << result.output;
+  EXPECT_NE(result.output.find("(15 frames indexed)"), std::string::npos);
+}
+
+TEST_F(PalEfmDataGapTest, ValidatesRunsThatStartBeforeInAndAfterTheGap) {
+  for (const int first : {5, 7, 9}) {
+    const CommandResult result =
+        RunLdCreator(GapProject(first, 4), "--validate");
+    EXPECT_EQ(result.exit_code, EXIT_SUCCESS) << first << result.output;
+  }
+}
+
+// A disc that runs into the gap, and one that starts inside it, where E2's
+// lead-in holds only the gap, and runs on past the stream's restart at
+// frame 9.
+TEST_F(PalEfmDataGapTest, WritesDiscsAcrossTheGap) {
+  for (const int first : {5, 8}) {
+    const CommandResult result =
+        RunLdCreator(GapProject(first, 2), "--threads 8");
+    EXPECT_EQ(result.exit_code, EXIT_SUCCESS) << first << result.output;
+    // Two PAL frames: 3 200 000 samples.
+    EXPECT_EQ(fs::file_size(dir_ / "pal_efm_data_gap.s16"), 2U * 3'200'000U)
+        << first;
+  }
 }
 
 }  // namespace

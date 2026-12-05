@@ -1023,6 +1023,62 @@ TEST(StandardDefaultsTest, PalAnalogueAudioTakesTheIec60856Values) {
                        "is outside the IEC 60856 §7.2.2 tolerance -27–-25"));
 }
 
+// IEC 60856 Amendment 2 13.4: a PAL disc with EFM records no analogue
+// subcarriers. Both inputs on PAL are an error that names both keys and
+// the clause, whatever allow_out_of_tolerance lists (S6 note, PAL); NTSC
+// keeps both, at −30 dB (IEC 60857 Amendment 2 13.4).
+TEST(StandardDefaultsTest, PalRefusesAnalogueAudioWithEfm) {
+  const std::string rule =
+      "input.audio_pair and input.efm_path are both set, but on a PAL disc "
+      "with EFM the analogue audio subcarriers shall not be recorded (IEC "
+      "60856 Amendment 2 §13.4); remove one of them";
+  for (const std::vector<std::string>& allowed :
+       std::vector<std::vector<std::string>>{
+           {},
+           {"recording_signal_combiner.analogue_level_db"},
+           {"recording_signal_combiner.efm_level_db"},
+           {"recording_signal_combiner.analogue_level_db",
+            "recording_signal_combiner.efm_level_db"}}) {
+    ProjectConfig both = WithAudio(true);
+    both.allow_out_of_tolerance = allowed;
+    // Each listed key out of tolerance, so that its entry is used.
+    for (const std::string& key : allowed) {
+      if (key == "recording_signal_combiner.analogue_level_db") {
+        both.recording_signal_combiner.analogue_level_db = -20.0;
+      } else {
+        both.recording_signal_combiner.efm_level_db = -20.0;
+      }
+    }
+    const ProjectDiagnostics pal = ValidateAs(VideoStandard::kPal, both);
+    EXPECT_TRUE(Contains(pal.errors, rule)) << allowed.size();
+    // The rule is the only error: the analogue level has no tolerance to
+    // be checked against on a PAL disc with EFM.
+    EXPECT_EQ(pal.errors.size(), 1U) << pal.errors.back();
+  }
+
+  // Either input alone is accepted on PAL, at its IEC 60856 level.
+  ProjectConfig efm_only = IdealCav();
+  efm_only.input.efm_path = "/media/in.efm";
+  ProjectDiagnostics efm_diagnostics;
+  ApplyStandardDefaults(VideoStandard::kPal, &efm_only);
+  ValidateProject(&efm_only, VideoStandard::kPal, &efm_diagnostics);
+  EXPECT_TRUE(efm_diagnostics.errors.empty()) << efm_diagnostics.errors[0];
+  EXPECT_EQ(efm_only.recording_signal_combiner.efm_level_db, -27.0);
+  EXPECT_FALSE(efm_only.recording_signal_combiner.analogue_level_db);
+  efm_only.recording_signal_combiner.efm_level_db = -28.5;
+  const ProjectDiagnostics low = ValidateAs(VideoStandard::kPal, efm_only);
+  EXPECT_TRUE(Contains(low.errors,
+                       "recording_signal_combiner.efm_level_db = -28.5 is "
+                       "outside the IEC 60856 Amendment 2 §13.1.5 tolerance "
+                       "-28–-26"));
+  EXPECT_TRUE(ValidateAs(VideoStandard::kPal, WithAudio(false)).errors.empty());
+
+  // NTSC with both is still accepted.
+  const ProjectDiagnostics ntsc =
+      ValidateAs(VideoStandard::kNtsc, WithAudio(true));
+  EXPECT_TRUE(ntsc.errors.empty()) << ntsc.errors.front();
+}
+
 TEST(StandardDefaultsTest, ToleranceMessagesCiteTheStandard) {
   // NTSC's default is outside the PAL tolerances, and the messages say so
   // under IEC 60856.

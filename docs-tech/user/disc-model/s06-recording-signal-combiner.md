@@ -454,8 +454,9 @@ If the run has any EFM input, audio or data, the analogue default is
 `src/recording_signal_combiner/recording_signal_combiner.cpp`:
 `AnalogueSubcarrierLevelDb`, `AnalogueSubcarrierAmplitude` and
 `MaximumAnalogueSubcarrierLevelDb` (the level and its solve without EFM),
-`ReferenceEfmMagnitudes`, `LevelsWithEfmDb` and `RecordingAmplitudesFor`
-(the levels with EFM and the joint solve), the video-only
+`ReferenceEfmStatisticsFor` (each standard's reference P_RBW and 64 bins),
+`LevelsWithEfmDb` and `RecordingAmplitudesFor` (the levels with EFM and the
+joint solve, on the run's reference), the video-only
 `PassThroughSignalCombiner`, and `SliceLevelCombiner`, which pulls DA2 from
 A4 and DE2 from E2 for each D3 block, forms s and s′ with the portable sine
 and cosine, and turns each EFM transition into a `SliceBreak`: s there,
@@ -627,13 +628,14 @@ and in a carrier-diagnostic run.
 
 ## PAL (IEC 60856)
 
-Analogue audio implemented ([PAL plan](../pal-parity-plan.md) Phase 4,
-Task 4.4): a PAL run with `input.audio_pair` records the subcarriers at
-−26 dB with a_A = 0.099367, solved by run setup as on NTSC. EFM designed, not
-implemented (Phase 5, Tasks 5.1 and 5.4): until then a PAL project that names
-`input.efm_path`, with or without `input.audio_pair`, is refused at the input
-check, so the exclusivity rule below is not yet reached and no PAL run has an
-EFM term.
+Implemented ([PAL plan](../pal-parity-plan.md) Phases 4 and 5). A PAL run
+with `input.audio_pair` records the subcarriers at −26 dB with
+a_A = 0.099367 (Task 4.4); one with `input.efm_path` records the EFM alone
+at −27 dB with a_E = 1.835808, solved by run setup on the PAL reference
+statistics (Task 5.4); one with both is refused at validation (Task 5.1).
+`ReferenceEfmStatisticsFor` holds each standard's reference, and run setup
+and the stage builder pass the run's to `RecordingAmplitudesFor`; the NTSC
+values and the arithmetic on them are unchanged.
 
 ### Physical process
 
@@ -678,7 +680,20 @@ tolerance: §13.4 sets no level whose edge a sweep could cross, it forbids
 a combination. `allow_out_of_tolerance` therefore cannot waive it,
 whatever it lists. NTSC keeps its rule (both inputs, analogue at −30 dB).
 Decision 4's "−30 dB if the run has EFM" never applies on PAL, and
-`analogue_level_db` defaults to −26 dB on every PAL run that has it.
+`analogue_level_db` defaults to −26 dB on every PAL run that has it. The
+validator (`ValidateAudioAndEfmInputs`) applies the rule wherever the
+standard's `LaserVisionValues.analogue_audio_with_efm` is false, with the
+message
+
+```
+Project validation error: input.audio_pair and input.efm_path are both set,
+but on a PAL disc with EFM the analogue audio subcarriers shall not be
+recorded (IEC 60856 Amendment 2 §13.4); remove one of them.
+allow_out_of_tolerance cannot waive this rule
+```
+
+and then skips the analogue level's tolerance, which has no value to be
+checked against on such a disc.
 
 **The recorded waveform.** The Fourier series of b in φ and s is exact
 for any carrier waveform cos φ, so it holds at PAL's carrier unchanged.
@@ -781,9 +796,21 @@ the script reproduces NTSC's committed P_RBW = 1.052320 × 10⁻³ exactly):
 NTSC's a_E on the PAL stream would record the EFM at −26.958 dB, 0.042 dB
 high. That is inside §13.1.5's ±1 dB but outside the plan's ±0.02 dB
 acceptance (Task 5.4). **The NTSC statistics are not reused**: PAL has its
-own reference stream, `pal_efm_digital_silence_videosynth.yaml`
-(Task 5.4 adds it), whose P_RBW and 64 bins are committed as PAL
-constants, and run setup solves a_E from them.
+own reference stream, `tests/functional/projects/pal_efm_digital_silence_videosynth.yaml`
+(60 frames of PAL 75 % bars with silent pair 0 as EFM audio, no pilot
+burst), whose P_RBW and 64 bins are committed as the PAL constants of
+`ReferenceEfmStatisticsFor`, and run setup solves a_E from them. Rerun on
+the pinned videosynth, the script gives the values above exactly.
+
+**Numerical check (plan Task 5.4 acceptance).** On the cut pit pattern
+of the whole PAL reference stream (60 frames, from frame 0), E1, E2, S6
+and S7 of the run with the carrier at blanking, 454.4 fH = 7.1 MHz
+unmodulated, and the levels read as on NTSC (Welch on the pit pattern
+binned at Fm/2, the Figure 26 analyser; the lines integrated exactly from
+the edges): the EFM reads **−27.0147 dB** at 446 kHz (NTSC, the same
+test: −27.0157 dB). At the subcarrier frequencies the coherent lines read
+−81.51 dB (43.75 fH) and −114.75 dB (68.25 fH): the EFM's own spectrum
+over 2.4 s, no subcarrier (an analogue disc reads −26 dB there).
 
 **Bound on |s|.**
 
@@ -844,7 +871,12 @@ IEC nominal value.
 - Unit tests:
   - the exclusivity error on PAL, with and without
     `allow_out_of_tolerance` (listing either level key, or both); NTSC
-    with both inputs still accepted (plan Task 5.1);
+    with both inputs still accepted (plan Task 5.1). Done
+    (`PalRefusesAnalogueAudioWithEfm`): the rule is the only error in each
+    case, since the analogue level has no tolerance to be checked against
+    on a PAL disc with EFM; run setup (`RejectsPalAnalogueAudioWithEfm`)
+    and the CLI (`RefusesAnalogueAudioWithEfm`, also with
+    `allow_out_of_tolerance`) give the same message;
   - a_A for −26 dB on PAL equal to NTSC's: the same solve, so the same
     value (run setup gives 0.099367 on a PAL run; plan Task 4.4);
   - the subcarrier lines of the pit pattern A4, S6 and S7 cut on PAL,
@@ -852,12 +884,20 @@ IEC nominal value.
     unit test on silent audio and the unmodulated carrier, since the
     functional disc's tone and video FM spread the lines);
   - a_E alone from the PAL constants: 1.835808, the level given back to
-    10⁻⁹ dB.
+    10⁻⁹ dB; NTSC's a_E on the PAL reference reads −26.958 dB; the
+    calibration limit gives −19.44 dB at most (−19.5 dB solves, −19.4 dB
+    is refused). Done (`SolvesTheEfmAloneOnThePalReference`), with the NTSC
+    register values 0.059260, 1.836891 and 1.843791 now also pinned;
+  - run setup on a PAL EFM run: a_E = 1.835808, no analogue level, no
+    warning (`PreparesAPalRunWithEfm`).
 - Functional: the PAL audio disc (`pal_audio_disc.yaml`) deterministic at
   1, 3, 4 and 7 threads and from its resolved project, with its A1, A4 and
-  S6 taps on the PAL grids (plan Task 4.4, done); a PAL EFM disc on the cut
-  pit pattern, the EFM at −27 ± 0.02 dB in Figure 26's bandwidth, with no
-  subcarrier line (plan Task 5.4); the NTSC hashes unchanged.
+  S6 taps on the PAL grids (plan Task 4.4, done); the PAL EFM disc
+  (`pal_efm_disc.yaml`) deterministic at 1, 3 and 7 threads and from its
+  resolved project, its S6 tap equal to −1.835808·e from its E2 tap to
+  10⁻⁶ and peaking at |s| ≤ 0.67; the cut pit pattern above, the EFM at
+  −27 ± 0.02 dB in Figure 26's bandwidth with no subcarrier line (plan
+  Task 5.4, done: −27.0147 dB); the NTSC hashes unchanged.
 - Independent (plan Task 6.4): `scripts/audio_efm_levels.py` reads −26 dB
   and −27 dB on the PAL discs.
 

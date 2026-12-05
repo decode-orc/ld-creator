@@ -162,35 +162,77 @@ TEST(RecordingSignalCombinerTest, RefusesALevelBeyondTheSliceLimit) {
 // With EFM, a_A and a_E solve both levels at once on the reference
 // statistics (S6 note, "Levels with EFM").
 TEST(RecordingSignalCombinerTest, SolvesBothAmplitudesWithEfm) {
+  const EfmReferenceStatistics& ntsc =
+      ReferenceEfmStatisticsFor(VideoStandard::kNtsc);
   const std::optional<RecordingAmplitudes> both =
-      RecordingAmplitudesFor(-30.0, -27.0);
+      RecordingAmplitudesFor(ntsc, -30.0, -27.0);
   ASSERT_TRUE(both.has_value());
   const RecordingAmplitudes amplitudes = both.value_or(RecordingAmplitudes{});
   const RecordingLevelsDb levels =
-      LevelsWithEfmDb(amplitudes.subcarrier, amplitudes.efm);
+      LevelsWithEfmDb(ntsc, amplitudes.subcarrier, amplitudes.efm);
   EXPECT_NEAR(levels.analogue_db, -30.0, 1e-9);
   EXPECT_NEAR(levels.efm_db, -27.0, 1e-9);
   // The EFM lowers both below their first-order values (S6 note).
   EXPECT_LT(amplitudes.subcarrier, 0.063025);
   EXPECT_LT(amplitudes.efm, 1.94734);
+  // Register S6.a_A and S6.a_E with −30 dB analogue audio.
+  EXPECT_NEAR(amplitudes.subcarrier, 0.059260, 5e-7);
+  EXPECT_NEAR(amplitudes.efm, 1.836891, 5e-7);
 
   const std::optional<RecordingAmplitudes> efm_only =
-      RecordingAmplitudesFor(std::nullopt, -27.0);
+      RecordingAmplitudesFor(ntsc, std::nullopt, -27.0);
   ASSERT_TRUE(efm_only.has_value());
   EXPECT_EQ(efm_only.value_or(RecordingAmplitudes{}).subcarrier, 0.0);
+  EXPECT_NEAR(efm_only.value_or(RecordingAmplitudes{}).efm, 1.843791, 5e-7);
   EXPECT_NEAR(
-      LevelsWithEfmDb(0.0, efm_only.value_or(RecordingAmplitudes{}).efm).efm_db,
+      LevelsWithEfmDb(ntsc, 0.0, efm_only.value_or(RecordingAmplitudes{}).efm)
+          .efm_db,
       -27.0, 1e-9);
 
   // Without EFM the analogue solve is unchanged.
   const std::optional<RecordingAmplitudes> analogue =
-      RecordingAmplitudesFor(-26.0, std::nullopt);
+      RecordingAmplitudesFor(ntsc, -26.0, std::nullopt);
   ASSERT_TRUE(analogue.has_value());
   EXPECT_EQ(analogue.value_or(RecordingAmplitudes{}).subcarrier,
             AnalogueSubcarrierAmplitude(-26.0).value_or(0.0));
   EXPECT_EQ(analogue.value_or(RecordingAmplitudes{}).efm, 0.0);
   // A level the slice limit cannot reach.
-  EXPECT_FALSE(RecordingAmplitudesFor(-30.0, -20.0).has_value());
+  EXPECT_FALSE(RecordingAmplitudesFor(ntsc, -30.0, -20.0).has_value());
+}
+
+// PAL records the EFM alone (IEC 60856 Amendment 2 13.4), calibrated on its
+// own digital-silence stream (S6 note, "PAL"): a_E = 1.835808 for −27 dB,
+// and the closed form gives the level back.
+TEST(RecordingSignalCombinerTest, SolvesTheEfmAloneOnThePalReference) {
+  const EfmReferenceStatistics& pal =
+      ReferenceEfmStatisticsFor(VideoStandard::kPal);
+  EXPECT_EQ(pal.band_power, 1.062501e-3);
+  EXPECT_EQ(pal.magnitudes.back(), 0.283984);
+  EXPECT_TRUE(std::is_sorted(pal.magnitudes.begin(), pal.magnitudes.end()));
+  const std::optional<RecordingAmplitudes> solved =
+      RecordingAmplitudesFor(pal, std::nullopt, -27.0);
+  ASSERT_TRUE(solved.has_value());
+  const RecordingAmplitudes amplitudes = solved.value_or(RecordingAmplitudes{});
+  EXPECT_EQ(amplitudes.subcarrier, 0.0);
+  EXPECT_NEAR(amplitudes.efm, 1.835808, 5e-7);
+  EXPECT_NEAR(LevelsWithEfmDb(pal, 0.0, amplitudes.efm).efm_db, -27.0, 1e-9);
+
+  // NTSC's a_E on the PAL stream reads 0.042 dB high: inside §13.1.5's
+  // ±1 dB, but the reason PAL has its own reference.
+  const double ntsc_efm =
+      RecordingAmplitudesFor(ReferenceEfmStatisticsFor(VideoStandard::kNtsc),
+                             std::nullopt, -27.0)
+          .value_or(RecordingAmplitudes{})
+          .efm;
+  EXPECT_NEAR(LevelsWithEfmDb(pal, 0.0, ntsc_efm).efm_db, -26.958, 1e-3);
+
+  // The calibration limit alone: a_E ≤ 0.999/0.283984, −19.44 dB at most.
+  EXPECT_NEAR(LevelsWithEfmDb(
+                  pal, 0.0, kLevelCalibrationSliceLimit / pal.magnitudes.back())
+                  .efm_db,
+              -19.44, 5e-3);
+  EXPECT_TRUE(RecordingAmplitudesFor(pal, std::nullopt, -19.5).has_value());
+  EXPECT_FALSE(RecordingAmplitudesFor(pal, std::nullopt, -19.4).has_value());
 }
 
 // DE2 with e = value0 + n·step at sample n, e′ = 1000 n, and one

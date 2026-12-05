@@ -134,10 +134,10 @@ with \(t = 0\) at 0H of frame line 1 of the first frame read. Within a frame the
 
 Composite video at 4fsc is accepted: the `.meta` must give the `NTSC` or `PAL` preset, `composite` signal type, a time-base-stable signal state (`STANDARD_STABLE_LOCKED` or `STANDARD_STABLE_UNLOCKED`, so that the frame length and the time origin above hold) and an accepted encoding. NTSC accepts all four encodings above. PAL accepts only `CVBS_U10_4FSC` and `CVBS_S16_4FSC`, the two that can store the pilot burst's trough; `CVBS_U16_4FSC` and `CVBS_TPG21_4FSC` would clip it at sync and are refused, citing IEC 60856 §9.1.2. `PAL_M` and `SECAM` are refused. `first_frame` and `frame_count` count frames of the file's standard.
 
-On NTSC, the analogue audio (`input.audio_pair`, a channel pair's WAV beside the `.cvbs`) and the EFM (`input.efm_path`) are read alongside the video; [Signal combination](signal-combination.md) describes how they are recorded.
+On both standards, the analogue audio (`input.audio_pair`, a channel pair's WAV beside the `.cvbs`; [Audio input](audio-input.md)) and the EFM (`input.efm_path`; [EFM input](efm-input.md)) are read alongside the video; [Signal combination](signal-combination.md) describes how they are recorded.
 
-!!! warning "PAL EFM is planned"
-    A PAL run records the video and, with `input.audio_pair`, the analogue audio ([Audio input](audio-input.md)). PAL EFM is not implemented: a PAL project that names `input.efm_path`, with or without `input.audio_pair`, is refused. A PAL disc carries the analogue audio or the EFM, never both (IEC 60856 Amendment 2 §13.4).
+!!! note "PAL: analogue audio or EFM"
+    A PAL disc carries the analogue audio or the EFM, never both: on a PAL disc with EFM "the analogue audio subcarriers shall not be recorded" (IEC 60856 Amendment 2 §13.4). A PAL project that names both `input.audio_pair` and `input.efm_path` is a validation error, which `allow_out_of_tolerance` cannot waive. An NTSC project can name both.
 
 ## Checking it
 

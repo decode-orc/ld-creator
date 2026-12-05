@@ -1,0 +1,28 @@
+# ld-creator project for the PAL EFM disc functional test
+# (tests/functional/test_efm_disc_output.cpp): the ideal PAL CAV disc at the
+# inner radius, with the EFM stream of the digital-silence fixture
+# pal_efm_digital_silence_videosynth.yaml. A PAL disc with EFM records no
+# analogue audio subcarriers (IEC 60856 Amendment 2 §13.4), so the project
+# names no audio pair. Two frames, from frame 1, so the run starts and ends
+# inside the stream and E2 starts from the EFM before the run.
+
+project:
+  name: PalEfmDisc
+  version: "1.0"
+  description: Ideal PAL CAV disc with EFM digital silence
+
+input:
+  video_path: "{output}/pal_efm_digital_silence.cvbs"
+  first_frame: 1
+  frame_count: 2
+  efm_path: "{output}/pal_efm_digital_silence.efm"
+
+disc_cutter:
+  format: cav
+  # IEC 60856 §4.11: the programme area starts at >= 55 mm.
+  start_radius_mm: 55.0
+  # (145 - 55) mm / 54 000 frames (36 minutes at 25 frames/s).
+  track_pitch_um: 1.6667
+
+output:
+  rf_path: "{output}/pal_efm_disc.s16"

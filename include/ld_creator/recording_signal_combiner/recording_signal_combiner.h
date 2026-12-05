@@ -17,6 +17,7 @@
 #include "ld_creator/audio_subcarrier_modulator/audio_subcarrier_modulator.h"
 #include "ld_creator/efm_signal_shaper/efm_signal_shaper.h"
 #include "ld_creator/pipeline/stage_interfaces.h"
+#include "ld_creator/standards/standard_timing.h"
 
 namespace ld_creator {
 
@@ -60,24 +61,34 @@ class PassThroughSignalCombiner final : public IRecordingSignalCombiner {
 };
 
 // The reference EFM statistics S6 calibrates its levels on with EFM present
-// (S6 note, "Levels with EFM"; decision 5): the digital-silence stream of
-// tests/functional/projects/ntsc_efm_digital_silence_videosynth.yaml from
-// the pinned videosynth, shaped by E2 (60 frames, 1 703 772 t-values), as
-// `scripts/audio_efm_derivations.py efm-statistics` derives them.
-//   - P_RBW: the power of e in the Figure 25 analyser, a 30 kHz Gaussian
-//     resolution bandwidth with an rms detector, at its peak over
-//     400–500 kHz (446 kHz) (register S6.efm_reference);
-//   - |e| as the rms value of each of 64 equal-probability bins, after the
-//     filters have settled (peak 0.359, rms 0.130).
-inline constexpr double kReferenceEfmBandPower = 1.052320e-3;
+// (S6 note, "Levels with EFM" and "PAL"; decision 5): a digital-silence
+// stream from the pinned videosynth, shaped by E2, as
+// `scripts/audio_efm_derivations.py efm-statistics` derives them
+// (register S6.efm_reference). Each standard has its own stream:
+//   - NTSC: tests/functional/projects/ntsc_efm_digital_silence_videosynth.yaml
+//     (60 frames, 1 703 772 t-values);
+//   - PAL: tests/functional/projects/pal_efm_digital_silence_videosynth.yaml
+//     (60 frames, 2 040 319 t-values).
+// The statistics:
+//   - band_power, P_RBW: the power of e in the analyser of IEC 60857
+//     Amendment 2 Figure 25 (IEC 60856 Amendment 2 Figure 26), a 30 kHz
+//     Gaussian resolution bandwidth with an rms detector, at its peak over
+//     400–500 kHz (446 kHz on both);
+//   - magnitudes: |e| as the rms value of each of 64 equal-probability
+//     bins, after the filters have settled, in ascending order (peak 0.359,
+//     rms 0.130 on both).
 inline constexpr std::size_t kReferenceEfmBins = 64;
-const std::array<double, kReferenceEfmBins>& ReferenceEfmMagnitudes();
+struct EfmReferenceStatistics {
+  double band_power = 0.0;
+  std::array<double, kReferenceEfmBins> magnitudes{};
+};
+const EfmReferenceStatistics& ReferenceEfmStatisticsFor(VideoStandard standard);
 
 // The two levels on the cut pit pattern with EFM present, for subcarrier
 // amplitude a_A (0 without analogue audio) and EFM gain a_E, by the closed
 // forms of the S6 note with x = a_A·(cos θ_I + cos θ_II) + x_E, x_E = a_E·e,
 // and the expectations over two uniform phases (a 64 × 64 periodic rule)
-// and over ±|e| from the reference bins:
+// and over ±|e| from the reference's bins:
 //   C = E[√(1 − x²)],  β₁ = 2·E[arcsin(x)·cos θ_I],
 //   G = E[x_E·arcsin(x)] / E[x_E²],
 //   L_A = 20·log₁₀(β₁/(2C)),
@@ -91,7 +102,8 @@ struct RecordingLevelsDb {
   double analogue_db = 0.0;
   double efm_db = 0.0;
 };
-RecordingLevelsDb LevelsWithEfmDb(double subcarrier_amplitude,
+RecordingLevelsDb LevelsWithEfmDb(const EfmReferenceStatistics& reference,
+                                  double subcarrier_amplitude,
                                   double efm_amplitude);
 
 // The amplitudes S6 records with: a_A for the subcarriers (0 without
@@ -107,9 +119,10 @@ struct RecordingAmplitudes {
 // solved together from LevelsWithEfmDb(), each by false position with the
 // other held, in turn, until neither moves (register S6.a_A, S6.a_E).
 // Returns nothing if the levels need |s| beyond
-// kLevelCalibrationSliceLimit on the reference bins. Pure function; the EFM
+// kLevelCalibrationSliceLimit on the reference's bins. Pure function; the EFM
 // solve takes about 0.1 s.
 std::optional<RecordingAmplitudes> RecordingAmplitudesFor(
+    const EfmReferenceStatistics& reference,
     std::optional<double> analogue_level_db,
     std::optional<double> efm_level_db);
 

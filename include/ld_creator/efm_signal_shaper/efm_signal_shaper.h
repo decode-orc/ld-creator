@@ -59,7 +59,8 @@ struct EfmShaperMode {
   bool paired = false;
 };
 
-// IEC 60857-1986 Amendment 2 13.1.1–13.1.4, Figures 23 and 24: the EFM
+// IEC 60857-1986 Amendment 2 13.1.1–13.1.4, Figures 23 and 24 (IEC 60856-1986
+// Amendment 2 13.1.1–13.1.4, Figures 24 and 25, the same filters): the EFM
 // signal processing before the modulator (E2 note):
 //   H_E(s) = H_LP(s) · s·t₁/(1 + s·t₁) · (1 + s·t₃)/(1 + s·t₂),
 // the Figure 23 low-pass (efm_low_pass.h), scaled in frequency by
