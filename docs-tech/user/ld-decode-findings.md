@@ -854,8 +854,10 @@ thresholds and baseline tables are in
 [pal-round-trip-metrics.md](pal-round-trip-metrics.md#results), which
 classifies every refuted prediction with the NTSC triage classes.
 
-**No PAL ld-decode finding is established**, and none can be yet: no real
-PAL capture has been compared (PAL plan Phase 9). ld-decode, at the same pin
+**No PAL ld-decode finding is established.** The one real PAL disc
+compared, GGV1011 (PAL plan Phase 9), documents no recorded values and
+carries no line 20 multiburst or line 333 chroma reference E, so it
+attributes none of them ([PAL metrics](pal-round-trip-metrics.md#ggv1011-plan-task-93)). ld-decode, at the same pin
 as for NTSC, recovers the levels within 0.7 mV and every VBI code on all four
 baselines, with its defaults and with its servos off. Its chroma and
 response discrepancies are **unattributed** (PAL-U1 to PAL-U4). The other
@@ -896,8 +898,8 @@ source at the pin (`lddecode/params.py`, `video_bpf_low`,
 
 The reasons for not attributing them are NTSC's
 ([Why the remaining discrepancies are not attributed](#why-the-remaining-discrepancies-are-not-attributed)),
-with IEC 60856 for IEC 60857, and one more: on PAL there is no real capture
-yet to set against the RF.
+with IEC 60856 for IEC 60857, and one more: on PAL the only real capture,
+GGV1011, carries no test line that settles them.
 
 ### PAL-U1: Differential gain on MTF-free RF
 
@@ -959,7 +961,8 @@ which are the binary pit pattern's) and the DdD's.
   board's measurement, and other boards differ by their tolerances.
 - **What would settle it:** a PAL capture at the outer radius of a disc
   with a documented chroma reference E (line 333), or the same capture
-  through a measured DdD board (Phase 9).
+  through a measured DdD board. GGV1011 (Phase 9) has no line 333 and
+  ends at 94 mm.
 
 ### PAL-U4: Chroma level and response at 55 mm and on CLV
 
@@ -986,7 +989,8 @@ the RF's own 4.4 %.
   the truth where it carries one sideband, and how much of that sideband a
   real disc carries depends on its pits and the player's optics.
 - **What would settle it:** a PAL capture at the inner radius, CAV and
-  CLV, of a disc with a documented chroma reference E (Phase 9).
+  CLV, of a disc with a documented chroma reference E. GGV1011 (Phase 9)
+  is CAV only and has no line 333.
 
 ### PAL-A1: Analogue audio response above 10 kHz
 
@@ -1026,7 +1030,8 @@ decodes every frame, and its levels move by at most 0.53 mV.
   ld-decode is tuned on real discs.
 - **What would settle it:** a PAL capture whose blanking carrier is
   measured below 7.06 MHz, or ld-decode's sync detection read at the pin
-  to show what sets the edge.
+  to show what sets the edge. GGV1011's carrier reads 7.0905–7.0919 MHz
+  ([PAL metrics](pal-round-trip-metrics.md#ggv1011-plan-task-93)), 30 kHz above the edge.
 
 ### PAL-A2: Analogue audio distortion
 

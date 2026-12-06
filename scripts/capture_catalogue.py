@@ -5,18 +5,29 @@
 Reads the untracked manifest (`build/captures/manifest.yaml`: one line per
 capture, `<catalogue label>: "<path>"`) and, for each capture:
 
-1. finds its length in frames (ld-cut returns nothing past the end, so a
+1. finds its standard from a probe excerpt: the IEC 60857 chain finds
+   no sync in PAL RF (its 7.1 MHz blanking reads −82 IRE, under the sync
+   slice) and the IEC 60856 chain none in NTSC RF, so the chain that finds
+   lines names it, and ld-cut is then told the standard (`-n` or `-p`);
+2. finds its length in frames (ld-cut returns nothing past the end, so a
    binary search on the start frame);
-2. cuts three frames at the start, the middle and the end into
+3. cuts three frames at the start, the middle and the end into
    `<output-dir>/excerpts/`;
-3. from each excerpt's demodulated sync (the IEC chain of
+4. from each excerpt's demodulated sync (the IEC chain of
    `reference_demod.py`): the line period in samples and the lines per
    frame, which give the line standard and the sample rate, not the file
    name;
-4. reads the VBI (IEC 60857 §10.1): CAV picture numbers, or the CLV
-   programme time code and CLV picture number, lead-in and lead-out;
-5. from the RF spectrum: whether EFM (0.1–1.75 MHz) and the analogue audio
-   carriers (2.3 and 2.8 MHz, §8) are present.
+5. reads the VBI (IEC 60857 §10.1; PAL IEC 60856 §10, from the
+   frame-locked video of `line_lock.py` read by the PAL comparator's
+   decoder): CAV picture numbers, or the CLV programme time code and CLV
+   picture number, lead-in and lead-out;
+6. from the RF spectrum: whether EFM (0.1–1.75 MHz) and the analogue audio
+   carriers (NTSC 2.3 and 2.8 MHz; PAL 0.68 and 1.07 MHz, §8) are present.
+   A PAL capture with both is a finding against IEC 60856 Amendment 2
+   §13.4;
+7. on PAL, which of the §9.1.3 test lines 19, 20, 332 and 333 carry a
+   signal (more than 100 mV from blanking or of subcarrier), on every whole
+   frame of the excerpt.
 
 It writes one row per capture to `<output-dir>/catalogue.md`, and its
 measurements to `<output-dir>/catalogue.json`. Excerpts and measurements
@@ -56,6 +67,7 @@ import vits_measure as vm
 RATE_HZ = rd.RF_RATE_HZ                 # the DomesdayDuplicator's 40 MSPS
 FH_NTSC = 4.5e6 / 286
 FH_PAL = 15625.0
+PROBE_FRAME = 300                       # the probe excerpt that names the standard
 EXCERPT_FRAMES = 3
 EDGE_MARGIN_FRAMES = 300                # the start and end excerpts' distance from the ends
 FIRST_PROBE_FRAMES = 1000
@@ -66,6 +78,19 @@ AUDIO_HZ = {"I": 146.25 * FH_NTSC, "II": 178.75 * FH_NTSC}   # §8
 AUDIO_LINE_HALF_HZ = 30e3               # the carrier's line, ±50 kHz deviation peaks aside
 AUDIO_FLOOR_HZ = (0.20e6, 0.35e6)       # offsets of the local floor either side
 PSD_SEGMENT = 1 << 14                   # 2.4 kHz bins
+
+# PAL (IEC 60856): the analogue subcarriers at 43.75 fH and 68.25 fH sit
+# inside the EFM's band, so the EFM is read below them, where its density
+# is highest (0.1-0.45 MHz: EFM 16-20 dB, ld-creator's PAL discs and
+# GGV1011 without it −11 to −16 dB), over 1.85-2.15 MHz above its top. The
+# carriers' floors are taken 0.15-0.25 MHz either side, clear of the
+# other carrier (0.38 MHz away) and of ±100 kHz deviation.
+PAL_EFM_BAND_HZ = (0.1e6, 0.45e6)
+PAL_EFM_REFERENCE_HZ = (1.85e6, 2.15e6)
+PAL_AUDIO_HZ = {"I": 43.75 * FH_PAL, "II": 68.25 * FH_PAL}
+PAL_AUDIO_FLOOR_HZ = (0.15e6, 0.25e6)
+PAL_TEST_LINES = (19, 20, 332, 333)     # §9.1.3
+TEST_LINE_PRESENT_MV = 100.0            # a test signal's excursion from blanking
 
 CLV_CODE = 0x87FFFF                     # §10.1.7
 LEAD_IN = 0x88FFFF                      # §10.1.1
@@ -94,12 +119,14 @@ def slug(label: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", label.lower()).strip("_")
 
 
-def cut(source: str, start: int, frames: int, out: Path) -> bool:
-    """ld-cut `frames` frames from capture frame `start`; False if empty."""
+def cut(source: str, start: int, frames: int, out: Path, standard: str = "NTSC") -> bool:
+    """ld-cut `frames` frames from capture frame `start` (frames of the
+    standard: `-n` NTSC, `-p` PAL); False if empty."""
     if out.exists() and out.stat().st_size:
         return True
     out.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["ld-cut", "-n", "-s", str(start), "-l", str(frames), source, str(out)],
+    flag = "-p" if standard == "PAL" else "-n"
+    subprocess.run(["ld-cut", flag, "-s", str(start), "-l", str(frames), source, str(out)],
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
     if out.exists() and out.stat().st_size:
         return True
@@ -107,13 +134,13 @@ def cut(source: str, start: int, frames: int, out: Path) -> bool:
     return False
 
 
-def capture_length(source: str, scratch: Path) -> int:
+def capture_length(source: str, scratch: Path, standard: str = "NTSC") -> int:
     """Frames in the capture, to within one frame: the last start ld-cut
     can still cut from."""
     probe = scratch / "probe.s16"
     def present(n):
         probe.unlink(missing_ok=True)
-        ok = cut(source, n, 1, probe)
+        ok = cut(source, n, 1, probe, standard)
         probe.unlink(missing_ok=True)
         return ok
     if not present(0):
@@ -138,6 +165,30 @@ def sha256(path: Path) -> str:
 # ---------------------------------------------------------------------------
 # Line standard, VBI and spectrum of one excerpt
 # ---------------------------------------------------------------------------
+
+
+def detect_standard(rf: np.ndarray) -> str | None:
+    """"NTSC" or "PAL": the IEC chain whose sync finds lines in the RF (each
+    finds none in the other's RF), or None."""
+    found = {}
+    for name, std in (("NTSC", ll.NTSC), ("PAL", ll.PAL)):
+        times, _, _ = ll.sync_times(rf, std=std)
+        found[name] = line_standard(times).get("standard") == name
+    hits = [k for k, v in found.items() if v]
+    return hits[0] if len(hits) == 1 else None
+
+
+def capture_standard(source: str, scratch: Path) -> str | None:
+    """The standard of a capture, from a probe excerpt cut as NTSC (ld-cut's
+    frame size only sets where and how much it cuts)."""
+    probe = scratch / "standard_probe.s16"
+    probe.unlink(missing_ok=True)
+    if not cut(source, PROBE_FRAME, EXCERPT_FRAMES, probe) and not cut(source, 0, EXCERPT_FRAMES, probe):
+        return None
+    try:
+        return detect_standard(np.fromfile(probe, dtype="<i2"))
+    finally:
+        probe.unlink(missing_ok=True)
 
 
 def line_standard(times_s: np.ndarray) -> dict:
@@ -225,10 +276,52 @@ def classify_code(code: int) -> tuple | None:
     return None
 
 
-def read_vbi(rf: np.ndarray) -> dict:
+def pal_frames(rf: np.ndarray):
+    """A PAL excerpt's whole frames of video (mV) on the CVBS lattice."""
+    numbers, times = ll.line_timing(rf, ll.PAL)
+    starts = ll.whole_frame_starts(numbers, ll.PAL, rf=rf, times=times)
+    if starts.size == 0:
+        return np.zeros((0, ll.PAL_FRAME_4FSC))
+    video, _ = ll.frame_locked_video(rf, numbers, times, starts)
+    return video
+
+
+def pal_codes(frames):
+    """Every §10 biphase code of the frames (IEC 60856: lines 16-18 and
+    329-331, the PAL comparator's decoder)."""
+    import cvbs_compare_pal as cp
+    for frame in frames:
+        for ln in cp.BIPHASE_LINES:
+            code = cp.decode_biphase(frame, ln)
+            if code is not None:
+                yield code
+
+
+def test_lines_present(frames) -> dict:
+    """For each §9.1.3 test line, the fraction of frames on which it carries
+    a signal: its active part more than 100 mV from blanking, or a
+    subcarrier of more than 100 mV p-p."""
+    import cvbs_compare_pal as cp
+    out = {}
+    for ln in PAL_TEST_LINES:
+        hits = []
+        for frame in frames:
+            n = cp.window(ln, 11.0, 62.0, False)
+            blank = cp.level(frame, ln, *cp.BACK_PORCH)
+            excursion = float(np.max(np.abs(frame[n] - blank)))
+            chroma = max(2 * abs(cp.fsc_phasor(frame, ln, a, a + 4.0)) for a in range(12, 58, 4))
+            hits.append(excursion > TEST_LINE_PRESENT_MV or chroma > TEST_LINE_PRESENT_MV)
+        out[str(ln)] = float(np.mean(hits)) if hits else 0.0
+    return out
+
+
+def read_vbi(rf: np.ndarray, standard: str = "NTSC", frames=None) -> dict:
     codes: dict = {}
-    for line in vbi_lines(rf):
-        code = cc.decode_biphase(line)
+    if standard == "PAL":
+        source = pal_codes(pal_frames(rf) if frames is None else frames)
+    else:
+        source = (cc.decode_biphase(line) for line in vbi_lines(rf))
+    for code in source:
         if code is None:
             continue
         kind = classify_code(code)
@@ -249,19 +342,23 @@ def band_mean_db(f, psd, band) -> float:
     return float(10 * np.log10(np.mean(psd[sel])))
 
 
-def spectrum(rf: np.ndarray) -> dict:
+def spectrum(rf: np.ndarray, standard: str = "NTSC") -> dict:
     """EFM and audio-carrier indicators (dB) from the excerpt's PSD.
 
-    EFM: the mean density in 0.3-1.5 MHz over that in 1.9-2.15 MHz. Audio:
-    the peak density within ±30 kHz of each carrier over the mean of the
-    local floor 0.20-0.35 MHz either side.
+    EFM: the mean density in 0.3-1.5 MHz over that in 1.9-2.15 MHz (PAL:
+    0.1-0.45 MHz over 1.85-2.15 MHz). Audio: the peak density within
+    ±30 kHz of each carrier over the mean of the local floor 0.20-0.35 MHz
+    either side (PAL: 0.15-0.25 MHz).
     """
+    pal = standard == "PAL"
+    efm_band, efm_ref = (PAL_EFM_BAND_HZ, PAL_EFM_REFERENCE_HZ) if pal else (EFM_BAND_HZ, EFM_REFERENCE_HZ)
+    carriers, floor_hz = (PAL_AUDIO_HZ, PAL_AUDIO_FLOOR_HZ) if pal else (AUDIO_HZ, AUDIO_FLOOR_HZ)
     est = ra.welch_psd(np.asarray(rf, dtype=np.float64), RATE_HZ, segment=PSD_SEGMENT)
     f, psd = est.f, est.psd
-    out = {"efm_excess_db": band_mean_db(f, psd, EFM_BAND_HZ) - band_mean_db(f, psd, EFM_REFERENCE_HZ)}
-    for name, fa in AUDIO_HZ.items():
+    out = {"efm_excess_db": band_mean_db(f, psd, efm_band) - band_mean_db(f, psd, efm_ref)}
+    for name, fa in carriers.items():
         line = (np.abs(f - fa) <= AUDIO_LINE_HALF_HZ)
-        floor = (np.abs(f - fa) >= AUDIO_FLOOR_HZ[0]) & (np.abs(f - fa) <= AUDIO_FLOOR_HZ[1])
+        floor = (np.abs(f - fa) >= floor_hz[0]) & (np.abs(f - fa) <= floor_hz[1])
         out[f"audio_{name}_db"] = float(10 * np.log10(np.max(psd[line]) / np.mean(psd[floor])))
     return out
 
@@ -273,13 +370,18 @@ EFM_PRESENT_DB = 14.0
 AUDIO_PRESENT_DB = 15.0
 
 
-def measure_excerpt(path: Path) -> dict:
+def measure_excerpt(path: Path, standard: str = "NTSC") -> dict:
     rf = np.memmap(path, dtype="<i2", mode="r")
-    times, _, _ = ll.sync_times(rf)
+    times, _, _ = ll.sync_times(rf, std=ll.PAL if standard == "PAL" else ll.NTSC)
     out = {"samples": int(rf.size), "sha256": sha256(path)}
     out.update(line_standard(times))
-    out.update(read_vbi(rf))
-    out.update(spectrum(rf))
+    if standard == "PAL":
+        frames = pal_frames(rf)
+        out.update(read_vbi(rf, standard, frames))
+        out["test_lines"] = test_lines_present(frames)
+    else:
+        out.update(read_vbi(rf))
+    out.update(spectrum(rf, standard))
     return out
 
 
@@ -291,8 +393,13 @@ def measure_excerpt(path: Path) -> dict:
 def catalogue_capture(label: str, source: str, out_dir: Path, cache: dict) -> dict:
     entry = cache.get(label, {})
     excerpts = out_dir / "excerpts"
+    if "capture_standard" not in entry:
+        # Entries catalogued before PAL were cut, and confirmed, as NTSC.
+        entry["capture_standard"] = ("NTSC" if "frames" in entry
+                                     else capture_standard(source, out_dir) or "NTSC")
+    standard = entry["capture_standard"]
     if "frames" not in entry:
-        entry["frames"] = capture_length(source, out_dir)
+        entry["frames"] = capture_length(source, out_dir, standard)
     frames = entry["frames"]
     entry.setdefault("excerpts", {})
     if frames:
@@ -303,8 +410,8 @@ def catalogue_capture(label: str, source: str, out_dir: Path, cache: dict) -> di
             if name in entry["excerpts"]:
                 continue
             path = excerpts / f"{slug(label)}_{name}.s16"
-            if cut(source, start, EXCERPT_FRAMES, path):
-                m = measure_excerpt(path)
+            if cut(source, start, EXCERPT_FRAMES, path, standard):
+                m = measure_excerpt(path, standard)
                 m["capture_frame"] = start
                 entry["excerpts"][name] = m
             else:
@@ -345,23 +452,34 @@ def summarise(entry: dict) -> dict:
         v = float(np.median([e[f"audio_{name}_db"] for e in video]))
         s[f"audio_{name}_db"] = v
         s[f"audio_{name}"] = v >= AUDIO_PRESENT_DB
+    if s["standard"] == "PAL":
+        lines = [e["test_lines"] for e in video if "test_lines" in e]
+        s["test_lines"] = [ln for ln in map(str, PAL_TEST_LINES)
+                           if lines and min(t[ln] for t in lines) > 0.5]
+        # IEC 60856 Amendment 2 §13.4: no analogue subcarriers with EFM.
+        s["amendment_2_13_4"] = s["efm"] and (s["audio_I"] or s["audio_II"])
     return s
 
 
 def write_markdown(path: Path, cache: dict, labels) -> None:
-    rows = ["| Capture | Frames | Standard | Sample rate (MHz) | Format | Start / middle / end | EFM (dB) | Audio I / II (dB) |",
-            "|---|---|---|---|---|---|---|---|"]
+    rows = ["| Capture | Frames | Standard | Sample rate (MHz) | Format | Start / middle / end | EFM (dB) | Audio I / II (dB) | Test lines (PAL) |",
+            "|---|---|---|---|---|---|---|---|---|"]
     for label in labels:
         s = summarise(cache[label])
         if not s["usable"]:
-            rows.append(f"| {label} | {s['frames']} | unusable: no RF cut | | | | | |")
+            rows.append(f"| {label} | {s['frames']} | unusable: no RF cut | | | | | | |")
             continue
         rate = f"{s['sample_rate_mhz']:.3f}" if s["sample_rate_mhz"] else "—"
+        lines = "—"
+        if s.get("standard") == "PAL":
+            lines = ", ".join(s["test_lines"]) or "none"
+            if s["amendment_2_13_4"]:
+                lines += "; **EFM with analogue subcarriers (Amendment 2 §13.4)**"
         rows.append(
             f"| {label} | {s['frames']} | {s['standard']} | {rate} | {s['format']} | {s['range']} | "
             f"{'yes' if s['efm'] else 'no'} ({s['efm_excess_db']:+.1f}) | "
             f"{'yes' if s['audio_I'] else 'no'} / {'yes' if s['audio_II'] else 'no'} "
-            f"({s['audio_I_db']:.0f} / {s['audio_II_db']:.0f}) |")
+            f"({s['audio_I_db']:.0f} / {s['audio_II_db']:.0f}) | {lines} |")
     path.write_text("\n".join(rows) + "\n")
 
 
@@ -385,8 +503,11 @@ def main(argv=None) -> int:
     for item in args.rf:
         label, path = item.split("=", 1)
         if label not in cache:
-            m = measure_excerpt(Path(path))
-            cache[label] = {"frames": round(m["samples"] / (rd.FRAME_PERIOD_S * RATE_HZ)),
+            standard = detect_standard(np.fromfile(path, dtype="<i2")) or "NTSC"
+            m = measure_excerpt(Path(path), standard)
+            frame_s = ll.STANDARDS[standard.lower()].frame_s
+            cache[label] = {"capture_standard": standard,
+                            "frames": round(m["samples"] / (frame_s * RATE_HZ)),
                             "excerpts": {"start": m}}
         labels.append(label)
         cache_path.write_text(json.dumps(cache, indent=1))

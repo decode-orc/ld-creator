@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 Simon Inns
-"""Measure the same excerpt of several NTSC captures side by side.
+"""Measure the same excerpt of several captures side by side, NTSC or PAL.
 
 The multi-disc comparison of docs-tech/user/ld-decode-findings.md ("Other
 discs"). For each source it cuts an excerpt (a DomesdayDuplicator `.ldf` or
@@ -14,6 +14,12 @@ already cut). It then:
 4. reads ld-decode's calibration and subcarrier lock from its log.
 
 It writes one table, a column per source, to `<output-dir>/survey.md`.
+
+With `--standard pal` (PAL plan Task 9.2) it cuts with `ld-cut -p`,
+decodes with `ld-decode --PAL` (and `--no_auto_chroma`), and its rows are
+the PAL measurements of `vits_measure.py` on the IEC 60856 §9.1.3 test
+lines: the decodes measured as decodes, the RF frame-locked through the
+IEC 60856 chain.
 
     nix develop "git+file://$PWD" --command python3 -E -B scripts/capture_survey.py \\
         --output-dir build/captures --start 1000 --frames 40 \\
@@ -42,6 +48,12 @@ records its hash and estimates its radius:
 
 The results go to `<output-dir>/excerpts.json`, keyed by excerpt file name,
 with the catalogue label, never the capture's path.
+
+A PAL capture (`--standard pal`) is cut with `ld-cut -p`, its VBI read by
+the PAL comparator's IEC 60856 §10 decoder on the frame-locked video, and
+its CAV radius found the same way at 25 frames a second; on CLV the speed
+range is IEC 60856 §4.7's 8.4–9.5 m/s. `--model-table` then holds the PAL
+envelope ratio, blanking (7.1 MHz) over sync tip (6.757 MHz).
 """
 
 from __future__ import annotations
@@ -84,6 +96,24 @@ ROWS = (
     ("Decode: DG, max − min (%)", "decoded", "DG, max − min (% of mean)", 1),
 )
 
+# PAL rows: (row label, measurement file, element of vits_measure's PAL table, decimals).
+PAL_ROWS = (
+    ("RF: envelope, blanking / sync tip", "rf", "Envelope, blanking / sync tip", 3),
+    ("RF: envelope, white / blanking, line 19", "rf", "Envelope, white / blanking, line 19", 3),
+    ("RF: burst (mV p-p)", "rf", "Burst (mV p-p)", 1),
+    ("RF: D2 subcarrier, line 332 (mV p-p)", "rf", "D2 subcarrier, line 332", 1),
+    ("RF: 20T chroma − luma delay, line 19 (ns)", "rf", "F 20T chroma-luma delay, line 19", 1),
+    ("No auto chroma: D2 subcarrier, line 332 (mV p-p)", "noac", "D2 subcarrier, line 332", 1),
+    ("Decode: white bar, line 19 (mV)", "decoded", "B2 white bar, line 19", 1),
+    ("Decode: 2T half-amplitude duration, line 19 (ns)", "decoded",
+     "B1 2T half-amplitude duration, line 19", 1),
+    ("Decode: 20T peak, line 19 (mV)", "decoded", "F 20T peak, line 19", 1),
+    ("Decode: 20T chroma − luma delay, line 19 (ns)", "decoded", "F 20T chroma-luma delay, line 19", 1),
+    ("Decode: D2 subcarrier, line 332 (mV p-p)", "decoded", "D2 subcarrier, line 332", 1),
+    ("Decode: D2 differential gain, line 332 (%)", "decoded", "D2 differential gain, line 332", 1),
+    ("Decode: D2 differential phase, line 332 (deg)", "decoded", "D2 differential phase, line 332", 1),
+)
+
 CALIBRATION = re.compile(r"MTF level ([\d.]+), chroma strength ([\d.]+)")
 LOCK = re.compile(r"CVBS: wrote \d+ frames \S+, (\S+),.*burst residual max [\d.]+ deg rms ([\d.]+) deg")
 
@@ -110,31 +140,47 @@ def read_table(path: Path) -> dict:
     return values
 
 
+def read_pal_table(path: Path) -> dict:
+    """{element: mean} from a PAL `vits_measure.py` table."""
+    values = {}
+    for line in path.read_text().splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) == 8:
+            try:
+                values[cells[0]] = float(cells[1].split()[0])
+            except (ValueError, IndexError):
+                pass
+    return values
+
+
 def survey(label: str, source: Path, out: Path, start: int, frames: int,
-           python: str) -> dict:
+           python: str, standard: str = "ntsc") -> dict:
     name = slug(label)
+    pal = standard == "pal"
+    reader = read_pal_table if pal else read_table
     if source.suffix == ".s16":
         rf = source
     else:
         rf = out / f"{name}.s16"
         if not rf.exists():
-            run(["ld-cut", "-n", "-s", start, "-l", frames, source, rf],
+            run(["ld-cut", "-p" if pal else "-n", "-s", start, "-l", frames, source, rf],
                 out / f"{name}.cut.out")
     result = {}
     for variant, extra in (("decoded", ()), ("noac", ("--no_auto_chroma",))):
         stem = out / f"{name}_{variant}"
         if not stem.with_suffix(".cvbs").exists():
-            run(["ld-decode", "--NTSC", *extra, rf, stem], out / f"{name}_{variant}.out")
+            run(["ld-decode", "--PAL" if pal else "--NTSC", *extra, rf, stem],
+                out / f"{name}_{variant}.out")
         table = out / f"{name}_{variant}.vits.md"
         if not table.exists():
             run([python, "-E", "-B", SCRIPTS / "vits_measure.py", "cvbs",
                  stem.with_suffix(".cvbs"), "--frames", "30"], table)
-        result[variant] = read_table(table)
+        result[variant] = reader(table)
     table = out / f"{name}.rf.vits.md"
     if not table.exists():
         run([python, "-E", "-B", SCRIPTS / "vits_measure.py", "rf", rf,
-             "--frames", "10", "--playback-equaliser"], table)
-    result["rf"] = read_table(table)
+             "--frames", "10", "--playback-equaliser", "--standard", standard], table)
+    result["rf"] = reader(table)
 
     log = (out / f"{name}_decoded.log").read_text()
     calibration = CALIBRATION.findall(log)
@@ -154,6 +200,7 @@ def main(argv=None) -> int:
                         help="file frame the excerpt starts at (default 1000)")
     parser.add_argument("--frames", type=int, default=40,
                         help="excerpt length in frames (default 40)")
+    parser.add_argument("--standard", choices=("ntsc", "pal"), default="ntsc")
     args = parser.parse_args(argv)
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
@@ -165,7 +212,8 @@ def main(argv=None) -> int:
         print(f"{label}: {path}", flush=True)
         try:
             columns.append((label, survey(label, Path(path), args.output_dir,
-                                          args.start, args.frames, sys.executable)))
+                                          args.start, args.frames, sys.executable,
+                                          args.standard)))
         except (subprocess.CalledProcessError, OSError) as error:
             print(f"  failed: {error}", file=sys.stderr)
             return 2
@@ -177,7 +225,7 @@ def main(argv=None) -> int:
              + " | ".join(c["strength"] for _, c in columns) + " |",
              "| ld-decode: lock, burst residual rms | "
              + " | ".join(c["lock"] for _, c in columns) + " |"]
-    for row, measured, quantity, decimals in ROWS:
+    for row, measured, quantity, decimals in (PAL_ROWS if args.standard == "pal" else ROWS):
         cells = []
         for _, column in columns:
             value = column[measured].get(quantity)
@@ -198,8 +246,10 @@ def main(argv=None) -> int:
 PROGRAMME_START_MM = 55.0       # the round-trip projects' start radius
 PITCH_MM = 1.6667e-3            # their track pitch
 NTSC_FRAME_S = 1001 / 30000
+PAL_FRAME_S = 1 / 25
 ENVELOPE_FRAMES = 10
 CLV_SPEED_M_S = (10.1 * 0.97, 11.4 * 1.03)   # IEC 60857 §4.7.2, with 3 % margin
+PAL_CLV_SPEED_M_S = (8.4 * 0.97, 9.5 * 1.03)  # IEC 60856 §4.7, with 3 % margin
 ROTATION_SEARCH_HZ = (5.0, 35.0)   # CLV 145 mm at 11.4 m/s to CAV 30 Hz
 
 
@@ -217,18 +267,16 @@ def clv_radius_mm(time_s: float, rotation_hz: float) -> tuple[float, float]:
     return v / (2 * math.pi * rotation_hz) * 1e3, v
 
 
-def rotation_hz(rf_path: Path, allowed=None) -> float | None:
+def rotation_hz(rf_path: Path, allowed=None, standard: str = "ntsc") -> float | None:
     """The fundamental of the line-timing error: the strongest line of its
     spectrum in 5–35 Hz (or where `allowed(f)` holds), refined by a
     least-squares sinusoid fit."""
     import line_lock as ll
     from scipy import optimize
     rf = np.memmap(rf_path, dtype="<i2", mode="r")
-    t, phases, amps = ll.sync_times(rf)
-    numbers, kept = ll.number_lines(t)
-    keep = np.isin(t, kept)
-    times = ll.refine_with_burst(numbers, t[keep], phases[keep], amps[keep])
-    e = times - numbers * ll.LINE_S
+    std = ll.STANDARDS[standard]
+    numbers, times = ll.line_timing(rf, std)
+    e = times - numbers * std.line_s
     e = e - np.polyval(np.polyfit(times, e, 1), times)     # speed offset and drift
     if times[-1] - times[0] < 3 / ROTATION_SEARCH_HZ[0]:
         return None
@@ -247,10 +295,14 @@ def rotation_hz(rf_path: Path, allowed=None) -> float | None:
     return float(best.x)
 
 
-def envelope_ratio(rf_path: Path, frames: int = ENVELOPE_FRAMES) -> float:
+def envelope_ratio(rf_path: Path, frames: int = ENVELOPE_FRAMES, standard: str = "ntsc") -> float:
     """Carrier envelope at blanking over sync tip, the mean over lines, by
     `vits_measure.py rf` (the findings' "Excerpts" measure), unrounded."""
     import vits_measure as vm
+    if standard == "pal":
+        table = vm.pal_rf_table(rf_path, frames, True)
+        m = re.search(r"^\| Envelope, blanking / sync tip \| ([\d.]+)", table, re.M)
+        return float(m.group(1))
     res = vm.Results()
     vm.rf_lines(rf_path, frames, vm.RF_BAND_HZ, True, res)
     return float(np.mean(res.values["Envelope, blanking / sync tip"]))
@@ -283,10 +335,13 @@ def excerpt_main(argv) -> int:
                              " `--write-model-table` makes it from model RF")
     parser.add_argument("--write-model-table", nargs="+", metavar="RADIUS_MM=FILE.s16",
                         help="measure model RF at known radii into --model-table, then exit")
+    parser.add_argument("--standard", choices=("ntsc", "pal"), default="ntsc")
     args = parser.parse_args(argv)
+    pal = args.standard == "pal"
+    frame_s = PAL_FRAME_S if pal else NTSC_FRAME_S
 
     if args.write_model_table:
-        pairs = sorted([float(r), envelope_ratio(Path(f))]
+        pairs = sorted([float(r), envelope_ratio(Path(f), standard=args.standard)]
                        for r, f in (item.split("=", 1) for item in args.write_model_table))
         args.model_table.write_text(json.dumps(pairs))
         print(json.dumps(pairs))
@@ -298,14 +353,15 @@ def excerpt_main(argv) -> int:
     label = matches[0]
     where_name = f"p{args.picture}" if args.picture is not None else f"f{args.capture_frame}"
     out = args.output_dir / f"{slug(label)}_{where_name}.s16"
-    frame_bytes = 2 * NTSC_FRAME_S * cat.RATE_HZ
+    frame_bytes = 2 * frame_s * cat.RATE_HZ
     if out.exists() and abs(out.stat().st_size / frame_bytes - args.frames) > 1.5:
         # An excerpt of another length is already there under this name.
         out = args.output_dir / f"{slug(label)}_{where_name}_n{args.frames}.s16"
     args.output_dir.mkdir(parents=True, exist_ok=True)
     if not out.exists():
         flag = ["-S", str(args.picture)] if args.picture is not None else ["-s", str(args.capture_frame)]
-        subprocess.run(["ld-cut", "-n", *flag, "-l", str(args.frames), manifest[label], str(out)],
+        subprocess.run(["ld-cut", "-p" if pal else "-n", *flag, "-l", str(args.frames),
+                        manifest[label], str(out)],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
     if not out.exists() or out.stat().st_size == 0:
         out.unlink(missing_ok=True)
@@ -314,14 +370,14 @@ def excerpt_main(argv) -> int:
         return 2
 
     rf = np.memmap(out, dtype="<i2", mode="r")
-    vbi = cat.read_vbi(rf[:int(3 * NTSC_FRAME_S * cat.RATE_HZ)])
+    vbi = cat.read_vbi(rf[:int(3 * frame_s * cat.RATE_HZ)], "PAL" if pal else "NTSC")
     record = {"label": label, "sha256": cat.sha256(out),
               "frames": round(out.stat().st_size / frame_bytes), **vbi}
     if "first_picture" in vbi:
         record["format"] = "CAV"
         record["radius_mm"] = cav_radius_mm(vbi["first_picture"])
         if args.model_table:
-            ratio = envelope_ratio(out)
+            ratio = envelope_ratio(out, standard=args.standard)
             record["envelope_blanking_re_sync_tip"] = ratio
             record["radius_envelope_mm"] = radius_from_envelope(ratio, args.model_table)
     elif "clv_time" in vbi:
@@ -329,7 +385,9 @@ def excerpt_main(argv) -> int:
         h, m, *sec = (int(x) for x in vbi["clv_time"].split(":"))
         t = 3600 * h + 60 * m + (sec[0] if sec else 0)
         # §4.7.2: 10.1-11.4 m/s; a line implying another speed is not the rotation.
-        f = rotation_hz(out, lambda f: CLV_SPEED_M_S[0] <= clv_radius_mm(t, f)[1] <= CLV_SPEED_M_S[1])
+        speeds = PAL_CLV_SPEED_M_S if pal else CLV_SPEED_M_S
+        f = rotation_hz(out, lambda f: speeds[0] <= clv_radius_mm(t, f)[1] <= speeds[1],
+                        args.standard)
         record["rotation_hz"] = f
         if f:
             record["radius_mm"], record["linear_velocity_m_s"] = clv_radius_mm(t, f)

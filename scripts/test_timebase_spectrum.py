@@ -72,5 +72,44 @@ class LimitTest(unittest.TestCase):
         self.assertAlmostEqual(ts.eccentricity_um(pp, 30000 / 1001, 55.0), 50.0, delta=1e-6)
 
 
+def pal_series(f_rot=25.0, pp=(6.0, 0.4), offset_ppm=-20.0, noise_s=0.3e-9, seed=2, frames=40):
+    """0H of PAL's normal-sync lines (6-310 and 319-622 of each frame)."""
+    n = np.arange(frames * 625)
+    line = n % 625 + 1
+    n = n[((line >= 6) & (line <= 310)) | ((line >= 319) & (line <= 622))]
+    t = n * ts.PAL_LINE_S
+    e = offset_ppm * 1e-6 * t
+    for k, a in enumerate(pp, start=1):
+        e = e + 0.5 * a * 1e-6 * np.cos(2 * math.pi * k * f_rot * t + 0.3 * k)
+    e = e + np.random.default_rng(seed).normal(0, noise_s, t.size)
+    return n, t + e
+
+
+class PalTest(unittest.TestCase):
+    def test_recovers_pal_cav_rotation_and_harmonics(self):
+        n, t = pal_series()
+        s = ts.analyse(n, t, line_s=ts.PAL_LINE_S, bands=ts.PAL_JITTER_BANDS_HZ)
+        self.assertAlmostEqual(s.rotation_hz, 25.0, delta=2e-3)
+        self.assertAlmostEqual(s.harmonics_us_pp[0], 6.0, delta=2e-3)
+        self.assertAlmostEqual(s.harmonics_us_pp[1], 0.4, delta=2e-3)
+        self.assertAlmostEqual(s.period_offset_ppm, -20.0, delta=0.05)
+        self.assertIn("3000-7812.5 Hz", s.residual_bands_ns_rms)
+
+    def test_pal_limits_are_iec_60856(self):
+        # IEC 60856 §4.19.1: CAV 12 µs at 55 mm, 4.6 µs at 145 mm, above 25 Hz.
+        self.assertEqual(ts.limit_and_corner(55, "cav", ts.PAL_LIMITS), (12.0, 25.0))
+        self.assertEqual(ts.limit_and_corner(145, "cav", ts.PAL_LIMITS), (4.6, 25.0))
+        self.assertEqual(ts.limit_and_corner(145, "clv", ts.PAL_LIMITS), (12.0, 9.0))
+        s = ts.TimebaseSpectrum(lines=1, span_s=1, rotation_hz=25.0,
+                                harmonics_us_pp=[6.0, 0.4, 0.0], period_offset_ppm=0,
+                                drift_ppm_per_s=0, residual_ns_rms=0)
+        self.assertAlmostEqual(ts.weighted_total(s, 55.0, "cav", ts.PAL_LIMITS), 6.0 + 0.4 / 4)
+
+    def test_pal_eccentricity_at_25_hz(self):
+        pp = ts.tbe_pp_us(50.0, 25.0, 55.0)
+        self.assertAlmostEqual(pp, 50e-6 / 55e-3 / (math.pi * 25.0) * 1e6, delta=1e-4)
+        self.assertAlmostEqual(ts.eccentricity_um(pp, 25.0, 55.0), 50.0, delta=1e-6)
+
+
 if __name__ == "__main__":
     unittest.main()

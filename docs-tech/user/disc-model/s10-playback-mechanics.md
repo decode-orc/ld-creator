@@ -481,6 +481,8 @@ As NTSC.
 
 ### Open items
 
-- Time-base error of PAL players. The captured spectra above are of NTSC
-  discs on NTSC players. The GGV1011 captures (plan Phase 9; the player is
-  not recorded) measure PAL's.
+- Time-base error of PAL players. One PAL player is measured, on GGV1011
+  (plan Phase 9; the player is not recorded). The eccentric part is 22.8
+  and 15.4 µm on its two sides. A once-around part of 2.6 and 5.2 µs p-p
+  does not depend on radius, and the 2nd harmonic rises with radius to
+  1.47 µs p-p. Every excerpt is inside §4.19.1 ([PAL metrics](../pal-round-trip-metrics.md#ggv1011-plan-task-93); outliers PAL-R5).

@@ -174,59 +174,23 @@ PAL = LevelsStandard(
     40 * 1_600_000)
 STANDARDS = {"ntsc": NTSC, "pal": PAL}
 
-# PAL line sync: the video in mV, low-passed below the pilot burst.
-PAL_RF_BAND_HZ = (2.0e6, 16.0e6)  # carrier band; subcarrier II (1.07 MHz) outside the edge
-PAL_SYNC_LOW_PASS_HZ = 2.0e6
-PAL_SYNC_SLICE_MV = -150.0
-PAL_SYNC_WIDTH_US = (4.2, 5.2)  # 4.7 µs; equalising 2.35, broad 27.3
-PAL_SYNC_TIP_US = (1.0, 3.5)
-PAL_BACK_PORCH_US = (8.6, 10.1)
-PAL_LINE_RF = 64e-6 * rd.RF_RATE_HZ
+# PAL line sync: the video in mV, low-passed below the pilot burst
+# (`vits_measure.demodulate_block_pal` and `sync_edges_pal`).
+PAL_LINE_RF = vm.PAL_LINE_RF
 
 
 def demodulate_block(x, std):
     """Video (NTSC IRE, PAL mV, de-emphasised) and the carrier envelope."""
     if std is NTSC:
         return vm.demodulate_block(x, vm.RF_BAND_HZ, False)
-    n = x.size
-    f = np.fft.fftfreq(n, 1 / rd.RF_RATE_HZ)
-    spectrum = np.fft.fft(x - x.mean())
-    z_spec = spectrum * rd.raised_cosine_band(f, *PAL_RF_BAND_HZ, vm.RF_EDGE_HZ) * (f > 0) * 2
-    z = np.fft.ifft(z_spec)
-    dz = np.fft.ifft(2j * np.pi * f * z_spec)
-    inst = np.imag(np.conj(z) * dz) / (2 * np.pi * np.maximum(np.abs(z) ** 2, 1e-300))
-    raw = (inst - rd.PAL.blanking_hz) / float(rd.PAL.hz_per_unit)
-    video = np.real(np.fft.ifft(np.fft.fft(raw) * rd.video_filter(f, False, rd.PAL)))
-    return video, np.abs(z)
+    return vm.demodulate_block_pal(x)
 
 
 def sync_edges(video, std):
     """0H of each normal-sync line (fractional RF samples)."""
     if std is NTSC:
         return vm.sync_edges(video)
-    f = np.fft.rfftfreq(video.size, 1 / rd.RF_RATE_HZ)
-    slow = np.fft.irfft(np.fft.rfft(video) * rd.raised_cosine_band(
-        f, 0.0, PAL_SYNC_LOW_PASS_HZ, 0.5e6), video.size)
-    low = slow < PAL_SYNC_SLICE_MV
-    falls = np.flatnonzero(~low[:-1] & low[1:])
-    rises = np.flatnonzero(low[:-1] & ~low[1:])
-    us = rd.RF_RATE_HZ * 1e-6
-    out = []
-    for k in falls:
-        i = np.searchsorted(rises, k)
-        if i >= rises.size or not PAL_SYNC_WIDTH_US[0] * us < rises[i] - k < PAL_SYNC_WIDTH_US[1] * us:
-            continue
-        if k < 40 or k + 11.0 * us >= video.size:
-            continue
-        tip = slow[int(k + PAL_SYNC_TIP_US[0] * us):int(k + PAL_SYNC_TIP_US[1] * us)].mean()
-        blank = slow[int(k + PAL_BACK_PORCH_US[0] * us):int(k + PAL_BACK_PORCH_US[1] * us)].mean()
-        half = 0.5 * (tip + blank)
-        j = k - 40 + np.flatnonzero((slow[k - 40:k + 40] > half) & (slow[k - 39:k + 41] <= half))
-        if j.size == 0:
-            continue
-        j = int(j[-1])
-        out.append(j + (slow[j] - half) / (slow[j] - slow[j + 1]))
-    return np.array(out)
+    return vm.sync_edges_pal(video)
 
 
 def line_rf(std):

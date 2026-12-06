@@ -39,6 +39,25 @@ model's RF at the excerpts' radii (`model_p<picture>.md`) and of each capture
     nix develop "git+file://$PWD" --command python3 -E -B scripts/readout_radius.py \\
         --pairs build/readout_radius/testdiscs/pairs.json      # other discs
 
+PAL (PAL plan Task 9.3): `--pal SPEC.json`, a JSON list of {"capture",
+"label", "excerpt", "model", "radius_mm"} with `vits_measure.py rf
+--standard pal --playback-equaliser` tables of each capture excerpt and of
+the model at its radius. GGV1011 carries no multiburst in its VITS, so
+the response is four quantities of lines 19 and 332 and the sync and
+blanking (IEC 60856 Figures 7 and 9): the burst (on the 7.1 MHz blanking
+carrier), the D2 subcarrier on the staircase (carriers 7.1 to 7.9 MHz,
+the six treads' mean), the envelope from sync tip to blanking (6.757 to
+7.1 MHz) and from blanking to line 19's white bar (7.1 to 7.9 MHz). The
+same fits follow: NA_eff (stripes) and a player gain quadratic in dB about
+the PAL blanking carrier, 10^(c·((f − 7.1 MHz)/4.43 MHz)²/20), fitted on
+some radii and held out on the rest; and each NTSC player's
+`S11.player_readout_fit` values held fixed (`--apply` with several
+`NA,CURVATURE` pairs), the held-out check of that row on PAL.
+
+    nix develop "git+file://$PWD" --command python3 -E -B scripts/readout_radius.py \\
+        --pal build/readout_radius_pal/spec.json [--fit 55.5,65,75,85,94] \\
+        [--apply 0.445,1.52 0.430,1.25 0.437,0.59]
+
 Imports nothing from ld-creator.
 """
 
@@ -262,14 +281,176 @@ def pairs_main(spec_path: Path, apply: tuple[float, float] | None = None) -> int
     return 0
 
 
+# ---------------------------------------------------------------------------
+# PAL (IEC 60856)
+# ---------------------------------------------------------------------------
+
+PAL_FSC_HZ = (1135 / 4 + 1 / 625) * 15625.0
+PAL_CAV_REV_HZ = 25.0                       # IEC 60856 §4.7
+PAL_BLANKING_HZ = 7.1e6                     # §9.2.2
+PAL_HZ_PER_MV = 800e3 / 700                 # §9.2.3
+PAL_SYNC_TIP_HZ = PAL_BLANKING_HZ - 300 * PAL_HZ_PER_MV
+PAL_WHITE_HZ = PAL_BLANKING_HZ + 700 * PAL_HZ_PER_MV
+PAL_D2_LEVELS_MV = (0.0, 140.0, 280.0, 420.0, 560.0, 700.0)   # Figure 9's treads
+# (label, table element, kind): "burst" and "d2" are subcarrier levels,
+# the others envelope ratios (low carrier, high carrier).
+PAL_RESPONSE = (
+    ("Burst (dB)", "Burst (mV p-p)", "burst"),
+    ("D2 subcarrier, line 332 (dB)", "D2 subcarrier, line 332", "d2"),
+    ("Envelope, blanking / sync tip (dB)", "Envelope, blanking / sync tip",
+     (PAL_SYNC_TIP_HZ, PAL_BLANKING_HZ)),
+    ("Envelope, white / blanking (dB)", "Envelope, white / blanking, line 19",
+     (PAL_BLANKING_HZ, PAL_WHITE_HZ)),
+)
+
+
+def read_pal_table(path: Path) -> dict:
+    """{element: mean} from a PAL `vits_measure.py` table (the mean's cell
+    carries its unit)."""
+    values = {}
+    for line in path.read_text().splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) == 8:
+            try:
+                values[cells[0]] = float(cells[1].split()[0])
+            except (ValueError, IndexError):
+                pass
+    return values
+
+
+def pal_speed_m_s(radius: float) -> float:
+    return 2 * math.pi * radius * 1e-3 * PAL_CAV_REV_HZ
+
+
+def pal_player_gain(f_hz: float, curvature_db: float) -> float:
+    """The PAL player gain: quadratic in dB about 7.1 MHz, curvature_db at
+    ±4.43 MHz (the NTSC row's form, centred on PAL's blanking carrier)."""
+    return 10 ** (curvature_db * ((f_hz - PAL_BLANKING_HZ) / PAL_FSC_HZ) ** 2 / 20)
+
+
+VLP830_PARAMS = (13.17, 16.63, 1.139)       # S12.vlp830_fit: real pole, pole pair (MHz), Q
+
+
+def vlp830_gain(f_hz: float) -> float:
+    """|P(f)| of `S12.vlp830_fit` (scripts/fit_vlp830_response.py)."""
+    real, pair, q = VLP830_PARAMS
+    s = f_hz / 1e6
+    return abs(1 / ((1 + 1j * s / real) * (1 - (s / pair) ** 2 + 1j * s / (pair * q))))
+
+
+def pal_predicted_db(kind, radius: float, na: float, curvature_db: float = 0.0,
+                     front_end: bool = False) -> float:
+    """A PAL quantity (dB) for a readout at a CAV radius, up to a constant;
+    with front_end, through the `S12.vlp830_fit` response as well."""
+    v = pal_speed_m_s(radius)
+    h = lambda x: (transfer(x / v, na, None) * pal_player_gain(x, curvature_db)
+                   * (vlp830_gain(x) if front_end else 1.0))
+
+    def packet(fc):
+        return (h(fc + PAL_FSC_HZ) + h(fc - PAL_FSC_HZ)) / (2 * h(fc))
+    if kind == "burst":
+        return 20 * math.log10(packet(PAL_BLANKING_HZ))
+    if kind == "d2":
+        return 20 * math.log10(np.mean([packet(PAL_BLANKING_HZ + m * PAL_HZ_PER_MV)
+                                        for m in PAL_D2_LEVELS_MV]))
+    low, high = kind
+    return 20 * math.log10(h(high) / h(low))
+
+
+def pal_change_db(kind, radius: float, na: float, curvature_db: float = 0.0,
+                  front_end: bool = False) -> float:
+    """The change against the model's readout (stripes at NA 0.40, flat player)."""
+    return (pal_predicted_db(kind, radius, na, curvature_db, front_end)
+            - pal_predicted_db(kind, radius, 0.40))
+
+
+def pal_main(spec_path: Path, fit_radii: set, apply: list) -> int:
+    spec = json.loads(spec_path.read_text())
+    diffs = {}
+    print("## PAL response, capture minus model (dB)\n")
+    print("| Capture | Excerpt | Radius (mm) | " + " | ".join(r[0] for r in PAL_RESPONSE) + " |")
+    print("|---|---|---|" + "---|" * len(PAL_RESPONSE))
+    for e in spec:
+        c = read_pal_table(spec_path.parent / e["excerpt"])
+        m = read_pal_table(spec_path.parent / e["model"])
+        cells = []
+        for label, key, _ in PAL_RESPONSE:
+            if key in c and key in m and c[key] > 0 and m[key] > 0:
+                d = 20 * math.log10(c[key] / m[key])
+                diffs[e["capture"], e["radius_mm"], label] = d
+                cells.append(f"{d:+.2f}")
+            else:
+                cells.append("—")
+        print(f"| {e['capture']} | {e['label']} | {e['radius_mm']:.1f} | " + " | ".join(cells) + " |")
+
+    def residuals(capture, radii, na, curvature, front_end=False):
+        return np.array([diffs[capture, r, label] - pal_change_db(kind, r, na, curvature, front_end)
+                         for r in radii for label, _, kind in PAL_RESPONSE
+                         if (capture, r, label) in diffs])
+
+    def split(capture):
+        radii = sorted({e["radius_mm"] for e in spec if e["capture"] == capture})
+        fit = [r for r in radii if any(abs(r - f) < 0.5 for f in fit_radii)] or radii
+        return radii, fit, [r for r in radii if r not in fit]
+
+    def fit_gain(capture, fit):
+        return optimize.least_squares(lambda x: residuals(capture, fit, x[0], x[1]), [0.40, 0.0],
+                                      bounds=([0.30, -10.0], [0.55, 10.0]), diff_step=1e-3).x
+
+    print("\n## PAL readout fit: NA_eff (stripes) and the player gain about 7.1 MHz\n")
+    print("| Capture | Readout | NA_eff | c (dB at ±4.43 MHz) | Fit rms (dB) | Held-out rms (dB) | "
+          "Held-out worst (dB) |")
+    print("|---|---|---|---|---|---|---|")
+    for capture in dict.fromkeys(e["capture"] for e in spec):
+        radii, fit, held = split(capture)
+        na1 = optimize.least_squares(lambda x: residuals(capture, fit, x[0], 0.0), [0.40],
+                                     bounds=([0.30], [0.55]), diff_step=1e-3).x[0]
+        na2, c2 = fit_gain(capture, fit)
+        na3 = optimize.least_squares(lambda x: residuals(capture, fit, x[0], 0.0, True), [0.40],
+                                     bounds=([0.30], [0.55]), diff_step=1e-3).x[0]
+        rows = [("NA, stripes", na1, 0.0, False), ("NA, stripes, player gain", na2, c2, False)]
+        rows += [(f"NTSC S11.player_readout_fit {na:.3f}, {c:+.2f} dB, held fixed", na, c, False)
+                 for na, c in apply]
+        rows += [("S12.vlp830_fit front end, NA 0.40", 0.40, 0.0, True),
+                 ("S12.vlp830_fit front end, NA fitted", na3, 0.0, True),
+                 ("Model (NA 0.40, flat)", 0.40, 0.0, False)]
+        for name, na, c, front_end in rows:
+            rf = residuals(capture, fit, na, c, front_end)
+            rh = residuals(capture, held or fit, na, c, front_end)
+            print(f"| {capture} | {name} | {na:.3f} | {c:+.2f} | {math.sqrt(np.mean(rf ** 2)):.2f} | "
+                  f"{math.sqrt(np.mean(rh ** 2)):.2f} | {np.max(np.abs(rh)):.2f} |")
+    print("\nEach quantity's residual after the PAL fit (NA, stripes, player gain), by radius:\n")
+    print("| Capture | Radius (mm) | " + " | ".join(r[0] for r in PAL_RESPONSE) + " |")
+    print("|---|---|" + "---|" * len(PAL_RESPONSE))
+    for capture in dict.fromkeys(e["capture"] for e in spec):
+        radii, fit, _ = split(capture)
+        x = fit_gain(capture, fit)
+        for r in radii:
+            cells = [f"{diffs[capture, r, label] - pal_change_db(kind, r, *x):+.2f}"
+                     if (capture, r, label) in diffs else "—" for label, _, kind in PAL_RESPONSE]
+            print(f"| {capture} | {r:.1f}{'' if r in fit else ' (held out)'} | "
+                  + " | ".join(cells) + " |")
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("table_dir", type=Path, nargs="?")
-    parser.add_argument("--fit", default="300,6000,12000,18000,24700")
+    parser.add_argument("--fit", default=None,
+                        help="pictures (default 300,6000,12000,18000,24700), or with --pal radii "
+                             "in mm, to fit on; the rest are held out")
     parser.add_argument("--pairs", type=Path, help="other discs: JSON list of capture/model pairs")
-    parser.add_argument("--apply", metavar="NA,CURVATURE_DB",
-                        help="with --pairs: score these fixed values on every disc")
+    parser.add_argument("--pal", type=Path, help="PAL: JSON list of capture excerpts and models")
+    parser.add_argument("--apply", metavar="NA,CURVATURE_DB", nargs="+",
+                        help="with --pairs: score these fixed values on every disc; with --pal, "
+                             "each pair is held fixed")
     args = parser.parse_args(argv)
+    if args.pal:
+        fit = {float(x) for x in args.fit.split(",")} if args.fit else set()
+        apply = [tuple(float(x) for x in a.split(",")) for a in (args.apply or [])]
+        return pal_main(args.pal, fit, apply)
+    args.fit = args.fit or "300,6000,12000,18000,24700"
+    args.apply = args.apply[0] if args.apply else None
     if args.pairs:
         apply = tuple(float(x) for x in args.apply.split(",")) if args.apply else None
         return pairs_main(args.pairs, apply)

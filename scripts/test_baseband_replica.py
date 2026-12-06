@@ -20,14 +20,14 @@ def lowpass(x, cutoff_hz):
     return np.real(np.fft.ifft(np.fft.fft(x) * (np.abs(f) < cutoff_hz)))
 
 
-def synthetic_rf(replica_per_mhz, noise=0.0, seed=1, video=None):
+def synthetic_rf(replica_per_mhz, noise=0.0, seed=1, video=None, carrier_hz=8.1e6):
     """FM carrier (amplitude 1) whose deviation is band-limited noise, plus
     replica_per_mhz × deviation (MHz) below the carrier, plus white noise."""
     rng = np.random.default_rng(seed)
     if video is None:
         video = lowpass(rng.normal(0, 1, N), 3e6)
         video *= 0.5e6 / video.std()            # 0.5 MHz rms deviation
-    f = 8.1e6 + video
+    f = carrier_hz + video
     phase = 2 * np.pi * (np.cumsum(f) - 0.5 * f) / RATE   # centred: no half-sample delay
     rf = np.cos(phase) + replica_per_mhz * video / 1e6 + rng.normal(0, noise, N)
     return rf * 4000.0
@@ -61,6 +61,29 @@ class ReplicaGainTest(unittest.TestCase):
         want = 10 * math.log10(2 * sigma ** 2 / RATE * br.RBW_HZ / 0.5)
         self.assertAlmostEqual(r["incoherent floor (dB re carrier in 30 kHz)"]["500 kHz"],
                                want, delta=0.5)
+
+
+class PalTest(unittest.TestCase):
+    def test_measures_a_known_replica_on_pal_bands(self):
+        k = 10 ** (-20 / 20)
+        rng = np.random.default_rng(11)          # not synthetic_rf's noise seed
+        # Video to 2 MHz at 0.25 MHz rms: the FM's Carson band, 7.1 MHz ±
+        # (3 × 0.25 + 2) MHz, stays above the 2 MHz replica band.
+        video = lowpass(rng.normal(0, 1, N), 2.0e6)
+        video *= 0.25e6 / video.std()
+        r = br.measure_rf(synthetic_rf(k, noise=0.05, video=video, carrier_hz=7.1e6), std=br.PAL)
+        for band in ("0.1-0.5 MHz", "0.8-0.95 MHz", "1.2-1.75 MHz"):
+            g, lo, hi = r[f"gain {band} (dB re carrier per MHz)"]
+            self.assertAlmostEqual(g, -20, delta=0.4)
+        self.assertIn("900 kHz", r["incoherent floor (dB re carrier in 30 kHz)"])
+
+    def test_pal_line_structure_uses_the_pal_line_rate(self):
+        f = np.arange(0, 1e6, 100.0)
+        psd = np.ones_like(f)
+        for k in range(20, 40):
+            psd[np.abs(f - k * br.PAL.fh_hz) <= 700] = 11.0
+        self.assertAlmostEqual(br.line_structure_db(f, psd, fh=br.PAL.fh_hz),
+                               10 * math.log10(11.0), delta=0.01)
 
 
 class LineStructureTest(unittest.TestCase):

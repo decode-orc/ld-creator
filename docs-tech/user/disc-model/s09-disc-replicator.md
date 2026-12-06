@@ -669,10 +669,13 @@ As NTSC.
 
 - The noise level of PAL discs. Badger & Allen and the NTSC captures give
   58–69 dB; at 60 dB the model predicts 27.4 dB video SNR at CAV 55 mm,
-  below §12.2.2. Either PAL discs are smoother, or §12.2.2's band or
-  weighting is not the one declared (5.5 MHz unweighted, flat receiver).
-  The GGV1011 captures (plan Phase 9) measure the additive CNR in 30 kHz
-  and settle which.
+  below §12.2.2. GGV1011 (plan Phase 9) is not smoother: its additive CNR
+  is about 60.5 dB at 55.5 mm in this key's terms, 63 dB at 94.2 mm, with
+  a phase-only part 2–6 dB above it. Yet it reads 30.9 dB video SNR at
+  55.5 mm in the IEC chain, 3–6 dB above this note's prediction at that
+  key, while at 94.2 mm the prediction holds once the phase part is
+  counted. So the prediction of video SNR at the slower speeds is in
+  question, not the disc ([PAL metrics](../pal-round-trip-metrics.md#ggv1011-plan-task-93); outliers PAL-P4).
 - IEC 60856 Figures 15–17 (RMI set-up and RMI and RRI limits) are not in
   the specification submodule's transcription or its images; that they
   equal IEC 60857 Figures 14–16 is assumed. The model does not use them.

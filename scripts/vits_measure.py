@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 Simon Inns
-"""Absolute NTSC VITS measurements, without a truth file (PAL: `cvbs` only).
+"""Absolute VITS measurements, without a truth file, NTSC or PAL.
 
 The round-trip comparator scores a decode against its truth. A real disc
 has no truth, so this measures the test signals themselves, against their
@@ -21,6 +21,17 @@ measurement windows are the comparator's.
     python3 -E -B scripts/vits_measure.py cvbs <file.cvbs> [--frames N]
     python3 -E -B scripts/vits_measure.py rf <file.s16> [--frames N]
         [--rf-band LOW HIGH] [--playback-equaliser] [--sidebands]
+
+PAL (IEC 60856): the test lines are at fixed places (§9.1.3: lines 19, 20,
+332 and 333), and are measured with the PAL comparator's windows
+(`cvbs_compare_pal.truth_conformance`) on every frame that carries them. A
+PAL ``rf`` source is frame-locked first (`line_lock.py --standard pal`: the
+IEC 60856 chain, the 0H refined by the burst, frame line 1 from the
+vertical intervals), and adds the burst level, mean over lines 23–310 and
+336–622, and two carrier-envelope ratios: blanking (8.6–10.1 µs) over sync
+tip (3.9–4.4 µs, after the §9.1.2 pilot burst), the RF transfer from
+6.757 to 7.1 MHz, and line 19's white bar over blanking, from 7.1 to
+7.9 MHz.
 
 ``--sidebands`` adds a least-squares fit of the raw RF's FM sidebands during
 the burst and each multiburst packet: the first and second sidebands relative
@@ -248,27 +259,75 @@ def pal_cvbs_table(path: Path, frames: int | None) -> str:
     333), so each frame is measured with the PAL comparator's windows and
     its check of the truth (cvbs_compare_pal.truth_conformance), applied
     here to any file; each element's mean, range and frames out of
-    tolerance over the frames are reported. The `rf` source stays NTSC's
-    until the PAL measurement tools (PAL plan Task 9.2) frame-lock PAL RF.
+    tolerance over the frames are reported. A PAL `rf` source is measured
+    the same way after frame-locking it (`pal_rf_table`).
     """
-    import cvbs_compare_pal as cp
     f = cc.read_cvbs(path)
+    frames_iter = (f.frame(k) for k in range(min(f.frame_count, frames or f.frame_count)))
+    return pal_rows_table(pal_frame_rows(fr) for fr in frames_iter if has_pal_vits(fr))
+
+
+PAL_TIP_US = (3.9, 4.4)      # sync tip after the pilot burst (0.75-3.68 µs)
+PAL_BURST_LINES = tuple(range(23, 311)) + tuple(range(336, 623))
+
+
+def pal_frame_rows(frame, envelope=None) -> list:
+    """One PAL frame's rows (`truth_conformance`'s elements, and with the
+    carrier envelope on the same lattice, the burst and envelope ratios)."""
+    import cvbs_compare_pal as cp
+    rows = cp.truth_conformance(frame)
+    if envelope is None:
+        return rows
+    burst = np.mean([2 * abs(cp.fsc_phasor(frame, ln, *cp.BURST)) for ln in PAL_BURST_LINES])
+    rows.append({"element": "Burst (mV p-p)", "value": float(burst), "nominal": 300.0,
+                 "tolerance": 9.0, "unit": "mV p-p", "source": "BT.1700 Table 2: 300 mV ± 3 %",
+                 "in": abs(burst - 300.0) <= 9.0})
+    blank = np.mean([cp.level(envelope, ln, *cp.BACK_PORCH, False) for ln in PAL_BURST_LINES])
+    tip = np.mean([cp.level(envelope, ln, *PAL_TIP_US, False) for ln in PAL_BURST_LINES])
+    white = np.mean([cp.level(envelope, ln, *cp.WHITE_BAR, False) for ln in (cp.LINE_19,)])
+    blank_19 = cp.level(envelope, cp.LINE_19, *cp.BACK_PORCH, False)
+    for name, value in (("Envelope, blanking / sync tip", blank / tip),
+                        ("Envelope, white / blanking, line 19", white / blank_19)):
+        rows.append({"element": name, "value": float(value), "nominal": 1.0, "tolerance": float("inf"),
+                     "unit": "", "source": "RF transfer (no IEC value)", "in": True})
+    return rows
+
+
+def has_pal_vits(frame) -> bool:
+    import cvbs_compare_pal as cp
+    return not (all(cp.decode_biphase(frame, ln) is None for ln in (16, 17, 18)) and
+                abs(cp.level(frame, cp.LINE_19, *cp.WHITE_BAR)) < 350)
+
+
+def pal_rows_table(row_lists) -> str:
+    """Each element's mean, range and frames out of tolerance over frames."""
     rows = {}
-    for k in range(min(f.frame_count, frames or f.frame_count)):
-        frame = f.frame(k)
-        if all(cp.decode_biphase(frame, ln) is None for ln in (16, 17, 18)) and \
-                abs(cp.level(frame, cp.LINE_19, *cp.WHITE_BAR)) < 350:
-            continue  # no VITS on this frame
-        for r in cp.truth_conformance(frame):
+    for frame_rows in row_lists:
+        for r in frame_rows:
             rows.setdefault(r["element"], []).append(r)
     out = ["| Element | Mean | Min | Max | Nominal | Tolerance | Frames out | Source |",
            "|---|---|---|---|---|---|---|---|"]
     for element, rs in rows.items():
         v = np.array([r["value"] for r in rs])
-        out.append(f"| {element} | {v.mean():.3f} {rs[0]['unit']} | {v.min():.3f} | "
-                   f"{v.max():.3f} | {rs[0]['nominal']:g} | ±{rs[0]['tolerance']:g} | "
+        out.append(f"| {element} | {v.mean():.4f} {rs[0]['unit']} | {v.min():.4f} | "
+                   f"{v.max():.4f} | {rs[0]['nominal']:g} | ±{rs[0]['tolerance']:g} | "
                    f"{sum(not r['in'] for r in rs)} of {len(rs)} | {rs[0]['source']} |")
     return "\n".join(out)
+
+
+def pal_rf_table(path: Path, frames: int | None, equalise: bool) -> str:
+    """A PAL RF's VITS through the IEC 60856 chain, frame-locked
+    (`line_lock.frame_locked_video`), as `pal_cvbs_table` measures a decode."""
+    import line_lock as ll
+    rf = np.memmap(path, dtype="<i2", mode="r")
+    if frames is not None:
+        # One frame more than asked: the first whole frame starts after the
+        # excerpt's first vertical interval.
+        rf = rf[:min(rf.size, int((frames + 1) * ll.PAL.frame_s * rd.RF_RATE_HZ))]
+    numbers, times = ll.line_timing(rf, ll.PAL)
+    starts = ll.whole_frame_starts(numbers, ll.PAL, frames, rf=rf, times=times)
+    video, env = ll.frame_locked_video(rf, numbers, times, starts, equalise)
+    return pal_rows_table(pal_frame_rows(v, e) for v, e in zip(video, env) if has_pal_vits(v))
 
 
 def demodulate_block(x, band, equalise):
@@ -283,6 +342,60 @@ def demodulate_block(x, band, equalise):
     raw = (inst - rd.BLANKING_HZ) / rd.HZ_PER_IRE
     video = np.real(np.fft.ifft(np.fft.fft(raw) * rd.video_filter(f, equalise)))
     return video, np.abs(z)
+
+
+# PAL (IEC 60856): the video in mV, and line sync found below the §9.1.2
+# pilot burst, which rides on the sync tip at 240 fH (3.75 MHz).
+PAL_RF_BAND_HZ = (2.0e6, 16.0e6)  # carrier band; subcarrier II (1.07 MHz) outside the edge
+PAL_SYNC_LOW_PASS_HZ = 2.0e6
+PAL_SYNC_SLICE_MV = -150.0
+PAL_SYNC_WIDTH_US = (4.2, 5.2)  # 4.7 µs; equalising 2.35, broad 27.3
+PAL_SYNC_TIP_US = (1.0, 3.5)
+PAL_BACK_PORCH_US = (8.6, 10.1)
+PAL_LINE_RF = 64e-6 * rd.RF_RATE_HZ
+
+
+def demodulate_block_pal(x, band=PAL_RF_BAND_HZ, equalise=False):
+    """PAL video (mV, de-emphasised, 40 MSPS) and the carrier envelope,
+    through the IEC 60856 chain of `reference_demod.py`."""
+    n = x.size
+    f = np.fft.fftfreq(n, 1 / rd.RF_RATE_HZ)
+    spectrum = np.fft.fft(x - x.mean())
+    z_spec = spectrum * rd.raised_cosine_band(f, *band, RF_EDGE_HZ) * (f > 0) * 2
+    z = np.fft.ifft(z_spec)
+    dz = np.fft.ifft(2j * np.pi * f * z_spec)
+    inst = np.imag(np.conj(z) * dz) / (2 * np.pi * np.maximum(np.abs(z) ** 2, 1e-300))
+    raw = (inst - rd.PAL.blanking_hz) / float(rd.PAL.hz_per_unit)
+    video = np.real(np.fft.ifft(np.fft.fft(raw) * rd.video_filter(f, equalise, rd.PAL)))
+    return video, np.abs(z)
+
+
+def sync_edges_pal(video):
+    """0H of each normal-sync PAL line (fractional RF samples), from the
+    video low-passed below the pilot burst."""
+    f = np.fft.rfftfreq(video.size, 1 / rd.RF_RATE_HZ)
+    slow = np.fft.irfft(np.fft.rfft(video) * rd.raised_cosine_band(
+        f, 0.0, PAL_SYNC_LOW_PASS_HZ, 0.5e6), video.size)
+    low = slow < PAL_SYNC_SLICE_MV
+    falls = np.flatnonzero(~low[:-1] & low[1:])
+    rises = np.flatnonzero(low[:-1] & ~low[1:])
+    us = rd.RF_RATE_HZ * 1e-6
+    out = []
+    for k in falls:
+        i = np.searchsorted(rises, k)
+        if i >= rises.size or not PAL_SYNC_WIDTH_US[0] * us < rises[i] - k < PAL_SYNC_WIDTH_US[1] * us:
+            continue
+        if k < 40 or k + 11.0 * us >= video.size:
+            continue
+        tip = slow[int(k + PAL_SYNC_TIP_US[0] * us):int(k + PAL_SYNC_TIP_US[1] * us)].mean()
+        blank = slow[int(k + PAL_BACK_PORCH_US[0] * us):int(k + PAL_BACK_PORCH_US[1] * us)].mean()
+        half = 0.5 * (tip + blank)
+        j = k - 40 + np.flatnonzero((slow[k - 40:k + 40] > half) & (slow[k - 39:k + 41] <= half))
+        if j.size == 0:
+            continue
+        j = int(j[-1])
+        out.append(j + (slow[j] - half) / (slow[j] - slow[j + 1]))
+    return np.array(out)
 
 
 def sync_edges(video):
@@ -427,7 +540,12 @@ def main(argv=None) -> int:
     parser.add_argument("--playback-equaliser", action="store_true")
     parser.add_argument("--sidebands", action="store_true",
                         help="rf: also fit the FM sidebands of the burst and multiburst")
+    parser.add_argument("--standard", choices=("ntsc", "pal"), default="ntsc",
+                        help="rf: the RF's standard (a cvbs file's comes from its .meta)")
     args = parser.parse_args(argv)
+    if args.source == "rf" and args.standard == "pal":
+        print(pal_rf_table(args.path, args.frames, args.playback_equaliser))
+        return 0
     res = Results()
     if args.source == "cvbs" and getattr(cc.read_cvbs(args.path), "standard", "NTSC") == "PAL":
         print(pal_cvbs_table(args.path, args.frames))

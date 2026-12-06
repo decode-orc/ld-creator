@@ -1426,6 +1426,68 @@ is recorded as an outliers-register row, not filled by other captures.
 - **Acceptance:** every PAL discrepancy from Phases 6–9 is a row with its
   evidence and what would settle it.
 
+### Phase 9 result
+
+Done 2026-12-06, on top of `ed66314`. Phase 9 changed only `scripts/`,
+tests and documents, so the ld-creator binary is Phase 6's and every NTSC
+output is unchanged.
+
+| Check | Result |
+|---|---|
+| Catalogue (Task 9.1) | Both GGV1011 captures confirmed from the RF as PAL, CAV, both analogue subcarriers, no EFM, VITS on lines 19 and 332 ([real-disc plan, PAL](real-disc-validation-plan.md#pal-ggv1011)). Neither carries both subcarriers and EFM, so there is no §13.4 finding |
+| Tools (Task 9.2) | `line_lock.py` frame-locks PAL. `capture_catalogue.py`, `capture_survey.py`, `vits_measure.py`, `timebase_spectrum.py`, `crosstalk_noise.py`, `baseband_replica.py`, `audio_efm_levels.py` and `readout_radius.py` take `--standard pal` (`--pal` for the readout). Each has PAL unit tests |
+| Script self-tests | 186 of 186 pass, with `test_capture_catalogue.py` new |
+| Single effects (Task 9.3) | 18 excerpts (9 radii, 55.5–94.2 mm, each side) against the model at each radius, with phase-pit and noise runs for the replica and noise ([PAL metrics, GGV1011](pal-round-trip-metrics.md#ggv1011-plan-task-93)) |
+| Register (Task 9.4) | A [PAL section](ntsc-model-outliers-plan.md#pal) of the outliers register: PAL-M1, M2; PAL-P1 to P6; PAL-R1 to R5; PAL-G1 |
+| NTSC byte-identity | On a 16-frame GGV1069 excerpt, HEAD's and this tree's `line_lock.py`, `timebase_spectrum.py`, `crosstalk_noise.py noise`, `baseband_replica.py`, `vits_measure.py rf` and `audio_efm_levels.py` write byte-identical outputs. The NTSC paths of `capture_catalogue.py`, `capture_survey.py` and `readout_radius.py` were not rerun |
+| Documentation | `mkdocs build --strict` passes. HLD §7's PAL status describes Phase 9 as implemented |
+
+**What the captures show.**
+
+- **Readout:** NA and a symmetric gain about the carrier, the form of
+  `S11.player_readout_fit`, fit GGV1011's player within 0.35–0.39 dB held
+  out, at NA 0.453 and +2.5 dB. That is beyond every NTSC player, and each
+  NTSC player's values leave 0.68–1.18 dB. `S12.vlp830_fit` does not
+  describe it.
+- **Subcarrier levels:** −2.7 to +0.6 dB against the model. The fitted NA
+  accounts for most of the slope with radius.
+- **Replica:** the model's sign, 5.9–7.6 dB below 0.4 µm phase pits, falling
+  at nearly the model's rate.
+- **Crosstalk:** not measurable on a still-run boundary (the −16 dB method
+  floor), as on NTSC.
+- **Noise:** additive CNR 57–65 dB in 30 kHz with a phase-only part 2–6 dB
+  above it. The disc meets §12.2.2 at 55.5 mm (30.9 dB), 3–6 dB above the
+  S9 prediction at its CNR.
+- **Time base:** inside §4.19.1 everywhere. The eccentric part is 22.8 and
+  15.4 µm, so `S10.eccentricity_captured` holds. The radius-independent
+  once-around part and the 2nd harmonic are larger than on NTSC.
+
+**Departures from the task list.**
+
+- **Frame locking changed after the runs.** The model's RF first
+  frame-locked a field late: the PAL truth has a sixth post-equalising
+  pulse on line 6 (PAL-M1), and field 1 was told from field 2 by the
+  normal-sync lines alone. `line_lock.frame_starts` now uses the broad
+  pulses' half-line phase. The capture measurements, which the old rule
+  had locked correctly (their VBI reads field 1 first), give the same frame
+  starts; the model's VITS and noise were measured again.
+- **The predictions were written down after the runs.** They are the NTSC
+  rows and the model as they stand, with nothing fitted to GGV1011. The
+  time base and one excerpt's VITS had been seen while the tools were
+  written.
+- **No `ld-decode --PAL` decodes of GGV1011.** `capture_survey.py` gains the
+  PAL decode, but no Phase 9 measurement uses it: every measurement is
+  through the IEC chain. With no documented recorded values on GGV1011, a
+  decode would attribute none of PAL-U1 to PAL-U5.
+- **`S12.vlp830_fit` was tested as the front end of GGV1011's player**, the
+  only PAL test available. Its fit to BBC Fig. 8 is not tested by this
+  (outliers R7).
+- **GGV1011's lines 19 and 332 carry no Figure 7 2T at the comparator's
+  window**, so the B1 and F rows of `vits_measure.py` do not read them. The
+  readout uses the burst, D2 and the carrier envelope.
+- **Gaps left by decision 6** (no CLV, no EFM, no radius beyond 94.2 mm, no
+  player recorded) are register row PAL-G1, not filled by other captures.
+
 ---
 
 ## Phase 10 — Close-out

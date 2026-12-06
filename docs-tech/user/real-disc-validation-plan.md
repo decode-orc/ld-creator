@@ -143,6 +143,41 @@ Confirmed from the RF spectrum (Task 1.1), with the exceptions noted:
 | Apple Future Worlds; Space Disc Planets (delamination marks) | Not recorded | Condition contrast; CAV, no EFM |
 | MIT Aspen map; NASA optics; MIT media; HE010 | Not recorded | The content is not identifiable from the RF. MIT Aspen map: CAV (pictures 286–53 838), no EFM, and no excerpt shows a 525-line frame (stills and jumps), so it is unusable for line-locked work. NASA optics: NTSC, no EFM, and no picture numbers or time codes read. MIT media: CAV, both sides, no EFM. HE010: CAV, with EFM |
 
+### PAL (GGV1011)
+
+The [PAL plan](pal-parity-plan.md)'s Phase 9 uses one PAL disc, the
+GGV1011 test disc, both sides, and no other PAL capture (its decision 6).
+`scripts/capture_catalogue.py` confirms both captures from the RF (untracked
+`build/captures/catalogue_pal/catalogue.md`). It names the standard from
+the line timing: IEC 60856's sync, found on the carrier at 7.1 MHz, gives
+625-line frames, and IEC 60857's chain finds no sync in this RF. It reads
+the §10 VBI from 625-line frames, the analogue carriers at 0.68 and
+1.07 MHz (43.75 fH and 68.25 fH) against the floor at 150–250 kHz, EFM from
+the spectrum at 0.1–0.45 MHz against 1.85–2.15 MHz, and which of IEC 60856's
+test lines 19, 20, 332 and 333 (§9.1.3) carry a signal: an active part more
+than 100 mV from blanking, or a subcarrier above 100 mV p-p. A capture carrying both carriers and EFM
+would be a finding against §13.4.
+
+| Disc | Player | Frames | Sample rate (MHz) | Format, pictures | EFM | Audio I / II | Test lines |
+|---|---|---|---|---|---|---|---|
+| GGV1011 side 1 (PAL test disc) | Not recorded | 24 244 | 40.002 | CAV, 75 to 23 715 (55.0–94.2 mm) | no (+2.6 dB) | yes / yes (26 / 31 dB) | 19, 332 |
+| GGV1011 side 2 (PAL test disc) | Not recorded | 24 202 | 39.995 | CAV, 104 to 23 702 (55.0–94.2 mm) | no (+2.4 dB) | yes / yes (26 / 31 dB) | 19, 332 |
+
+Line 19 carries Figure 7's white bar, 2T and 20T pulses and staircase, and
+line 332 its modulated staircase (Figure 9). Lines 20 and 333 are blank.
+The programme is chapters of test signals: multiburst, flat fields, colour
+bars, sweeps.
+
+The disc leaves three gaps, recorded in the PAL section of the
+[outliers register](ntsc-model-outliers-plan.md#pal):
+
+- **No CLV.** Both sides are CAV, so PAL CLV is not checked on a real disc.
+- **No EFM.** Neither side carries EFM, so PAL's EFM-only discs (§13.4)
+  are not checked on a real disc. Neither capture carries both, so there is
+  no §13.4 finding.
+- **No outer radius.** Both sides end at about 94 mm, so PAL beyond 94 mm
+  is not checked.
+
 Discs with rot, cracks or delamination (MACH3 disc E, Dragon's Lair 1983
 disc B, Space Disc Planets) are measured only away from the damage, and
 catalogued for a future defect model (Task 4.4).

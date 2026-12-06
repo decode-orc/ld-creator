@@ -774,16 +774,24 @@ The PAL CX round trip is not run.
   The cause is open (outliers P12).
 - PAL ([PAL plan](../user/pal-parity-plan.md)). Implemented: video,
   analogue audio and EFM, the independent verification and the round
-  trip, with its impairment, noise and tolerance runs (Phase 8). Still
-  designed: the real-disc checks and a PAL section of the outliers register
-  (Phase 9). Open: the open items in each stage note's PAL section and in
-  the [PAL metrics](../user/pal-round-trip-metrics.md). That includes the
-  unattributed chroma and response discrepancies PAL-U1 to PAL-U4,
-  ld-decode's loss of lock at the lower §9.2.2 blanking-carrier edge
-  (PAL-U5), and the video change that the EFM causes on every disc, because PAL's EFM band
-  meets the video carrier's lower sideband. Real-disc checks will use only
-  GGV1011 (CAV), so PAL CLV and PAL EFM on a real disc stay untested unless
-  GGV1011 carries EFM.
+  trip, with its impairment, noise and tolerance runs (Phase 8), and the
+  real-disc checks on GGV1011 with a PAL section of the
+  [outliers register](../user/ntsc-model-outliers-plan.md#pal) (Phase 9).
+  Open: the register's PAL rows, and the open items in each stage note's
+  PAL section and in the [PAL metrics](../user/pal-round-trip-metrics.md).
+  They include:
+  - the unattributed chroma and response discrepancies PAL-U1 to PAL-U4;
+  - ld-decode's loss of lock at the lower §9.2.2 blanking-carrier edge
+    (PAL-U5);
+  - the video change that the EFM causes on every disc, because PAL's EFM
+    band meets the video carrier's lower sideband;
+  - the S9 prediction of video SNR at the slower speeds, which GGV1011
+    beats by 3–6 dB at 55 mm.
+
+  GGV1011's player needs its own readout fit (NA 0.453, +2.5 dB about the
+  carrier): no NTSC player's values hold on it. GGV1011 is CAV, without
+  EFM, and ends at 94 mm, so PAL CLV, PAL EFM and the outer radius are
+  untested on a real disc (outliers PAL-G1).
 - The EFM level detector behind Amendment 2 Figure 25 is not stated; rms
   power is declared ([S6 note](../user/disc-model/s06-recording-signal-combiner.md)).
 - The DomesdayDuplicator filter is fitted to one board's measurement,

@@ -111,5 +111,44 @@ class FramingTest(unittest.TestCase):
         np.testing.assert_array_equal(starts, [625, 1150])
 
 
+class PalTest(unittest.TestCase):
+    def test_pal_frame_starts_follow_the_313_line_field(self):
+        frame = [n for n in range(1, 626) if 6 <= n <= 310 or 319 <= n <= 622]
+        numbers = np.array([n + 625 * k + 100 for k in range(3) for n in frame])
+        np.testing.assert_array_equal(xn.frame_start_numbers(numbers, xn.PAL), [726, 1351])
+
+    def test_noise_averages_the_four_pal_colour_frames_apart(self):
+        # A line part whose phase takes four values in turn (PAL's 8-field
+        # sequence): averaging every fourth frame leaves the noise alone;
+        # averaging alternate frames, as NTSC does, leaves the sequence in
+        # the quadrature part at low offsets.
+        import dataclasses
+        rng = np.random.default_rng(3)
+        rate = xn.PAL.locked_rate
+        n = 4096
+        theta = 2 * np.pi * 7.1e6 * np.arange(n) / rate
+        gate = (np.arange(n) > 1000) & (np.arange(n) < 1600)
+        cnr_db = 58.0
+        sigma = math.sqrt((0.5 / (30e3 * 10 ** (cnr_db / 10))) * rate / 2)
+        frames = []
+        for k in range(32):
+            step = 0.3 * gate * math.cos(k * math.pi / 2)
+            x = np.cos(theta + step + rng.uniform(0, 2 * np.pi)) + rng.normal(0, sigma, n)
+            frames.append(xn.analytic(x, rate, xn.PAL.band_hz))
+        z = np.array(frames)
+        res = xn.noise_line(z, slice(200, n - 200), xn.PAL)
+        self.assertAlmostEqual(res["cnr_30khz_db"], cnr_db, delta=0.8)
+        self.assertLess(abs(res["pm_over_am_low_db"]), 1.0)
+        two = dataclasses.replace(xn.PAL, colour_frames=2)
+        wrong = xn.noise_line(z, slice(200, n - 200), two)
+        self.assertGreater(wrong["pm_over_am_low_db"], 6.0)
+
+    def test_pal_frame_analytic_gives_whole_lines(self):
+        frame = np.cos(2 * np.pi * 7.1e6 * np.arange(xn.PAL.frame_samples) / xn.PAL.locked_rate)
+        z = xn.frame_analytic(frame.astype(np.float32), xn.PAL)
+        self.assertEqual(z.shape, (625, 3405))
+        self.assertAlmostEqual(float(np.median(np.abs(z[300]))), 1.0, delta=0.01)
+
+
 if __name__ == "__main__":
     unittest.main()

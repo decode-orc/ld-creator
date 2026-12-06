@@ -23,13 +23,18 @@ The IEC 60857 §4.19.1 check of `playback-mechanics.md` is applied to the
 harmonics: each is weighted by W(f) = 1 up to the corner f_c and (f_c/f)²
 above it, and the weighted sum is compared with the limit L. L and f_c are
 interpolated linearly in radius between 55 and 145 mm and held beyond them
-(CAV: L 10 → 4 µs, f_c 30 Hz; CLV: L 10 µs, f_c 30 → 10 Hz). The
+(CAV: L 10 → 4 µs, f_c 30 Hz; CLV: L 10 µs, f_c 30 → 10 Hz). With
+`--standard pal` the timing is PAL's (`line_lock.py --standard pal`, 64 µs
+lines, CAV at 25 Hz) and the check is IEC 60856 §4.19.1's (CAV: L 12 →
+4.6 µs, f_c 25 Hz; CLV: L 12 µs, f_c 25 → 9 Hz), with the residual's top
+band ending at half PAL's line rate. The
 fundamental's magnitude is also given as the eccentricity that would make
 it, e = r·sin(π f_rot · TBE_pp), from TBE_pp = 2r·arcsin(e/r)/v with
 v = 2π f_rot r.
 
     nix develop "git+file://$PWD" --command python3 -E -B scripts/timebase_spectrum.py \\
-        <label>=<excerpt.s16>[@<radius mm>[,clv]] ... [--harmonics 5] [--json out.json]
+        <label>=<excerpt.s16>[@<radius mm>[,clv]] ... [--harmonics 5] [--json out.json] \\
+        [--standard pal]
 
 Imports nothing from ld-creator.
 """
@@ -54,6 +59,15 @@ JITTER_BANDS_HZ = ((0.5, 30), (30, 100), (100, 300), (300, 1000), (1000, 3000), 
 # IEC 60857 §4.19.1: (limit µs at 55 mm, at 145 mm, corner Hz at 55 mm, at 145 mm).
 LIMITS = {"cav": (10.0, 4.0, 30.0, 30.0), "clv": (10.0, 10.0, 30.0, 10.0)}
 INNER_MM, OUTER_MM = 55.0, 145.0
+
+# PAL (IEC 60856): 64 µs lines; the residual's top band ends at fH/2.
+PAL_LINE_S = 64e-6
+PAL_JITTER_BANDS_HZ = JITTER_BANDS_HZ[:-1] + ((3000, 7812.5),)
+# IEC 60856 §4.19.1: CAV 12 µs p-p at 55 mm and 4.6 µs at 145 mm, both
+# above 25 Hz at 12 dB/octave; CLV 12 µs at 55 mm (25 Hz) and at 145 mm (9 Hz).
+PAL_LIMITS = {"cav": (12.0, 4.6, 25.0, 25.0), "clv": (12.0, 12.0, 25.0, 9.0)}
+STANDARD_TABLES = {"ntsc": (LINE_S, JITTER_BANDS_HZ, LIMITS),
+                   "pal": (PAL_LINE_S, PAL_JITTER_BANDS_HZ, PAL_LIMITS)}
 
 
 @dataclass
@@ -102,7 +116,8 @@ def find_rotation(times: np.ndarray, error: np.ndarray, search=ROTATION_SEARCH_H
 
 
 def analyse(numbers: np.ndarray, times: np.ndarray, rotation_hz: float | None = None,
-            harmonics: int = HARMONICS, line_s: float = LINE_S) -> TimebaseSpectrum:
+            harmonics: int = HARMONICS, line_s: float = LINE_S,
+            bands=JITTER_BANDS_HZ) -> TimebaseSpectrum:
     error = times - numbers * line_s
     f_rot = rotation_hz if rotation_hz else find_rotation(times, error, harmonics=harmonics)
     x, t = _design(times, f_rot, harmonics)
@@ -117,7 +132,7 @@ def analyse(numbers: np.ndarray, times: np.ndarray, rotation_hz: float | None = 
     freq = np.fft.rfftfreq(grid.size, line_s)
     power = np.abs(spec) ** 2 * 2 / grid.size ** 2      # one-sided, sums to the variance
     bands = {f"{lo}-{hi} Hz": float(np.sqrt(np.sum(power[(freq >= lo) & (freq < hi)])) * 1e9)
-             for lo, hi in JITTER_BANDS_HZ}
+             for lo, hi in bands}
     return TimebaseSpectrum(
         lines=int(numbers.size), span_s=float(times[-1] - times[0]), rotation_hz=f_rot,
         harmonics_us_pp=pp, period_offset_ppm=float(coef[1] * 1e6),
@@ -125,9 +140,9 @@ def analyse(numbers: np.ndarray, times: np.ndarray, rotation_hz: float | None = 
         residual_ns_rms=float(np.std(residual) * 1e9), residual_bands_ns_rms=bands)
 
 
-def limit_and_corner(radius_mm: float, fmt: str = "cav") -> tuple[float, float]:
+def limit_and_corner(radius_mm: float, fmt: str = "cav", limits=LIMITS) -> tuple[float, float]:
     """§4.19.1 limit (µs p-p) and corner (Hz) at a radius."""
-    l_in, l_out, c_in, c_out = LIMITS[fmt]
+    l_in, l_out, c_in, c_out = limits[fmt]
     q = min(max((radius_mm - INNER_MM) / (OUTER_MM - INNER_MM), 0.0), 1.0)
     return l_in + q * (l_out - l_in), c_in + q * (c_out - c_in)
 
@@ -136,8 +151,9 @@ def weight(frequency_hz: float, corner_hz: float) -> float:
     return 1.0 if frequency_hz <= corner_hz else (corner_hz / frequency_hz) ** 2
 
 
-def weighted_total(spectrum: TimebaseSpectrum, radius_mm: float, fmt: str = "cav") -> float:
-    _, corner = limit_and_corner(radius_mm, fmt)
+def weighted_total(spectrum: TimebaseSpectrum, radius_mm: float, fmt: str = "cav",
+                   limits=LIMITS) -> float:
+    _, corner = limit_and_corner(radius_mm, fmt, limits)
     return sum(pp * weight((k + 1) * spectrum.rotation_hz, corner)
                for k, pp in enumerate(spectrum.harmonics_us_pp))
 
@@ -151,14 +167,10 @@ def tbe_pp_us(eccentricity: float, rotation_hz: float, radius_mm: float) -> floa
     return math.asin(eccentricity / (radius_mm * 1e3)) / (math.pi * rotation_hz) * 1e6
 
 
-def measure(path: Path):
+def measure(path: Path, standard: str = "ntsc"):
     import line_lock as ll
     rf = np.memmap(path, dtype="<i2", mode="r")
-    t, phases, amps = ll.sync_times(rf)
-    numbers, kept = ll.number_lines(t)
-    keep = np.isin(t, kept)
-    times = ll.refine_with_burst(numbers, t[keep], phases[keep], amps[keep])
-    return numbers, times
+    return ll.line_timing(rf, ll.STANDARDS[standard])
 
 
 def main(argv=None) -> int:
@@ -166,7 +178,9 @@ def main(argv=None) -> int:
     parser.add_argument("sources", nargs="+", metavar="LABEL=FILE[@RADIUS[,clv]]")
     parser.add_argument("--harmonics", type=int, default=HARMONICS)
     parser.add_argument("--json", type=Path)
+    parser.add_argument("--standard", choices=sorted(STANDARD_TABLES), default="ntsc")
     args = parser.parse_args(argv)
+    line_s, bands, limits = STANDARD_TABLES[args.standard]
     out = {}
     print("| Excerpt | Radius | f_rot (Hz) | Harmonics 1–K (µs p-p) | Eccentricity (µm) | "
           "Weighted / limit (µs) | Period offset (ppm) | Drift (ppm/s) | Residual (ns rms) | "
@@ -177,13 +191,13 @@ def main(argv=None) -> int:
         path, _, where = rest.partition("@")
         radius, _, fmt = where.partition(",")
         fmt = fmt or "cav"
-        numbers, times = measure(Path(path))
-        s = analyse(numbers, times, harmonics=args.harmonics)
+        numbers, times = measure(Path(path), args.standard)
+        s = analyse(numbers, times, harmonics=args.harmonics, line_s=line_s, bands=bands)
         row = asdict(s)
         if radius:
             r = float(radius)
-            limit, _ = limit_and_corner(r, fmt)
-            s.total_us_pp = weighted_total(s, r, fmt)
+            limit, _ = limit_and_corner(r, fmt, limits)
+            s.total_us_pp = weighted_total(s, r, fmt, limits)
             row.update(radius_mm=r, format=fmt, limit_us=limit, total_us_pp=s.total_us_pp,
                        eccentricity_um=eccentricity_um(s.harmonics_us_pp[0], s.rotation_hz, r))
         out[label] = row

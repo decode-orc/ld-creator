@@ -45,5 +45,38 @@ class ReadoutChangeTest(unittest.TestCase):
         self.assertTrue(math.isclose(rr.radius_mm(1), 55.0))
 
 
+class PalTest(unittest.TestCase):
+    def test_model_readout_changes_nothing(self):
+        for _, _, kind in rr.PAL_RESPONSE:
+            self.assertAlmostEqual(rr.pal_change_db(kind, 75.0, 0.40), 0.0, places=12)
+
+    def test_lower_aperture_raises_the_burst_most_at_the_inner_radius(self):
+        inner = rr.pal_change_db("burst", 55.5, 0.38)
+        outer = rr.pal_change_db("burst", 94.2, 0.38)
+        self.assertGreater(inner, outer)
+        self.assertGreater(outer, 0.0)
+
+    def test_player_gain_is_centred_on_the_blanking_carrier(self):
+        self.assertAlmostEqual(rr.pal_player_gain(rr.PAL_BLANKING_HZ, 1.5), 1.0, places=12)
+        self.assertAlmostEqual(20 * math.log10(rr.pal_player_gain(
+            rr.PAL_BLANKING_HZ + rr.PAL_FSC_HZ, 1.5)), 1.5, places=9)
+
+    def test_vlp830_front_end_reads_figure_8(self):
+        # Unity at DC, and within the fit's 0.42 dB worst of Fig. 8's points.
+        self.assertAlmostEqual(rr.vlp830_gain(0.0), 1.0, places=12)
+        for mhz, db in ((8, -0.3), (16, -2.4), (19, -5.4)):
+            self.assertAlmostEqual(20 * math.log10(rr.vlp830_gain(mhz * 1e6)), db, delta=0.42)
+
+    def test_read_pal_table_takes_the_mean(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "t.md"
+            path.write_text("| Element | Mean | a | b | c | d | e | f |\n"
+                            "|---|---|---|---|---|---|---|---|\n"
+                            "| Burst (mV p-p) | 507.1 mV | 1 | 2 | 3 | 4 | 5 | 6 |\n")
+            self.assertEqual(rr.read_pal_table(path), {"Burst (mV p-p)": 507.1})
+
+
 if __name__ == "__main__":
     unittest.main()

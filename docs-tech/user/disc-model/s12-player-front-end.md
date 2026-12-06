@@ -488,4 +488,5 @@ As NTSC.
   (`-m 0`, and possibly `--no_mtf_servo`); settled by the PAL
   carrier-diagnostic baseline.
 - The GGV1011 player is not recorded, so no PAL capture can be tied to a
-  front-end response.
+  front-end response. `bbc_vlp830` as its front end leaves its readout's
+  1.16 dB rms, as the flat front end does ([PAL metrics](../pal-round-trip-metrics.md#ggv1011-plan-task-93)).

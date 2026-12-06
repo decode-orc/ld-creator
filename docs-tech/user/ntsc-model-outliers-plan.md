@@ -14,9 +14,9 @@ This document indexes those records and does not repeat the derivations.
 It covers the whole NTSC chain: video (S1–S14), analogue audio (A1–A4) and
 EFM (E1–E2).
 
-Scope: NTSC. PAL, the `.lds`/`.ldf` outputs, run time, and the HLD
-non-goals (player servo dynamics, CVBS-domain impairments) are not
-outliers.
+Scope: NTSC, with PAL in its own section of the register ([PAL](#pal)).
+The `.lds`/`.ldf` outputs, run time, and the HLD non-goals (player servo
+dynamics, CVBS-domain impairments) are not outliers.
 
 ---
 
@@ -118,6 +118,55 @@ plan.
 | S5, S6 | No J2 compensation in the recorder. The method is sourced (Immink, Hoogendijk & Kahlman 1983 p. 545; US 4,052,740; US 4,223,282), its depth is not, and IEC 60857 does not mention it. What it would remove on the ideal disc (EF2 0–1 × 10⁻⁴ on the audio discs; on the data discs, with the run-in and run-out apart (Task 6.1), 0–4.7 × 10⁻⁴, the most at 145 mm) is at or below the best capture's rate on CLV (3.1 × 10⁻⁴, Cinderella; model 8.6 × 10⁻⁵) | The user's decision after Phase 3; S6 note |
 | S9 | Surface noise purely additive. Every GGV1069 capture adds a phase-only noise of 0.3–0.9 times the additive density on an unmodulated carrier (PM − AM +1.2 to +2.8 dB, model −0.1 ± 0.5 dB) and 0.9–1.8 times on VITS lines; Bambi shows none. Pit-edge jitter and player phase noise are not separated, and one disc shows it | The user's decision after Phase 4; S9 note |
 | S13 | An ideal capture: no ADC noise, DNL or INL, clock interference, amplifier noise, oscillator offset or PLL jitter. The ADS825's datasheet figures and the oscillator's approximate ±50 ppm are recorded; no board was available to measure (Task 5.4), so there is nothing to fit | The user's decision in Task 6.2; S13 note |
+
+### PAL
+
+Every PAL result from the [PAL plan](pal-parity-plan.md)'s Phases 6–9 that
+disagrees with its prediction, IEC 60856, a source or the GGV1011 captures,
+in the same classes (PAL plan Task 9.4). The evidence is in the
+[PAL metrics](pal-round-trip-metrics.md) and the
+[findings](ld-decode-findings.md#pal). A row shared with NTSC cites the
+NTSC row above and adds only what PAL changes. Refutations the PAL metrics
+classify as noise, a disc effect explained by the model, or the run's
+design are not repeated here.
+
+#### M — mathematics and the standard
+
+| ID | Stage | Outlier | Evidence | Settled by |
+|----|-------|---------|----------|------------|
+| PAL-M1 | S1 (the truth) | The PAL round trip's truth (videosynth `657aff5`) departs from IEC 60856 and the 625-line standard. Field 1 has a sixth post-equalising pulse, on line 6, where BT.1700 and GGV1011 have a normal sync (`BuildLinePulseSchedule` gives line 6 an equalising pulse). Its 2T pulse on lines 19 and 332 has a half-amplitude duration of 150 ns and K 0.96 %. The D2 differential phase is 0.30° and the D1 step inequality 0.85 %. The 4-frame sequence restarts at frames 50 and 63, which may be the project's sections, not videosynth. None moves a verdict, because each decode is measured against its own truth frame. The sixth pulse put the model's frame-locked RF a field late, until `line_lock.py` found field 1 from the broad pulses | PAL metrics open item 13; PAL metrics "GGV1011", Frame locking; reported as [videosynth#39](https://github.com/decode-orc/videosynth/issues/39) (all but the restarts) | [videosynth#39](https://github.com/decode-orc/videosynth/issues/39) fixed and the pin moved to the fix |
+| PAL-M2 | — | L4i: Figure 7d's "step inequality < 0.5 %" does not say relative to what. Reported, not judged | PAL metrics open item 3 | A reading of IEC 60856 Figure 7d agreed with the user, or the definition in a source that IEC 60856 cites |
+
+#### P — predictions refuted or unattributed on model RF
+
+| ID | Stage | Outlier | Evidence | Settled by |
+|----|-------|---------|----------|------------|
+| PAL-P1 | S6 | Video with audio and EFM. AV1 (analogue audio) is refuted on every disc, as NTSC's [P1](#p-predictions-refuted-or-unattributed-on-model-rf), and on the carrier diagnostic only at the comparator's floor. AV2 (EFM) is refuted on all 8 EFM discs. PAL's EFM band (to about 1.75 MHz) meets the carrier's lower sideband, so its products fall inside the 5.5 MHz video band: −30 dB of N1 through the reference decoder's declared band, −24.5 dB through ld-decode's. AV2's derivation left them out. GGV1011 carries no EFM, so no real disc tests it | PAL metrics "Audio and EFM results", open item 14 | The derivation from the EFM spectrum, the carrier's deviation and a decoder's RF band, checked against Amendment 2's video requirements with EFM; a PAL disc with EFM (PAL-G1) |
+| PAL-P2 | S11 | The tilt's chroma-to-luma delay through the full readout. ld-decode reads F3d +18.9 and +26.4 ns, as the narrow-band estimate gives. On NTSC the full readout showed the RF carries about +2 ns ([P6](#p-predictions-refuted-or-unattributed-on-model-rf)). The PAL derivation is not made | PAL metrics open item 16 | The PAL full-readout derivation, and the reference decoder on the tilted RF at 145 mm |
+| PAL-P3 | S4 | F1 at 2.3 MHz is the one packet that departs from its prediction. Under t₂ 98 ns it reads −0.16 dB against +0.12 dB. Surface noise at 145 mm and on CLV raises its mean by 0.31 and 0.27 dB, where every other packet stays within 0.1 dB. Not explained | PAL metrics open item 17 | The reference decoder on the same RF at 145 mm, to place it in the RF or the decoder |
+| PAL-P4 | S9 | The video SNR under surface noise. ld-decode reads 5.9 dB (CAV 55 mm) and 7.0 dB (CLV) better than the prediction, with the RF carrying the predicted noise. On GGV1011 the prediction is 3–6 dB pessimistic at 55.5 mm in the IEC chain too, while it is right at 94.2 mm once the disc's phase-only noise is counted. The noise is densest at low RF frequencies at the slower speeds, which a decoder's RF band may reject; the share is not derived | PAL metrics open item 6; PAL metrics "GGV1011", Surface noise | The reference demodulator's video SNR on the Phase 8 noise RFs against the S9 prediction, band by band |
+| PAL-P5 | — | The decoder-side items: PAL-U1 to PAL-U5 and PAL-A2, PAL-A3 unattributed, PAL-A1 a decoder characteristic, as NTSC's [P11](#p-predictions-refuted-or-unattributed-on-model-rf). GGV1011 attributes none. Its test lines carry no line 20 multiburst and no line 333 chroma reference E, and it documents no recorded values. Its blanking carrier, 7.0905–7.0919 MHz, lies 30 kHz above where ld-decode loses lock (PAL-U5) | [findings, PAL](ld-decode-findings.md#pal); PAL metrics "GGV1011" | What each finding names: a PAL test disc with documented recorded values and IEC 60856 Figures 8 and 10, a capture whose carrier is below 7.06 MHz, ld-decode's PAL filters read at the pin |
+| PAL-P6 | EF4 | Sector 331, the last before the data gap, is lost on every EFM data disc, the carrier diagnostic included. ld-decode's run-out before the gap spoils its last C1 words. The truth recovers it on PAL, so the run-out costs it; on NTSC it costs no sector. EF4 leaves out the run-in after a restart, not the run-out before a stop. Changing that would change NTSC's EF4 counts, so the comparator is unchanged | PAL metrics "Audio and EFM results", open item 15 | A decision on EF4's run-out rule for both standards |
+
+#### R — real discs and measured literature
+
+| ID | Stage | Outlier | Evidence | Settled by |
+|----|-------|---------|----------|------------|
+| PAL-R1 | S11, S12 | GGV1011's readout against radius (player not recorded). The model leaves 1.20–1.21 dB rms. No NTSC player's `S11.player_readout_fit` values describe it, leaving 0.68–1.18 dB rms against 0.23–0.28 dB on NTSC. Refitted in the row's form it gives NA 0.452–0.454 and c +2.47 to +2.51 dB, 0.35–0.39 dB held out: beyond every NTSC player. The fit leaves the burst 0.8–1.1 dB below D2 at every radius, the disc's recorded D2 against its burst. `S12.vlp830_fit` as the front end leaves 1.16 dB, the model's: it does not describe this player ([R7](#r-real-discs-and-measured-literature)) | PAL metrics "GGV1011", The readout against radius | The GGV1011 player identified, or its measured response ([G3](#g-missing-numbers-and-physics)); a second PAL disc on the same player |
+| PAL-R2 | S6, S11, S12 | Subcarrier levels, capture minus model: −2.7 dB at 55.5 mm to +0.6 dB at 94.2 mm, outside ±1.5 dB at 55.5 and 60 mm, as NTSC's [R1](#r-real-discs-and-measured-literature). The fitted NA accounts for 2.2 dB of the 3.0 dB slope. That leaves +1.0 dB and 0.33–0.34 dB rms, still moving 0.9 dB with radius. The fitted gain, extended below the 2.7–11.5 MHz it was fitted over, makes it worse (0.54 dB). The recorded level read from the carrier's AM (−27.3 to −28.8 dB against the model's −26.0 dB) moves with the readout, so it is not separated | PAL metrics "GGV1011", Subcarrier levels | A player's measured response from 0.5 to 2.7 MHz ([G3](#g-missing-numbers-and-physics)); a recorder's subcarrier level record |
+| PAL-R3 | S11 | The video replica on GGV1011 has the model's sign and lies 5.9–7.6 dB below 0.4 µm phase pits, inside NTSC's [P8](#p-predictions-refuted-or-unattributed-on-model-rf) range. It falls 8.3–8.7 dB from 55.5 to 94.2 mm against the model's 9.7–9.9 dB, where GGV1069 fell at a fifth to a half of the model's rate | PAL metrics "GGV1011", The video replica | As P8: the pit shape (an AFM of a pressed disc; Dil & Wesdorp 1979, Legierse 1987) |
+| PAL-R4 | S9 | GGV1011's noise has an additive CNR of 57.2–65.2 dB in 30 kHz, rising 8 dB with radius: below `S9.noise_cnr`'s NTSC captures at the inner radii. In the key's terms that is about 60.5 to 63 dB. A phase-only part stands 2.1–5.8 dB above the additive part at low offsets and 0.3–2.5 dB at high ones, more than GGV1069's. That is the accepted S9 deviation (accepted deviations, S9), now on a second disc and player, as [G7](#g-missing-numbers-and-physics) | PAL metrics "GGV1011", Surface noise | As G7; a second PAL disc or player, to tell the disc's phase noise from the player's |
+| PAL-R5 | S10 | GGV1011's time base. The eccentric part is 22.8 and 15.4 µm, the two sides being two clampings. The radius-independent once-around part is 2.6 and 5.2 µs p-p, against NTSC's ±2.6 µs. The 2nd harmonic rises with radius to 0.88 and 1.47 µs p-p, against NTSC's 0.07–0.72 µs. Every excerpt is inside IEC 60856 §4.19.1. The model carries one sinusoid ([G9](#g-missing-numbers-and-physics)) | PAL metrics "GGV1011", Time base | The [time-base plan](ntsc-time-base-plan.md); a second PAL player |
+
+#### G — missing numbers and physics
+
+| ID | Stage | Gap | Outliers | Settled by |
+|----|-------|-----|----------|------------|
+| PAL-G1 | — | PAL real-disc coverage. Phase 9 uses GGV1011 alone (PAL plan decision 6): CAV, no EFM, 55–94.2 mm, the player not recorded. PAL CLV, PAL EFM-only discs (§13.4), the outer radius and any second player are untested on a real disc. GGV1011's test lines carry no line 20 multiburst and no line 333 (IEC 60856 Figures 8 and 10), so F1 and the chroma reference E cannot be measured on it | PAL-P1, PAL-P5, PAL-R1 | Further PAL captures: a CLV disc, an EFM disc, one reaching 145 mm, a disc on a recorded player. Taking them up is the user's decision, outside decision 6 |
+
+#### D — documentation
+
+None open.
 
 ---
 

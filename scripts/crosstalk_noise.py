@@ -1,11 +1,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 Simon Inns
-"""Crosstalk and surface noise measured on real NTSC captures.
+"""Crosstalk and surface noise measured on real captures, NTSC or PAL.
 
-Real-disc validation plan Tasks 3.3 and 3.4 (outliers plan Task 4.3). Works
-on the RF line-locked by `line_lock.py` (2730 samples per line, 12 fsc),
-as the analytic signal of the carrier band (4.5–12 MHz: above the audio
-carriers and the EFM, below the carrier's second-harmonic products).
+Real-disc validation plan Tasks 3.3 and 3.4 (outliers plan Task 4.3; PAL
+plan Task 9.2). Works on the RF line-locked by `line_lock.py` (2730 samples
+per line, 12 fsc), as the analytic signal of the carrier band (4.5–12 MHz:
+above the audio carriers and the EFM, below the carrier's second-harmonic
+products). With `--standard pal` the RF is frame-locked instead (12 fsc,
+2 128 137 samples per frame, so 3405.0192 per line), the carrier band is
+IEC 60856's (3.5–10.5 MHz, `rf_analysis.PAL`), the flat lines are blank
+lines of PAL's vertical interval, and a colour frame is four frames (PAL's
+subcarrier repeats every 8 fields), not two.
 
 Crosstalk (S11 note, "Adjacent tracks"). The readout is linear, so a
 neighbour adds `ε·z_n` to the followed track's `z`, with `z_n` the
@@ -51,6 +56,7 @@ Noise (S9 note, "Surface noise"; S12, "Detector noise"):
     ... clv <excerpt.s16> --rotation-hz F --radius-mm R [--json out.json]
     ... noise <excerpt.s16> [--json out.json]
     ... scan "<catalogue label>" --scan FIRST LAST STEP --json out.json
+    (each with [--standard pal])
 
 ``scan`` finds the still runs: at each capture frame it cuts three frames
 and reads the first two whole frames' CAV picture numbers and the rms of
@@ -70,6 +76,8 @@ from pathlib import Path
 
 import numpy as np
 from scipy import fft as sfft
+
+from dataclasses import dataclass
 
 import line_lock as ll
 import reference_demod as rd
@@ -91,37 +99,94 @@ NOISE_LINES = (11, 12, 13, 14, 15, 19, 20, 21, 274, 275, 276, 277, 278, 282, 283
 STILL_RATIO = 4.0      # consecutive frames whose difference is under 4× the run's floor are identical
 
 
+@dataclass(frozen=True)
+class Geometry:
+    """A standard's frame geometry for the locked RF.
+
+    `colour_frames` is the distance between frames whose subcarrier has the
+    same phase on the locked grid: NTSC 2 (227.5 cycles a line inverts it
+    every frame), PAL 4 (fsc = 283.75 fH + 25 Hz: 0.75 cycle a frame
+    against a frame-locked grid). `field_lines` is the half-frame used to
+    mask CLV lags.
+    """
+    name: str
+    lock: ll.LockStandard
+    lines: int
+    samples_per_line: float
+    locked_rate: float
+    band_hz: tuple
+    flat_lines: tuple
+    noise_lines: tuple
+    colour_frames: int
+    blanking_hz: float
+    clean_offsets_hz: tuple
+    am_spectrum_top_hz: float
+    vbi_lines: tuple
+    scan_lines: range
+
+    @property
+    def frame_samples(self) -> int:
+        return int(round(self.samples_per_line * self.lines))
+
+
+NTSC = Geometry(
+    name="NTSC", lock=ll.NTSC, lines=LINES, samples_per_line=SPL, locked_rate=LOCKED_RATE,
+    band_hz=BAND_HZ, flat_lines=FLAT_LINES, noise_lines=NOISE_LINES, colour_frames=2,
+    blanking_hz=8.1e6, clean_offsets_hz=((1.3e6, 2.0e6), (3.0e6, 3.7e6)),
+    am_spectrum_top_hz=3.75e6, vbi_lines=(17, 18, 280, 281), scan_lines=range(40, 250))
+
+PAL = Geometry(
+    name="PAL", lock=ll.PAL, lines=625,
+    samples_per_line=ll.PAL_SAMPLES_PER_FRAME / 625,          # 3405.0192
+    locked_rate=ll.PAL_SAMPLES_PER_FRAME * 25.0,              # 12 fsc, 53.2 MHz
+    band_hz=ra.PAL.carrier_band_hz,                           # 3.5-10.5 MHz
+    # Blank in both fields of the IEC 60856 vertical interval, clear of the
+    # §10 code lines 16-18 and 329-331 and the §9.1.3 test lines 19, 20,
+    # 332 and 333 (and of lines 13 and 326, which carry a signal on GGV1011).
+    flat_lines=(8, 9, 10, 11, 12, 320, 321, 322, 323, 324, 325),
+    noise_lines=(8, 9, 10, 11, 12, 14, 15, 19, 21, 22, 320, 321, 322, 323, 324, 325,
+                 327, 328, 332, 334, 335),
+    colour_frames=4, blanking_hz=7.1e6,
+    # Offsets clear of the subcarriers' products in the carrier's AM
+    # (f_II − f_I = 0.38 MHz, f_I = 0.68, f_II = 1.07, f_I + f_II = 1.75 and
+    # 2 f_II = 2.13 MHz) and of the EFM below 1.75 MHz, inside the band.
+    clean_offsets_hz=((2.25e6, 2.75e6), (2.9e6, 3.3e6)),
+    am_spectrum_top_hz=3.35e6, vbi_lines=(17, 18, 330, 331), scan_lines=range(40, 300))
+
+GEOMETRIES = {"ntsc": NTSC, "pal": PAL}
+
+
 # ---------------------------------------------------------------------------
 # Line-locked frames and the analytic carrier band
 # ---------------------------------------------------------------------------
 
 
-def frame_start_numbers(numbers: np.ndarray) -> np.ndarray:
-    """Line numbers (line_lock's count) of frame line 1 in the series.
-
-    Each vertical interval leaves a gap in the normal-sync lines; the first
-    line after it is frame line 10 (field 1) or 273 (field 2). Field 1's is
-    the one followed by the next gap 263 lines on (field 2's by 262).
-    """
-    after = numbers[1:][np.diff(numbers) > 3]
-    starts = []
-    for a, b in zip(after[:-1], after[1:]):
-        if b - a == 263:
-            starts.append(a - 9)
-    return np.array(starts, dtype=np.int64)
+def frame_start_numbers(numbers: np.ndarray, geo: Geometry = NTSC, rf=None,
+                        times=None) -> np.ndarray:
+    """Line numbers (line_lock's count) of frame line 1 in the series
+    (`line_lock.frame_starts`): NTSC field 1 starts after its vertical
+    interval at frame line 10, followed by the next gap 263 lines on; PAL,
+    given the RF and its 0H times, where a broad pulse starts on 0H."""
+    return ll.frame_starts(numbers, geo.lock, rf, times)
 
 
-def locked_frames(rf: np.ndarray, max_frames: int | None = None):
+def _timing(rf: np.ndarray, geo: Geometry):
+    numbers, times = ll.line_timing(rf, geo.lock)
+    starts = frame_start_numbers(numbers, geo, rf, times)
+    starts = starts[(starts >= numbers[0]) & (starts + geo.lines <= numbers[-1])]
+    return numbers, times, starts
+
+
+def locked_frames(rf: np.ndarray, max_frames: int | None = None, geo: Geometry = NTSC):
     """Whole frames of line-locked RF, shape (frames, 525, 2730), float32,
-    with the frame-line-1 numbers used."""
-    t, ph, amp = ll.sync_times(rf)
-    numbers, kept = ll.number_lines(t)
-    keep = np.isin(t, kept)
-    times = ll.refine_with_burst(numbers, t[keep], ph[keep], amp[keep])
-    starts = frame_start_numbers(numbers)
-    starts = starts[(starts >= numbers[0]) & (starts + LINES <= numbers[-1])]
+    with the frame-line-1 numbers used. PAL: frame-locked, shape (frames,
+    2 128 137), line l starting at (l − 1)·3405.0192 (not reshaped, since a
+    line is not a whole number of samples)."""
+    numbers, times, starts = _timing(rf, geo)
     if max_frames:
         starts = starts[:max_frames]
+    if geo is PAL:
+        return ll.frame_locked_rf(rf, numbers, times, starts), starts
     if starts.size == 0:
         return np.zeros((0, LINES, SPL), np.float32), starts
     x = np.asarray(rf, dtype=np.float64)
@@ -133,24 +198,28 @@ def locked_frames(rf: np.ndarray, max_frames: int | None = None):
     return out, starts
 
 
-def locked_lines(rf: np.ndarray, frame_lines, max_frames: int | None = None):
+def line_samples(geo: Geometry) -> int:
+    """Samples kept per line: the whole samples of one line period."""
+    return int(geo.samples_per_line)
+
+
+def locked_lines(rf: np.ndarray, frame_lines, max_frames: int | None = None,
+                 geo: Geometry = NTSC):
     """Selected frame lines (1-based) of every whole frame, line-locked:
-    shape (frames, len(frame_lines), 2730), float64."""
-    t, ph, amp = ll.sync_times(rf)
-    numbers, kept = ll.number_lines(t)
-    keep = np.isin(t, kept)
-    times = ll.refine_with_burst(numbers, t[keep], ph[keep], amp[keep])
-    starts = frame_start_numbers(numbers)
-    starts = starts[(starts >= numbers[0]) & (starts + LINES <= numbers[-1])]
+    shape (frames, len(frame_lines), 2730), float64. PAL: each line from
+    its own 0H on the frame-locked grid's rate, 3405 samples."""
+    numbers, times, starts = _timing(rf, geo)
     if max_frames:
         starts = starts[:max_frames]
     x = np.asarray(rf, dtype=np.float64)
     pad = 300                      # samples either side, for the band filter's edges
-    out = np.empty((starts.size, len(frame_lines), SPL + 2 * pad))
+    n = line_samples(geo)
+    out = np.empty((starts.size, len(frame_lines), n + 2 * pad))
     for i, s0 in enumerate(starts):
         for j, ln in enumerate(frame_lines):
-            grid = s0 + ln - 1 + (np.arange(SPL + 2 * pad) - pad) / SPL
-            out[i, j] = ll.windowed_sinc(x, ll.line_time(numbers, times, grid) * RF_RATE_HZ)
+            grid = s0 + ln - 1 + (np.arange(n + 2 * pad) - pad) / geo.samples_per_line
+            out[i, j] = ll.windowed_sinc(x, ll.line_time(numbers, times, grid,
+                                                         line_s=geo.lock.line_s) * RF_RATE_HZ)
     return out, starts, pad
 
 
@@ -173,14 +242,27 @@ def analytic(x: np.ndarray, rate: float = LOCKED_RATE, band=BAND_HZ) -> np.ndarr
     return np.fft.ifft(np.fft.fft(x) * band_mask(x.size, rate, band))
 
 
-def frame_analytic(frame: np.ndarray) -> np.ndarray:
-    """Analytic carrier band of a (525, 2730) frame, same shape."""
-    return analytic(frame.astype(np.float64).ravel()).reshape(frame.shape)
+def frame_analytic(frame: np.ndarray, geo: Geometry = NTSC) -> np.ndarray:
+    """Analytic carrier band of a (525, 2730) frame, same shape. PAL: of a
+    frame-locked frame, returned as (625, 3405), each line from its own
+    start (rounded to the nearest sample)."""
+    if geo is NTSC:
+        return analytic(frame.astype(np.float64).ravel()).reshape(frame.shape)
+    # 2 128 137 = 3·11·64 489: zero-padded to a fast length, or the FFT
+    # falls back to Bluestein's algorithm and its buffers. The padding only
+    # moves the circular wrap, which lands in the vertical interval.
+    size = frame.size
+    x = np.zeros(sfft.next_fast_len(size), dtype=np.float64)
+    x[:size] = frame.ravel()
+    z = sfft.ifft(sfft.fft(x) * band_mask(x.size, geo.locked_rate, geo.band_hz))[:size]
+    n = line_samples(geo)
+    first = np.rint(np.arange(geo.lines) * geo.samples_per_line).astype(np.int64)
+    return np.stack([z[a:a + n] for a in first])
 
 
-def active_slice() -> slice:
-    a = int(ACTIVE_US[0] * 1e-6 * LOCKED_RATE)
-    b = int(ACTIVE_US[1] * 1e-6 * LOCKED_RATE)
+def active_slice(geo: Geometry = NTSC) -> slice:
+    a = int(ACTIVE_US[0] * 1e-6 * geo.locked_rate)
+    b = int(ACTIVE_US[1] * 1e-6 * geo.locked_rate)
     return slice(a, b)
 
 
@@ -253,23 +335,25 @@ def coherent_epsilon(eps_lines: np.ndarray, weights: np.ndarray | None = None):
 # ---------------------------------------------------------------------------
 
 
-def still_runs(z: np.ndarray, ratio: float = STILL_RATIO):
-    """Difference powers of frames two apart (the same colour frame) and the
-    runs of identical frames.
+def still_runs(z: np.ndarray, ratio: float = STILL_RATIO, geo: Geometry = NTSC):
+    """Difference powers of frames a colour frame apart (NTSC two, PAL four)
+    and the runs of identical frames.
 
     Returns (d, runs): d[k] the active-picture difference power of frames k
-    and k+2 relative to frame k; runs a list of (first, last) frame indices
-    over which every such difference stays under `ratio` × the smallest.
+    and k+c relative to frame k (c the colour frame); runs a list of (first,
+    last) frame indices over which every such difference stays under
+    `ratio` × the smallest.
     """
-    cols = active_slice()
-    d = np.array([difference_power(z[k], z[k + 2], cols) for k in range(z.shape[0] - 2)])
+    c = geo.colour_frames
+    cols = active_slice(geo)
+    d = np.array([difference_power(z[k], z[k + c], cols) for k in range(z.shape[0] - c)])
     floor = float(np.min(d)) if d.size else 0.0
     same = d < ratio * floor
     runs, k, n = [], 0, z.shape[0]
     while k < n:
-        if k + 2 < n and same[k]:
-            j = k + 2
-            while j + 1 < n and same[j - 1]:     # frame j + 1 matches frame j − 1
+        if k + c < n and same[k]:
+            j = k + c
+            while j + 1 < n and same[j + 1 - c]:     # frame j + 1 matches frame j + 1 − c
                 j += 1
             runs.append((k, j))
             k = j + 1
@@ -279,28 +363,30 @@ def still_runs(z: np.ndarray, ratio: float = STILL_RATIO):
     return d, runs
 
 
-def stills_crosstalk(z: np.ndarray, runs):
+def stills_crosstalk(z: np.ndarray, runs, geo: Geometry = NTSC):
     """ε at each run boundary, and the null from interior frames.
 
     NTSC's chroma inverts from frame to frame, so a frame's copy in its run
-    is the frame two away (the same colour frame). For a boundary between
-    runs A (…, a_last − 2, a_last) and B (b_first, b_first + 2, …): the
-    outer neighbour of a_last is b_first, so a_last ≈ c·(a_last − 2) +
-    ε·b_first; the inner neighbour of b_first is a_last, so b_first ≈
-    c·(b_first + 2) + ε·a_last. The null fits an interior frame of A on its
-    copy two away and on B's frame b_first + 1 (not a neighbour of it).
-    Every fit uses the active picture only; runs need three frames or more.
+    is the frame two away (the same colour frame; PAL's four away). For a
+    boundary between runs A (…, a_last − c, a_last) and B (b_first,
+    b_first + c, …): the outer neighbour of a_last is b_first, so a_last ≈
+    k·(a_last − c) + ε·b_first; the inner neighbour of b_first is a_last,
+    so b_first ≈ k·(b_first + c) + ε·a_last. The null fits an interior frame
+    of A on its copy c away and on B's frame b_first + 1 (not a neighbour
+    of it). Every fit uses the active picture only; runs need c + 1 frames
+    or more.
     """
-    cols = active_slice()
+    c = geo.colour_frames
+    cols = active_slice(geo)
     out = []
     for (a0, a1), (b0, b1) in zip(runs[:-1], runs[1:]):
-        if a1 - a0 < 2 or b1 - b0 < 2:
+        if a1 - a0 < c or b1 - b0 < c:
             continue
         rec = {"boundary": [a1, b0]}
-        eps_o, _ = joint_coefficient(z[a1][:, cols], z[a1 - 2][:, cols], z[b0][:, cols])
-        eps_i, _ = joint_coefficient(z[b0][:, cols], z[b0 + 2][:, cols], z[a1][:, cols])
+        eps_o, _ = joint_coefficient(z[a1][:, cols], z[a1 - c][:, cols], z[b0][:, cols])
+        eps_i, _ = joint_coefficient(z[b0][:, cols], z[b0 + c][:, cols], z[a1][:, cols])
         mid = a0 + (a1 - a0) // 2
-        mate = mid + 2 if mid + 2 <= a1 else mid - 2
+        mate = mid + c if mid + c <= a1 else mid - c
         eps_n, _ = joint_coefficient(z[mid][:, cols], z[mate][:, cols], z[b0 + 1][:, cols])
         rec["outer_db"] = 20 * math.log10(coherent_epsilon(eps_o))
         rec["inner_db"] = 20 * math.log10(coherent_epsilon(eps_i))
@@ -334,7 +420,8 @@ GROUP_S = 5 * 63.6e-6          # consecutive flat lines of one field, summed coh
 
 
 def high_passed_band(rf: np.ndarray, rate: float = RF_RATE_HZ, centre: float = 8.1e6,
-                     half: float = OWN_HALF_HZ, chunk: int = 1 << 22) -> np.ndarray:
+                     half: float = OWN_HALF_HZ, chunk: int = 1 << 22,
+                     band: tuple = BAND_HZ) -> np.ndarray:
     """Analytic carrier band less its part within ±half of the blanking
     carrier: on a flat line the followed track's own signal is removed and
     the neighbour's beat against it is kept.
@@ -357,7 +444,7 @@ def high_passed_band(rf: np.ndarray, rate: float = RF_RATE_HZ, centre: float = 8
     x[:size] -= np.float32(np.mean(x[:size], dtype=np.float64))
     spec = sfft.rfft(x, workers=-1)
     del x
-    lo, hi = BAND_HZ
+    lo, hi = band
     for a in range(0, spec.size, chunk):
         f = np.arange(a, min(a + chunk, spec.size)) * (rate / n)
         m = np.zeros(f.size)
@@ -375,14 +462,14 @@ def high_passed_band(rf: np.ndarray, rate: float = RF_RATE_HZ, centre: float = 8
 
 
 def flat_segments(times: np.ndarray, numbers: np.ndarray, starts: np.ndarray,
-                  rate: float = RF_RATE_HZ):
+                  rate: float = RF_RATE_HZ, flat_lines: tuple = FLAT_LINES):
     """(first sample, length, time) of the flat part of each flat blanking line."""
     a = int(FLAT_SPAN_US[0] * 1e-6 * rate)
     n = int((FLAT_SPAN_US[1] - FLAT_SPAN_US[0]) * 1e-6 * rate)
     lookup = dict(zip(numbers.tolist(), times.tolist()))
     out = []
     for s in starts:
-        for ln in FLAT_LINES:
+        for ln in flat_lines:
             t = lookup.get(int(s + ln - 1))
             if t is not None:
                 out.append((int(round(t * rate)) + a, n, t))
@@ -437,23 +524,21 @@ def lag_search(zh: np.ndarray, segments, period_samples: float, sign: int, drift
 
 
 def clv_crosstalk(rf: np.ndarray, rotation_hz: float, radius_mm: float,
-                  pitch_m: float = 1.6667e-6):
+                  pitch_m: float = 1.6667e-6, geo: Geometry = NTSC):
     """ε (dB) of the inner and outer neighbours on a CLV excerpt, with the
     lag found (µs from one revolution) and the null (the median over lags)."""
-    t, ph, amp = ll.sync_times(rf)
-    numbers, kept = ll.number_lines(t)
-    keep = np.isin(t, kept)
-    times = ll.refine_with_burst(numbers, t[keep], ph[keep], amp[keep])
-    starts = frame_start_numbers(numbers)
-    segs = flat_segments(times, numbers, starts)
-    zh = high_passed_band(rf)
+    numbers, times = ll.line_timing(rf, geo.lock)
+    starts = frame_start_numbers(numbers, geo, rf, times)
+    segs = flat_segments(times, numbers, starts, flat_lines=geo.flat_lines)
+    zh = high_passed_band(rf, centre=geo.blanking_hz, band=geo.band_hz)
     period = RF_RATE_HZ / rotation_hz
     drift = pitch_m / (radius_mm * 1e-3)
     # A lag of a whole number of fields puts the shifted flat line on
     # another vertical interval, whose residual repeats every field: such
     # lags correlate whatever the crosstalk, and are masked.
-    field = 262.5 * ll.LINE_S * RF_RATE_HZ
-    guard = FIELD_GUARD_LINES * ll.LINE_S * RF_RATE_HZ
+    line_s = geo.lock.line_s
+    field = 0.5 * geo.lines * line_s * RF_RATE_HZ
+    guard = FIELD_GUARD_LINES * line_s * RF_RATE_HZ
     out = {"period_fields": period / field}
     for name, sign in (("inner", -1), ("outer", +1)):
         lags, e2, count = lag_search(zh, segs, period, sign, drift)
@@ -537,9 +622,10 @@ def band_mean(f, s, band):
     return float(np.mean(s[sel]))
 
 
-def noise_line(z_frames: np.ndarray, cols: slice | None = None):
+def noise_line(z_frames: np.ndarray, cols: slice | None = None, geo: Geometry = NTSC):
     """Noise of one repeated line over frames (frames, n): the two colour-
-    frame parities averaged separately (the subcarrier inverts every frame).
+    frame parities averaged separately (the subcarrier inverts every frame;
+    PAL: the four frames of its colour sequence).
 
     Returns the carrier power (mean |avg|²/2), the densities of the AM and PM
     parts at low offsets (50–400 kHz) and at the clean offsets, the CNR in
@@ -553,8 +639,8 @@ def noise_line(z_frames: np.ndarray, cols: slice | None = None):
     """
     cols = cols or slice(None)
     ams, pms, avgs = [], [], []
-    for parity in (0, 1):
-        sub = z_frames[parity::2][:, cols]
+    for parity in range(geo.colour_frames):
+        sub = z_frames[parity::geo.colour_frames][:, cols]
         if sub.shape[0] < 3:
             continue
         avg, resid, c = coherent_average(sub)
@@ -564,12 +650,13 @@ def noise_line(z_frames: np.ndarray, cols: slice | None = None):
         avgs.append(avg)
     am, pm = np.concatenate(ams), np.concatenate(pms)
     env2 = np.concatenate([np.repeat(np.abs(a)[None, :] ** 2, x.shape[0], 0) for a, x in zip(avgs, ams)])
-    f, s_am = one_sided_density(am)
-    _, s_pm = one_sided_density(pm)
+    f, s_am = one_sided_density(am, geo.locked_rate)
+    _, s_pm = one_sided_density(pm, geo.locked_rate)
     carrier = float(np.mean(env2)) / 2
+    clean = geo.clean_offsets_hz
     out = {"carrier_power": carrier,
            "am_low": band_mean(f, s_am, LOW_OFFSET_HZ), "pm_low": band_mean(f, s_pm, LOW_OFFSET_HZ),
-           "am_high": band_mean(f, s_am, CLEAN_OFFSETS_HZ), "pm_high": band_mean(f, s_pm, CLEAN_OFFSETS_HZ)}
+           "am_high": band_mean(f, s_am, clean), "pm_high": band_mean(f, s_pm, clean)}
     cnr = lambda density: 10 * math.log10(carrier / (0.5 * density * 30e3))
     out["cnr_30khz_db"] = cnr(out["am_high"])          # the AM part, clear of the products
     out["cnr_30khz_pm_db"] = cnr(out["pm_high"])
@@ -577,7 +664,7 @@ def noise_line(z_frames: np.ndarray, cols: slice | None = None):
     out["pm_over_am_low_db"] = 10 * math.log10(out["pm_low"] / out["am_low"])
     out["pm_over_am_high_db"] = 10 * math.log10(out["pm_high"] / out["am_high"])
     out["am_spectrum_db"] = {f"{lo / 1e6:.1f}": 10 * math.log10(band_mean(f, s_am, (lo, lo + 1e5)) / band_mean(f, s_pm, (lo, lo + 1e5)))
-                             for lo in np.arange(0.1e6, 3.75e6, 0.1e6)}
+                             for lo in np.arange(0.1e6, geo.am_spectrum_top_hz, 0.1e6)}
     # Additive: the AM part's absolute power does not follow the envelope.
     kernel = np.ones(64) / 64
     p = np.convolve(np.mean(am ** 2, axis=0), kernel, mode="same")[64:-64]
@@ -603,10 +690,31 @@ SCAN_LINES = range(40, 250)        # frame lines sampled (field 1 picture)
 SCAN_US = np.arange(15.0, 55.0, 0.5)
 
 
-def frame_pictures_and_luma(rf: np.ndarray):
+def pal_frame_pictures_and_luma(rf: np.ndarray):
+    """`frame_pictures_and_luma` for PAL: the frame-locked video (mV) on the
+    CVBS lattice, the picture number by the PAL comparator's §10 decoder,
+    and the luma of frame lines 40–299 at 15–55 µs every 0.5 µs."""
+    import cvbs_compare_pal as cp
+    numbers, times = ll.line_timing(rf, ll.PAL)
+    starts = ll.whole_frame_starts(numbers, ll.PAL, rf=rf, times=times)
+    video, _ = ll.frame_locked_video(rf, numbers, times, starts)
+    # Luma only: four 4fsc samples are one subcarrier period.
+    out = []
+    for v in video:
+        luma = np.convolve(v, np.ones(4) / 4, mode="same")
+        picture = cp.read_vbi(v).picture
+        grid = np.array([[float(cp.zero_h(ln)) + u * cp.RATE_PER_US for u in SCAN_US]
+                         for ln in PAL.scan_lines])
+        out.append((picture, np.interp(grid, np.arange(luma.size), luma)))
+    return out
+
+
+def frame_pictures_and_luma(rf: np.ndarray, geo: Geometry = NTSC):
     """Per whole frame of a short excerpt: its CAV picture number (lines
     17/18, or 280/281) and its luma on a coarse grid (IRE, frame lines
     40–249 at 15–55 µs every 0.5 µs), from the IEC chain's video."""
+    if geo is PAL:
+        return pal_frame_pictures_and_luma(rf)
     import capture_catalogue as cat
     import cvbs_compare as cc
     import vits_measure as vm
@@ -644,19 +752,21 @@ def frame_pictures_and_luma(rf: np.ndarray):
     return out
 
 
-def scan_capture(source: str, capture_frames, scratch: Path, progress=None):
+def scan_capture(source: str, capture_frames, scratch: Path, progress=None,
+                 geo: Geometry = NTSC):
     """For each capture frame: the first three whole frames' picture numbers
-    and the rms luma difference (IRE) of frames 0 and 1 and of 0 and 2."""
+    and the rms luma difference (IRE; PAL mV) of frames 0 and 1 and of 0
+    and 2."""
     import capture_catalogue as cat
     rows = []
     for f in capture_frames:
         path = scratch / f"scan_{f}.s16"
-        if not cat.cut(source, f, 4, path):
+        if not cat.cut(source, f, 4, path, geo.name):
             rows.append({"capture_frame": f, "error": "no samples"})
             continue
         rf = np.fromfile(path, dtype="<i2")
         path.unlink()
-        frames = frame_pictures_and_luma(rf)
+        frames = frame_pictures_and_luma(rf, geo)
         if len(frames) < 3:
             rows.append({"capture_frame": f, "error": "under three whole frames"})
             continue
@@ -693,7 +803,9 @@ def main(argv=None) -> int:
     parser.add_argument("--json", type=Path)
     parser.add_argument("--scan", type=int, nargs=3, metavar=("FIRST", "LAST", "STEP"),
                         help="scan: capture frames to probe; rf is then a manifest label")
+    parser.add_argument("--standard", choices=sorted(GEOMETRIES), default="ntsc")
     args = parser.parse_args(argv)
+    geo = GEOMETRIES[args.standard]
     out: dict = {}
     if args.mode == "scan":
         import capture_catalogue as cat
@@ -709,7 +821,7 @@ def main(argv=None) -> int:
             with log.open("a") as f:
                 f.write(json.dumps(row) + "\n")
         out = {"label": label[0], "rows": scan_capture(manifest[label[0]],
-                                                        range(*args.scan), scratch, progress)}
+                                                        range(*args.scan), scratch, progress, geo)}
         text = json.dumps(out, indent=1)
         if args.json:
             args.json.write_text(text)
@@ -717,26 +829,28 @@ def main(argv=None) -> int:
         return 0
     rf = np.memmap(args.rf, dtype="<i2", mode="r")
     if args.mode == "stills":
-        frames, starts = locked_frames(rf, args.frames)
-        z = np.stack([frame_analytic(f) for f in frames])
+        frames, starts = locked_frames(rf, args.frames, geo)
+        z = np.stack([frame_analytic(f, geo) for f in frames])
+        del frames
         out["frames"] = int(z.shape[0])
-        d, runs = still_runs(z)
+        d, runs = still_runs(z, geo=geo)
         out["difference_db"] = [10 * math.log10(x) for x in d]
         out["runs"] = runs
-        recs = stills_crosstalk(z, runs)
+        recs = stills_crosstalk(z, runs, geo)
         for r in recs:
             r["outer_excess_db"] = excess_over_null_db(r["eps_outer_lines"], r["eps_null_lines"])
             r["inner_excess_db"] = excess_over_null_db(r["eps_inner_lines"], r["eps_null_lines"])
         out["boundaries"] = recs
     elif args.mode == "clv":
-        out.update(clv_crosstalk(rf, args.rotation_hz, args.radius_mm))
+        out.update(clv_crosstalk(rf, args.rotation_hz, args.radius_mm, geo=geo))
     else:
-        lines, starts, pad = locked_lines(rf, NOISE_LINES, args.frames)
+        lines, starts, pad = locked_lines(rf, geo.noise_lines, args.frames, geo)
         out["frames"] = int(lines.shape[0])
         res = {}
-        for j, line in enumerate(NOISE_LINES):
-            z = np.array([analytic(x) for x in lines[:, j]])[:, pad:-pad]
-            res[line] = noise_line(z, active_slice())
+        for j, line in enumerate(geo.noise_lines):
+            z = np.array([analytic(x, geo.locked_rate, geo.band_hz)
+                          for x in lines[:, j]])[:, pad:-pad]
+            res[line] = noise_line(z, active_slice(geo), geo)
         out["lines"] = res
     text = json.dumps(out, indent=1, default=_json_default)
     if args.json:

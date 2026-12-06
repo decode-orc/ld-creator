@@ -812,7 +812,9 @@ No discrepancy is a model finding: S1–S14 PAL conform to their notes
 (Phase 6), and through the `ideal` capture at 145 mm the reference decoder
 recovers the truth within the noise-free disc effect above. None is a
 lead-in shortfall: no failure is confined to the first programme frames.
-None is a decoder finding: no PAL capture has been compared yet (Phase 9).
+None is a decoder finding. The one PAL capture compared, GGV1011
+(Phase 9), documents no recorded values and carries no chroma reference E
+(line 333), so it attributes none of them ([GGV1011](#ggv1011-plan-task-93)).
 
 ### Audio and EFM results (plan Task 7.5)
 
@@ -1231,8 +1233,9 @@ sets the chroma gain from the burst.
 | F2k (single frames) | eccentricity 25, 40 µm; deviation edges | Noise | −0.26 to +0.39 % in single frames, means within 0.13 % |
 
 No A/B discrepancy is a model finding: every impaired stage conforms to its
-PAL note (Phase 6). None is a decoder finding: no PAL capture has been
-compared (Phase 9).
+PAL note (Phase 6). None is a decoder finding: GGV1011, the one PAL
+capture compared (Phase 9), attributes none of them
+([GGV1011](#ggv1011-plan-task-93)).
 
 ### Impairments and tolerances with audio and EFM (plan Tasks 8.2 and 8.3)
 
@@ -1336,6 +1339,235 @@ only the baseline's subcode section.
 | AU2 | §8.1 edge | Unattributed ([PAL-A3](ld-decode-findings.md#pal-a3-channel-ii-low-frequency-response-at-the-81-deviation)) | Channel II only, at 20 and 100 Hz, in ld-decode only; the reference demodulator reads the same RF flat |
 | AU2 (absolute) | every analogue run | Decoder characteristic (PAL-A1) | As the baselines: AU2 is judged by its change here, and every change but §8.1's is within 0.1 dB |
 
+### GGV1011 (plan Task 9.3)
+
+The real-disc plan's Phase 3 measurements, repeated on the one PAL disc,
+GGV1011, both sides ([real-disc plan, PAL](real-disc-validation-plan.md#pal-ggv1011)).
+The player is not recorded. Each side was cut at pictures 300, 3000, 6000,
+9000, 12 000, 15 000, 18 000, 21 000 and 23 500 (55.5–94.2 mm), 15 frames
+each, by `capture_survey.py excerpt --standard pal`. The tools are NTSC's,
+with their PAL modes (plan Task 9.2).
+
+The model is ld-creator's PAL defaults at each excerpt's radius:
+
+- stripes at NA 0.40;
+- the `iec_reference` front end and the DdD capture;
+- no noise;
+- the PAL round trip's programme (its frames 50–63), with and without
+  analogue audio.
+
+Phase-pit runs (0.4 and 0.5 µm) at 55.5 and 94.2 mm give the replica's
+prediction. Runs with surface noise give the noise key's scale. Reproduce
+with the commands in `scripts/README.md` ("Catalogue, excerpts, line lock
+and readout against radius").
+
+**Predictions.** They are the NTSC rows and the model, carried to PAL
+unchanged: no value was fitted to GGV1011 before its measurement. They
+were written into this document after the runs, so they are stated only as
+those rows give them.
+
+| Effect | Prediction | From |
+|---|---|---|
+| Readout against radius | One NTSC player's `S11.player_readout_fit` values (NA 0.430–0.449, c +0.59 to +1.53 dB, the gain recentred on 7.1 MHz at ±4.43 MHz) describe the PAL player within the row's held-out residual, 0.23–0.28 dB rms and 0.64 dB worst. `S12.vlp830_fit`, a front end flat within 0.3 dB to 10 MHz, changes the response by less than 0.1 dB | Register; NTSC metrics Task 4.1 |
+| Subcarrier levels | Capture minus model −1.2 to −4.3 dB, as on NTSC (R1; tolerance ±1.5 dB), the readout's share rising with radius | Outliers R1 |
+| Video replica | Carried with the model's sign, 2.8–12.6 dB below 0.4 µm phase pits, falling with radius at a fifth to a half of the model's rate | Outliers P8 |
+| Crosstalk | Not measurable on CAV still runs: their method floor is −14 to −18 dB, and the model's neighbours are −44 to −65 dB | NTSC metrics Task 4.3 |
+| Surface noise | Additive CNR 60.9–69.2 dB in 30 kHz, rising with radius, and a phase-only part on some discs. §12.2.2's 30 dB video SNR at 55 mm needs a key of about 62.6 dB (the validator: 24.7 dB at 57 dB; 30.41 dB predicted and 30.31 dB measured at 63 dB, Phase 6) | `S9.noise_cnr`; S9 PAL |
+| Time base | Inside IEC 60856 §4.19.1. The eccentric part lies within `S10.eccentricity_captured`'s 17.6–69.5 µm. The 2nd harmonic is 0.07–0.72 µs p-p, the 3rd–10th ≤ 0.52 µs, and the wander 24–710 ns rms in 0.5–30 Hz | Register; NTSC metrics Task 4.4 |
+
+**Frame locking.** The model's frames first locked a field late. The PAL
+round trip's truth (videosynth at the pin) has a sixth post-equalising
+pulse in field 1, on line 6, where a 625-line signal has a normal sync.
+GGV1011 has none. Its field 1 therefore starts its normal sync on line 7,
+and the rule that told the fields apart by the normal-sync lines alone
+took field 2 for field 1. `line_lock.frame_starts` now finds field 1 from
+the vertical interval's half-line phase: field 1's broad pulses start on
+0H of line 1, field 2's in the middle of line 313. On both GGV1011 sides
+it gives the frames the old rule gave, with the VBI's field 1 first. The
+truth's sixth pulse is outliers PAL-M1.
+
+**The disc.** GGV1011's blanking carrier reads 7.0905–7.0919 MHz on every
+excerpt, 8–10 kHz below 7.1 MHz. The sync tip is 287 mV below blanking.
+
+#### The readout against radius
+
+Capture minus model in dB, through the IEC chain with the playback
+equaliser. The quantities are:
+
+- the burst on the blanking carrier;
+- line 332's D2 subcarrier, the mean of its six treads (carriers 7.1 to
+  7.9 MHz);
+- the carrier envelope from sync tip to blanking (6.757 → 7.1 MHz);
+- the envelope from blanking to line 19's white bar (7.1 → 7.9 MHz).
+
+GGV1011 has no line 20 or 333, so no multiburst. Side 2 reads within
+0.17 dB of side 1 at every radius.
+
+| Radius (mm) | Burst | D2 | Blanking / sync tip | White / blanking |
+|---|---|---|---|---|
+| 55.5 | −0.80 | −0.69 | +0.64 | +0.82 |
+| 65.0 | +0.59 | +0.93 | +0.33 | +0.54 |
+| 75.0 | +1.52 | +1.88 | +0.25 | +0.36 |
+| 85.0 | +1.92 | +2.28 | +0.16 | +0.28 |
+| 94.2 | +2.17 | +2.70 | +0.09 | +0.07 |
+
+Fitted on 55.5, 65, 75, 85 and 94.2 mm, held out on 60, 70, 80 and 90 mm:
+
+| Readout | NA_eff | c (dB at ±4.43 MHz) | Held-out rms (dB) | Held-out worst (dB) |
+|---|---|---|---|---|
+| Model (NA 0.40, flat) | 0.400 | 0 | 1.20–1.21 | 2.56–2.58 |
+| NA, stripes | 0.397 | 0 | 1.18–1.19 | 2.53–2.55 |
+| NA and player gain, fitted | 0.452–0.454 | +2.47 to +2.51 | 0.35–0.39 | 0.71–0.75 |
+| LD-V4300D unit 1 (0.445, +1.52 dB), held fixed | 0.445 | +1.52 | 0.68–0.69 | 1.46–1.48 |
+| LD-V4400 (0.430, +1.25 dB), held fixed | 0.430 | +1.25 | 0.73–0.74 | 1.64–1.66 |
+| CLD-V2800 (0.437, +0.59 dB), held fixed | 0.437 | +0.59 | 1.18 | 2.26–2.28 |
+| `S12.vlp830_fit` front end, NA fitted | 0.399 | 0 | 1.15–1.16 | 2.49–2.51 |
+
+- **The row's form holds on PAL.** NA and a symmetric gain about the
+  carrier fit GGV1011's player as they fit NTSC's: 0.35–0.39 dB held out,
+  against 0.23–0.28 dB on NTSC.
+- **Its values do not transfer.** Each NTSC player's values, held fixed,
+  leave 0.68–1.18 dB rms. The PAL fit lies beyond all three (NA 0.453
+  against 0.430–0.449, c +2.5 dB against +0.6 to +1.5 dB). The PAL
+  player's model is not known, so this is a fourth player, not a
+  held-out check of one already fitted.
+- **What is left is a disc term, not a radius term.** The fit leaves the
+  burst −0.17 to −0.75 dB and D2 +0.36 to +0.63 dB at every radius, so
+  GGV1011 records D2 0.8–1.1 dB higher against its burst than the truth's
+  280 mV against 300 mV.
+- **`S12.vlp830_fit` does not describe this player.** Its response is flat
+  within 0.3 dB below 10 MHz, so it leaves the model's 1.16 dB. The
+  readout's +2.5 dB at ±4.43 MHz is not a VLP830-like roll-off. As on NTSC
+  (outliers R7, G3), readout and player are not separated.
+
+#### Subcarrier levels
+
+Channel I and II re the carrier at blanking (`audio_efm_levels.py
+--standard pal`), capture minus model, dB. Side 2 reads within 0.07 dB of
+side 1.
+
+| Radius (mm) | 55.5 | 60 | 65 | 70 | 75 | 80 | 85 | 90 | 94.2 |
+|---|---|---|---|---|---|---|---|---|---|
+| Channel I | −2.74 | −2.03 | −1.30 | −0.85 | −0.54 | −0.21 | +0.00 | +0.19 | +0.25 |
+| Channel II | −2.49 | −1.73 | −0.99 | −0.53 | −0.22 | +0.13 | +0.34 | +0.52 | +0.57 |
+
+- **Inside R1's range at the inner radii, above it outside.** The capture
+  is −2.7 to +0.6 dB against the model, within ±1.5 dB beyond 60 mm.
+- **The PAL readout accounts for most of the slope.** With NA 0.453 the
+  carrier rises 2.2 dB more than the model's from 94.2 to 55.5 mm. That
+  leaves a constant +1.0 dB and 0.33–0.34 dB rms, still running from
+  −0.70 to +0.16 dB with radius.
+- **The player gain is not extrapolated.** Extending the fit's quadratic
+  gain down to the subcarriers, outside the 2.7–11.5 MHz it was fitted
+  over, leaves 0.54 dB rms about −3.9 dB.
+- **The recorded level is not separated.** The carrier's AM reads it at
+  −27.3 to −28.8 dB on the capture and −26.0 dB on the model, so it moves
+  with the readout here. So R1's test, whether `S11.player_readout_fit`
+  explains the levels, is partly met on PAL: the NA part explains most of
+  the slope, and the gain part cannot be carried below 2.7 MHz.
+
+#### The video replica
+
+`baseband_replica.py --standard pal`, gain in dB re carrier per MHz of
+deviation, 0.1–0.5 MHz (the band below channel I):
+
+| | 55.5 mm | 60 mm | 75 mm | 94.2 mm |
+|---|---|---|---|---|
+| GGV1011 side 1 / side 2 | −23.9 / −24.4 | −23.5 / −23.7 | −27.5 / −27.2 | −32.6 / −32.7 |
+| Phase pits 0.4 µm / 0.5 µm | −16.8 / −14.0 | | | −26.7 / −23.7 |
+| Stripes (the default) | none | none | none | none |
+
+- **The replica is the model's**, with its sign (phase −171° to −176°
+  against −178°), coherent at γ² 0.07–0.15.
+- **It is 5.9–7.6 dB below 0.4 µm phase pits** and 8.9–10.4 dB below
+  0.5 µm, inside P8's 2.8–12.6 dB.
+- **It falls at nearly the model's rate**, 8.3–8.7 dB from 55.5 to
+  94.2 mm against 9.7–9.9 dB, where GGV1069 fell at a fifth to a half of it. The
+  0.8–0.95 and 1.2–1.75 MHz bands agree within their coherence.
+
+#### Crosstalk
+
+Side 1 at pictures 2240–2263 crosses a chapter boundary, from a white
+field to a black one, at picture 2251 (58.7 mm). `crosstalk_noise.py
+stills --standard pal` finds the two runs and fits the boundary frame on
+its run-mate four frames back, PAL's colour sequence. ε reads −16.5 dB
+(outer) and −15.9 dB (inner), against the null's −17.8 dB. That is the
+method floor NTSC found (−14 to −18 dB), set by the time-base wander
+between two reads of a track. As predicted, the crosstalk is not
+measurable this way.
+
+#### Surface noise
+
+`crosstalk_noise.py noise --standard pal` on blank lines 8–12 and
+320–325, 13 frames averaged in four-frame colour sequences. Side 2's CNR
+reads within 0.5 dB of side 1's.
+
+| Radius (mm) | 55.5 | 60 | 65 | 70 | 75 | 80 | 85 | 90 | 94.2 |
+|---|---|---|---|---|---|---|---|---|---|
+| CNR, additive part (dB in 30 kHz) | 57.2 | 59.2 | 60.8 | 61.7 | 63.0 | 63.7 | 64.2 | 65.1 | 65.2 |
+| Phase part over amplitude part, low / high offsets (dB) | +2.9 / +0.3 | +3.2 / +0.7 | +5.3 / +0.9 | +3.7 / +1.3 | +3.9 / +1.6 | +3.6 / +1.6 | +3.3 / +1.8 | +2.7 / +2.3 | +2.1 / +2.2 |
+| Video SNR, IEC chain, lines 8–15 and 320–327 (dB) | 30.9 | 32.6 | 34.2 | 35.3 | 36.2 | 37.1 | 37.7 | 38.3 | 38.5 |
+
+Noisy model runs give the tool's scale. A key of 57 dB at 55.5 mm reads
+50.5 dB. 65 dB at 94.2 mm reads 66.0 dB, with video SNR 41.4 dB. The CNR
+is read against the carrier the readout leaves; the key's reference
+carrier is the readout's ideal.
+
+- **The CNR rises 8 dB with radius, below `S9.noise_cnr`'s 60.9–69.2 dB at
+  the inner radii.** In the key's terms, with the PAL readout's carrier
+  (3.2 dB above the model's at 55.5 mm, 1.0 dB at 94.2 mm), GGV1011 carries
+  about 60.5 dB at 55.5 mm and 63 dB at 94.2 mm. Without that correction
+  it is 63.6–64.2 dB.
+- **The noise is not purely additive.** On every excerpt a phase-only part
+  stands 2–6 dB above the additive part at low offsets and 0.3–2.5 dB at
+  high ones, more than GGV1069's +1.2 to +2.8 dB. That is the accepted S9
+  deviation, now seen on a second disc.
+- **It matches the video SNR at 94.2 mm.** The model at 66 dB reads
+  41.4 dB and the capture at 64.7–65.2 dB reads 38.0–38.5 dB. 1 dB of
+  that is the CNR, and the phase part's 2.2 dB, which an FM demodulator
+  reads, accounts for the rest.
+- **At 55.5 mm GGV1011 meets §12.2.2**, 30.9 dB in the IEC chain's
+  unweighted 5.5 MHz. At the key its CNR implies (60.5–63.6 dB) the S9
+  PAL prediction is 28–31 dB before the phase part and about 3 dB less
+  with it, so there the prediction is 3–6 dB pessimistic. The noise
+  model at 55.5 mm could not be read for video SNR (`audio_efm_levels.py`
+  found no blank lines in it), so the share is not measured on model RF.
+  Open item 6 (ld-decode 5.9 dB better than the prediction for surface
+  noise at 55 mm) points the same way.
+
+#### Time base
+
+`timebase_spectrum.py --standard pal`, 0.6 s per excerpt. Every excerpt
+turns at 25.000 Hz and lies inside §4.19.1, the worst at 0.88 of its limit
+(7.73 against 8.78 µs at 94.2 mm, side 2).
+
+| Side | Once-around, 55.5 / 94.2 mm (µs p-p) | Eccentric part | Radius-independent part | 2nd harmonic (µs p-p) | 3rd–5th (µs p-p) | 0.5–30 Hz (ns rms) | Above 1 kHz (ns rms) | Period offset (ppm) |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 7.81 / 5.72 | 22.8 µm | 2.63 µs p-p | 0.50 → 0.88 | ≤ 0.39 | 28–39 | 1.3–8.9 | −2.3 to −0.2 |
+| 2 | 8.74 / 7.32 | 15.4 µm | 5.20 µs p-p | 0.93 → 1.47 | ≤ 0.29 | 24–38 | 1.3–2.0 | −0.2 to +0.7 |
+
+The fundamental is fitted as e/(π f r) plus a constant over the nine radii,
+leaving 26 and 29 ns rms.
+
+- **`S10.eccentricity_captured` holds as a range.** Side 1's 22.8 µm lies
+  inside 17.6–69.5 µm and side 2's 15.4 µm 2.2 µm below it. The two sides
+  are two clampings, as GGV1069's three were on one player.
+- **The radius-independent part is larger than NTSC's.** Side 2's 5.2 µs
+  p-p is twice the ±2.6 µs that NTSC's captures left. A fixed-rate term
+  at the rotation rate is a spindle or servo term, not eccentricity.
+- **The 2nd harmonic rises with radius** to 1.47 µs p-p on side 2, twice
+  the NTSC range's top (G9).
+- **The wander is low**, 24–39 ns rms, at the bottom of the NTSC range.
+
+#### Calibrated rows on PAL
+
+| Row | On PAL |
+|---|---|
+| `S11.player_readout_fit` | **Fails as values, holds as a form.** No NTSC player's values fit GGV1011's player (0.68–1.18 dB rms against 0.23–0.28 dB). Refitted, the form leaves 0.35–0.39 dB held out (`S11.player_readout_fit (PAL)`) |
+| `S12.vlp830_fit` | **Fails as a description of this player**: it leaves the model's 1.16 dB. Its fit to BBC Fig. 8 is not tested by this |
+| `S10.eccentricity_captured` | **Holds**: 15.4 and 22.8 µm, one 2.2 µm below the NTSC range |
+
+
 ## Open items
 
 1. **videosynth's SC/H**: resolved. The truth's +U phase at 0H of line 1
@@ -1374,7 +1606,10 @@ only the baseline's subcode section.
    (S9 PAL), so ld-decode rejects part of it at the slower speeds, where
    its density is highest at low RF frequencies. ld-decode's 2.3 MHz
    high-pass in its RF band (PAL-U2) is a candidate; the share is not
-   derived.
+   derived. On GGV1011 (Phase 9) the prediction is 3–6 dB pessimistic at
+   55.5 mm in the IEC chain too, and right at 94.2 mm once the disc's
+   phase-only noise is counted ([GGV1011](#ggv1011-plan-task-93), Surface
+   noise; outliers PAL-P4).
 7. **CLV baseline speed**: resolved. `pal_round_trip_clv.yaml` runs at
    8.4 m/s, §4.7.2's lower limit, the PAL counterpart of NTSC's 10.1 m/s
    (plan Task 7.3).
@@ -1391,11 +1626,15 @@ only the baseline's subcode section.
 12. **AU5**: the S6 PAL section's PWM products of 43.75 fH and 68.25 fH.
 13. **The truth's departures** (Results, Truth conformance): the 2T pulse
     on lines 19 and 332 (half-amplitude duration 150 ns, K 0.96 %), the D1
-    step inequality (0.85 %), the D2 differential phase (0.30°) and the
-    4-frame sequence's restarts at frames 50 and 63. They are to be
-    reported against videosynth. None moves a verdict: the comparator
-    measures each decode against its own truth frame, and the reference
-    decoder confirms F2k and F2d against the narrow pulse.
+    step inequality (0.85 %), the D2 differential phase (0.30°), the
+    4-frame sequence's restarts at frames 50 and 63, and a sixth
+    post-equalising pulse in field 1, on line 6 (Phase 9; outliers
+    PAL-M1). All but the restarts are reported as
+    [videosynth#39](https://github.com/decode-orc/videosynth/issues/39). None moves a
+    verdict: the comparator measures each decode against its own truth
+    frame, and the reference decoder confirms F2k and F2d against the
+    narrow pulse. The sixth pulse misled only the frame locking of the
+    model's RF, which now finds field 1 from the broad pulses.
 14. **AV2's derivation**: PAL's EFM band (to about 1.75 MHz) meets the
     video carrier's lower sideband, so the EFM's products with the carrier
     fall in the 5.5 MHz video band, by an amount set by the decoder's RF

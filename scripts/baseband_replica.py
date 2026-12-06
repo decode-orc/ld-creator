@@ -41,8 +41,16 @@ prediction for a capture:
 Dropouts (`rf_analysis.detect_dropouts`) are zeroed in x and y, with 2 µs
 either side, before the spectra are taken.
 
+With `--standard pal` (PAL plan Task 9.2) the same on PAL RF: x from the
+carrier band 3.2–16 MHz (the 7.1 MHz blanking carrier less 3.9 MHz, as
+NTSC's 4 MHz is 8.1 MHz less 4.1 MHz), the bands 0.1–0.5, 0.8–0.95 and
+1.2–1.75 MHz, clear of the analogue subcarriers at 0.68 and 1.07 MHz and
+their ±100 kHz deviation (IEC 60856 §8), floor points clear of them too,
+the line rate 15 625 Hz, and the burst's line-to-line scatter (mV p-p) from
+the burst fits of `line_lock.py --standard pal`.
+
     nix develop "git+file://$PWD" --command python3 -E -B scripts/baseband_replica.py \\
-        <label>=<file.s16> ... [--frames 20] [--json out.json]
+        <label>=<file.s16> ... [--frames 20] [--json out.json] [--standard pal]
 
 Imports nothing from ld-creator.
 """
@@ -83,6 +91,27 @@ DROPOUT_MARGIN_S = 2e-6
 CONFIDENCE = 0.95
 
 
+class ReplicaStandard:
+    """The standard-dependent settings (NTSC's are the module constants)."""
+
+    def __init__(self, name, carrier_band_hz, bands_hz, floor_points_hz, fh_hz, frame_s):
+        self.name = name
+        self.carrier_band_hz = carrier_band_hz
+        self.bands_hz = bands_hz
+        self.floor_points_hz = floor_points_hz
+        self.fh_hz = fh_hz
+        self.frame_s = frame_s
+
+
+NTSC = ReplicaStandard("NTSC", CARRIER_BAND_HZ, BANDS_HZ, FLOOR_POINTS_HZ, FH_HZ, FRAME_S)
+PAL = ReplicaStandard(
+    "PAL", (3.2e6, 16.0e6),
+    ((0.1e6, 0.5e6), (0.8e6, 0.95e6), (1.2e6, 1.75e6)),
+    (25e3, 50e3, 100e3, 200e3, 500e3, 0.9e6, 1.5e6),
+    15625.0, 1 / 25)
+STANDARDS = {"ntsc": NTSC, "pal": PAL}
+
+
 def raised_cosine(f, low, high, edge):
     """1 in [low, high], raised-cosine edges `edge` wide outside it."""
     g = np.ones_like(f)
@@ -95,12 +124,12 @@ def raised_cosine(f, low, high, edge):
     return g
 
 
-def demodulate(x: np.ndarray, rate_hz: float = RATE_HZ):
+def demodulate(x: np.ndarray, rate_hz: float = RATE_HZ, carrier_band_hz=CARRIER_BAND_HZ):
     """(instantaneous frequency Hz, carrier envelope, baseband RF) of a block."""
     n = x.size
     f = np.fft.fftfreq(n, 1 / rate_hz)
     spectrum = np.fft.fft(x - x.mean())
-    z_spec = spectrum * raised_cosine(f, *CARRIER_BAND_HZ, CARRIER_EDGE_HZ) * (f > 0) * 2
+    z_spec = spectrum * raised_cosine(f, *carrier_band_hz, CARRIER_EDGE_HZ) * (f > 0) * 2
     z = np.fft.ifft(z_spec)
     dz = np.fft.ifft(2j * np.pi * f * z_spec)
     inst = np.imag(np.conj(z) * dz) / (2 * np.pi * np.maximum(np.abs(z) ** 2, 1e-300))
@@ -152,14 +181,14 @@ def line_structure_db(f, psd, band=LOW_BAND_HZ, fh=FH_HZ):
     return 10 * math.log10(np.mean(on) / np.mean(off))
 
 
-def measure_rf(rf: np.ndarray, rate_hz: float = RATE_HZ) -> dict:
+def measure_rf(rf: np.ndarray, rate_hz: float = RATE_HZ, std: ReplicaStandard = NTSC) -> dict:
     """The replica measurements of an RF record (any length ≥ one block)."""
     parts, fine, envs, dropped, total = [], [], [], 0, 0
     start = 0
     while start + 2 * PAD < rf.size:
         stop = min(start + BLOCK, rf.size)
         x = np.asarray(rf[start:stop], dtype=np.float64)
-        inst, env, base = demodulate(x, rate_hz)
+        inst, env, base = demodulate(x, rate_hz, std.carrier_band_hz)
         lo, hi = (PAD if start else 0), (x.size if stop == rf.size else x.size - PAD)
         inst, env, base = inst[lo:hi], env[lo:hi], base[lo:hi]
         drops = ra.detect_dropouts(x[lo:hi], rate_hz)
@@ -184,7 +213,7 @@ def measure_rf(rf: np.ndarray, rate_hz: float = RATE_HZ) -> dict:
     carrier_power = 0.5                          # (A_c / A_c)² / 2
     out = {"carrier_amplitude": a_c, "dropout_fraction": dropped / max(total, 1),
            "n_averages": float(spectra.n_averages[1])}
-    for band in BANDS_HZ:
+    for band in std.bands_hz:
         key = f"{band[0] / 1e6:g}-{band[1] / 1e6:g} MHz"
         g, glo, ghi, coh, level, phase = band_gain(spectra, band)
         out[f"gain {key} (dB re carrier per MHz)"] = [g, glo, ghi]
@@ -196,7 +225,7 @@ def measure_rf(rf: np.ndarray, rate_hz: float = RATE_HZ) -> dict:
         for lo in np.arange(PROFILE_START_HZ, 1.5e6 - 1, PROFILE_STEP_HZ)}
     res = ra.residual_spectrum(spectra, CONFIDENCE)
     floor = {}
-    for f0 in FLOOR_POINTS_HZ:
+    for f0 in std.floor_points_hz:
         sel = np.abs(res.f - f0) <= FLOOR_HALF_HZ
         floor[f"{f0 / 1e3:g} kHz"] = 10 * math.log10(np.mean(res.psd[sel]) * RBW_HZ / carrier_power)
     out["incoherent floor (dB re carrier in 30 kHz)"] = floor
@@ -205,12 +234,19 @@ def measure_rf(rf: np.ndarray, rate_hz: float = RATE_HZ) -> dict:
     sel = (f >= LOW_BAND_HZ[0]) & (f <= LOW_BAND_HZ[1])
     out["low band 400-500 kHz (dB re carrier in 30 kHz)"] = \
         10 * math.log10(np.mean(psd[sel]) * RBW_HZ / carrier_power)
-    out["line-rate structure 400-500 kHz (dB)"] = line_structure_db(f, psd)
+    out["line-rate structure 400-500 kHz (dB)"] = line_structure_db(f, psd, fh=std.fh_hz)
     return out
 
 
-def burst_scatter(path: Path, frames: int) -> tuple[float, float]:
-    """Burst amplitude mean and line-to-line SD (IRE p-p) through the IEC chain."""
+def burst_scatter(path: Path, frames: int, std: ReplicaStandard = NTSC) -> tuple[float, float]:
+    """Burst amplitude mean and line-to-line SD (IRE p-p; PAL mV p-p) through
+    the IEC chain."""
+    if std is PAL:
+        import line_lock as ll
+        rf = np.memmap(path, dtype="<i2", mode="r")[:int(frames * std.frame_s * RATE_HZ)]
+        _, _, amps = ll.sync_times(rf, std=ll.PAL)
+        pp = 2 * amps[amps >= ll.PAL.min_burst]
+        return float(pp.mean()), float(pp.std())
     import vits_measure as vm
     res = vm.Results()
     vm.rf_lines(path, frames, vm.RF_BAND_HZ, True, res)
@@ -224,15 +260,18 @@ def main(argv=None) -> int:
     parser.add_argument("--frames", type=int, default=20)
     parser.add_argument("--burst-frames", type=int, default=10)
     parser.add_argument("--json", type=Path)
+    parser.add_argument("--standard", choices=sorted(STANDARDS), default="ntsc")
     args = parser.parse_args(argv)
+    std = STANDARDS[args.standard]
     results = json.loads(args.json.read_text()) if args.json and args.json.exists() else {}
     for item in args.sources:
         label, path = item.split("=", 1)
         if label in results:
             continue
-        rf = np.memmap(path, dtype="<i2", mode="r")[:int(args.frames * FRAME_S * RATE_HZ)]
-        r = measure_rf(rf)
-        r["burst (IRE p-p)"], r["burst SD (IRE)"] = burst_scatter(Path(path), args.burst_frames)
+        rf = np.memmap(path, dtype="<i2", mode="r")[:int(args.frames * std.frame_s * RATE_HZ)]
+        r = measure_rf(rf, std=std)
+        unit = "mV" if std is PAL else "IRE"
+        r[f"burst ({unit} p-p)"], r[f"burst SD ({unit})"] = burst_scatter(Path(path), args.burst_frames, std)
         results[label] = r
         print(label, json.dumps(r), flush=True)
         if args.json:

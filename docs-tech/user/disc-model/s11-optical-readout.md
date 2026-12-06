@@ -1657,6 +1657,9 @@ As NTSC.
   radii. On the ideal disc the narrow-band estimate holds within 0.07 dB
   at 55 mm for the multiburst's 4.2–5.8 MHz packets, read on one
   sideband (Verification).
-- `S11.player_readout_fit` has no PAL value. Its form, an NA_eff and a
-  symmetric gain about the carrier, would be refitted on the GGV1011
-  captures (plan Phase 9), centred on 7.1 MHz and scaled to 4.43 MHz.
+- `S11.player_readout_fit (PAL)`: refitted on GGV1011 (plan Phase 9)
+  with the gain centred on 7.1 MHz and scaled to 4.43 MHz. It gives
+  NA_eff 0.452–0.454 and c +2.47 to +2.51 dB, held out within 0.35–0.39 dB
+  rms. No NTSC player's values hold there (0.68–1.18 dB). The player is
+  not recorded, and readout and player are not separated ([PAL metrics](../pal-round-trip-metrics.md#ggv1011-plan-task-93); outliers
+  PAL-R1).
