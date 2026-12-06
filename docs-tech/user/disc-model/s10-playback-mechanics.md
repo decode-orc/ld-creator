@@ -103,7 +103,7 @@ or ±0.63 IRE at 12.14 kHz/IRE.
 TBE_pp = 2r·asin(e/r)/v
 ```
 
-This is 9.65 µs for e = 50 µm at 55 mm (CAV), Isailović's "10 µs" for a
+This is 9.66 µs for e = 50 µm at 55 mm (CAV), Isailović's "10 µs" for a
 radial deviation of 100 µm. In CAV, `v = 2π·fr·r`, so `TBE_pp ≈ e/(π·fr·r)`
 falls with radius.
 
@@ -260,7 +260,7 @@ Impairment unit tests (`tests/unit/test_playback_mechanics.cpp`):
 - `SpeedAt` is the derivative of `ArcLengthAt` within 10⁻⁷, and the
   Newton inverse returns τ within 10⁻¹⁵ s, with eccentricity and
   time-base error together.
-- 50 µm at 55 mm gives a 9.65 µs p-p time-base error, equal to
+- 50 µm at 55 mm gives a 9.66 µs p-p time-base error, equal to
   `2r·asin(e/r)/v` within 2 ns.
 - A 10 µs p-p, 30 Hz time-base error moves the disc time sinusoidally.
 - Plan Task 8.1 acceptance: the carrier's read frequency, measured from
@@ -379,7 +379,7 @@ deviation to the focus servo, so it is recorded and not modelled.
 ### Model and equations
 
 Unchanged, with the PAL rotation. In CAV, `fr` = 25 Hz and
-`TBE_pp ≈ e/(π·25·r)`: 50 µm at 55 mm gives 11.57 µs (NTSC 9.65 µs).
+`TBE_pp ≈ e/(π·25·r)`: 50 µm at 55 mm gives 11.57 µs (NTSC 9.66 µs).
 
 **Carrier modulation.** `e/r` is the same; the carrier is 7.1 MHz and
 the deviation 8/7 kHz per mV (S5). At the §4.19.1 limit at 55 mm

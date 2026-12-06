@@ -446,7 +446,7 @@ Implemented ([PAL plan](../pal-parity-plan.md) Task 3.3). The cutter,
 its equations and its exposure model are the same; the rotation rate, the
 CLV speeds and the aperture corrector's delay change. Unit tests: CAV
 turns at 25 rev/s and CLV holds 8.4 and 9.5 m/s; the 7.1 MHz blanking
-carrier at 55 mm is 821.82 pits/mm; the corrector's strength is k = 0.4820
+carrier at 55 mm is 821.82 pits/mm; the corrector's strength is k = 0.4819
 at the inner CAV radius and 0.3986 at 9.5 m/s, and the validator refuses
 it at 8.4 m/s, where k ≥ 0.5.
 
@@ -556,7 +556,7 @@ tip. With `k = 4π·σ²·f_c²/v²`, for the 0.6 µm spot (σ = 0.2548 µm):
 
 | Track speed | k, PAL (37.648 ns) | Allowed θ, k < θ < 1 − k |
 |-------------|--------------------|--------------------------|
-| CAV 55 mm, 8.639 m/s | 0.4820 | 0.482–0.518 |
+| CAV 55 mm, 8.639 m/s | 0.4820 (0.4819 at the 37.65 ns default) | 0.482–0.518 |
 | CAV 145 mm, 22.777 m/s | 0.0693 | 0.069–0.931 |
 | CLV 8.4 m/s | 0.5098 | none: k ≥ ½, refused |
 | CLV 9.5 m/s | 0.3986 | 0.399–0.601 |
@@ -632,7 +632,7 @@ As NTSC, with PAL cases (plan Task 3.3):
   (149.6 mm); at 8.4 m/s it is accepted (141.9 mm).
 - Exposure: the θ = 0.4 and 0.6 rows of the table above, within the NTSC
   tolerances.
-- Corrector: k = 0.4820 for the 0.6 µm spot at CAV 55 mm with the PAL
+- Corrector: k = 0.4819 for the 0.6 µm spot at CAV 55 mm with the PAL
   default; a 50 % carrier at 6.640 MHz is cut where the laser switches;
   the validator refuses the 0.6 µm spot at CLV 8.4 m/s and accepts it at
   8.5 m/s.

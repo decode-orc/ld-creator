@@ -615,12 +615,12 @@ TEST(DiscCutterTest, PalCavBlankingCarrierHasTheFigureNineteenFrequency) {
 }
 
 TEST(DiscCutterTest, PalApertureCorrectorStrengthAtTheInnerRadius) {
-  // S8 note, PAL: 37.648 ns (33 × 81/71; default 37.65) and the 0.6 µm
-  // spot at CAV 55 mm (8.6394 m/s) give k = 0.4820, and the crossover
+  // S8 note, PAL: the default 37.65 ns (33 × 81/71 = 37.648) and the 0.6 µm
+  // spot at CAV 55 mm (8.6394 m/s) give k = 0.4819, and the crossover
   // 1/(4τ) = 6.640 MHz.
   const double speed = 2.0 * std::numbers::pi * 0.055 * 25.0;
   EXPECT_NEAR(ApertureCorrectorStrength(0.6, kPalCorrectorDelayNs, speed),
-              0.4820, 1e-4);
+              0.4819, 1e-4);
   EXPECT_NEAR(1.0 / (4.0 * kPalCorrectorDelayNs * 1e-9), 6.640e6, 1e3);
   EXPECT_NEAR(ApertureCorrectorStrength(0.6, kPalCorrectorDelayNs, 9.5), 0.3986,
               1e-4);
