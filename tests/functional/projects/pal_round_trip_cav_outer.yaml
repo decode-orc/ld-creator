@@ -1,0 +1,23 @@
+# ld-creator project for the PAL round trip (PAL plan Tasks 7.1 and 7.3;
+# docs-tech/user/pal-round-trip-metrics.md): the ideal disc, CAV, outer
+# radius. The round-trip
+# projects differ only in their stage blocks; every key not shown takes its
+# ideal PAL default.
+
+project:
+  name: PalRoundTripCavOuter
+  version: "1.0"
+  description: Ideal PAL CAV disc ending at the 145 mm outer radius
+
+input:
+  video_path: "{output}/round_trip.cvbs"
+
+disc_cutter:
+  format: cav
+  # 100 tracks of 1.6667 um end at 144.99997 mm, inside the 145 mm limit of
+  # IEC 60856 §4.11.
+  start_radius_mm: 144.8333
+  track_pitch_um: 1.6667
+
+output:
+  rf_path: "{output}/cav_outer.s16"

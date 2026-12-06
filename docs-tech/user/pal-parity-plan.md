@@ -1205,6 +1205,63 @@ section):
 - **Acceptance:** `mkdocs build --strict` passes, and the commands on the
   pages run as written.
 
+### Phase 7 result
+
+Done 2026-12-06, on top of `9edbb48`. Phase 7 changed only `scripts/`,
+tests, test projects and documents, so the ld-creator binary is Phase 6's
+and every NTSC output is unchanged.
+
+| Check | Result |
+|---|---|
+| Script self-tests | 149 of 149 pass, with `test_cvbs_compare_pal.py` |
+| Comparator self-check (Task 7.2) | The truth against itself confirmed; the truth + 2 % (14 mV) refuted on L1, L3–L6 and L8 |
+| NTSC byte-identity | The comparators, `vits_measure.py` (cvbs and rf), `standard_burst.py` and `audio_efm_test_media.py` give byte-identical NTSC outputs. An end-to-end NTSC carrier run gives the same RF, decode, `results.md` and `results.json` as `9edbb48`'s runner, apart from the commit line |
+| Functional test (Task 7.4) | The PAL carrier-diagnostic test passes in 122 s with the dev shell's tools, and skips without them. It checks every judged row of the reference demodulator except C3a and C3p |
+| Baselines (Task 7.5) | Four baselines, each decoded with ld-decode's defaults and with its servos off, and by the reference decoder; then 24 audio and EFM discs. Every run completes end to end and logs its tools and pins |
+| Triage (Task 7.5) | Every refuted prediction is classified ([PAL metrics](pal-round-trip-metrics.md#triage-plan-task-75), [Audio and EFM results](pal-round-trip-metrics.md#audio-and-efm-results-plan-task-75)); PAL-U1 to PAL-U4, PAL-A1 and PAL-A2 are in [ld-decode-findings.md](ld-decode-findings.md#pal) |
+| Documentation (Task 7.6) | `mkdocs build --strict` passes. The quick-start's PAL commands and the round-trip page's PAL audio example run as written |
+
+**What the round trip shows.**
+
+- **Levels and codes:** ld-decode recovers the levels within 0.7 mV and
+  every VBI code on all four baselines, with either decode.
+- **Chroma and response:** the discrepancies are unattributed (PAL-U1 to
+  PAL-U4). Four bisection runs place the rest: the DdD capture, the binary
+  pit pattern, ld-decode's RF band-pass and the noise.
+- **Audio:** AU1 within 0.005 dB. AU2 is A1's response on PAL (PAL-A1),
+  and AU3 is A2's distortion (PAL-A2).
+- **EFM:** BLER at most 4.2 × 10⁻⁴, and decode-orc's PCM identical on
+  every disc (open item 10 resolved). EF5 loses one section on each disc
+  EFM-audio run, to one subcode symbol, the same frame on every disc. EF4
+  loses sector 331 to the run-out before the data gap.
+- **Video with EFM:** it changes on every disc, the carrier diagnostic
+  included (N1 −24.5 dB). PAL's EFM band meets the video carrier's lower
+  sideband, and the reference decoder reads the products too. On NTSC
+  they fall outside the video band.
+
+**Departures from the task list.**
+
+- **PAL CX is not run.** The metrics document gives its method; the runs
+  follow plan Task 4.3.
+- **`chroma_prediction.py` stays NTSC's.** Its PAL port belongs with the
+  Phase 8 impairment predictions.
+- **`vits_measure.py --rf` stays NTSC's.** Its PAL port goes to Task 9.2,
+  where real PAL RF is measured.
+- **The ld-creator version string is stale.** The results' "ld-creator
+  build" reads `71505ef-dirty`: the version is fixed when the build is
+  configured, and the binary has not been reconfigured since Phase 2.
+  The binary is Phase 6's, as the commit line records.
+- **AV2's derivation is incomplete** (PAL metrics open item 14), and EF4
+  does not leave out the run-out's sector before a stop, because the rule
+  would change NTSC's counts (open item 15). Both are classified with
+  evidence.
+- **The runner labels both video A/Bs AV1.** The metrics document's AV2
+  is the runner's AV1 on the EFM discs. Renaming it would change NTSC's
+  output and functional test.
+- **The AV1/AV2 triage decodes 80 frames.** The reference decoder takes
+  about 16 minutes per 330-frame decode, so the triage reads the
+  first 80 frames, 20 of them paired.
+
 ---
 
 ## Phase 8 — PAL impairments, noise and tolerances

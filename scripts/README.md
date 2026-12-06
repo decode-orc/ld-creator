@@ -24,16 +24,18 @@ keeps Python's bytecode cache out of the source tree.
 | `test_efm_measure.py` | Self-tests of its truth placement: the NTSC 44.1 kHz sequence, the PAL spans of 294 EFM frames and their datum, frame spans and a gap |
 | `cvbs_compare.py` | The round-trip comparator: CVBS reader, IEC 60857 §10 VBI decoders, frame alignment and the measurements of `docs-tech/user/ntsc-round-trip-metrics.md` |
 | `test_cvbs_compare.py` | Self-tests of the comparator on synthetic lines |
-| `round_trip.py` | The round-trip runner: videosynth, ld-creator, ld-decode, the reference demodulator and the comparator (plan Tasks 7.2 and 7.4), and the A/B runs and sweeps of the disc impairments, noise and crosstalk, the phase-pit readout and the IEC tolerance edges (plan Tasks 8.5, 9.4, 10.1 and 10.3); with `--audio`, the audio and EFM discs scored by `audio_compare.py`, `efm_compare.py` and decode-orc, and the CX discs (audio and EFM plan, Phases 6 and 7); with `--audio-impairments` and `--audio-tolerance`, the audio programme on impaired discs and at each new key's tolerance edges (audio and EFM plan, Tasks 8.1 and 8.2) |
-| `audio_compare.py` | The analogue audio comparator (audio and EFM plan Task 6.1): the decoded WAV aligned to the truth by cross-correlation and the multitone's phase slope, and measurements AU1–AU7 of the metrics document. `audio_efm_checks.py` scores the reference demodulator's audio with the same measurements |
+| `cvbs_compare_pal.py` | The PAL comparator (PAL plan Task 7.2), which `cvbs_compare.py` uses for a PAL truth: PAL's exact sample lattice (four 1136-sample lines a frame), the IEC 60856 §10 biphase codes, the measurements of `docs-tech/user/pal-round-trip-metrics.md` on the §9.1.3 test signals, the truth's conformance to IEC 60856 Figures 7–10, and the comparator's floor from requantising the truth |
+| `test_cvbs_compare_pal.py` | Self-tests of the PAL comparator on synthetic PAL frames: the lattice, the subcarrier phase and 4-frame sequence, the biphase codes, the levels and the PAL standard burst |
+| `round_trip.py` | The round-trip runner: videosynth, ld-creator, ld-decode, the reference demodulator and the comparator (plan Tasks 7.2 and 7.4), and the A/B runs and sweeps of the disc impairments, noise and crosstalk, the phase-pit readout and the IEC tolerance edges (plan Tasks 8.5, 9.4, 10.1 and 10.3); with `--audio`, the audio and EFM discs scored by `audio_compare.py`, `efm_compare.py` and decode-orc, and the CX discs (audio and EFM plan, Phases 6 and 7); with `--audio-impairments` and `--audio-tolerance`, the audio programme on impaired discs and at each new key's tolerance edges (audio and EFM plan, Tasks 8.1 and 8.2); with `--standard pal`, the PAL baselines decoded with ld-decode's defaults and with its servos off, and the PAL analogue audio, EFM audio and EFM data discs (PAL plan Task 7.3) |
+| `audio_compare.py` | The analogue audio comparator (audio and EFM plan Task 6.1): the decoded WAV aligned to the truth by cross-correlation and the multitone's phase slope, and measurements AU1–AU7 of the metrics document; `--standard pal` reads a PAL programme at 1920 samples a frame. `audio_efm_checks.py` scores the reference demodulator's audio with the same measurements |
 | `test_audio_compare.py` | Self-tests on synthetic audio: the truth against itself, +0.5 dB, ld-decode's scale, sign and delay, a lost treble and crosstalk |
-| `efm_compare.py` | The EFM comparator (audio and EFM plan Task 6.1): t-values aligned by a unique 1000-run window and a banded edit distance (EF1); BLER from an independent 14-to-8 demodulation and C1 syndrome check written from IEC 60908 (EF2), with the run-in after a restart and the run-out before a stop counted apart; subcode Q with its CRC (EF5); and decode-orc's PCM and sectors from the truth's and the decode's `.efm` (EF3, EF4) |
+| `efm_compare.py` | The EFM comparator (audio and EFM plan Task 6.1): t-values aligned by a unique 1000-run window and a banded edit distance (EF1); BLER from an independent 14-to-8 demodulation and C1 syndrome check written from IEC 60908 (EF2), with the run-in after a restart and the run-out before a stop counted apart; subcode Q with its CRC (EF5); and decode-orc's PCM and sectors from the truth's and the decode's `.efm` (EF3, EF4); `--standard pal` takes PAL's 294-frame run-in and decode-orc's PAL source |
 | `test_efm_compare.py` | Self-tests on a synthetic EFM stream from an encoder written in the test (C1 parity, interleave, inversion, subcode, merging bits): no block errors, a wrong byte, one t-value in 10³, the Q CRC, the run-in after a restart and the run-out before a stop, slips, the settling run, the sector and PCM comparisons; and the EFM table against the IEC 60908 transcription |
 | `end_to_end.py` | Runs a programme of stills and moving clips through videosynth, ld-creator and ld-decode on five discs, for viewing: leaves the original and decoded CVBS side by side for decode-orc, with the comparator's measurements of each |
 | `reference_demod.py` | A reference demodulator written from IEC 60857, and for PAL from IEC 60856 (PAL plan Task 6.3), alone: FM demodulation, de-emphasis, the §9.1.7 playback equaliser and the inverse readout transfer; writes CVBS the comparator scores. Its `audio` mode recovers analogue channels I and II from the RF by §8 alone (audio and EFM plan Task 5.3) and writes a WAV aligned sample for sample with the truth's |
 | `test_reference_demod.py` | Self-tests of the reference demodulator on synthetic FM, video and audio, on both standards |
-| `vits_measure.py` | Absolute VITS measurements without a truth file: burst level and timing, VIRS, the NTC-7 composite and combination lines, found by content. Measures a decoded `.cvbs`, or raw RF through a line-locked IEC 60857 demodulation with an optional FM sideband fit, per line and averaged coherently over the lines (each sideband referred to its carrier and its modulation phase removed, so a real disc's noise averages out); used on real captures |
-| `standard_burst.py` | Copies an NTSC truth with every colour burst replaced by the BT.470-6 burst (5.3 µs, 9 cycles), for the burst bisection of `docs-tech/user/ld-decode-findings.md`. The pinned videosynth's burst is already standard, so it matters only for truths from earlier videosynth versions |
+| `vits_measure.py` | Absolute VITS measurements without a truth file: burst level and timing, VIRS, the NTC-7 composite and combination lines, found by content. Measures a decoded `.cvbs` (a PAL one by the PAL comparator's truth-conformance measurements, against IEC 60856 Figures 7–10), or raw RF through a line-locked IEC 60857 demodulation with an optional FM sideband fit, per line and averaged coherently over the lines (each sideband referred to its carrier and its modulation phase removed, so a real disc's noise averages out); used on real captures |
+| `standard_burst.py` | Copies an NTSC truth with every colour burst replaced by the BT.470-6 burst (5.3 µs, 9 cycles), or a PAL truth with the BT.1700 burst (5.6 µs, 10 cycles), for the burst bisection of `docs-tech/user/ld-decode-findings.md`. The pinned videosynth's burst is already standard, so it matters only for truths from earlier videosynth versions |
 | `test_vits_measure.py` | Self-tests of both on synthetic lines and synthetic FM, including the coherent sidebands under noise at random modulation phases |
 | `burst_noise_bias.py` | Predicts, from the noise alone (a noisy run's decode minus the noiseless baseline's, in the burst window), the chroma change of a decoder that sets its chroma gain from the rms burst level, as ld-decode does (outliers plan Task 2.5, finding U7) |
 | `capture_survey.py` | Cuts, decodes and measures the same excerpt of several captures (and ld-creator RF) and tabulates them side by side, for the multi-disc comparison of `docs-tech/user/ld-decode-findings.md` ("Other discs"). Its `excerpt` mode (real-disc plan Task 1.2) cuts an excerpt by catalogue label and picture or capture frame, records its SHA-256, VBI and radius in `excerpts.json`: on CAV from the picture number, cross-checked by the carrier envelope ratio against the model's over radius; on CLV from the programme time and the rotation rate of the line-timing error |
@@ -300,6 +302,8 @@ Options:
   of the Phase 6 and 7 discs when none is named. Each one's video-only
   reference is run too. `--baselines --audio` runs them without the video
   baselines.
+- `--standard pal`: the PAL round trip (below), into
+  `<build-dir>/round_trip_pal` by default.
 - `--audio-impairments [<name>…]`, `--audio-tolerance [<name>…]`: the audio
   programme on the impaired discs, and at each new toleranced key's edges
   (below); all of them when none is named. Each run's reference, and its
@@ -354,6 +358,26 @@ python3 -E -B scripts/reference_demod.py <rf.s16> <truth.cvbs> <out.cvbs> \
 
 The recorded results are in `docs-tech/user/ntsc-round-trip-metrics.md`
 ("Results"), and the discrepancies in `docs-tech/user/ld-decode-findings.md`.
+
+### PAL
+
+```bash
+nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py --standard pal
+```
+
+runs `tests/functional/projects/pal_round_trip_videosynth.yaml` and the
+`pal_round_trip_<baseline>.yaml` baselines (`carrier`, `cav_inner`,
+`cav_outer`, and `clv` at 8.4 m/s) into `<build-dir>/round_trip_pal`. Each
+RF is decoded by `ld-decode --PAL` twice, with its defaults and with
+`--no_mtf_servo --no_chroma_dg --no_auto_chroma`, and once by the reference
+demodulator from IEC 60856. The comparator's own check adds 2 % (14 mV)
+to the truth. `results.md` adds the truth's conformance to IEC 60856 and
+the comparator's floor. `--audio` runs the PAL programmes of
+`PAL_AUDIO_RUNS`: `analogue_<g>`, `efm_audio_<g>` and `efm_data_<g>`, each
+with its video-only reference, on each geometry `<g>`. `--variants`,
+`--sweep`, `--audio-impairments`, `--audio-tolerance` and the CX runs are
+NTSC only and are refused. The recorded results are in
+`docs-tech/user/pal-round-trip-metrics.md`.
 
 ### Audio and EFM
 
@@ -528,7 +552,7 @@ python3 -E -B scripts/standard_burst.py build/round_trip/round_trip.cvbs \
 ```
 
 writes a copy of the truth whose bursts start at 5.3 µs and last 9 cycles at
-their 50 % points, with the original amplitude and phase and 300 ns edges.
+their 50 % points (for a PAL truth, at 5.6 µs and 10 cycles, BT.1700), with the original amplitude and phase and 300 ns edges.
 Running ld-creator's round-trip projects with `--output-root build/<dir>`
 then uses it.
 

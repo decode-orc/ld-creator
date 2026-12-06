@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 Simon Inns
-"""NTSC round trip: videosynth → ld-creator → ld-decode → comparator.
+"""Round trip: videosynth → ld-creator → ld-decode → comparator.
 
 Plan Tasks 7.2, 7.4, 8.5 and 9.4. Runs the committed projects in
 tests/functional/projects/ into the build tree only, decodes each RF with
@@ -29,6 +29,15 @@ Audio and EFM impairments and tolerances (audio and EFM plan, Tasks 8.1 and
 EFM on impaired discs, and `--audio-tolerance` each new toleranced key at
 both edges. Each is judged against the same programme without the change:
 AU1 and AU2 by their change, BLER against Amendment 2 §13.1.6.
+
+PAL (PAL plan Task 7.3): `--standard pal` runs the pal_round_trip_<baseline>
+projects into <build-dir>/round_trip_pal with `ld-decode --PAL`, decoding
+each baseline twice, with ld-decode's defaults and with its VITS servos off
+(docs-tech/user/pal-round-trip-metrics.md, "Servo-referenced
+measurements"), and judges both by that document. `--audio` there runs the
+PAL analogue audio, EFM audio and EFM data programmes, each on its own disc
+(IEC 60856 Amendment 2 §13.4), against the same disc without them. The
+impairment and tolerance runs are NTSC's only (PAL plan Phase 8).
 
 Exit status: 0 when every judged prediction is confirmed, 1 when one is
 refuted, 2 when a tool fails or the comparator's own check fails.
@@ -87,6 +96,22 @@ BASELINES = {
 # The plan's Task 7.4 baselines. cav_inner_equalised is the metrics
 # document's MTF bisection run, run by name when triage needs it.
 DEFAULT_BASELINES = ("carrier", "cav_inner", "cav_outer", "clv")
+
+# PAL plan Task 7.3: the same baselines for PAL (pal_round_trip_<name>.yaml).
+# CLV at IEC 60856 §4.7.2's lowest speed, 8.4 m/s, the shortest pits, as the
+# NTSC baseline takes IEC 60857's (pal-round-trip-metrics.md, open item 7).
+PAL_BASELINES = {
+    b.name: b for b in (
+        Baseline("carrier", "Carrier diagnostic", ("-m", "0"), has_mtf=False),
+        Baseline("cav_inner", "Ideal disc, CAV, 55 mm", ()),
+        Baseline("cav_outer", "Ideal disc, CAV, 144.83-145 mm", ()),
+        Baseline("clv", "Ideal disc, CLV, 8.4 m/s from 55 mm", ()),
+    )
+}
+# pal-round-trip-metrics.md, "Servo-referenced measurements": each PAL
+# baseline is decoded twice, with ld-decode's defaults and with these.
+SERVOS_OFF = ("--no_mtf_servo", "--no_chroma_dg", "--no_auto_chroma")
+PAL_DECODES = (("", (), "defaults"), ("_servos_off", SERVOS_OFF, "servos off"))
 
 
 @dataclass(frozen=True)
@@ -341,6 +366,9 @@ CUTTERS = {
 }
 
 
+PAL_CUTTERS = {**CUTTERS, "clv": {**CUTTERS["clv"], "linear_velocity_m_s": 8.4}}
+
+
 def baseline_project(name: str) -> dict:
     """The committed baseline's blocks, as the variants extend them."""
     return {"input": {"video_path": "{output}/" + TRUTH}, "disc_cutter": dict(CUTTERS[name])}
@@ -488,10 +516,12 @@ PROGRAMME_FRAMES = {"audio": 330, "data": 235, "cx": 330}
 OUTER_RADIUS_MM = 145.0
 
 
-def audio_cutter(geometry: str, programme: str) -> dict:
-    cutter = dict(CUTTERS["cav_inner" if geometry == "carrier" else geometry])
+def audio_cutter(geometry: str, programme: str, setup=None) -> dict:
+    cutters = setup.cutters if setup else CUTTERS
+    frames = setup.programme_frames if setup else PROGRAMME_FRAMES
+    cutter = dict(cutters["cav_inner" if geometry == "carrier" else geometry])
     if geometry == "cav_outer":
-        span_mm = PROGRAMME_FRAMES[programme] * cutter["track_pitch_um"] / 1000
+        span_mm = frames[programme] * cutter["track_pitch_um"] / 1000
         cutter["start_radius_mm"] = math.floor((OUTER_RADIUS_MM - span_mm) * 100) / 100
     return cutter
 
@@ -499,11 +529,88 @@ def audio_cutter(geometry: str, programme: str) -> dict:
 AUDIO_RUNS = _audio_runs()
 
 
-def audio_run_project(run: AudioRun, rf_path: str) -> dict:
-    truth = PROGRAMMES[run.programme]
+# --- PAL audio and EFM (PAL plan Tasks 7.1 and 7.3) ------------------------------------------
+
+# A PAL disc carries analogue audio or EFM, never both (IEC 60856 Amendment 2
+# §13.4), so each programme is its own disc, with the NTSC programmes'
+# sections frame for frame.
+PAL_PROGRAMMES = {"analogue": "analogue_round_trip", "efm_audio": "efm_audio_round_trip",
+                  "data": "efm_data_round_trip"}
+PAL_PROGRAMME_FRAMES = {"analogue": 330, "efm_audio": 330, "data": 235}
+PAL_VIDEOSYNTH_PROJECTS = {
+    p: PROJECTS / f"pal_{name}_videosynth.yaml" for p, name in PAL_PROGRAMMES.items()}
+PAL_COMMITTED_AUDIO_RUNS = {"analogue_cav_inner": "pal_analogue_round_trip.yaml",
+                            "efm_audio_cav_inner": "pal_efm_audio_round_trip.yaml",
+                            "efm_data_cav_inner": "pal_efm_data_round_trip.yaml"}
+
+
+def _pal_audio_runs() -> dict:
+    runs = []
+    for g in GEOMETRIES:
+        def disc(programme):
+            if g != "cav_outer":
+                return PAL_BASELINES[g].title
+            start = audio_cutter(g, programme, PAL)["start_radius_mm"]
+            return f"Ideal disc, CAV, {start:g}-{OUTER_RADIUS_MM:g} mm"
+        runs += [
+            AudioRun(f"analogue_video_{g}", f"{disc('analogue')}, analogue programme, video only",
+                     g, "analogue"),
+            AudioRun(f"analogue_{g}", f"{disc('analogue')}, analogue audio (−26 dB)", g,
+                     "analogue", analogue=True, reference=f"analogue_video_{g}"),
+            AudioRun(f"efm_audio_video_{g}", f"{disc('efm_audio')}, EFM audio programme, "
+                     "video only", g, "efm_audio"),
+            AudioRun(f"efm_audio_{g}", f"{disc('efm_audio')}, EFM audio (−27 dB)", g,
+                     "efm_audio", efm=True, reference=f"efm_audio_video_{g}"),
+            AudioRun(f"data_video_{g}", f"{disc('data')}, data programme, video only", g, "data"),
+            AudioRun(f"efm_data_{g}", f"{disc('data')}, EFM data (−27 dB)", g, "data", efm=True,
+                     reference=f"data_video_{g}"),
+        ]
+    return {r.name: r for r in runs}
+
+
+@dataclass(frozen=True)
+class Setup:
+    """What a round trip needs of its video standard."""
+    name: str  # "NTSC" or "PAL", as the CVBS preset
+    ld_decode_flag: str
+    prefix: str  # of the committed projects
+    videosynth: Path
+    baselines: dict
+    default_baselines: tuple
+    # Each baseline's decodes: (output suffix, extra ld-decode arguments, label).
+    decodes: tuple
+    cutters: dict
+    programmes: dict
+    videosynth_projects: dict
+    programme_frames: dict
+    committed_audio: dict
+    first_address: int
+    media_arguments: tuple
+    # The comparator's own check: the truth with this added must be refuted.
+    check_offset: float
+    check_label: str
+    # The programmes whose truths the audio and EFM comparators check.
+    check_wav: str
+    check_efm: str
+
+
+NTSC = Setup("NTSC", "--NTSC", "ntsc", VIDEOSYNTH_PROJECT, BASELINES, DEFAULT_BASELINES,
+             (("", (), ""),), CUTTERS, PROGRAMMES, VIDEOSYNTH_PROJECTS, PROGRAMME_FRAMES,
+             COMMITTED_AUDIO_RUNS, media.FIRST_ADDRESS, (), 2.0, "2 IRE", "audio", "audio")
+# PAL plan Task 7.2: the truth + 2 % (of blanking to white, 14 mV) is refuted.
+PAL = Setup("PAL", "--PAL", "pal", PROJECTS / "pal_round_trip_videosynth.yaml", PAL_BASELINES,
+            DEFAULT_BASELINES, PAL_DECODES, PAL_CUTTERS, PAL_PROGRAMMES,
+            PAL_VIDEOSYNTH_PROJECTS, PAL_PROGRAMME_FRAMES, PAL_COMMITTED_AUDIO_RUNS,
+            media.FIRST_ADDRESS_PAL, ("--standard", "pal"), 14.0, "2 % (14 mV)", "analogue",
+            "efm_audio")
+PAL_AUDIO_RUNS = _pal_audio_runs()
+
+
+def audio_run_project(run: AudioRun, rf_path: str, setup: Setup = NTSC) -> dict:
+    truth = setup.programmes[run.programme]
     project = {"project": {"name": run.name, "description": run.title},
                "input": {"video_path": f"{{output}}/{truth}.cvbs"},
-               "disc_cutter": audio_cutter(run.geometry, run.programme),
+               "disc_cutter": audio_cutter(run.geometry, run.programme, setup),
                "output": {"rf_path": rf_path}}
     if run.analogue:
         project["input"]["audio_pair"] = 0
@@ -644,35 +751,36 @@ def programme_frame_offset(pairs: list) -> int | None:
     return None
 
 
-def audio_self_checks(out: Path) -> dict:
+def audio_self_checks(out: Path, setup: Setup = NTSC) -> dict:
     """Plan Task 6.1 acceptance, on the generated truths."""
-    wav = ac.read_wav(out / f"{PROGRAMMES['audio']}_audio_0.wav")
-    efm = ec.read_efm(out / f"{PROGRAMMES['audio']}.efm")
-    return {"audio": ac.self_check(wav), "efm": ec.self_check(efm.t_values)}
+    wav = ac.read_wav(out / f"{setup.programmes[setup.check_wav]}_audio_0.wav")
+    efm = ec.read_efm(out / f"{setup.programmes[setup.check_efm]}.efm")
+    return {"audio": ac.self_check(wav, setup.name), "efm": ec.self_check(efm.t_values)}
 
 
-def run_audio(run: AudioRun, out: Path, ld_creator: Path, args, log, truths: dict) -> dict:
+def run_audio(run: AudioRun, out: Path, ld_creator: Path, args, log, truths: dict,
+              setup: Setup = NTSC) -> dict:
     """ld-creator, ld-decode and the three comparators on one audio or EFM disc."""
-    committed = COMMITTED_AUDIO_RUNS.get(run.name)
+    committed = setup.committed_audio.get(run.name)
     if committed:
         project = PROJECTS / committed
-        rf = out / f"{PROGRAMMES[run.programme]}.s16"
+        rf = out / f"{setup.programmes[run.programme]}.s16"
     else:
         audio_dir = out / "audio"
         audio_dir.mkdir(exist_ok=True)
         project = audio_dir / f"{run.name}.yaml"
         rf = audio_dir / f"{run.name}.s16"
-        project.write_text(json.dumps(audio_run_project(run, str(rf)), indent=2) + "\n")
+        project.write_text(json.dumps(audio_run_project(run, str(rf), setup), indent=2) + "\n")
     decoded = rf.parent / f"{run.name}_decoded"
-    ld_decode = ["ld-decode", "--NTSC", *BASELINES[run.geometry].ld_decode_args, rf.name,
-                 decoded.name]
+    ld_decode = ["ld-decode", setup.ld_decode_flag, *setup.baselines[run.geometry].ld_decode_args,
+                 rf.name, decoded.name]
     if not (args.reuse and decoded.with_suffix(".cvbs").exists()):
         command = [ld_creator, "--project", project, "--output-root", out]
         if args.threads:
             command += ["--threads", args.threads]
         log.run(command)
         log.run(ld_decode, cwd=rf.parent)
-    truth_name = PROGRAMMES[run.programme]
+    truth_name = setup.programmes[run.programme]
     if truth_name not in truths:
         truths[truth_name] = cc.read_cvbs(out / f"{truth_name}.cvbs")
     video = cc.compare(truths[truth_name], cc.read_cvbs(decoded.with_suffix(".cvbs")))
@@ -694,7 +802,7 @@ def run_audio(run: AudioRun, out: Path, ld_creator: Path, args, log, truths: dic
             # The recorded programme is A2's output (Task 7.2).
             truth_wav = compressed_truth(plain_wav, cx_tap_path(str(rf)))
         decoded_wav = ac.read_wav(Path(str(decoded) + "_audio_0.wav"))
-        audio = ac.compare(truth_wav, decoded_wav, frame_offset=offset)
+        audio = ac.compare(truth_wav, decoded_wav, frame_offset=offset, standard=setup.name)
         result["audio"] = audio
         judged += [audio["verdicts"]["AU1"], audio["verdicts"]["AU2"]]
         if run.programme == "cx":
@@ -707,15 +815,16 @@ def run_audio(run: AudioRun, out: Path, ld_creator: Path, args, log, truths: dic
             log.file.write(f"# reference_demod audio {rf.name}\n")
             rd.main(["audio", str(rf), str(resolved), str(reference_wav)])
             result["reference_audio"] = ac.compare(truth_wav, ac.read_wav(reference_wav),
-                                                   gain_db=0.0, polarity="positive")
+                                                   gain_db=0.0, polarity="positive",
+                                                   standard=setup.name)
     if run.efm:
         efm = ec.compare(ec.read_efm(out / f"{truth_name}.efm"),
-                         ec.read_efm(Path(str(decoded) + ".efm")))
-        mode = "audio" if run.programme == "audio" else "data"
+                         ec.read_efm(Path(str(decoded) + ".efm")), setup.name)
+        mode = "data" if run.programme == "data" else "audio"
         image = (out / "audio_efm_sectors.dat").read_bytes() if mode == "data" else None
         efm.update(ec.decode_orc_checks(out / f"{truth_name}.cvbs",
                                         decoded.with_suffix(".cvbs"), mode, rf.parent, image,
-                                        media.FIRST_ADDRESS, log))
+                                        setup.first_address, log, setup.name))
         result["efm"] = efm
         judged += [efm["ef2"]["verdict"], efm["ef5"]["verdict"]]
         orc = efm.get("ef3") or efm.get("ef4")
@@ -999,26 +1108,47 @@ def tool_versions(ld_creator: Path) -> dict:
     }
 
 
-def self_check(truth: cc.CvbsFile) -> dict:
-    """Plan Task 7.2: truth against itself passes; +2 IRE fails."""
+def self_check(truth: cc.CvbsFile, setup: Setup = NTSC) -> dict:
+    """Plan Task 7.2: truth against itself passes; +2 IRE (PAL: +2 %) fails."""
     same = cc.compare(truth, truth)
-    offset = cc.compare(truth, truth, offset_ire=2.0)
-    return {"truth_vs_truth": same.verdict(), "plus_2_ire": offset.verdict(),
-            "ok": same.verdict() == "confirmed" and offset.verdict() == "refuted",
-            "plus_2_ire_refuted": [s["key"] for s in offset.summaries()
-                                   if s["verdict"] == "refuted"]}
+    offset = cc.compare(truth, truth, offset_ire=setup.check_offset)
+    out = {"truth_vs_truth": same.verdict(), "plus_2_ire": offset.verdict(),
+           "ok": same.verdict() == "confirmed" and offset.verdict() == "refuted",
+           "plus_2_ire_refuted": [s["key"] for s in offset.summaries()
+                                  if s["verdict"] == "refuted"]}
+    if setup is PAL:
+        import cvbs_compare_pal
+        # Four programme frames: one of each place in the 4-frame sequence.
+        first = next(t for t, _, label in same.pairs if label.startswith("picture"))
+        out["quantisation_floor"] = cvbs_compare_pal.quantisation_floor(
+            truth, range(first, first + 4))
+    return out
 
 
-def report(versions, check, results, ab=None, audio=None, audio_check=None) -> str:
-    out = ["# NTSC round trip results", "",
+def report(versions, check, results, ab=None, audio=None, audio_check=None, setup: Setup = NTSC,
+           titles=None, conformance=None) -> str:
+    out = [f"# {setup.name} round trip results", "",
            f"Generated {datetime.datetime.now(datetime.timezone.utc):%Y-%m-%d %H:%M} UTC by "
            "`scripts/round_trip.py`.", "", "## Tools", "",
            "| Tool | Version |", "|------|---------|"]
     out += [f"| {k} | `{v}` |" for k, v in versions.items()]
     out += ["", "## Comparator check", "",
             f"- Truth against itself: **{check['truth_vs_truth']}**.",
-            f"- Truth against truth + 2 IRE: **{check['plus_2_ire']}** "
+            f"- Truth against truth + {setup.check_label}: **{check['plus_2_ire']}** "
             f"({', '.join(check['plus_2_ire_refuted'])}).", ""]
+    if "quantisation_floor" in check:
+        out += ["- The comparator's floor: the truth with a 0.1 % gain and a fraction of a code "
+                "of offset, requantised to whole 10-bit codes as a decoder writes them, reads "
+                + ", ".join(f"{k} {v:.3f}" for k, v in check["quantisation_floor"].items())
+                + " (largest magnitude; units as in the tables). A result inside it is not "
+                  "resolved.", ""]
+    if conformance:
+        import cvbs_compare_pal
+        out += ["## Truth conformance", "",
+                "The truth's IEC 60856 Figures 7-10 elements, on its first programme frame "
+                "(pal-round-trip-metrics.md, \"Truth conformance\"): tolerances on the "
+                "inserted signal, not decoder thresholds.", "",
+                cvbs_compare_pal.conformance_markdown(conformance), ""]
     if audio_check:
         a, e = audio_check["audio"], audio_check["efm"]
         out += [f"- Audio: truth WAV against itself **{a['truth_vs_truth']}**; at +0.5 dB "
@@ -1028,8 +1158,8 @@ def report(versions, check, results, ab=None, audio=None, audio_check=None) -> s
                 f"error rate of {e['perturbed_error_rate']:.2e} (check "
                 f"**{'passed' if e['ok'] else 'failed'}**).", ""]
     for name, r in results.items():
-        b = BASELINES[name]
-        out += [f"## {b.title}", "",
+        title = (titles or {}).get(name) or setup.baselines[name].title
+        out += [f"## {title}", "",
                 f"ld-decode command: `{r['ld_decode']}`. Frames: truth {r['truth_frames']}, "
                 f"decoded {r['decoded_frames']}, paired {len(r['pairs'])}. "
                 f"Verdict: **{r['verdict']}**.", ""]
@@ -1040,8 +1170,11 @@ def report(versions, check, results, ab=None, audio=None, audio_check=None) -> s
         out.append("")
         if "reference" in r:
             ref = r["reference"]
-            out += [f"### {b.title}: reference demodulator", "",
-                    "`scripts/reference_demod.py` (IEC 60857 only) with "
+            standard = "IEC 60856" if setup.name == "PAL" else "IEC 60857"
+            # The reference demodulator reads the baseline's RF, not ld-decode's options.
+            base = setup.baselines[name].title if name in setup.baselines else title
+            out += [f"### {base}: reference demodulator", "",
+                    f"`scripts/reference_demod.py` ({standard} only) with "
                     f"`{ref['options'].replace(str(REPO) + '/', '')}`. Verdict: **{ref['verdict']}**.",
                     "", ref["table"], ""]
     for name, r in (ab or {}).items():
@@ -1063,9 +1196,12 @@ def report(versions, check, results, ab=None, audio=None, audio_check=None) -> s
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--standard", choices=("ntsc", "pal"), default="ntsc",
+                        help="the video standard (PAL plan Phase 7; default ntsc)")
     parser.add_argument("--build-dir", default=REPO / "build", type=Path)
     parser.add_argument("--output-dir", type=Path,
-                        help="where to write (default: <build-dir>/round_trip)")
+                        help="where to write (default: <build-dir>/round_trip, PAL "
+                             "<build-dir>/round_trip_pal)")
     parser.add_argument("--baselines", nargs="*", default=list(DEFAULT_BASELINES),
                         choices=sorted(BASELINES))
     parser.add_argument("--no-reference", action="store_true",
@@ -1080,10 +1216,11 @@ def main(argv=None) -> int:
                              "ld-creator and ld-decode (to rescore)")
     parser.add_argument("--threads", type=int, default=0,
                         help="ld-creator threads (0: its default); output does not depend on it")
-    parser.add_argument("--audio", nargs="*", choices=sorted(AUDIO_RUNS),
+    parser.add_argument("--audio", nargs="*", choices=sorted({*AUDIO_RUNS, *PAL_AUDIO_RUNS}),
                         help="audio and EFM discs to run (audio and EFM plan, Phases 6 and 7, "
-                             "the cx_ runs being the CX round trip; none named: all of "
-                             "those); each one's A/B reference is run too")
+                             "the cx_ runs being the CX round trip; PAL plan Task 7.3 with "
+                             "--standard pal; none named: all of those); each one's A/B "
+                             "reference is run too")
     parser.add_argument("--audio-impairments", nargs="*",
                         choices=sorted(n for n, r in AUDIO_RUNS.items()
                                        if r.group == "impairment"),
@@ -1097,6 +1234,19 @@ def main(argv=None) -> int:
                              "Task 8.2; none named: all), each edge against the nominal "
                              "settings")
     args = parser.parse_args(argv)
+    setup = PAL if args.standard == "pal" else NTSC
+    runs_of_standard = PAL_AUDIO_RUNS if setup is PAL else AUDIO_RUNS
+    if setup is PAL:
+        if any(x is not None for x in (args.variants, args.sweep, args.audio_impairments,
+                                       args.audio_tolerance)):
+            parser.error("the impairment, sweep and tolerance runs are NTSC's only "
+                         "(PAL plan Phase 8)")
+        unknown = [n for n in args.baselines if n not in PAL_BASELINES]
+        unknown += [n for n in (args.audio or []) if n not in PAL_AUDIO_RUNS]
+    else:
+        unknown = [n for n in (args.audio or []) if n not in AUDIO_RUNS]
+    if unknown:
+        parser.error(f"not a {setup.name} run: {', '.join(unknown)}")
 
     variants = []
     if args.variants is not None:
@@ -1124,15 +1274,15 @@ def main(argv=None) -> int:
         if run in audio_runs:
             return
         if run.reference:
-            place_audio(AUDIO_RUNS[run.reference])
+            place_audio(runs_of_standard[run.reference])
         audio_runs.append(run)
 
     for names, group in ((args.audio, ""), (args.audio_impairments, "impairment"),
                          (args.audio_tolerance, "tolerance")):
         if names is None:
             continue
-        for name in names or [n for n, r in AUDIO_RUNS.items() if r.group == group]:
-            place_audio(AUDIO_RUNS[name])
+        for name in names or [n for n, r in runs_of_standard.items() if r.group == group]:
+            place_audio(runs_of_standard[name])
     baselines = list(args.baselines)
     for v in variants:
         if v.baseline not in baselines:
@@ -1140,38 +1290,47 @@ def main(argv=None) -> int:
 
     build = args.build_dir.resolve()
     ld_creator = build / "ld-creator"
-    out = (args.output_dir or build / "round_trip").resolve()
+    out = (args.output_dir or build / ("round_trip_pal" if setup is PAL
+                                       else "round_trip")).resolve()
     out.mkdir(parents=True, exist_ok=True)
     log = Log(out / "runs.log")
     try:
         versions = tool_versions(ld_creator)
         log.file.write(json.dumps(versions, indent=1) + "\n")
-        log.run(["videosynth", "--project", VIDEOSYNTH_PROJECT, "--output-root", out])
+        log.run(["videosynth", "--project", setup.videosynth, "--output-root", out])
         truth = cc.read_cvbs(out / TRUTH)
-        check = self_check(truth)
+        check = self_check(truth, setup)
         print(f"Comparator check: truth {check['truth_vs_truth']}, "
-              f"+2 IRE {check['plus_2_ire']}")
+              f"+{setup.check_label} {check['plus_2_ire']}")
         if not check["ok"]:
             print("The comparator's own check failed", file=sys.stderr)
             return 2
-        results = {}
+        results, titles, conformance = {}, {}, None
         # The reference demodulator's decode of each run, for its A/B.
         reference_data = {}
         for name in baselines:
-            b = BASELINES[name]
-            command = [ld_creator, "--project", PROJECTS / f"ntsc_round_trip_{name}.yaml",
+            b = setup.baselines[name]
+            command = [ld_creator, "--project", PROJECTS / f"{setup.prefix}_round_trip_{name}.yaml",
                        "--output-root", out]
             if args.threads:
                 command += ["--threads", args.threads]
-            decoded = out / f"{name}_decoded"
-            ld_decode = ["ld-decode", "--NTSC", *b.ld_decode_args, f"{name}.s16", decoded.name]
-            if not (args.reuse and decoded.with_suffix(".cvbs").exists()):
+            outputs = [out / f"{name}{suffix}_decoded.cvbs" for suffix, _, _ in setup.decodes]
+            fresh = not (args.reuse and all(o.exists() for o in outputs))
+            if fresh:
                 log.run(command)
-                log.run(ld_decode, cwd=out)
-            comparison = cc.compare(truth, cc.read_cvbs(decoded.with_suffix(".cvbs")))
-            results[name] = {**comparison.to_json(), "ld_decode": " ".join(ld_decode),
-                             "table": cc.markdown_table(comparison)}
-            print(f"{b.title}: {comparison.verdict()}")
+            for suffix, extra, label in setup.decodes:
+                decoded = out / f"{name}{suffix}_decoded"
+                ld_decode = ["ld-decode", setup.ld_decode_flag, *b.ld_decode_args, *extra,
+                             f"{name}.s16", decoded.name]
+                if fresh or not decoded.with_suffix(".cvbs").exists():
+                    log.run(ld_decode, cwd=out)
+                comparison = cc.compare(truth, cc.read_cvbs(decoded.with_suffix(".cvbs")))
+                results[name + suffix] = {**comparison.to_json(),
+                                          "ld_decode": " ".join(ld_decode),
+                                          "table": cc.markdown_table(comparison)}
+                titles[name + suffix] = b.title + (f", ld-decode {label}" if label else "")
+                conformance = conformance or comparison.conformance
+                print(f"{titles[name + suffix]}: {comparison.verdict()}")
             if not args.no_reference:
                 reference = out / f"{name}_reference.cvbs"
                 options = ["--playback-equaliser"]
@@ -1248,13 +1407,14 @@ def main(argv=None) -> int:
         audio, audio_check = {}, None
         if audio_runs:
             # Plan Task 5.1: the seeded media first, then both programmes.
-            log.file.write(f"# audio_efm_test_media.py {out}\n")
-            media.main(["audio_efm_test_media.py", str(out)])
-            for programme in sorted({r.programme for r in audio_runs}):
-                log.run(["videosynth", "--project", VIDEOSYNTH_PROJECTS[programme],
+            log.file.write(f"# audio_efm_test_media.py {out} {' '.join(setup.media_arguments)}\n")
+            media.main(["audio_efm_test_media.py", str(out), *setup.media_arguments])
+            programmes = {r.programme for r in audio_runs}
+            for programme in sorted(programmes):
+                log.run(["videosynth", "--project", setup.videosynth_projects[programme],
                          "--output-root", out])
-            if any(r.programme == "audio" for r in audio_runs):
-                audio_check = audio_self_checks(out)
+            if {setup.check_wav, setup.check_efm} <= programmes:
+                audio_check = audio_self_checks(out, setup)
                 print(f"Audio and EFM comparator check: audio {audio_check['audio']['ok']}, "
                       f"EFM {audio_check['efm']['ok']}")
                 if not (audio_check["audio"]["ok"] and audio_check["efm"]["ok"]):
@@ -1262,7 +1422,7 @@ def main(argv=None) -> int:
                     return 2
             truths = {}
             for run in audio_runs:
-                r = run_audio(run, out, ld_creator, args, log, truths)
+                r = run_audio(run, out, ld_creator, args, log, truths, setup)
                 if run.reference:
                     rows = ab_compare(audio[run.reference]["video"], r["video"])
                     judged = [x["verdict"] for x in rows if x["threshold"] is not None]
@@ -1286,6 +1446,8 @@ def main(argv=None) -> int:
     finally:
         log.file.close()
 
+    (out / "results.md").write_text(report(versions, check, results, ab, audio, audio_check,
+                                           setup, titles, conformance))
     (out / "results.json").write_text(json.dumps(
         {"versions": versions, "self_check": check,
          "baselines": {k: {x: (y if x != "reference" else
@@ -1297,7 +1459,6 @@ def main(argv=None) -> int:
          "audio": {k: {x: y for x, y in v.items() if x != "video_table"}
                    for k, v in audio.items()}},
         indent=1))
-    (out / "results.md").write_text(report(versions, check, results, ab, audio, audio_check))
     print(f"Results: {out / 'results.md'}")
     confirmed = all(r["verdict"] == "confirmed" for r in results.values())
     confirmed &= all(r["verdict"] == "confirmed" for r in ab.values())

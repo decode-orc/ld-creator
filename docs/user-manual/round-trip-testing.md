@@ -146,6 +146,61 @@ nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py --ba
 
 Each run is compared with the same programme on the disc without that one change, so ld-decode's own departures cancel. The audio's level and frequency response must not change beyond the thresholds above, 0.1 dB and 0.5 dB; the distortion, the noise on silence and the crosstalk are reported before and after, and for a noise run against the noise the disc model predicts. The EFM's block error rate must stay within IEC 60857 Amendment 2 §13.1.6's recommended 3 × 10⁻², and it is reported against the 8 × 10⁻² limit; decode-orc's PCM and the subcode must be intact. The video is compared too, but reported rather than judged, since the video round trip judges the impairments' effect on the video. Name runs after either option to run only those; each run's reference runs first. All of them take several hours.
 
+## PAL
+
+`--standard pal` runs the same round trip on PAL discs (IEC 60856), into `build/round_trip_pal/`:
+
+```bash
+nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py --standard pal
+```
+
+The truth is `pal_round_trip_videosynth.yaml`: 100 PAL CAV frames, a 50-frame lead-in and then 50 numbered frames of 75 % bars, a luminance ramp, multiburst and a flat field. It carries the IEC 60856 §9.1.2 pilot burst, the §9.1.3 test signals on lines 19, 20, 332 and 333, the picture numbers, and the programme status code on lines 16 and 329 (§10). The pilot dips below the 10-bit range, so the file is stored as 16-bit samples.
+
+| Baseline | ld-creator project | ld-decode options |
+|----------|--------------------|-------------------|
+| Carrier diagnostic (no disc) | `pal_round_trip_carrier.yaml` | `--PAL -m 0` |
+| Ideal disc, CAV, 55 mm | `pal_round_trip_cav_inner.yaml` | `--PAL` |
+| Ideal disc, CAV, 144.83 mm to 145 mm | `pal_round_trip_cav_outer.yaml` | `--PAL` |
+| Ideal disc, CLV, 8.4 m/s from 55 mm | `pal_round_trip_clv.yaml` | `--PAL` |
+
+8.4 m/s is the slowest IEC 60856 CLV speed (§4.7.2). Each RF is decoded twice:
+
+- with ld-decode's defaults;
+- with its servos off (`--no_mtf_servo --no_chroma_dg --no_auto_chroma`).
+
+By default, ld-decode's PAL decoder adjusts its MTF compensation, chroma gain and differential gain from the test signals on the disc. A difference that remains with the servos off comes from the signal path itself. A difference that is removed only with the servos on has been corrected from the test signals. `results.md` has a table for each decode and one for the reference demodulator, which is written from IEC 60856 alone.
+
+The comparator, `scripts/cvbs_compare_pal.py`, measures the IEC 60856 test signals:
+
+- the white bar, staircases, chrominance bars, grey level and chrominance reference;
+- the multiburst, the 2T and 20T pulses and the burst;
+- the 0H and SC/H timing, the biphase codes and the noise.
+
+It works on PAL's exact sample lattice, where four lines in each frame hold 1136 samples instead of 1135. Every measurement and threshold is defined in the repository's [PAL round-trip metrics](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/pal-round-trip-metrics.md){target="_blank"}. Most thresholds are the tolerances that IEC 60856 Figures 7–10 give the test signals. The levels are judged at ±7 mV, which is 1 % of 700 mV and so NTSC's ±1 IRE in PAL units. The comparator first checks itself:
+
+- the truth against itself must be confirmed;
+- the truth against the truth plus 2 % (14 mV) must be refuted.
+
+`results.md` also has two PAL-only sections:
+
+- **Truth conformance:** each test signal of the truth, measured against its IEC 60856 tolerance. Where the truth departs from the standard, the difference belongs to the truth (see [Interpreting differences](#interpreting-differences)).
+- **The comparator's floor:** how far quantising the truth to 10 bits, at 0.1 % more and less gain, moves each chroma measurement. A difference below that floor cannot be told from rounding.
+
+`--audio` runs the PAL audio and EFM programmes. A PAL disc carries analogue audio or EFM, never both (IEC 60856 Amendment 2 §13.4), so each programme is its own disc, with the NTSC programme's sections frame for frame:
+
+| Programme | videosynth project | Contents |
+|-----------|--------------------|----------|
+| `analogue` | `pal_analogue_round_trip_videosynth.yaml` | 330 frames of test audio (silence, a 1 kHz tone on each channel in turn, a sweep and a multitone) |
+| `efm_audio` | `pal_efm_audio_round_trip_videosynth.yaml` | The same 330 frames, with the test audio as EFM digital audio |
+| `data` | `pal_efm_data_round_trip_videosynth.yaml` | 235 frames of EFM data: 405 sectors that each hold their own address, with a gap where the stream stops and restarts |
+
+On each of the four geometries (the carrier diagnostic and the three ideal discs), each programme is recorded twice:
+
+- without its audio or EFM (`analogue_video_<geometry>`, `efm_audio_video_<geometry>`, `data_video_<geometry>`);
+- with it (`analogue_<geometry>` at −26 dB, `efm_audio_<geometry>` and `efm_data_<geometry>` at −27 dB).
+
+That makes 24 discs. The projects are written into `build/round_trip_pal/audio/`, except the inner CAV disc's three, which are the committed `pal_analogue_round_trip.yaml`, `pal_efm_audio_round_trip.yaml` and `pal_efm_data_round_trip.yaml`. The audio, EFM, decode-orc and video A/B comparisons are those of [Audio and EFM](#audio-and-efm), at 1920 audio samples per PAL frame. Decode-orc reads the EFM through its PAL source. For example, `--standard pal --baselines --audio efm_audio_cav_inner` runs one disc and its video-only reference. Expect the video A/B with EFM to change on every PAL disc, the carrier diagnostic included: PAL's EFM band meets the video carrier's lower sideband, so the EFM's products with the carrier fall inside the 5.5 MHz video band, and any FM decoder sees them (ld-decode's video SNR on the carrier diagnostic falls from about 64 dB to 40 dB). The variants, sweeps, CX runs, impairments and tolerances are NTSC only.
+
 ## Viewing a round trip
 
 The round trip measures; to look at the pictures in decode-orc instead, run the end-to-end script:

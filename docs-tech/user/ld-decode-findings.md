@@ -1,7 +1,8 @@
 # ld-decode findings
 
 The discrepancies the NTSC round trip has found, their evidence, and how
-they are attributed (plan Task 7.5). The measurements, thresholds and triage
+they are attributed (plan Task 7.5). The PAL round trip's are in
+[PAL](#pal). The measurements, thresholds and triage
 classes are defined in [ntsc-round-trip-metrics.md](ntsc-round-trip-metrics.md),
 and the baseline tables are in its "Results" section.
 
@@ -846,6 +847,161 @@ would measure its tracking against A2. Both are readings of the same
 sources, so a difference would need a real CX disc to settle which is
 right (Task 8.3).
 
+## PAL
+
+The PAL round trip's discrepancies (PAL plan Task 7.5). The measurements,
+thresholds and baseline tables are in
+[pal-round-trip-metrics.md](pal-round-trip-metrics.md#results), which
+classifies every refuted prediction with the NTSC triage classes.
+
+**No PAL ld-decode finding is established**, and none can be yet: no real
+PAL capture has been compared (PAL plan Phase 9). ld-decode, at the same pin
+as for NTSC, recovers the levels within 0.7 mV and every VBI code on all four
+baselines, with its defaults and with its servos off. Its chroma and
+response discrepancies are **unattributed** (PAL-U1 to PAL-U4). The other
+refutations are the comparator's floor and the RF's noise, the disc itself
+(one chroma sideband at 55 mm and on CLV; the binary pit pattern at 145 mm),
+or the reference decoder's design (it does not compensate the DdD capture).
+
+The audio and EFM discs add NTSC's two audio findings on PAL (PAL-A1, a
+decoder characteristic; PAL-A2, unattributed). Their EFM is exact on the
+carrier diagnostic, and within the §13.1.6 BLER on every disc, with
+decode-orc's PCM identical to the truth's. The video's change with audio
+and EFM, the EFM's few errors on disc RF and the sector lost to the
+run-out before the data gap are classified in the metrics document
+([Audio and EFM results](pal-round-trip-metrics.md#audio-and-efm-results-plan-task-75)),
+not here: the reference decoder reads the EFM's products in the video as
+ld-decode does.
+
+ld-decode's PAL decode adapts to the VITS that the comparator reads (its
+MTF, chroma DG/DP and auto-chroma servos). So every baseline is decoded with
+the defaults and again with `--no_mtf_servo --no_chroma_dg
+--no_auto_chroma` ([metrics](pal-round-trip-metrics.md#servo-referenced-measurements)).
+As for NTSC, the findings take ld-decode from its interface, with one
+exception: PAL-U2's bisection takes ld-decode's PAL RF band-pass from its
+source at the pin (`lddecode/params.py`, `video_bpf_low`,
+`video_bpf_low_order`, `video_bpf_high`, `video_bpf_high_order` and
+`video_rf_zero_phase`; built in `lddecode/rfdecode.py`).
+
+The reasons for not attributing them are NTSC's
+([Why the remaining discrepancies are not attributed](#why-the-remaining-discrepancies-are-not-attributed)),
+with IEC 60856 for IEC 60857, and one more: on PAL there is no real capture
+yet to set against the RF.
+
+### PAL-U1: Differential gain on MTF-free RF
+
+On the carrier diagnostic ld-decode reads C3a 4.10 % with its defaults and
+3.68 % with its servos off, against Figure 9's 0.5 %. The reference decoder
+reads 0.35 % on the same RF, which is the comparator's floor and the RF's
+noise. The chroma DG servo reads line 332's D2, the staircase C3a measures,
+and does not remove it. On the 145 mm disc ld-decode reads 1.6 % (PAL-U3).
+
+- **Points towards the decoder:** the FM signal is shown correct, and the
+  DG appears with the decoder's own servo on its own target.
+- **Points away from it:** NTSC reason 1: no real RF is MTF-free, and with
+  `-m 0` the input is outside ld-decode's design envelope.
+- **What would settle it:** nothing on MTF-free RF. On disc RF, a PAL disc
+  with a documented D2 differential gain, or the IEC chain applied to the
+  model's RF and a real capture alike.
+
+### PAL-U2: Chroma level and response on MTF-free RF
+
+With its defaults, on the carrier diagnostic: C4 100 % −1.39 %, F1 4.8 MHz
+−0.33 dB and F2k −0.29 % (thresholds 1 %, 0.14 dB, 0.25 %). With its servos
+off: C1 −11.3 %, F1 −0.85 dB at 4.2 MHz and −1.48 dB at 4.8 MHz, F2k
+−0.92 %, F3g −11.8 %. The reference decoder confirms every one of these on
+the same RF.
+
+ld-decode's PAL RF band-pass, a 2.3 MHz order-2 high-pass and a 14 MHz
+order-3 low-pass used as magnitude only, accounts for about three quarters
+of the servos-off loss. Put in place of the reference decoder's RF band, it
+gives C1 −8.73 %, F1 −0.62 and −1.19 dB, and F2k −0.67 %. The upper chroma
+sideband (11.5–12.3 MHz) lies on the low-pass's skirt. The rest is not
+accounted for. The servos then restore C1 to −0.86 %.
+
+- **Points towards the decoder:** the FM signal is shown correct, and most
+  of the loss follows from a filter whose edge lies under a sideband the
+  standard requires.
+- **Points away from it:** NTSC reason 1. On disc RF, the auto-chroma servo
+  exists to restore this loss.
+- **What would settle it:** no disc, as NTSC's U3.
+
+### PAL-U3: Chroma and response at 145 mm through the DdD capture
+
+With its defaults, at 145 mm: C1 −2.48 %, C4 60 % −2.65 % and 100 %
+−2.37 %, F3g −2.43 %, F1 −0.17 to −0.42 dB from 1.3 to 4.8 MHz, F2k
+−0.79 %, and C3a 1.63 %, C3p 1.25°. With its servos off, C1 −22.1 %.
+
+The RF carries the DdD capture's response. Through it the reference decoder
+reads C1 −12.0 %, F1 −0.36 dB at 2.3 MHz and −1.1 dB at 4.2 MHz, DG 5.6 % and
+DP 2.4°. Through the `ideal` capture it reads C1 −0.33 % and F1 within
+0.14 dB. The DdD's fitted response is −1.1 to −3.0 dB from 8 to 13 MHz
+([S13](disc-model/s13-rf-capture.md)), where the upper chroma sideband
+lies. ld-decode's servos-off −22.1 % is the carrier diagnostic's −11.3 %
+times the DdD's −12.0 % (−21.9 %). Its defaults recover all but 2.5 % of the
+chroma. Its DG and DP lie between the `ideal` capture's (0.64 %, 0.41°,
+which are the binary pit pattern's) and the DdD's.
+
+- **Points towards the decoder:** ld-decode is tuned on DdD captures, and
+  NTSC's chroma level is confirmed at 145 mm through the same model.
+- **Points away from it:** NTSC reason 2: the DdD filter is fitted to one
+  board's measurement, and other boards differ by their tolerances.
+- **What would settle it:** a PAL capture at the outer radius of a disc
+  with a documented chroma reference E (line 333), or the same capture
+  through a measured DdD board (Phase 9).
+
+### PAL-U4: Chroma level and response at 55 mm and on CLV
+
+At 55 mm and on CLV at 8.4 m/s the upper chroma sideband (11.5–12.3 MHz)
+lies beyond the optical cut-off (10.92 and 10.62 MHz). The RF carries one
+sideband, and the reference decoder reads C1 −48.7 %, where one of two
+equal sidebands is −50 %. The chroma level any decoder restores there is
+its own compensation's, not the RF's. The reference decoder and ld-decode
+read the same DG and DP from this RF (CAV 55 mm: 4.38 % and 3.42° against
+4.41 % and 3.36°), so those are the disc's, not a discrepancy.
+
+ld-decode restores C1 to +5.8 % at 55 mm with either decode. On CLV it
+restores C1 to −2.7 % with its defaults and to +18.5 % without them. Its
+other rows there: F1 −0.30 to −0.56 dB at 1.3 and 2.3 MHz; at 4.2 and
+4.8 MHz F1 +0.43 and +0.34 dB at 55 mm, −0.13 and −0.67 dB on CLV; F2k +1.05 and +1.14 %, F2d −12.2
+and −10.7 ns, F3d −19.4 and −20.7 ns. With the servos off its DG reaches
+25 % (CAV 55 mm) and 32 % (CLV). The chroma DG servo brings that back to
+the RF's own 4.4 %.
+
+- **Points towards the decoder:** the CAV and CLV results differ by 8.5 %
+  with the defaults at nearly the same speed (8.64 and 8.4 m/s), and by
+  13 % without the servos.
+- **Points away from it:** NTSC reason 2: the RF cannot be checked against
+  the truth where it carries one sideband, and how much of that sideband a
+  real disc carries depends on its pits and the player's optics.
+- **What would settle it:** a PAL capture at the inner radius, CAV and
+  CLV, of a disc with a documented chroma reference E (Phase 9).
+
+### PAL-A1: Analogue audio response above 10 kHz
+
+**Class: decoder characteristic**, as [A1](#a1-analogue-audio-response-above-10-khz).
+On every PAL analogue disc ld-decode's audio is −0.20 dB at 10 kHz,
+−0.60 dB at 15 kHz and −1.81 dB at 20 kHz re 1 kHz (AU2, threshold
+±0.5 dB to 15 kHz: refuted), the same on the carrier diagnostic and the
+three discs within 0.006 dB. The reference demodulator reads the same RF
+flat within 0.001 dB to 15 kHz and 0.01 dB at 20 kHz. The shape is A1's;
+PAL's is 0.06 dB lower at 15 kHz and 0.14 dB lower at 20 kHz than NTSC's.
+That difference is not derived: the findings read ld-decode's PAL source
+only for PAL-U2's RF band.
+
+### PAL-A2: Analogue audio distortion
+
+**Class: unattributed**, as [A2](#a2-analogue-audio-distortion-and-noise).
+THD+N at 1 kHz (AU3) is −56.7 to −57.1 dB on channel I of the three discs,
+flagged above −60 dB, and −60.2 dB on the carrier diagnostic. The
+reference demodulator reads −59.7 dB on channel I of the discs and
+−65.7 dB on the carrier diagnostic, from the same RF. So ld-decode adds
+2.6 to 5.5 dB, less than on NTSC. The noise on silence (AU4) on channel I is
+the same in both decoders within 0.4 dB, except at 145 mm, where
+ld-decode's is 3.0 dB lower (−74.4 dB against −71.4 dB). On channel II at
+145 mm it is 13.2 dB higher in ld-decode (−68.6 dB against −81.8 dB). Not settled, for
+A2's reasons.
+
 ## Reproducing
 
 ```bash
@@ -856,7 +1012,15 @@ nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py --ba
 # the audio and EFM impairments and tolerance edges (A2, Phase 8)
 nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py --baselines \
     --audio-impairments --audio-tolerance
+# PAL: the four baselines, each decoded twice, then the audio and EFM discs
+nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py --standard pal
+nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py --standard pal \
+    --reuse --audio
 ```
+
+The PAL bisection runs (PAL-U2, PAL-U3, and the disc effects in the PAL
+metrics' triage) are described, with their changes and results, in
+[pal-round-trip-metrics.md](pal-round-trip-metrics.md#bisection-runs-plan-task-75).
 
 `results.md` holds, for each baseline, the ld-decode table and the reference
 decoder's table. The bisection runs are single changes to a baseline:

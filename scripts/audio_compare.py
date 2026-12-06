@@ -11,7 +11,9 @@ Audio and EFM plan Task 6.1; docs-tech/user/ntsc-round-trip-metrics.md,
 - **Material.** The sections of
   tests/functional/projects/ntsc_audio_efm_round_trip_videosynth.yaml, by
   video frame (SECTIONS); a frame's first sample follows the CVBS
-  specification's 8008 samples per 5 frames.
+  specification's 8008 samples per 5 frames. `--standard pal` reads the PAL
+  programme (pal_analogue_round_trip_videosynth.yaml: the same sections,
+  frame for frame), at exactly 1920 samples per frame (PAL plan Task 7.3).
 - **Alignment.** The decoded WAV is 48 kHz and synchronous to its own video
   frames, as the truth is, so only a delay separates them. Its whole-sample
   part comes from the peak of |cross-correlation| of the two files (the sign
@@ -88,16 +90,23 @@ def read_wav(path: Path) -> np.ndarray:
     return x[:x.size - x.size % channels].reshape(-1, channels)
 
 
-def wav_index_of_frame(frame: int) -> int:
-    """WAV samples before video frame `frame`: 8008 per 5 frames (CVBS spec)."""
+PAL_SAMPLES_PER_FRAME = 1920  # CVBS spec, audio data: 48 kHz over 25 frames/s
+
+
+def wav_index_of_frame(frame: int, standard: str = "NTSC") -> int:
+    """WAV samples before video frame `frame` (CVBS spec, audio data): 8008
+    per 5 NTSC frames, 1920 per PAL frame."""
+    if standard == "PAL":
+        return PAL_SAMPLES_PER_FRAME * frame
     full, rest = divmod(frame, 5)
     return 8008 * full + sum((1602, 1601, 1602, 1601, 1602)[:rest])
 
 
-def section_window(name, margin_s=MEASURE_MARGIN_S):
+def section_window(name, margin_s=MEASURE_MARGIN_S, standard: str = "NTSC"):
     first, last = SECTIONS[name]
     margin = int(margin_s * AUDIO_RATE_HZ)
-    return wav_index_of_frame(first) + margin, wav_index_of_frame(last) - margin
+    return (wav_index_of_frame(first, standard) + margin,
+            wav_index_of_frame(last, standard) - margin)
 
 
 def fit_tone(t, x, frequency_hz):
@@ -141,9 +150,9 @@ def band_response(x, y, rate_hz, centre_hz, octaves=RESPONSE_BAND_OCTAVES, model
 # --- Alignment -------------------------------------------------------------------------------
 
 
-def multitone_window() -> tuple[int, int]:
+def multitone_window(standard: str = "NTSC") -> tuple[int, int]:
     """One second, the file's own period (its tones are whole hertz)."""
-    lo = wav_index_of_frame(SECTIONS["Multitone"][0]) + MULTITONE_SETTLE_SAMPLES
+    lo = wav_index_of_frame(SECTIONS["Multitone"][0], standard) + MULTITONE_SETTLE_SAMPLES
     return lo, lo + AUDIO_RATE_HZ
 
 
@@ -155,9 +164,9 @@ def fft_shift(x: np.ndarray, samples: float) -> np.ndarray:
     return np.fft.irfft(np.fft.rfft(x, axis=0) * phase, n, axis=0)
 
 
-def multitone_delay(truth: np.ndarray, decoded: np.ndarray) -> float:
+def multitone_delay(truth: np.ndarray, decoded: np.ndarray, standard: str = "NTSC") -> float:
     """The decode's delay in samples from the multitone's phase slope to 15 kHz."""
-    lo, hi = multitone_window()
+    lo, hi = multitone_window(standard)
     tones = media.multitone_frequencies()
     slopes = []
     for c in (0, 1):
@@ -168,7 +177,8 @@ def multitone_delay(truth: np.ndarray, decoded: np.ndarray) -> float:
     return float(-np.mean(slopes) * AUDIO_RATE_HZ)
 
 
-def align(truth: np.ndarray, decoded: np.ndarray) -> tuple[np.ndarray, dict]:
+def align(truth: np.ndarray, decoded: np.ndarray,
+          standard: str = "NTSC") -> tuple[np.ndarray, dict]:
     """The decode on the truth's sample index (zero outside it), and its delay."""
     x, y = truth.sum(axis=1), decoded.sum(axis=1)
     n = 1 << int(math.ceil(math.log2(x.size + y.size)))
@@ -182,7 +192,7 @@ def align(truth: np.ndarray, decoded: np.ndarray) -> tuple[np.ndarray, dict]:
     m = np.arange(truth.shape[0])
     ok = (m + lag >= 0) & (m + lag < decoded.shape[0])
     aligned[ok] = decoded[m[ok] + lag]
-    fraction = multitone_delay(truth, aligned)
+    fraction = multitone_delay(truth, aligned, standard)
     aligned = fft_shift(aligned, -fraction)
     return aligned, {"lag_samples": lag, "fraction_samples": fraction,
                      "delay_samples": lag + fraction, "polarity": polarity,
@@ -193,7 +203,7 @@ def align(truth: np.ndarray, decoded: np.ndarray) -> tuple[np.ndarray, dict]:
 
 
 def measure(truth: np.ndarray, decoded: np.ndarray, gain_db: float = 0.0,
-            polarity: str = "positive") -> tuple[dict, bool]:
+            polarity: str = "positive", standard: str = "NTSC") -> tuple[dict, bool]:
     """AU1-AU6 of `decoded`, already on the truth's sample index.
 
     `gain_db` is the expected level of the decode (its full scale against
@@ -204,7 +214,7 @@ def measure(truth: np.ndarray, decoded: np.ndarray, gain_db: float = 0.0,
     results, ok = {}, True
     level, thd, crosstalk = [], [], []
     for section, c in (("ToneI", 0), ("ToneII", 1)):
-        lo, hi = section_window(section)
+        lo, hi = section_window(section, standard=standard)
         t = np.arange(lo, hi) / AUDIO_RATE_HZ
         reference = fit_tone(t, truth[lo:hi, c], TONE_HZ)
         got = fit_tone(t, decoded[lo:hi, c], TONE_HZ)
@@ -228,7 +238,7 @@ def measure(truth: np.ndarray, decoded: np.ndarray, gain_db: float = 0.0,
     results["polarity"] = sign
     results["polarity_expected"] = polarity
 
-    lo, hi = section_window("Silence")
+    lo, hi = section_window("Silence", standard=standard)
     noise = []
     for c in (0, 1):
         x = decoded[lo:hi, c]
@@ -238,7 +248,7 @@ def measure(truth: np.ndarray, decoded: np.ndarray, gain_db: float = 0.0,
                                             / (gain / math.sqrt(2)))})
     results["noise"] = noise
 
-    lo, hi = section_window("Sweep", 0.0)
+    lo, hi = section_window("Sweep", 0.0, standard)
     response = []
     for c in (0, 1):
         x, y = truth[lo:hi, c], decoded[lo:hi, c]
@@ -253,7 +263,7 @@ def measure(truth: np.ndarray, decoded: np.ndarray, gain_db: float = 0.0,
     results["response"] = response
 
     # Multitone: each tone's gain, the other channel's leak.
-    lo, hi = multitone_window()
+    lo, hi = multitone_window(standard)
     tones = media.multitone_frequencies()
     multitone = []
     for c in (0, 1):
@@ -279,25 +289,27 @@ def measure(truth: np.ndarray, decoded: np.ndarray, gain_db: float = 0.0,
 
 
 def compare(truth: np.ndarray, decoded: np.ndarray, gain_db: float = LD_DECODE_GAIN_DB,
-            polarity: str = "negative", frame_offset: int | None = None) -> dict:
+            polarity: str = "negative", frame_offset: int | None = None,
+            standard: str = "NTSC") -> dict:
     """Align, then measure: the round trip's comparison of one decoded WAV."""
-    aligned, delay = align(truth, decoded)
-    results, ok = measure(truth, aligned, gain_db, polarity)
+    aligned, delay = align(truth, decoded, standard)
+    results, ok = measure(truth, aligned, gain_db, polarity, standard)
     if frame_offset is not None:
         # The decode's frame 0 is truth frame `frame_offset`: its WAV starts at
         # that frame's first sample, so the audio's own delay is the rest.
-        expected = -wav_index_of_frame(frame_offset) if frame_offset >= 0 else \
-            wav_index_of_frame(-frame_offset)
+        expected = -wav_index_of_frame(frame_offset, standard) if frame_offset >= 0 else \
+            wav_index_of_frame(-frame_offset, standard)
         delay["delay_beyond_frame_us"] = (delay["delay_samples"] - expected) / AUDIO_RATE_HZ * 1e6
     results["delay"] = delay
     results["verdict"] = "confirmed" if ok else "refuted"
     return results
 
 
-def self_check(truth: np.ndarray) -> dict:
+def self_check(truth: np.ndarray, standard: str = "NTSC") -> dict:
     """Plan Task 6.1: the truth against itself passes; the truth at +0.5 dB fails."""
-    same = compare(truth, truth, gain_db=0.0, polarity="positive")
-    loud = compare(truth, truth * 10 ** (0.5 / 20), gain_db=0.0, polarity="positive")
+    same = compare(truth, truth, gain_db=0.0, polarity="positive", standard=standard)
+    loud = compare(truth, truth * 10 ** (0.5 / 20), gain_db=0.0, polarity="positive",
+                   standard=standard)
     return {"truth_vs_truth": same["verdict"], "plus_half_db": loud["verdict"],
             "ok": same["verdict"] == "confirmed" and loud["verdict"] == "refuted"}
 
@@ -346,10 +358,12 @@ def main(argv=None) -> int:
     parser.add_argument("--polarity", choices=("positive", "negative"), default="negative")
     parser.add_argument("--frame-offset", type=int,
                         help="truth frame of the decode's first frame (for AU7)")
+    parser.add_argument("--standard", choices=("ntsc", "pal"), default="ntsc",
+                        help="the programme's video standard (PAL: 1920 samples a frame)")
     parser.add_argument("--json", type=Path)
     args = parser.parse_args(argv)
     r = compare(read_wav(args.truth), read_wav(args.decoded), args.gain_db, args.polarity,
-                args.frame_offset)
+                args.frame_offset, args.standard.upper())
     print("\n".join(markdown(r) + [""] + response_table(r)))
     if args.json:
         args.json.write_text(json.dumps(r, indent=1))

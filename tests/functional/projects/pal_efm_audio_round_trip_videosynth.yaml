@@ -1,0 +1,145 @@
+# videosynth project for the PAL EFM digital-audio round trip (PAL plan
+# Task 7.1; docs-tech/user/pal-round-trip-metrics.md, "Audio and EFM"): a
+# PAL CAV disc with the round trip's pilot burst, VITS and VBI codes and EFM
+# digital audio, 1764 samples of 44.1 kHz and 294 EFM frames per frame
+# (IEC 60856 Amendment 2 §13.2). No analogue audio: a PAL disc with EFM
+# records no analogue subcarriers (Amendment 2 §13.4). The sections are the
+# analogue programme's (pal_analogue_round_trip_videosynth.yaml), frame for
+# frame, and pair 1 carries the NTSC audio programme's EFM content
+# (ntsc_audio_efm_round_trip_videosynth.yaml): digital silence in Silence,
+# which is also track 1's 2 s pause, then tones and a sweep. The lead-in
+# carries the EFM table of contents (TOC A0 P frame 22, digital stereo;
+# Amendment 2 §13.5.2). The programme status code says CX off, mode 2
+# (Appendix C as replaced by Amendment 2): 8BA027. No laserdisc.channel
+# impairments. Generated into the build tree, never committed.
+
+project:
+  name: LdCreatorPalEfmAudioRoundTrip
+  version: "1.0"
+  description: PAL CAV disc with EFM digital audio
+
+cvbs_presets:
+  video_standard_preset: PAL
+  # Signed: the §9.1.2 pilot burst's trough (-600 mV) lies below code 4.
+  sample_encoding_preset: CVBS_S16_4FSC
+  signal_state_preset: STANDARD_STABLE_LOCKED
+
+laserdisc:
+  disc_type: CAV
+  pilot_burst: true
+  efm_audio:
+    pair: 1
+
+line_injections:
+  placement: laserdisc
+  vits:
+    - vits_type: vits17
+      target_lines: [19]
+    - vits_type: laserdisc-multiburst
+      target_lines: [20]
+    - vits_type: itu-composite
+      target_lines: [332]
+    - vits_type: itu-combination
+      target_lines: [333]
+
+output:
+  video_path: "{output}/efm_audio_round_trip.cvbs"
+
+sections:
+  - name: LeadIn
+    type: progressive
+    source: "{bundled}/exr/720x576/BLACK.exr"
+    duration_frames: 60
+    laserdisc:
+      area: lead_in
+      codes:
+        - code_type: lead_in
+
+  - name: Silence
+    type: progressive
+    source: "{bundled}/exr/720x576/BLACK.exr"
+    duration_frames: 60
+    laserdisc:
+      area: programme_area
+      codes:
+        - code_type: picture_number
+          start_value: 1
+        - code_type: programme_status
+          programme_status: "0x8BA027"
+
+  - name: ToneI
+    type: progressive
+    source: "{bundled}/exr/720x576/75_BARS.exr"
+    duration_frames: 30
+    laserdisc:
+      area: programme_area
+      codes:
+        - code_type: picture_number
+        - code_type: programme_status
+          programme_status: "0x8BA027"
+    audio:
+      channel_pairs:
+        - pair: 1
+          description: EFM digital audio
+          left: { waveform: sine, frequency: 440.0, amplitude: 0.5 }
+          right: { waveform: sine, frequency: 3000.0, amplitude: 0.25 }
+
+  - name: ToneII
+    type: progressive
+    source: "{bundled}/exr/720x576/LUMA_RAMP.exr"
+    duration_frames: 30
+    laserdisc:
+      area: programme_area
+      codes:
+        - code_type: picture_number
+        - code_type: programme_status
+          programme_status: "0x8BA027"
+    audio:
+      channel_pairs:
+        - pair: 1
+          left: { waveform: sine, frequency: 3000.0, amplitude: 0.25 }
+          right: { waveform: sine, frequency: 440.0, amplitude: 0.5 }
+
+  - name: Sweep
+    type: progressive
+    source: "{bundled}/exr/720x576/MULTIBURST.exr"
+    duration_frames: 90
+    laserdisc:
+      area: programme_area
+      codes:
+        - code_type: picture_number
+        - code_type: programme_status
+          programme_status: "0x8BA027"
+    audio:
+      channel_pairs:
+        - pair: 1
+          left:
+            waveform: sine
+            amplitude: 0.5
+            ramp: { start: 20000.0, end: 20.0, mode: up }
+          right: { waveform: sine, frequency: 1000.0, amplitude: 0.5 }
+
+  - name: Multitone
+    type: progressive
+    source: "{bundled}/exr/720x576/BLACK.exr"
+    duration_frames: 30
+    laserdisc:
+      area: programme_area
+      codes:
+        - code_type: picture_number
+        - code_type: programme_status
+          programme_status: "0x8BA027"
+    audio:
+      channel_pairs:
+        - pair: 1
+          left: { waveform: triangle, frequency: 250.0, amplitude: 0.5 }
+          right: { waveform: sine, frequency: 7000.0, amplitude: 0.25 }
+
+  - name: LeadOut
+    type: progressive
+    source: "{bundled}/exr/720x576/BLACK.exr"
+    duration_frames: 30
+    laserdisc:
+      area: lead_out
+      codes:
+        - code_type: lead_out

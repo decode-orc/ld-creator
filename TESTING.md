@@ -180,7 +180,10 @@ against the stage notes by analysis tools that share no code with
 ld-creator or ld-decode (`scripts/`, see `scripts/README.md`):
 
 - `scripts/test_rf_analysis.py` tests the tools themselves on synthetic
-  signals, `scripts/test_cvbs_compare.py` the round-trip comparator,
+  signals, `scripts/test_cvbs_compare.py` the round-trip comparator and
+  `scripts/test_cvbs_compare_pal.py` its PAL counterpart (on synthetic PAL
+  frames: the 1136-sample lines, the subcarrier phase, the biphase codes and
+  the PAL standard burst),
   `scripts/test_reference_demod.py` the reference demodulator (video and
   audio), `scripts/test_efm_measure.py` the EFM truth placement, and
   `scripts/test_audio_compare.py` and `scripts/test_efm_compare.py` the
@@ -297,6 +300,19 @@ of the baseline is reported (not judged), except for eccentricity and
 time-base error, which it cannot align. The functional test validates the committed A/B projects but does
 not run them (about two minutes each).
 
+`--standard pal` runs the PAL round trip into `build/round_trip_pal/`:
+the committed `pal_round_trip_*.yaml` baselines (the carrier diagnostic,
+CAV at 55 and 145 mm, and CLV at 8.4 m/s), each decoded by `ld-decode
+--PAL` twice, with its defaults and with its VITS servos off. The decodes
+are scored by `scripts/cvbs_compare_pal.py` against
+`docs-tech/user/pal-round-trip-metrics.md`, which also records the results
+and their classification. With `--audio` it runs the PAL analogue audio,
+EFM audio and EFM data programmes
+(`pal_*_round_trip_videosynth.yaml`), each on its own disc because a PAL
+disc carries one or the other, and each against the same disc without
+them. The A/B variants, sweeps, CX runs, impairments and tolerances are
+NTSC only.
+
 `scripts/end_to_end.py` runs the same loop for viewing rather than
 measuring: a programme of stills and moving clips from `scripts/projects/end_to_end/` on five
 discs, with the original and decoded CVBS side by side for decode-orc.
@@ -309,3 +325,7 @@ IEC 60857 demodulator (`scripts/reference_demod.py`) decodes the carrier
 diagnostic to the truth. It does not assert ld-decode's chroma
 measurements, which are refuted by discrepancies still under triage. The
 disc baselines take about eight minutes and are run with the script.
+The PAL test does the same on the PAL carrier diagnostic, with both of
+ld-decode's decodes. It checks every judged row of the reference
+demodulator's decode except C3a and C3p, whose thresholds lie inside the
+comparator's floor, and validates the four PAL baseline projects.

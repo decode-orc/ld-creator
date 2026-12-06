@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 Simon Inns
-"""Round-trip comparator: decoded NTSC CVBS against the videosynth truth.
+"""Round-trip comparator: decoded CVBS against the videosynth truth.
 
 Implements docs-tech/user/ntsc-round-trip-metrics.md (plan Task 7.2):
 alignment by VBI picture number, the level, chroma, frequency-response,
-timing and VBI measurements, and their thresholds.
+timing and VBI measurements, and their thresholds. A PAL file is measured
+by scripts/cvbs_compare_pal.py, from docs-tech/user/pal-round-trip-metrics.md
+(PAL plan Task 7.2), with this module's frame pairing and report.
 
 Both files are read through their CVBS metadata (the CVBS file format
 specification), and the VBI is decoded here from IEC 60857 §10. Nothing is
@@ -85,8 +87,12 @@ def read_cvbs(path) -> CvbsFile:
         ).fetchone()
     finally:
         meta.close()
+    if preset == "PAL" and signal_type == "composite":
+        import cvbs_compare_pal
+        return cvbs_compare_pal.open_pal(path, encoding)
     if preset != "NTSC" or signal_type != "composite":
-        raise ValueError(f"{path}: {preset} {signal_type}; only NTSC composite is compared")
+        raise ValueError(f"{path}: {preset} {signal_type}; only NTSC and PAL composite are "
+                         "compared")
     dtypes = {"CVBS_S16_4FSC": "<i2", "CVBS_U16_4FSC": "<u2", "CVBS_U10_4FSC": "<u2"}
     if encoding not in dtypes:
         raise ValueError(f"{path}: sample encoding {encoding} is not supported")
@@ -273,6 +279,9 @@ def bcd_picture_number(code: int) -> int | None:
 
 
 def read_vbi(frame: np.ndarray) -> FrameVbi:
+    if frame.ndim == 1:  # a PAL frame (cvbs_compare_pal.PalCvbsFile)
+        import cvbs_compare_pal
+        return cvbs_compare_pal.read_vbi(frame)
     vbi = FrameVbi(
         biphase={ln: decode_biphase(frame[row(ln)]) for ln in BIPHASE_LINES},
         fm={ln: decode_fm(frame[row(ln)]) for ln in FM_LINES},
@@ -564,7 +573,9 @@ class Comparison:
     discontinuities: list
     truth_frames: int
     decoded_frames: int
-    offset_ire: float = 0.0
+    offset_ire: float = 0.0  # PAL: mV
+    # PAL: the truth's IEC 60856 Figures 7-10 elements (truth conformance).
+    conformance: list = field(default_factory=list)
 
     def summaries(self):
         return [m.summary() for m in self.metrics.values()]
@@ -574,11 +585,14 @@ class Comparison:
         return "refuted" if "refuted" in judged or "no data" in judged else "confirmed"
 
     def to_json(self) -> dict:
-        return {"verdict": self.verdict(), "truth_frames": self.truth_frames,
-                "decoded_frames": self.decoded_frames, "offset_ire": self.offset_ire,
-                "pairs": self.pairs, "discontinuities": self.discontinuities,
-                "metrics": self.summaries(),
-                "values": {k: m.values for k, m in self.metrics.items()}}
+        out = {"verdict": self.verdict(), "truth_frames": self.truth_frames,
+               "decoded_frames": self.decoded_frames, "offset_ire": self.offset_ire,
+               "pairs": self.pairs, "discontinuities": self.discontinuities,
+               "metrics": self.summaries(),
+               "values": {k: m.values for k, m in self.metrics.items()}}
+        if self.conformance:
+            out["conformance"] = self.conformance
+        return out
 
 
 def _pair_frames(truth_vbi, decoded_vbi):
@@ -629,7 +643,10 @@ def _pair_frames(truth_vbi, decoded_vbi):
 
 def compare(truth: CvbsFile, decoded: CvbsFile, offset_ire: float = 0.0) -> Comparison:
     """Aligns and measures. `offset_ire` is added to every decoded sample (the
-    comparator's own check, plan Task 7.2)."""
+    comparator's own check, plan Task 7.2); for PAL it is in mV."""
+    if getattr(truth, "standard", "NTSC") == "PAL":
+        import cvbs_compare_pal
+        return cvbs_compare_pal.compare(truth, decoded, offset_ire)
     t_frames = [truth.frame(i) for i in range(truth.frame_count)]
     d_vbi = []
     for i in range(decoded.frame_count):
@@ -668,11 +685,15 @@ def main(argv=None) -> int:
     parser.add_argument("truth")
     parser.add_argument("decoded")
     parser.add_argument("--offset-ire", type=float, default=0.0,
-                        help="add this to every decoded sample (comparator check)")
+                        help="add this to every decoded sample (comparator check; mV for PAL)")
     parser.add_argument("--json", help="write the full results here")
     args = parser.parse_args(argv)
     result = compare(read_cvbs(args.truth), read_cvbs(args.decoded), args.offset_ire)
     print(markdown_table(result))
+    if result.conformance:
+        import cvbs_compare_pal
+        print("\nTruth conformance (IEC 60856 Figures 7-10):\n")
+        print(cvbs_compare_pal.conformance_markdown(result.conformance))
     for note in result.discontinuities:
         print(f"- {note}")
     print(f"Verdict: {result.verdict()}")

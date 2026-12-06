@@ -258,7 +258,7 @@ lines.
 | C4 | 333 | G1 amplitudes (140, 420, 700 mV p-p) | As C1, per level | ±5 %, ±1.67 %, ±1 % | Figure 10a: ±7 mV on each |
 | C4n | 333 | Chrominance non-linear gain | G1's 20 % and 100 % ratios over its 60 % ratio | reported | Not toleranced in Figure 10 |
 | B1 | all | Burst amplitude (300 mV p-p) | Least-squares sinusoid at fsc over the burst; ratio decoded / truth | reported | As NTSC B1. BT.1700 Table 2 item 5: 300 ± 30 mV |
-| F1 | 20 | Multiburst C3, 0.5–4.8 MHz (as built: 0.5, 1.0, 2.0, 4.0, 4.8 MHz) | Least-squares sinusoid amplitude per packet at its own frequency; ratio in dB | ±0.14 dB | Figure 8c: 420 mV p-p ± 7 mV is +0.144 / −0.146 dB. The packet frequencies depart from Figure 8 (Test material) |
+| F1 | 20 | Multiburst C3, 0.5, 1.3, 2.3, 4.2 and 4.8 MHz | Least-squares sinusoid amplitude per packet at its own frequency; ratio in dB | ±0.14 dB | Figure 8c: 420 mV p-p ± 7 mV is +0.144 / −0.146 dB. The pinned videosynth's packets are at Figure 8's frequencies (Test material) |
 | F1h | 20 | Multiburst C3, 5.8 MHz | As F1 | reported | Outside the PAL video band, 5.5 MHz (decision 3) |
 | F2k | 19, 332 | 2T pulse K-factor change | P from a fitted sin² (HAD free), B from L3; `K = ¼ \|B/P − 1\|` (BT.1439 Annex 4 §2.2) on each file; decoded minus truth | ≤ 0.25 % | Figure 7b: K ≤ 0.25 %. The prediction depends on the decoder's video band (Predictions; open item 4) |
 | F2d | 19, 332 | 2T half-amplitude duration | From the fit; difference | ±6 ns | Figure 7b: 200 ± 6 ns |
@@ -474,23 +474,410 @@ opposite directions.
 
 ## Results
 
-Empty until plan Task 7.5. As on NTSC, the comparator writes, for each
-baseline and measurement, the minimum, mean and maximum over the scored
-frames, the number of frames outside the threshold and the verdict, with the
-tool versions, pins, resolved projects and RF hashes.
+For each baseline and measurement, the comparator writes the minimum, mean
+and maximum over the scored frames, the number of frames outside the
+threshold and the verdict, with the tool versions and pins.
+`scripts/round_trip.py --standard pal` regenerates them
+(`build/round_trip_pal/results.md`, with the full tables).
+
+### Baseline results (plan Task 7.5)
+
+**Tools.** ld-creator `9edbb48` with the working tree (Phase 7 changed only
+`scripts/`, tests and documents, so the binary is Phase 6's); videosynth
+`657aff5` (flake pin `657aff5bd60ca76007febc86f1a33abecbbcd68e`); ld-decode
+`8.0.0pre1+git.d6055b3` (flake pin
+`d6055b303f67869d005a23619e886453ff73130d`); decode-orc flake pin
+`2004e5c41b2d64a78254b02a5c0bd934c7133ea0`.
+
+**Resolved projects.** Each baseline's committed project
+([`tests/functional/projects/`](../../tests/functional/projects/)) with
+every other key at its PAL ideal default: S3 on with the Figure 11 table;
+pre-emphasis 400/100 ns; 7.1 MHz blanking carrier, 0.8 MHz deviation; pitch
+1.6667 µm; NA 0.40, rim intensity 0.23, HFMI 0.2714; `iec_reference` front
+end with no equaliser; `domesday_duplicator` capture at 0.75 of full scale.
+The truth's SHA-256 is
+`7259898bcc6ec8b30ea05d5f52cd69c6b89daa5261f99a50796e9582ead80e24`, and the
+RF's:
+
+| Baseline | Project | ld-decode | RF SHA-256 |
+|----------|---------|-----------|------------|
+| Carrier diagnostic | `pal_round_trip_carrier.yaml` | `ld-decode --PAL -m 0` | `415a460dff1c49d99aae9e85a6eb8c7e86ab6bb789c8dbb15af59d241fd24842` |
+| Ideal disc, CAV, 55 mm | `pal_round_trip_cav_inner.yaml` | `ld-decode --PAL` | `b647f3937586c45c258a0ca5b5a2ad589632ed61f284c42120625c070a6ba2b0` |
+| Ideal disc, CAV, 144.83–145 mm | `pal_round_trip_cav_outer.yaml` | `ld-decode --PAL` | `38942effccf30d6f82247e9796abae1fad80015631133775f2ba0272f2ef1451` |
+| Ideal disc, CLV, 8.4 m/s from 55 mm | `pal_round_trip_clv.yaml` | `ld-decode --PAL` | `953a6068bdc51a7a8c57f856a5c9c7bee74fa5c969e212c863e2c9a774fffca4` |
+
+Each RF is decoded with ld-decode's defaults and again with its servos off
+(the same command plus `--no_mtf_servo --no_chroma_dg --no_auto_chroma`;
+Servo-referenced measurements), and by `scripts/reference_demod.py` with
+`--playback-equaliser`, plus `--mtf <resolved project>` on the disc
+baselines. As on NTSC, the reference decoder divides out the S11 readout
+transfer but not the DdD capture filter.
+
+**Comparator check.** The truth against itself is confirmed; the truth
++ 2 % (14 mV) is refuted on L1, L3, L4, L5, L6 and L8. The comparator's
+floor, the truth requantised to whole 10-bit codes after a 0.1 % gain and a
+fraction of a code of offset, is C3a 0.522 %, C3p 0.237°, C4n 0.272 %, F2d
+0.111 ns, F3g 0.079 % and F3d 0.031 ns, the same over all 50 programme
+frames as over one 4-frame sequence. **C3a's and C3p's thresholds (0.5 %,
+0.2°) lie inside this floor**: a decode written as 10-bit codes cannot be
+judged against them to better than about 0.5 % and 0.24°.
+
+**Frames.** ld-decode writes 95 of the 100 frames for every baseline and
+both decodes: it leaves out lead-in frames 0–3 and the last programme frame
+(picture 50). All 95 pair with the truth, 46 lead-in frames by position and
+49 programme frames (pictures 1–49) by picture number. "Frames outside"
+counts out of 49. The reference decoder writes all 100.
+
+**Truth conformance** (videosynth `657aff5`, first programme frame). Every
+Figure 7–10 element is in tolerance except:
+
+| Element | Truth | Figure | Effect on the comparison |
+|---------|-------|--------|--------------------------|
+| B1 2T half-amplitude duration, lines 19 and 332 | 149.8, 149.9 ns | 7b: 200 ± 6 ns | F2d and F2k compare a narrower pulse than the standard's, so a band-limited decoder moves them further than a 200 ns pulse would. The reference decoder still reads F2k −0.12 % and F2d +1.1 ns on the carrier diagnostic |
+| B1 2T K-factor, lines 19 and 332 | 0.96 % | 7b: ≤ 0.25 % | As above: the pulse is not the band-limited 2T of the figure |
+| D1 step inequality, line 19 | 0.85 % | 7d: < 0.5 % (open item 3) | L4i is reported |
+| D2 differential phase, line 332 | 0.30° | 9: ≤ 0.2° | C3p is a difference, so the truth's own DP cancels |
+| 4-frame sequence | Restarts at frames 50 (the first programme frame) and 63 | Continuous through one recording | Each paired frame is measured against its own truth frame, and the decodes follow the truth's sequence; noted, not scored |
+
+The truth's SC/H is 0°: its +U phase at 0H of line 1 is an exact multiple
+of 90° in every frame (open item 1).
+
+**Summary, ld-decode with its defaults** (verdict, with the mean in the
+measurement's unit), with the reference decoder on the carrier diagnostic
+and on the 145 mm disc with the `ideal` capture (a bisection run, below):
+
+| # | Threshold | Carrier | CAV 55 mm | CAV 145 mm | CLV | Reference, carrier | Reference, CAV 145 mm (`ideal`) |
+|---|---|---|---|---|---|---|---|
+| L1 | ±7 | confirmed (+0.01) | confirmed (+0.04) | confirmed (+0.03) | confirmed (+0.03) | confirmed (+0.02) | confirmed (−0.00) |
+| L2 | reported | +3.70 | +8.45 | +7.31 | +7.34 | +3.56 | +6.46 |
+| PB1 | reported | −4.77 | −6.30 | −4.18 | −9.85 | −3.04 | −4.51 |
+| L3 | ±7 | confirmed (−0.02) | confirmed (+0.11) | confirmed (+0.12) | confirmed (+0.08) | confirmed (−0.03) | confirmed (−0.01) |
+| L4 | ±7 | confirmed (+0.00) | confirmed (+0.01) | confirmed (+0.01) | confirmed (+0.01) | confirmed (+0.00) | confirmed (+0.00) |
+| L4i | reported | +0.09 | +0.08 | +0.08 | +0.10 | +0.10 | +0.00 |
+| L5 | ±7 | confirmed (+0.00) | confirmed (+0.16) | confirmed (+0.17) | confirmed (+0.16) | confirmed (−0.00) | confirmed (+0.00) |
+| L6 | ±7 | confirmed (−0.00) | confirmed (+0.01) | confirmed (+0.02) | confirmed (+0.01) | confirmed (−0.01) | confirmed (+0.00) |
+| L7 | ±7 | confirmed (+0.00) | confirmed (+0.04) | confirmed (−0.03) | confirmed (+0.07) | confirmed (+0.01) | confirmed (+0.01) |
+| L8 | ±7 | confirmed (+0.00) | confirmed (+0.01) | confirmed (+0.01) | confirmed (+0.02) | confirmed (+0.00) | confirmed (+0.00) |
+| C1 | ±1.67 | confirmed (−0.86) | refuted (+5.83) | refuted (−2.48) | refuted (−2.67) | confirmed (−0.28) | confirmed (−0.33) |
+| C1b | reported | +2.81 | +2.39 | +1.09 | +1.72 | −0.24 | −0.58 |
+| C2 | ±5 | confirmed (−0.14) | confirmed (−1.57) | confirmed (−0.34) | confirmed (−1.57) | confirmed (−0.11) | confirmed (−0.06) |
+| C2e | reported | −0.10 | −1.34 | −0.17 | −1.34 | −0.12 | −0.11 |
+| C3a | ±0.5 | refuted (+4.10) | refuted (+4.41) | refuted (+1.63) | refuted (+3.66) | refuted (+0.35) | refuted (+0.64) |
+| C3p | ±0.2 | refuted (+0.18) | refuted (+3.36) | refuted (+1.25) | refuted (+3.35) | refuted (+0.18) | refuted (+0.41) |
+| C3m | ±5 | confirmed (−1.11) | refuted (+5.46) | confirmed (−2.79) | confirmed (−2.81) | confirmed (−0.11) | confirmed (−0.14) |
+| C4 20 % | ±5 | confirmed (−0.56) | refuted (+5.36) | confirmed (−2.40) | confirmed (−3.16) | confirmed (+0.08) | confirmed (−0.04) |
+| C4 60 % | ±1.67 | confirmed (−0.88) | refuted (+5.76) | refuted (−2.65) | refuted (−2.79) | confirmed (−0.36) | refuted (−0.64) |
+| C4 100 % | ±1 | refuted (−1.39) | refuted (+6.75) | refuted (−2.37) | refuted (−1.85) | confirmed (−0.88) | refuted (−1.00) |
+| C4n | reported | −0.09 | +0.28 | +0.27 | +0.29 | −0.03 | +0.12 |
+| B1 | reported | −3.64 | +3.20 | −3.77 | −4.48 | −0.15 | −0.16 |
+| F1 0.5 | ±0.14 | confirmed (−0.01) | confirmed (−0.06) | confirmed (−0.02) | confirmed (−0.05) | confirmed (−0.00) | confirmed (+0.00) |
+| F1 1.3 | ±0.14 | confirmed (−0.06) | refuted (−0.37) | refuted (−0.17) | refuted (−0.30) | confirmed (+0.00) | confirmed (−0.00) |
+| F1 2.3 | ±0.14 | confirmed (−0.06) | refuted (−0.47) | refuted (−0.42) | refuted (−0.56) | confirmed (+0.00) | confirmed (+0.00) |
+| F1 4.2 | ±0.14 | confirmed (+0.01) | refuted (+0.43) | refuted (−0.23) | refuted (−0.13) | confirmed (−0.03) | confirmed (−0.02) |
+| F1 4.8 | ±0.14 | refuted (−0.33) | refuted (+0.34) | refuted (−0.30) | refuted (−0.67) | confirmed (−0.03) | confirmed (−0.03) |
+| F1h 5.8 | reported | −2.55 | −3.18 | −2.28 | −5.09 | −0.01 | −0.01 |
+| F2k | ±0.25 | refuted (−0.29) | refuted (+1.05) | refuted (−0.79) | refuted (+1.14) | confirmed (−0.12) | confirmed (−0.12) |
+| F2d | ±6 | confirmed (+1.57) | refuted (−12.16) | confirmed (+1.90) | refuted (−10.67) | confirmed (+1.12) | confirmed (+1.13) |
+| F3g | ±2 | confirmed (−1.41) | refuted (+6.96) | refuted (−2.43) | confirmed (−1.55) | confirmed (−0.73) | confirmed (−0.82) |
+| F3d | ±20 | confirmed (−3.02) | refuted (−19.41) | confirmed (−13.25) | refuted (−20.67) | confirmed (−0.58) | confirmed (−0.42) |
+| T1 | reported | −1.96 | −0.78 | −3.45 | −0.61 | −0.75 | −1.62 |
+| T1s | reported | −0.00 | +0.00 | +0.00 | +0.00 | +0.00 | +0.00 |
+| T2 | reported | −0.12 | −0.10 | +0.01 | −0.16 | −2.96 | −2.96 |
+| V3 | ±0 | confirmed (+0.00) | confirmed (+0.00) | confirmed (+0.00) | confirmed (+0.00) | confirmed (+0.00) | confirmed (+0.00) |
+| N1 | reported | +63.95 | +58.53 | +62.06 | +59.17 | +63.17 | +120.00 |
+
+ld-decode recovers the levels (L1, L3–L8) and the VBI codes (V3) on every
+baseline with both decodes: every mean within 0.2 mV, every frame within
+0.7 mV, every code exact. On the carrier diagnostic its chroma level and
+phase (C1, C2, C3m, C4 at 20 and 60 %) and its response to 4.2 MHz are
+confirmed. C3a, C3p, C4 100 %, F1 4.8 MHz and F2k are refuted. On the disc
+baselines the chroma level, the response from 1.3 MHz and the pulses are
+refuted. The reference decoder confirms every judged row on the carrier
+diagnostic except C3a and C3p, which are the comparator's floor and the
+RF's noise (below). So the FM signal carries the truth by IEC 60856.
+
+**Summary, ld-decode with its servos off**, with the reference decoder on
+the disc baselines through the DdD capture:
+
+| # | Threshold | Carrier | CAV 55 mm | CAV 145 mm | CLV | Reference, CAV 55 mm | Reference, CAV 145 mm (DdD) | Reference, CLV |
+|---|---|---|---|---|---|---|---|---|
+| L1 | ±7 | confirmed (+0.01) | confirmed (+0.04) | confirmed (+0.05) | confirmed (+0.03) | confirmed (+0.30) | confirmed (+0.03) | confirmed (−0.06) |
+| L2 | reported | +3.46 | +7.77 | +5.22 | +8.73 | +205.87 | +284.51 | +146.04 |
+| PB1 | reported | −11.77 | −15.57 | −17.29 | −9.89 | −146.15 | −170.35 | −127.96 |
+| L3 | ±7 | confirmed (−0.03) | confirmed (+0.10) | confirmed (+0.11) | confirmed (+0.07) | confirmed (+0.09) | confirmed (+0.14) | confirmed (+0.10) |
+| L4 | ±7 | confirmed (+0.00) | confirmed (+0.01) | confirmed (+0.01) | confirmed (+0.01) | confirmed (+0.02) | confirmed (+0.00) | confirmed (−0.01) |
+| L4i | reported | +0.08 | +0.08 | +0.07 | +0.10 | +0.15 | +0.09 | +0.20 |
+| L5 | ±7 | confirmed (+0.00) | confirmed (+0.15) | confirmed (+0.17) | confirmed (+0.15) | confirmed (+0.15) | confirmed (+0.19) | confirmed (+0.11) |
+| L6 | ±7 | confirmed (+0.00) | confirmed (+0.01) | confirmed (+0.01) | confirmed (+0.01) | confirmed (−0.04) | confirmed (+0.00) | confirmed (−0.00) |
+| L7 | ±7 | confirmed (+0.00) | confirmed (+0.04) | confirmed (−0.02) | confirmed (+0.06) | confirmed (+0.00) | confirmed (−0.02) | confirmed (+0.02) |
+| L8 | ±7 | confirmed (+0.00) | confirmed (+0.01) | confirmed (+0.01) | confirmed (+0.01) | confirmed (−0.02) | confirmed (+0.00) | confirmed (−0.00) |
+| C1 | ±1.67 | refuted (−11.32) | refuted (+5.83) | refuted (−22.14) | refuted (+18.55) | refuted (−48.71) | refuted (−12.00) | refuted (−48.70) |
+| C1b | reported | +2.83 | +13.44 | +1.13 | +15.23 | −3.43 | −4.25 | −4.41 |
+| C2 | ±5 | confirmed (−0.14) | confirmed (−1.58) | confirmed (−0.34) | confirmed (−1.56) | confirmed (−1.66) | confirmed (−1.09) | confirmed (−1.73) |
+| C2e | reported | −0.09 | −1.33 | −0.16 | −1.35 | −1.38 | −0.94 | −1.47 |
+| C3a | ±0.5 | refuted (+3.68) | refuted (+24.95) | refuted (+1.31) | refuted (+32.33) | refuted (+4.38) | refuted (+5.57) | refuted (+4.43) |
+| C3p | ±0.2 | refuted (+0.19) | refuted (+3.37) | refuted (+1.25) | refuted (+3.36) | refuted (+3.42) | refuted (+2.38) | refuted (+3.41) |
+| C3m | ±5 | refuted (−11.54) | refuted (+5.55) | refuted (−22.39) | refuted (+18.49) | refuted (−48.78) | refuted (−11.59) | refuted (−48.79) |
+| C4 20 % | ±5 | refuted (−11.04) | refuted (+5.36) | refuted (−22.10) | refuted (+17.93) | refuted (−49.26) | refuted (−12.29) | refuted (−49.14) |
+| C4 60 % | ±1.67 | refuted (−11.34) | refuted (+5.76) | refuted (−22.23) | refuted (+18.40) | refuted (−48.76) | refuted (−12.27) | refuted (−48.81) |
+| C4 100 % | ±1 | refuted (−11.79) | refuted (+6.75) | refuted (−22.05) | refuted (+19.53) | refuted (−48.18) | refuted (−12.16) | refuted (−48.18) |
+| C4n | reported | −0.09 | +0.28 | +0.20 | +0.28 | +0.08 | +0.06 | +0.28 |
+| B1 | reported | −13.80 | −6.84 | −23.17 | +2.70 | −46.80 | −8.37 | −46.45 |
+| F1 0.5 | ±0.14 | confirmed (−0.01) | confirmed (−0.06) | confirmed (−0.02) | confirmed (−0.05) | confirmed (−0.00) | confirmed (−0.01) | confirmed (+0.00) |
+| F1 1.3 | ±0.14 | confirmed (−0.06) | refuted (−0.37) | refuted (−0.17) | refuted (−0.29) | confirmed (−0.05) | confirmed (−0.06) | confirmed (−0.09) |
+| F1 2.3 | ±0.14 | refuted (−0.17) | refuted (−0.45) | refuted (−0.26) | refuted (−0.38) | refuted (−0.40) | refuted (−0.36) | refuted (−0.35) |
+| F1 4.2 | ±0.14 | refuted (−0.85) | refuted (+0.43) | refuted (−1.97) | refuted (+1.39) | refuted (−5.92) | refuted (−1.13) | refuted (−5.95) |
+| F1 4.8 | ±0.14 | refuted (−1.48) | refuted (+0.34) | refuted (−2.62) | refuted (+1.36) | refuted (−5.58) | refuted (−1.01) | refuted (−5.58) |
+| F1h 5.8 | reported | −4.24 | −3.18 | −5.69 | −2.10 | −4.99 | −0.20 | −4.99 |
+| F2k | ±0.25 | refuted (−0.92) | refuted (+0.84) | refuted (+0.25) | refuted (+2.44) | refuted (+4.21) | refuted (−0.20) | refuted (+5.33) |
+| F2d | ±6 | refuted (+5.92) | refuted (−10.50) | refuted (+10.90) | refuted (−19.70) | refuted (+44.17) | refuted (+8.34) | refuted (+51.14) |
+| F3g | ±2 | refuted (−11.82) | refuted (+6.38) | refuted (−22.10) | refuted (+19.19) | refuted (−48.24) | refuted (−11.90) | refuted (−48.26) |
+| F3d | ±20 | confirmed (−2.97) | refuted (−18.78) | confirmed (−13.24) | refuted (−19.61) | confirmed (−7.32) | confirmed (−9.46) | confirmed (−7.41) |
+| T1 | reported | −1.96 | +0.18 | −3.35 | −0.21 | −27.06 | −78.80 | −2.37 |
+| T1s | reported | −0.00 | +0.00 | +0.00 | +0.00 | +0.00 | +0.01 | +0.00 |
+| T2 | reported | −0.16 | −0.10 | −0.06 | −0.10 | −71.73 | −86.88 | −71.60 |
+| V3 | ±0 | confirmed (+0.00) | confirmed (+0.00) | confirmed (+0.00) | confirmed (+0.00) | confirmed (+0.00) | confirmed (+0.00) | confirmed (+0.00) |
+| N1 | reported | +65.16 | +59.09 | +63.82 | +58.80 | +43.44 | +61.24 | +46.18 |
+
+With its servos off, ld-decode's chroma level moves on every baseline: C1
+−11.3 % on the carrier diagnostic, −22.1 % at 145 mm, +18.5 % on CLV. The
+levels and codes do not move. Through the DdD capture the
+reference decoder reads chroma 12 % low at 145 mm, and 48.7 % low at 55 mm
+and on CLV, where the RF carries one chroma sideband.
+
+### Bisection runs (plan Task 7.5)
+
+Each is a single change to a baseline, scored against the same truth.
+
+| Run | Change | Result |
+|-----|--------|--------|
+| Ideal capture, 145 mm | `pal_round_trip_cav_outer.yaml` with `rf_capture: {profile: ideal}`; the reference decoder with `--playback-equaliser --mtf` | C1 −0.33 %, F1 within 0.14 dB at every packet, F3g −0.82 %, levels within 0.93 mV (against C1 −12.0 % and F1 4.2 MHz −1.13 dB through the DdD). C4 60 % (−0.64 %, ±1.7 % frame to frame), C4 100 % (−1.00 %), C3a (0.64 %) and C3p (0.41°) are refuted, with no noise in the RF (N1 at the 120 dB cap) |
+| Square-wave carrier | The carrier diagnostic's FM phase, from its analytic signal upsampled 4× by FFT, turned into the binary pattern a perfect-step cutter records at θ = 0.5 (its 1st, 3rd and 5th harmonics), then the `ideal` capture's band (flat to 15 MHz, zero from 20 MHz); the reference decoder | C3a 0.76 %, C3p 0.43°, C4 60 % −0.68 % (±1.8 %), C4 100 % −1.06 %, C1 −0.35 %: the 145 mm `ideal` run's values. The carrier diagnostic itself reads C4 100 % −0.88 % and C3a 0.35 % |
+| ld-decode's RF band in the reference decoder | The carrier diagnostic, decoded by the reference decoder with its RF band replaced by ld-decode's PAL RF band-pass: the magnitude of a 2.3 MHz order-2 high-pass and a 14 MHz order-3 low-pass, digital Butterworth at 40 MHz, zero-phase (`lddecode/params.py`, `video_bpf_*`, `video_rf_zero_phase`) | C1 −8.73 %, F1 −0.62 dB at 4.2 MHz and −1.19 dB at 4.8 MHz, F2k −0.67 %, B1 −11.3 %. ld-decode with its servos off reads −11.32 %, −0.85 dB, −1.48 dB, −0.92 % and −13.8 % |
+| Noise and requantisation | The truth plus Gaussian noise shaped as the reference decode's own (its spectrum on lines 22 and 335 rises 7.5 dB from below 1 MHz to 5.5 MHz), scaled to N1 ≈ 62 dB, then requantised to 10-bit codes; 50 frames | C3a mean 0.31 %, max 0.70 %, 4 frames outside; C3p mean 0.18°, 20 frames outside. The reference decoder on the carrier diagnostic: C3a mean 0.35 %, 5 outside; C3p mean 0.18°, 15 outside. Flat noise at the same N1 gives C3p but less C3a |
+
+What they show:
+
+- **The DdD capture** costs 12 % of the chroma at 145 mm: the reference
+  decoder reads −12.0 % through it and −0.33 % without it. The DdD's
+  fitted response is −1.1 to −3.0 dB from 8 to 13 MHz
+  ([S13](disc-model/s13-rf-capture.md)), where PAL's upper chroma sideband
+  lies (11.5–12.3 MHz). ld-decode with its servos off reads −22.1 % there:
+  the carrier diagnostic's −11.3 % times the DdD's −12.0 % is −21.9 %.
+  Phase 6 found the same (Task 6.3), and NTSC's reference reads −15 % at
+  145 mm for the same reason.
+- **The binary pit pattern** passes part of its 3rd harmonic. Figure 12's
+  pre-emphasis lifts 4.43 MHz by 3.78, so G1's 100 % chroma deviates the
+  carrier by ±1.5 MHz about the grey's 7.5 MHz, and the 3rd harmonic
+  dips to about 18 MHz. That is inside the capture's 15–20 MHz roll-off and near any
+  RF band's upper edge. They beat with the upper chroma sideband at a
+  carrier phase that drifts from frame to frame, so C4 and C3a scatter
+  with no noise and no 4-frame pattern. At 145 mm the optics (fc
+  28.8 MHz) pass the harmonic; at 55 mm and on CLV they do not. This is
+  the disc, not the decoder: any decoder of a real disc sees the same RF.
+- **ld-decode's RF band-pass** accounts for about three quarters of its
+  servos-off chroma and response loss on the carrier diagnostic, not all
+  of it.
+- **C3a and C3p on the carrier diagnostic's reference decode** are the
+  comparator's floor and the RF's noise: the shaped-noise run reproduces
+  their means and the number of frames outside.
+
+### Triage (plan Task 7.5)
+
+Every refuted prediction is classified with the
+[NTSC triage classes](ntsc-round-trip-metrics.md#triage-classes). The
+evidence for each unattributed discrepancy, and what would settle it, are in
+[ld-decode-findings.md](ld-decode-findings.md#pal) (PAL-U1 to PAL-U4).
+
+| Refuted | Baselines and decodes | Class | Evidence |
+|---------|-----------------------|-------|----------|
+| C3a, C3p | reference decoder, carrier diagnostic; ld-decode's C3p there (mean 0.18°, both decodes) | Noise, at the comparator's floor | The thresholds (0.5 %, 0.2°) lie inside the floor (0.52 %, 0.24°). The truth plus the reference decode's own noise, requantised, reproduces the means and the frames outside (Noise and requantisation run). Not a discrepancy |
+| C3a, C4 60 %, C4 100 % | reference decoder, CAV 145 mm, `ideal` capture | Disc effect (the binary pit pattern) | The square-wave carrier reproduces C3a, C3p, C4's scatter and C4 100 %'s −1.0 % without a disc. The 3rd harmonic's sidebands lie inside the capture's band at 145 mm and beyond the optics at 55 mm |
+| Every chroma and response row | reference decoder, disc baselines through the DdD | Measurement (the run's design) | The reference decoder does not compensate the DdD capture (−12.0 % at 145 mm, none with the `ideal` capture). At 55 mm and on CLV it reads one sideband: C1 −48.7 %, against −50 % for one of two equal sidebands (Phase 6 read −49.7 % without the readout inverse; open item 5) |
+| C3a (defaults), C3p (both decodes) | ld-decode, CAV 55 mm and CLV | Disc effect (one sideband, S11) | The reference decoder reads the same DG and DP from the same RF (CAV 55 mm: C3a 4.38 % against ld-decode's 4.41 %, C3p 3.42° against 3.36°; CLV alike). Above the optical cut-off the RF carries one chroma sideband, whose level and phase follow the carrier, so the DG and DP are in the RF |
+| C3a | ld-decode, carrier diagnostic, both decodes | Unattributed (PAL-U1) | C3a 4.10 % (servos off 3.68 %) against the reference decoder's 0.35 % on the same RF. The chroma DG servo reads line 332's D2 itself and does not remove it |
+| C4 100 %, F1 4.8 MHz, F2k; with the servos off also C1, C3m, C4, F1 2.3–4.8 MHz, F2d, F3g | ld-decode, carrier diagnostic | Unattributed (PAL-U2) | The reference decoder confirms all of them on the same RF. ld-decode's RF band-pass, put into the reference decoder, accounts for about three quarters of the servos-off loss. With the defaults the servos recover the chroma level to within 1.4 % |
+| C1, C3a, C3p, C4 60 % and 100 %, F1 1.3–4.8 MHz, F2k, F3g; with the servos off also C3m, C4 20 %, F2d | ld-decode, CAV 145 mm | Unattributed (PAL-U3) | The RF carries the DdD capture's −12 % (bisection). ld-decode's defaults recover all but 2.5 % of it (−22.1 % with the servos off), and its DG and DP (1.6 %, 1.25°) lie between the `ideal` capture's (0.64 %, 0.41°) and the DdD's (5.6 %, 2.4°) through the reference decoder |
+| C1, C3m, C4, F1 1.3–4.8 MHz, F2k, F2d, F3g, F3d; with the servos off also C3a (25–32 %) | ld-decode, CAV 55 mm and CLV | Unattributed (PAL-U4) | The RF carries one chroma sideband, as S11 predicts (reference decoder C1 −48.7 %; one of two equal sidebands is −50 %), so the chroma level a decoder restores there is its own compensation, not the RF's. ld-decode restores C1 to +5.8 % on CAV 55 mm with either decode, and to −2.7 % on CLV with the defaults and +18.5 % without them |
+
+No discrepancy is a model finding: S1–S14 PAL conform to their notes
+(Phase 6), and through the `ideal` capture at 145 mm the reference decoder
+recovers the truth within the noise-free disc effect above. None is a
+lead-in shortfall: no failure is confined to the first programme frames.
+None is a decoder finding: no PAL capture has been compared yet (Phase 9).
+
+### Audio and EFM results (plan Task 7.5)
+
+```bash
+nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py \
+    --standard pal --reuse --audio
+```
+
+Tools and pins as for the baselines. The twelve runs and their
+video-only twins took about 3 h. The comparator checks pass: the truth
+WAV against itself is confirmed and at +0.5 dB refuted, and the truth
+`.efm` has no erroneous block. The CAV 55 mm runs are the committed
+fixtures (`tests/functional/projects/pal_*_round_trip.yaml`); the others
+are built by the runner in `build/round_trip_pal/audio/`. Each run is
+scored against its own programme's truth (330 frames, 235 for the data
+programme). ld-decode writes from truth frame 4 (296 or 201 pairs), and
+from truth frame 8 at 145 mm with EFM (292 or 197). The runner labels each video A/B AV1; for the
+EFM discs that is this document's AV2.
+
+**Analogue audio** (ld-decode; channel I, then channel II where it
+differs):
+
+| Disc | AU1 | AU2 at 10 / 15 / 20 kHz | AU3 THD+N | AU4 noise | AU5 crosstalk | AU7 | Reference AU3 / AU4 |
+|------|-----|--------------------------|-----------|-----------|---------------|-----|---------------------|
+| Carrier | −0.005 dB | −0.20 / −0.60 / −1.81 dB | −60.2, −61.3 dB | −77.5, −87.6 dB | −103, −116 dB | +173.5 µs | −65.7 / −77.4 dB |
+| CAV 55 mm | −0.003 dB | −0.20 / −0.60 / −1.81 dB | −57.1, −59.8 dB | −71.8, −81.2 dB | −97, −129 dB | +173.6 µs | −59.7 / −71.4 dB |
+| CAV 145 mm | −0.003 dB | −0.20 / −0.60 / −1.82 dB | −56.7, −56.8 dB | −74.4, −68.6 dB | −93, −118 dB | +173.6 µs | −59.7 / −71.4 dB |
+| CLV | −0.003 dB | −0.20 / −0.60 / −1.81 dB | −57.1, −59.8 dB | −71.6, −81.9 dB | −97, −129 dB | +173.6 µs | −59.7 / −71.4 dB |
+
+AU6 is negative on every disc, as predicted from ld-decode's sign. The
+reference demodulator's AU1 and AU2 are confirmed on every disc (within
+0.001 dB, and 0.01 dB at 20 kHz).
+
+**EFM** (ld-decode's `.efm`; decode-orc for EF3 and EF4):
+
+| Disc | EF1 | EF2 BLER | EF5 | EF3 / EF4 |
+|------|-----|----------|-----|-----------|
+| Carrier, EFM audio | 0 errors in 10 472 466 runs | 0 of 87 611 | 893 sections, all equal | 320 969 samples identical |
+| CAV 55 mm, EFM audio | 61 substituted, 3 deleted | 29 of 87 611 (3.3 × 10⁻⁴) | 892 equal, 1 CRC failure | identical |
+| CAV 145 mm, EFM audio | 51 substituted, 3 deleted | 24 of 86 435 (2.8 × 10⁻⁴) | 880 equal, 1 CRC failure | identical |
+| CLV, EFM audio | 61 substituted, 3 deleted | 29 of 87 611 (3.3 × 10⁻⁴) | 892 equal, 1 CRC failure | identical |
+| Carrier, EFM data | 0 errors in 6 833 064 runs | 0 of 54 976 | 560, all equal | 355 of 356 sectors; 331 missing |
+| CAV 55 mm, EFM data | 46 substituted, 2 deleted | 23 of 54 976 (4.2 × 10⁻⁴) | 560, all equal | 355 of 356; 331 missing |
+| CAV 145 mm, EFM data | 44 substituted, 1 deleted | 22 of 53 800 (4.1 × 10⁻⁴) | 548, all equal | 355 of 356; 331 missing |
+| CLV, EFM data | 44 substituted, 2 deleted | 22 of 54 976 (4.0 × 10⁻⁴) | 560, all equal | 355 of 356; 331 missing |
+
+Sectors 332–377 (the gap) are not recovered from the truth either and are
+not scored. At 145 mm with EFM ld-decode starts four video frames later,
+so its stream is 1176 EFM frames (12 sections) shorter. On the data discs at 55 mm and on CLV,
+ld-decode's EFM demodulator finds false syncs in the gap, where the RF has
+no EFM: up to 2207 frame slots in seven short segments, which EF2 counts
+apart as run-in and run-out. The relock after the gap takes 408 to 3119
+t-values (about 3 to 24 EFM frames), as on NTSC (E1).
+
+**Video with audio and EFM** (AV1 with analogue audio, AV2 with EFM),
+the largest single-frame change of each refuted measurement, and the
+mean change in N1 and P1:
+
+| Disc | Analogue audio (AV1) | EFM audio (AV2) | EFM data (AV2) |
+|------|----------------------|-----------------|----------------|
+| Carrier | C3a +0.65 %, C3p +0.53°; N1 −2.2 dB, P1 +0.6 mV | C3a +2.0 %, C3p +1.5°, F2k +0.62 %, F2d −6.7 ns; N1 −24.5 dB, P1 +9.0 mV | C3a +1.8 %, C3p +1.6°, C4 20 % +5.3 %, F2k, F2d; N1 −21.6 dB, P1 +5.4 mV |
+| CAV 55 mm | C3a −3.7 %, C3p −0.9°, F1 2.3 MHz +0.24 dB, F2k; N1 −5.4 dB, P1 +1.2 mV | C3a, C3p −3.0°, C4, F1 0.5–2.3 MHz, F2k +1.4 %, F2d −12.7 ns; N1 −22.1 dB, P1 +12.1 mV | as EFM audio, and F3g +2.4 %; N1 −19.6 dB, P1 +7.0 mV |
+| CAV 145 mm | C1 −6.5 %, C2 +6.3°, C3a +7.1 %, C3p +5.4°, C4, F1 4.2 MHz −0.74 dB, F2d −21 ns, F3g −8.6 %, F3d +24 ns; N1 −10.1 dB, P1 +25.0 mV | L1 +7.4 mV and every chroma and response row (C3a +9.7 %, F2d +60 ns); N1 −26.3 dB, P1 +35.7 mV | every chroma and response row; C1 mean +1.4 %; N1 −22.9 dB, P1 +22.1 mV |
+| CLV | C3a −3.5 %, C3p +3.5° (means −2.3 %, +2.8°), F1 2.3 MHz +0.32 dB, F2k; N1 −6.6 dB, P1 +1.1 mV | as CAV 55 mm; N1 −21.5 dB, P1 +9.5 mV | as CAV 55 mm; N1 −19.3 dB, P1 +5.0 mV |
+
+The levels and the VBI codes do not move (L1 once, by 7.4 mV, at 145 mm
+with EFM audio), and V3 is confirmed on every run.
+
+**AV1 and AV2 triage.** Each carrier diagnostic was decoded again with the
+reference decoder (its first 80 frames, 20 of them paired programme
+frames), with its own video-only twin, at two RF bands: its declared band,
+flat from 1.5 MHz and zero below 0.5 MHz, and the same with the lower edge
+at 2.5 MHz (zero below 1.5 MHz).
+
+| Run | Decoder and RF band | N1 change | P1 change | Refuted in the A/B |
+|-----|---------------------|-----------|-----------|--------------------|
+| EFM audio | reference, from 1.5 MHz | −30.3 dB (63.2 → 32.9) | +30.3 mV | C3a, C3p, F2k, F2d |
+| EFM audio | reference, from 2.5 MHz | −13.6 dB (64.2 → 50.6) | +1.6 mV | C3a (+1.1 %), C3p (+0.51°) |
+| EFM audio | ld-decode | −24.5 dB (64.2 → 39.7) | +9.0 mV | C3a, C3p, F2k, F2d |
+| Analogue audio | reference, from 1.5 MHz | −16.2 dB | +57.5 mV | C3a, C3p, C4 20 %, F1 4.2 MHz, F2k, F2d |
+| Analogue audio | reference, from 2.5 MHz | −1.9 dB | +0.1 mV | C3p (+0.22°, one frame) |
+| Analogue audio | ld-decode | −2.2 dB | +0.6 mV | C3a (+0.65 %), C3p (+0.53°), single frames |
+
+What they show:
+
+- **The EFM is in the RF's video band.** PAL's EFM spectrum runs to about
+  1.75 MHz (Amendment 2 §13.1.2), and the video carrier's lower sideband
+  reaches 6.757 − 5.5 ≈ 1.3 MHz from the sync tip. The products of the two
+  fall at f_c − f_EFM, 5–6.4 MHz, inside the 5.5 MHz video band. Every
+  decoder sees them, by an amount set by its RF band's lower edge: −30 dB
+  of N1 through the reference's declared band, −13.6 dB with the edge
+  raised by 1 MHz, and −24.5 dB through ld-decode's 2.3 MHz order-2
+  high-pass. No edge removes them without cutting the video's lower
+  sideband. On NTSC the carrier lies higher (7.6–9.3 MHz) and the video
+  band is 4.2 MHz, so the products fall outside it, and the NTSC carrier
+  diagnostic's A/B holds. AV2's derivation ("an FM demodulator ignores
+  them to first order") left this out. ld-decode's N1 with EFM, 39.7 dB
+  on the carrier diagnostic, stays above §12.2.2's 30 dB.
+- **The analogue subcarriers lie below it.** Through a band that keeps them
+  out, both decoders lose 2 dB of N1, and their single-frame C3a and C3p
+  changes lie inside the comparator's floor (0.52 %, 0.24°), with mean
+  changes of 0.008 % and 0.04° (ld-decode). The reference's declared band
+  lets channel II (1.066 MHz) in, as NTSC's did.
+- **The pit pattern adds the disc effect of NTSC's Task 6.4.** P1 rises
+  from +1.2 mV at 55 mm and on CLV to +25 mV at 145 mm with analogue
+  audio. The second harmonic's subcarrier sidebands (2f_c − f_II ≈ 13 MHz)
+  pass the readout at 145 mm (cut-off 28.8 MHz) and not at 55 mm or on CLV
+  (10.92, 10.62 MHz). That is NTSC's signature (S6 note); the PAL disc RF
+  was not decoded again by the reference decoder.
+- **ld-decode's calibration moves with them**, as on NTSC: its chroma
+  strength settles at −0.728 on CLV with analogue audio against −0.492
+  without, with its video equaliser on (+0.28 dB at 2.25 MHz), and at
+  0.594 at 145 mm with EFM data against 0.561. That shifts every frame's
+  chroma: on CLV C3a by −2.3 % and C3p by +2.8° on average, and at
+  145 mm C1 by +1.4 %.
+
+**EF5 and EF4.**
+
+- **EF5's CRC failure** on each EFM-audio disc is one symbol: the subcode
+  symbol of truth frame 40 of section 73 892 (counted from the stream's
+  start) reads 0 where the truth has 192 (P and Q set). It is the same
+  frame at 55 mm, at 145 mm and on CLV, and the carrier diagnostic reads
+  it correctly. C1 does not cover the subcode symbol, so the error passes
+  the C1 check, and its section's Q block is also the one counted missing.
+  EF2's erroneous blocks fall at the same truth frames across the discs
+  as well (CLV's 53 564 and 55 169 are 145 mm's 52 388 and 53 993, 1176
+  slots apart). The errors follow the programme and the pit pattern, as
+  NTSC's EF2 blocks do (the video's sidebands in the EFM band, E2 note).
+  On PAL the two bands overlap more (above), and BLER is about four times
+  NTSC's.
+- **EF4's sector 331** is the last sector before the data gap. Every truth
+  frame before the stop is in the decoded stream, unchanged: the truth's
+  last frame there is decoded slot 37 045 on the carrier diagnostic. After
+  it ld-decode runs on into the gap for five slots, the run-out that EF2
+  already counts apart. The run-out spoils the C1 words of the last frames
+  (C1 interleaves each frame with the next), and decode-orc loses the
+  sector. On NTSC the truth does not recover the last sector before the
+  gap either, so the run-out cost no sector there. On PAL the truth
+  recovers sector 331, so the run-out costs it. It is lost on every data
+  disc, the carrier diagnostic included, whose decode has no other error.
+
+**Predictions** (each verdict over the discs that carry the channel):
+
+| # | Prediction | Verdict | Triage |
+|---|------------|---------|--------|
+| AU1 | ±0.1 dB | **confirmed** on all 4 (within 0.005 dB) | — |
+| AU2 | ±0.5 dB to 15 kHz | **refuted** on all 4 (−0.60 dB at 15 kHz) | ld-decode's audio filters ([PAL-A1](ld-decode-findings.md#pal-a1-analogue-audio-response-above-10-khz)): the reference demodulator is flat on the same RF |
+| AU3 | flagged above −60 dB | flagged at 55 mm, 145 mm and on CLV (−56.7 to −59.8 dB); −60.2 dB on the carrier | Unattributed ([PAL-A2](ld-decode-findings.md#pal-a2-analogue-audio-distortion)): the reference reads −59.7 to −65.7 dB on channel I and −71 to −77 dB on channel II |
+| AU4, AU5 | flagged above −60 dB | not flagged | — |
+| AU6 | reported | negative | — |
+| AU7 | reported | +173.5 µs on every disc (NTSC +28.3 µs) | — |
+| EF2 | BLER ≤ 3 × 10⁻² | **confirmed** on all 8 (worst 4.2 × 10⁻⁴) | The errors on disc RF follow the programme and the pit pattern; the carrier diagnostic has none |
+| EF3 | identical PCM | **confirmed** on all 4 | — |
+| EF5 | 100 % | confirmed on the carrier diagnostic and the 4 data discs; **refuted** on the 3 disc EFM-audio runs (1 section each) | Disc effect: one subcode symbol, at the same truth frame on every disc and not on the carrier diagnostic (above) |
+| EF4 | identical sectors | **refuted** on all 4 (sector 331) | Measurement (the run's design): the run-out before the gap. Every truth frame is decoded unchanged; open item 15 |
+| AV1 | no change beyond each threshold | **refuted** on all 4 | Carrier diagnostic: noise at the comparator's floor (both decoders, 2 dB of N1). Discs: disc effect, as NTSC's, with ld-decode's calibration moving |
+| AV2 | no change beyond each threshold | **refuted** on all 8 | Disc effect, in the RF itself: the EFM's products fall in the video band, and the reference decoder reads them too (open item 14). On the discs the pit pattern and the calibration add to them |
 
 ## Open items
 
-1. **videosynth's SC/H** (0° assumed by T2) is still to be confirmed. Its
-   line 20 and pilot departures (plan Task 1.6) are fixed in the pinned
-   `657aff5`.
-2. **Window table** (plan Task 7.2): the µs positions of every window, from
-   the pinned videosynth's definitions, cited per figure.
+1. **videosynth's SC/H**: resolved. The truth's +U phase at 0H of line 1
+   is an exact multiple of 90° in every frame, so its SC/H is 0°, as T2
+   assumes (Results, Truth conformance). Its line 20 and pilot departures
+   (plan Task 1.6) are fixed in the pinned `657aff5`.
+2. **Window table**: resolved. `scripts/cvbs_compare_pal.py` holds the µs
+   position of every window, each cited to its figure and to the pinned
+   videosynth's signal (plan Task 7.2).
 3. **L4i**: Figure 7d's "step inequality < 0.5 %" does not say relative to
    what; reported until it is settled.
-4. **F2k prediction**: the reference demodulator's video band (plan
-   Task 6.3) and ld-decode's PAL low-pass set the 2T peak change; the
-   threshold is judged once the prediction is written.
+4. **F2k prediction**: resolved. A decoder of IEC 60856's video band moves
+   K by −0.12 % (the reference decoder, on the carrier diagnostic and at
+   145 mm with the `ideal` capture), inside the 0.25 % threshold, so F2k is
+   judged. ld-decode's RF band alone moves it by −0.67 % (Bisection runs).
 5. **Chroma and F1 at 55 mm and on CLV**: the upper chroma sideband lies
    above the optical cut-off there; the S11 PAL section predicts the
    decoded chroma level and response (plan Task 7.5). Plan Task 6.2
@@ -498,19 +885,46 @@ tool versions, pins, resolved projects and RF hashes.
    that prediction (S11 PAL, Verification).
    The reference demodulator without the readout inverse reads C1
    −49.7 % and F1 −6 dB at 4.2–5.8 MHz there, which is one sideband.
+   Resolved for the RF: in the round trip the reference decoder reads C1
+   −48.7 %, and the DG and DP that ld-decode reads (Triage). The chroma
+   level a decoder restores there is PAL-U4.
 6. **N1 and the impairment predictions**: the ideal-disc floor and the noise
    runs' SNR from the S9, S11 and S12 PAL sections and the parameterised
    `rf_analysis.py` (plan Tasks 6.1, 8.1). `rf_analysis.py` is
    parameterised (Task 6.1). Its PAL video-SNR prediction matches the S9
    table and the measured 30.31 dB at 55 mm with a 63 dB key (30.41 dB
    predicted). The Phase 8 predictions remain.
-7. **CLV baseline speed**: a speed inside §4.7.2's 8.4–9.5 m/s for
-   `pal_round_trip_clv.yaml` (plan Task 7.3).
+7. **CLV baseline speed**: resolved. `pal_round_trip_clv.yaml` runs at
+   8.4 m/s, §4.7.2's lower limit, the PAL counterpart of NTSC's 10.1 m/s
+   (plan Task 7.3).
 8. **ld-decode's VITS servos**: resolved. Each baseline is decoded with
    the defaults and with the servos off (Servo-referenced measurements).
 9. **The model's share**: resolved. 2.6 ps per edge, from the S7 PAL
    section (above).
-10. **decode-orc and PAL subcode**: that the pinned decode-orc decodes the
-    PAL `.efm`, with Q in mode 4 and the P frame 22/23 TOC (plan Task 7.3).
+10. **decode-orc and PAL subcode**: resolved. The pinned decode-orc decodes
+    the PAL `.efm`: its PCM, aligned by `zero_pad` on the Q absolute time,
+    is identical to the truth's on all four EFM-audio discs (EF3), and its
+    sectors on all four data discs but the run-out's (EF4; Audio and EFM
+    results).
 11. **AU6**: the A4 PAL section's polarity choice under §8.2.
 12. **AU5**: the S6 PAL section's PWM products of 43.75 fH and 68.25 fH.
+13. **The truth's departures** (Results, Truth conformance): the 2T pulse
+    on lines 19 and 332 (half-amplitude duration 150 ns, K 0.96 %), the D1
+    step inequality (0.85 %), the D2 differential phase (0.30°) and the
+    4-frame sequence's restarts at frames 50 and 63. They are to be
+    reported against videosynth. None moves a verdict: the comparator
+    measures each decode against its own truth frame, and the reference
+    decoder confirms F2k and F2d against the narrow pulse.
+14. **AV2's derivation**: PAL's EFM band (to about 1.75 MHz) meets the
+    video carrier's lower sideband, so the EFM's products with the carrier
+    fall in the 5.5 MHz video band, by an amount set by the decoder's RF
+    band (Audio and EFM results). The prediction is to be derived from the
+    EFM spectrum, the carrier's deviation and a decoder's band, as the S6
+    note derives NTSC's pit-pattern products, and checked against
+    Amendment 2's video requirements with EFM.
+15. **EF4 and the run-out**: the run-out before the data gap costs the last
+    sector there, 331, which the truth recovers. EF4 leaves out the run-in's
+    sectors after a restart but not the run-out's before a stop. Leaving
+    them out would change NTSC's EF4 counts (its truth's last sector before
+    the gap is not recovered, so the rule would drop sector 300 instead),
+    so the comparator is unchanged and the sector is classified here.

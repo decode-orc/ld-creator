@@ -1,7 +1,8 @@
 /*
  * File:        test_round_trip.cpp
  * Module:      tests
- * Purpose:     Functional test of the NTSC round trip through ld-decode
+ * Purpose:     Functional tests of the NTSC and PAL round trips through
+ *              ld-decode
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  * SPDX-FileCopyrightText: 2026 Simon Inns
@@ -126,6 +127,88 @@ TEST(RoundTripTest, CarrierDiagnosticRoundTripRecoversLevelsAndCodes) {
     const fs::path project = fs::path(test::kSourceDir) / "tests" /
                              "functional" / "projects" /
                              ("ntsc_round_trip_" + std::string(name) + ".yaml");
+    EXPECT_EQ(RunCommand(std::string("\"") + test::kExecutablePath +
+                         "\" --project \"" + project.string() +
+                         "\" --output-root \"" + out.string() +
+                         "\" --validate >/dev/null 2>&1"),
+              EXIT_SUCCESS)
+        << name;
+  }
+}
+
+// PAL plan Task 7.4: the PAL round trip on the carrier diagnostic, skipped
+// when a sister tool or the analysis Python is missing. ld-decode --PAL
+// decodes it twice, with its defaults and with its VITS servos off
+// (docs-tech/user/pal-round-trip-metrics.md, "Servo-referenced
+// measurements").
+//
+// The levels and VBI codes must be recovered by both decodes. ld-decode's
+// chroma, response and pulse rows on this RF are unattributed
+// (docs-tech/user/ld-decode-findings.md, PAL-U1 and PAL-U2), so they are
+// not asserted here. The reference demodulator's are.
+TEST(RoundTripTest, PalCarrierDiagnosticRoundTripRecoversLevelsAndCodes) {
+  for (const char* tool : {"videosynth", "ld-decode", "python3"}) {
+    if (!Available(std::string("command -v ") + tool)) {
+      GTEST_SKIP() << tool << " is not on PATH (use the dev shell)";
+    }
+  }
+  if (!Available("python3 -E -B -c 'import numpy, scipy'")) {
+    GTEST_SKIP()
+        << "the analysis Python has no NumPy/SciPy (use the dev shell)";
+  }
+  const fs::path out =
+      fs::path(test::kBinaryDir) / "functional" / "round_trip_pal";
+  fs::remove_all(out);
+  fs::create_directories(out.parent_path());
+  const fs::path script =
+      fs::path(test::kSourceDir) / "scripts" / "round_trip.py";
+  const fs::path build = fs::path(test::kExecutablePath).parent_path();
+  const int status = RunCommand("python3 -E -B \"" + script.string() +
+                                "\" --standard pal --build-dir \"" +
+                                build.string() + "\" --output-dir \"" +
+                                out.string() + "\" --baselines carrier >\"" +
+                                (out.string() + ".log") + "\" 2>&1");
+  ASSERT_NE(status, kHarnessFailure) << ReadFile(out.string() + ".log");
+  const std::string results = ReadFile(out / "results.md");
+  EXPECT_NE(results.find("Truth against itself: **confirmed**"),
+            std::string::npos);
+  EXPECT_NE(results.find("Truth against truth + 2 % (14 mV): **refuted**"),
+            std::string::npos);
+  for (const char* decode : {"Carrier diagnostic, ld-decode defaults",
+                             "Carrier diagnostic, ld-decode servos off"}) {
+    const std::size_t start = results.find("## " + std::string(decode) + "\n");
+    ASSERT_NE(start, std::string::npos) << decode << "\n" << results;
+    const std::size_t end = results.find("\n## ", start + 1);
+    const std::string section = results.substr(start, end - start);
+    for (const char* key : {"L1", "L3", "L4", "L5", "L6", "L7", "L8", "V3"}) {
+      EXPECT_EQ(Verdict(section, key), "confirmed")
+          << decode << ", " << key << "\n"
+          << section;
+    }
+  }
+  // The reference IEC 60856 demodulator decodes the carrier diagnostic to
+  // the truth: ld-creator's FM signal is right by the standard. C3a and C3p
+  // are left out: their thresholds lie inside the comparator's floor, and
+  // the RF's noise takes them past it (pal-round-trip-metrics.md, Triage).
+  const std::size_t reference =
+      results.find("### Carrier diagnostic: reference demodulator\n");
+  ASSERT_NE(reference, std::string::npos) << results;
+  const std::string reference_section = results.substr(reference);
+  for (const char* key :
+       {"L1",       "L3",     "L4",     "L5",     "L6",      "L7",
+        "L8",       "C1",     "C2",     "C3m",    "C4 20 %", "C4 60 %",
+        "C4 100 %", "F1 0.5", "F1 1.3", "F1 2.3", "F1 4.2",  "F1 4.8",
+        "F2k",      "F2d",    "F3g",    "F3d",    "V3"}) {
+    EXPECT_EQ(Verdict(reference_section, key), "confirmed")
+        << "reference demodulator, " << key << "\n"
+        << reference_section;
+  }
+  // PAL plan Task 7.1 acceptance: every PAL round-trip project validates
+  // against the generated video.
+  for (const char* name : {"carrier", "cav_inner", "cav_outer", "clv"}) {
+    const fs::path project = fs::path(test::kSourceDir) / "tests" /
+                             "functional" / "projects" /
+                             ("pal_round_trip_" + std::string(name) + ".yaml");
     EXPECT_EQ(RunCommand(std::string("\"") + test::kExecutablePath +
                          "\" --project \"" + project.string() +
                          "\" --output-root \"" + out.string() +

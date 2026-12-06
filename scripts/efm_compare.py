@@ -35,7 +35,8 @@ decode-orc, which it runs only as a program.
   (x¹⁶ + x¹² + x⁵ + 1, parity inverted on the disc) must check. The decoded
   sections' Q blocks must equal the truth's, in order.
 - **The run-in after a restart.** Where the stream restarts after a data
-  gap, the first RESTART_RUN_IN_FRAMES (one video frame) are a run-in, as
+  gap, the first RESTART_RUN_IN_FRAMES (one video frame; PAL's
+  RESTART_RUN_IN_FRAMES_PAL with `--standard pal`) are a run-in, as
   a lead-in is: EF2 counts their blocks apart, EF5 leaves out the
   sections there (the truth's Q blocks, and a decoded CRC failure just
   before them), and EF4 leaves out the first RESTART_RUN_IN_SECTORS
@@ -162,6 +163,14 @@ ANCHOR_RUNS = 1000  # metrics document: a window of 1000 run lengths
 RESTART_RUN_IN_FRAMES = 246
 # The same run-in in data sectors of 98 frames, rounded up: 294 frames.
 RESTART_RUN_IN_SECTORS = -(-RESTART_RUN_IN_FRAMES // SECTION_FRAMES)
+# PAL (pal-round-trip-metrics.md, EF2): one PAL video frame is exactly
+# 7350/25 = 294 EFM frames (IEC 60856 Amendment 2 §13.2), three sectors.
+RESTART_RUN_IN_FRAMES_PAL = 294
+RESTART_RUN_IN_SECTORS_PAL = -(-RESTART_RUN_IN_FRAMES_PAL // SECTION_FRAMES)
+
+
+def run_in_frames(standard: str = "NTSC") -> int:
+    return RESTART_RUN_IN_FRAMES_PAL if standard == "PAL" else RESTART_RUN_IN_FRAMES
 HASH_RUNS = 16  # 16 × 4 bits fills a 64-bit hash
 LOCAL_RUNS, LOCAL_BAND, RESYNC_RUNS = 64, 8, 32
 
@@ -358,8 +367,9 @@ def block_errors(frames: Frames) -> np.ndarray:
     return ~(present & symbols_ok & syndromes_ok)[counted]
 
 
-def run_in_slots(frames: Frames, after_restart: bool) -> np.ndarray:
-    """The slots within RESTART_RUN_IN_FRAMES of a restart of the stream.
+def run_in_slots(frames: Frames, after_restart: bool,
+                 run_in: int = RESTART_RUN_IN_FRAMES) -> np.ndarray:
+    """The slots within `run_in` frames (one video frame) of a restart of the stream.
 
     A restart is the first slot after a segment's end (frame sync regained
     after a gap, as a decode shows a data gap) and, when `after_restart`,
@@ -371,7 +381,7 @@ def run_in_slots(frames: Frames, after_restart: bool) -> np.ndarray:
         restarts.insert(0, 0)
     mask = np.zeros(n, dtype=bool)
     for r in restarts:
-        mask[r:r + RESTART_RUN_IN_FRAMES] = True
+        mask[r:r + run_in] = True
     return mask
 
 
@@ -394,7 +404,8 @@ def run_out_blocks(frames: Frames, errors: np.ndarray) -> np.ndarray:
     return mask
 
 
-def bler(frames_list: list, run_in: bool = False) -> dict:
+def bler(frames_list: list, run_in: bool = False,
+         run_in_frames: int = RESTART_RUN_IN_FRAMES) -> dict:
     """BLER over the stretches' blocks (one Frames per stretch).
 
     A run of more than GAP_FRAMES consecutive erroneous blocks is a span
@@ -410,7 +421,7 @@ def bler(frames_list: list, run_in: bool = False) -> dict:
         e = block_errors(frames)
         if run_in:
             counted = ~frames.segment_end[:-1]
-            masked = run_in_slots(frames, k > 0)[:-1][counted]
+            masked = run_in_slots(frames, k > 0, run_in_frames)[:-1][counted]
             run_in_blocks += int(np.count_nonzero(masked))
             run_in_erroneous += int(np.count_nonzero(e[masked]))
             run_out = run_out_blocks(frames, e) & ~masked
@@ -472,11 +483,11 @@ def q_blocks(frames_list: list) -> list:
     return out
 
 
-def run_in_q(frames_list: list) -> set:
+def run_in_q(frames_list: list, run_in_frames: int = RESTART_RUN_IN_FRAMES) -> set:
     """The truth's Q blocks whose sections start in the run-in after a restart."""
     out = set()
     for k, frames in enumerate(frames_list):
-        mask = run_in_slots(frames, k > 0)
+        mask = run_in_slots(frames, k > 0, run_in_frames)
         out |= {q for slot, q in q_blocks_of(frames) if q is not None and mask[slot]}
     return out
 
@@ -768,7 +779,7 @@ def truth_gaps(efm: EfmFile) -> list:
 # --- decode-orc (EF3, EF4) -------------------------------------------------------------------
 
 
-def orc_project(cvbs: Path, output: Path, mode: str) -> str:
+def orc_project(cvbs: Path, output: Path, mode: str, standard: str = "NTSC") -> str:
     """A two-stage orc-cli project: CVBS source into the EFM decoder sink."""
     sink = {"output_path": ("string", str(output)), "decode_mode": ("string", mode)}
     if mode == "audio":
@@ -783,13 +794,13 @@ def orc_project(cvbs: Path, output: Path, mode: str) -> str:
 project:
   name: efm-compare-{mode}
   version: 2.0
-  video_format: NTSC
+  video_format: {standard}
   source_format: Composite
   amplitude_unit: 10bit
 dag:
   nodes:
     - id: 1
-      stage: NTSC_CVBS_Source
+      stage: {standard}_CVBS_Source
       node_type: SOURCE
       display_name: CVBS Source
       user_label: CVBS Source
@@ -818,9 +829,9 @@ def orc_available() -> bool:
     return shutil.which("orc-cli") is not None
 
 
-def orc_decode(cvbs: Path, output: Path, mode: str, log=None) -> Path:
+def orc_decode(cvbs: Path, output: Path, mode: str, log=None, standard: str = "NTSC") -> Path:
     project = output.with_suffix(".orcprj")
-    project.write_text(orc_project(cvbs.resolve(), output.resolve(), mode))
+    project.write_text(orc_project(cvbs.resolve(), output.resolve(), mode, standard))
     command = ["orc-cli", str(project), "--process", "--log-level", "warn"]
     if log is not None:
         log.run(command)
@@ -878,13 +889,14 @@ def sector_records(bin_path: Path) -> dict:
             for k in range(len(data) // SECTOR_USER_BYTES) if k not in bad}
 
 
-def compare_sectors(image: bytes, first_address: int, truth: dict, decoded: dict) -> dict:
+def compare_sectors(image: bytes, first_address: int, truth: dict, decoded: dict,
+                    run_in_sectors: int = RESTART_RUN_IN_SECTORS) -> dict:
     """EF4: each image sector, by address, against decode-orc's decodes.
 
     A sector that decode-orc does not recover from the truth `.efm` either
     (those the data gap cuts, and the last before it, whose CIRC
     de-interleave the stream's stop leaves short) is listed, not scored.
-    So are the RESTART_RUN_IN_SECTORS the truth recovers first after such a
+    So are the `run_in_sectors` the truth recovers first after such a
     gap, the run-in after the restart. Every other one must come back from
     the decoded `.efm` equal to the image, as it does from the truth.
     """
@@ -896,7 +908,7 @@ def compare_sectors(image: bytes, first_address: int, truth: dict, decoded: dict
     run_in = set()
     for k in range(1, count):
         if recovered[k] and not recovered[k - 1] and any(recovered[:k - 1]):
-            run_in |= set(range(k, min(count, k + RESTART_RUN_IN_SECTORS)))
+            run_in |= set(range(k, min(count, k + run_in_sectors)))
     for k in range(count):
         address = first_address + k
         want = image[k * SECTOR_USER_BYTES:(k + 1) * SECTOR_USER_BYTES]
@@ -944,8 +956,13 @@ def spans(addresses: list) -> str:
 
 
 def decode_orc_checks(truth_cvbs: Path, decoded_cvbs: Path, mode: str, out_dir: Path,
-                      image: bytes | None = None, first_address: int = 0, log=None) -> dict:
-    """EF3 (mode "audio") or EF4 (mode "data"): decode-orc on both `.efm`."""
+                      image: bytes | None = None, first_address: int = 0, log=None,
+                      standard: str = "NTSC") -> dict:
+    """EF3 (mode "audio") or EF4 (mode "data"): decode-orc on both `.efm`.
+
+    `standard` names decode-orc's CVBS source stage (NTSC_ or PAL_CVBS_Source)
+    and sets the run-in after a restart.
+    """
     key = "ef3" if mode == "audio" else "ef4"
     if not orc_available():
         return {key: {"skipped": "orc-cli is not on PATH"}}
@@ -953,11 +970,12 @@ def decode_orc_checks(truth_cvbs: Path, decoded_cvbs: Path, mode: str, out_dir: 
     outputs = {}
     for side, cvbs in (("truth", truth_cvbs), ("decoded", decoded_cvbs)):
         outputs[side] = orc_decode(cvbs, out_dir / f"{decoded_cvbs.stem}_orc_{side}{ext}", mode,
-                                   log)
+                                   log, standard)
     if mode == "audio":
         return {key: compare_pcm(read_pcm16(outputs["truth"]), read_pcm16(outputs["decoded"]))}
+    sectors = RESTART_RUN_IN_SECTORS_PAL if standard == "PAL" else RESTART_RUN_IN_SECTORS
     return {key: compare_sectors(image, first_address, sector_records(outputs["truth"]),
-                                 sector_records(outputs["decoded"]))}
+                                 sector_records(outputs["decoded"]), sectors)}
 
 
 # --- Self-check (Task 6.1 acceptance) --------------------------------------------------------
@@ -997,7 +1015,9 @@ def self_check(truth: np.ndarray) -> dict:
 # --- One comparison --------------------------------------------------------------------------
 
 
-def compare(truth: EfmFile, decoded: EfmFile) -> dict:
+def compare(truth: EfmFile, decoded: EfmFile, standard: str = "NTSC") -> dict:
+    """EF1, EF2 and EF5; `standard` sets the run-in after a restart (one video frame)."""
+    run_in = run_in_frames(standard)
     t_frames = stream_frames(truth)
     d_frames = stream_frames(decoded)
     ef1 = align_t_values(truth.t_values, decoded.t_values, gaps=truth_gaps(truth))
@@ -1005,9 +1025,10 @@ def compare(truth: EfmFile, decoded: EfmFile) -> dict:
         ef1["first_frame"] = truth.frame_of(ef1["first_truth_run"]) if truth.frames else None
         ef1["last_frame"] = truth.frame_of(max(ef1["last_truth_run"] - 1, 0)) \
             if truth.frames else None
-    return {"ef1": ef1, "ef2": bler(d_frames, run_in=True),
-            "ef2_truth": bler(t_frames, run_in=True),
-            "ef5": compare_subcode(q_blocks(t_frames), q_blocks(d_frames), run_in_q(t_frames)),
+    return {"ef1": ef1, "ef2": bler(d_frames, run_in=True, run_in_frames=run_in),
+            "ef2_truth": bler(t_frames, run_in=True, run_in_frames=run_in),
+            "ef5": compare_subcode(q_blocks(t_frames), q_blocks(d_frames),
+                                   run_in_q(t_frames, run_in)),
             "doubted_runs": int(np.count_nonzero(decoded.doubt))}
 
 
@@ -1062,6 +1083,9 @@ def main(argv=None) -> int:
     parser.add_argument("truth", type=Path, nargs="?")
     parser.add_argument("decoded", type=Path, nargs="?")
     parser.add_argument("--bler", type=Path, help="BLER and subcode of one .efm only")
+    parser.add_argument("--standard", choices=("ntsc", "pal"), default="ntsc",
+                        help="the disc's video standard (the run-in after a restart is one "
+                             "video frame of EFM)")
     parser.add_argument("--json", type=Path)
     args = parser.parse_args(argv)
     if args.bler:
@@ -1071,7 +1095,7 @@ def main(argv=None) -> int:
         return 0 if result["ef2"]["erroneous"] == 0 else 1
     if not (args.truth and args.decoded):
         parser.error("give the truth and the decoded .efm, or --bler")
-    result = compare(read_efm(args.truth), read_efm(args.decoded))
+    result = compare(read_efm(args.truth), read_efm(args.decoded), args.standard.upper())
     print("\n".join(markdown(result)))
     if args.json:
         args.json.write_text(json.dumps(result, indent=1))

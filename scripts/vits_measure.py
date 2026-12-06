@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 Simon Inns
-"""Absolute NTSC VITS measurements, without a truth file.
+"""Absolute NTSC VITS measurements, without a truth file (PAL: `cvbs` only).
 
 The round-trip comparator scores a decode against its truth. A real disc
 has no truth, so this measures the test signals themselves, against their
@@ -241,6 +241,36 @@ def cvbs_lines(path: Path, frames: int | None):
             yield frame[cc.row(ln)]
 
 
+def pal_cvbs_table(path: Path, frames: int | None) -> str:
+    """A PAL decode's VITS against IEC 60856 Figures 7-10 (PAL plan Task 7.2).
+
+    The PAL test lines are at fixed places (§9.1.3: lines 19, 20, 332 and
+    333), so each frame is measured with the PAL comparator's windows and
+    its check of the truth (cvbs_compare_pal.truth_conformance), applied
+    here to any file; each element's mean, range and frames out of
+    tolerance over the frames are reported. The `rf` source stays NTSC's
+    until the PAL measurement tools (PAL plan Task 9.2) frame-lock PAL RF.
+    """
+    import cvbs_compare_pal as cp
+    f = cc.read_cvbs(path)
+    rows = {}
+    for k in range(min(f.frame_count, frames or f.frame_count)):
+        frame = f.frame(k)
+        if all(cp.decode_biphase(frame, ln) is None for ln in (16, 17, 18)) and \
+                abs(cp.level(frame, cp.LINE_19, *cp.WHITE_BAR)) < 350:
+            continue  # no VITS on this frame
+        for r in cp.truth_conformance(frame):
+            rows.setdefault(r["element"], []).append(r)
+    out = ["| Element | Mean | Min | Max | Nominal | Tolerance | Frames out | Source |",
+           "|---|---|---|---|---|---|---|---|"]
+    for element, rs in rows.items():
+        v = np.array([r["value"] for r in rs])
+        out.append(f"| {element} | {v.mean():.3f} {rs[0]['unit']} | {v.min():.3f} | "
+                   f"{v.max():.3f} | {rs[0]['nominal']:g} | ±{rs[0]['tolerance']:g} | "
+                   f"{sum(not r['in'] for r in rs)} of {len(rs)} | {rs[0]['source']} |")
+    return "\n".join(out)
+
+
 def demodulate_block(x, band, equalise):
     """Video (IRE, de-emphasised, 40 MSPS) and the carrier envelope."""
     n = x.size
@@ -399,6 +429,9 @@ def main(argv=None) -> int:
                         help="rf: also fit the FM sidebands of the burst and multiburst")
     args = parser.parse_args(argv)
     res = Results()
+    if args.source == "cvbs" and getattr(cc.read_cvbs(args.path), "standard", "NTSC") == "PAL":
+        print(pal_cvbs_table(args.path, args.frames))
+        return 0
     if args.source == "cvbs":
         for line in cvbs_lines(args.path, args.frames):
             measure_line(line, res)

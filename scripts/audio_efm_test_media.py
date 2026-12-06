@@ -29,7 +29,9 @@ here, deterministically, into the build tree:
   pseudo-random bytes after it, so that a decoded sector names its place.
   With `--standard pal` the addresses are PAL's (PAL plan Task 6.4):
   picture p starts at 3p + 150 (75 sectors a second, 25 pictures), so the
-  image starts at 153, picture 1, and covers pictures 1–113.
+  image starts at 153, picture 1, and holds SECTOR_COUNT_PAL sectors, to
+  picture 135. Its first SECTOR_COUNT sectors are the NTSC image's bodies
+  (the same seeded stream) under PAL addresses.
 
 The multitone is of the 48 kHz audio alone, so it serves both standards;
 `--standard` changes only the sector image. The files are byte-identical
@@ -66,10 +68,17 @@ FIRST_ADDRESS = 152  # NTSC picture 1 at the default 150-sector offset (videosyn
 # the image ends with picture 135, the last programme frame.
 SECTOR_COUNT = 338
 FIRST_ADDRESS_PAL = 153  # floor(p * 75 / 25) + 150 for picture 1
+# Addresses 153-557: picture 135, the PAL data programme's last programme
+# frame (pal_efm_data_round_trip_videosynth.yaml), starts at 555.
+SECTOR_COUNT_PAL = 405
 
 
 def first_address(standard: str) -> int:
     return FIRST_ADDRESS_PAL if standard == "pal" else FIRST_ADDRESS
+
+
+def sector_count(standard: str) -> int:
+    return SECTOR_COUNT_PAL if standard == "pal" else SECTOR_COUNT
 
 
 def multitone_frequencies() -> np.ndarray:
@@ -118,7 +127,7 @@ def write_wav_24(path: Path, left: np.ndarray, right: np.ndarray) -> None:
 def sector_image(standard: str = "ntsc") -> bytes:
     rng = np.random.default_rng(SEED)
     sectors = []
-    for n in range(SECTOR_COUNT):
+    for n in range(sector_count(standard)):
         body = rng.integers(0, 256, SECTOR_BYTES - 4, dtype=np.uint8).tobytes()
         sectors.append((first_address(standard) + n).to_bytes(4, "big") + body)
     return b"".join(sectors)

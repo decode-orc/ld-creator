@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 Simon Inns
-"""Copy an NTSC truth with its colour bursts replaced by the standard burst.
+"""Copy a truth with its colour bursts replaced by the standard burst.
 
 A bisection tool for the round trip (ld-decode-findings.md, "The colour
 burst"). videosynth before `cd9e698` rendered a burst of about 7.3 cycles at
@@ -14,6 +14,12 @@ nothing else. Running the copy through the round trip isolates the burst's
 effect.
 
     python3 -E -B scripts/standard_burst.py <truth.cvbs> <out.cvbs>
+
+A PAL truth (PAL plan Task 7.2) gets the 625-line PAL burst of ITU-R
+BT.1700 Table 2 items g and h: a start 5.6 µs after 0H and 10 cycles, each
+line keeping its own amplitude and its V-switched phase (135° or 225°).
+The PAL lines are found on the non-orthogonal 709 379-sample frame by
+cvbs_compare_pal.py.
 
 The output is CVBS_S16_4FSC; the input's `.meta` is copied beside it.
 """
@@ -30,6 +36,7 @@ from pathlib import Path
 import numpy as np
 
 import cvbs_compare as cc
+import cvbs_compare_pal as cp
 
 # ITU-R BT.470-6 Table 2 item 2.14g/h, M/NTSC: 50 % points.
 BURST_START_US = 5.3
@@ -50,6 +57,45 @@ BURST_PRESENT_IRE = 10.0
 
 # CVBS_S16_4FSC (CVBS spec): int16 = (code − 240)·32, code = 240 + 5.6·IRE.
 S16_PER_IRE = 5.6 * 32
+
+# 625 PAL, ITU-R BT.1700 Table 2: item g, the burst starts 5.6 ± 0.1 µs after
+# 0H; item h, it lasts 10 ± 1 cycles. The table gives no rise for the burst
+# envelope, so the line-blanking edges' 300 ± 100 ns (item e) is taken
+# (declared), with NTSC's sin² edges.
+PAL_BURST_START_US = 5.6
+PAL_BURST_CYCLES = 10
+# Rewritten region: the sync's rising edge ends by 4.9 µs (4.7 ± 0.2 µs,
+# item d); the new burst's edges span 5.35-5.85 and 7.60-8.10 µs.
+PAL_REGION_US = (4.9, 8.5)
+BURST_PRESENT_MV = 50.0  # the PAL burst is 150 mV in amplitude (item 5)
+# CVBS_S16_4FSC (CVBS spec, PAL preset): int16 = (code − 256)·32, 25/21 mV a code.
+S16_PER_MV = 32 * 21 / 25
+
+
+def pal_envelope(t_us: np.ndarray) -> np.ndarray:
+    end_us = PAL_BURST_START_US + PAL_BURST_CYCLES / float(cp.FSC_HZ) * 1e6
+
+    def ramp(x):
+        u = np.clip(x / EDGE_US + 0.5, 0.0, 1.0)
+        return np.sin(0.5 * np.pi * u) ** 2
+
+    return ramp(t_us - PAL_BURST_START_US) * ramp(end_us - t_us)
+
+
+def standard_burst_pal(frame: np.ndarray) -> tuple[np.ndarray, int]:
+    """A PAL frame (mV) with every burst replaced; and the number replaced."""
+    out = frame.copy()
+    replaced = 0
+    for line in range(1, cp.FRAME_LINES + 1):
+        b = cp.fsc_phasor(frame, line, *cp.BURST)
+        if abs(b) <= BURST_PRESENT_MV:
+            continue
+        n = cp.window(line, *PAL_REGION_US, False)
+        blank = cp.level(frame, line, *cp.BACK_PORCH)
+        env = pal_envelope(cp.times_us(line, n))
+        out[n] = blank + abs(b) * env * np.cos(0.5 * np.pi * n + np.angle(b))
+        replaced += 1
+    return out, replaced
 
 
 def envelope(t_us: np.ndarray) -> np.ndarray:
@@ -87,12 +133,14 @@ def main(argv=None) -> int:
     parser.add_argument("output", type=Path)
     args = parser.parse_args(argv)
     src = cc.read_cvbs(args.truth)
+    pal = getattr(src, "standard", "NTSC") == "PAL"
     replaced = 0
     with args.output.open("wb") as out:
         for k in range(src.frame_count):
-            frame, count = standard_burst(src.frame(k))
+            frame, count = (standard_burst_pal if pal else standard_burst)(src.frame(k))
             replaced += count
-            words = np.clip(np.round(frame * S16_PER_IRE), -32768, 32767).astype("<i2")
+            scale = S16_PER_MV if pal else S16_PER_IRE
+            words = np.clip(np.round(frame * scale), -32768, 32767).astype("<i2")
             out.write(words.tobytes())
     meta = args.output.with_suffix(".meta")
     shutil.copyfile(args.truth.with_suffix(".meta"), meta)
