@@ -236,11 +236,11 @@
         "nixpkgs": "nixpkgs_4"
       },
       "locked": {
-        "lastModified": 1796070474,
-        "narHash": "sha256-L8QpoYfTFSBc9/LXMfAV1sw/ZxTT33reg8pujgQTlZk=",
+        "lastModified": 1796586475,
+        "narHash": "sha256-LfEqmv1tPYv7FQHhAFaxi+3SqujmOUKPxpYdV6JVohE=",
         "owner": "decode-orc",
         "repo": "videosynth",
-        "rev": "657aff5bd60ca76007febc86f1a33abecbbcd68e",
+        "rev": "a7c04671c766a1a812f470077b6c25d0ce0c6fee",
         "type": "github"
       },
       "original": {

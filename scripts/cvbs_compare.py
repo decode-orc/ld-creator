@@ -387,10 +387,8 @@ def metric_table() -> dict:
         m.append(Metric(f"F1 {name}", f"Multiburst {name} MHz, line 283", "dB",
                         None if f > FSC_HZ else 0.5))
     m += [
-        # Reported, not judged: the truth's 2T is not band-limited (energy to
-        # 7 MHz), so any decoder that band-limits to the video band changes
-        # its peak by several percent (metrics document, F2).
-        Metric("F2a", "2T pulse amplitude, decoded/truth − 1", "%", None),
+        # Amplitude as C1 (metrics document, F2). The duration is reported.
+        Metric("F2a", "2T pulse amplitude, decoded/truth − 1", "%", 2.0),
         Metric("F2d", "2T pulse half-amplitude duration difference", "ns", None),
         Metric("F3g", "12.5T chroma-to-luma gain, decoded/truth − 1", "%", 2.0),
         Metric("F3d", "12.5T chroma-to-luma delay difference", "ns", 15.0),

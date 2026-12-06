@@ -115,7 +115,7 @@ spans a whole number of subcarrier cycles, so its mean holds no chroma.
 | C1b | 19, 282 | VIRS chroma amplitude relative to the line's burst | C1's amplitude over B1's; ratio decoded / truth | reported | C1 as a burst-referred decoder reads it, for comparing the two decoders (outliers plan Task 2.4) |
 | C3 | 20 | Staircase chroma amplitude and phase (differential gain and phase) | as C1/C2, per step | ±2 %, ±1° | as C1/C2 |
 | F1 | 283 (NTC-7 combination) | Multiburst packets, 0.5–4.2 MHz | least-squares sinusoid amplitude per packet; ratio in dB | ±0.5 dB to 3.58 MHz; reported at 4.2 MHz | The disc's pre-emphasis and the decoder's de-emphasis are complementary, and the decoder compensates the readout MTF that the RF carries (see below) |
-| F2 | 20 | 2T pulse | peak amplitude ratio; half-amplitude duration difference | reported; reported | The truth's 2T pulse is sampled from a sin² at 4fsc without band-limiting, so it has energy to 7 MHz. Any decoder that limits the video band changes its peak by several percent (the reference decoder, flat to 4.6 MHz: +4.7 %), so no amplitude threshold is derivable (found in Task 7.5) |
+| F2 | 20 | 2T pulse | peak amplitude ratio; half-amplitude duration difference | ±2 %; reported | Amplitude as C1. Before [videosynth#39](https://github.com/decode-orc/videosynth/issues/39) videosynth's rise-time gate narrowed the 2T pulse, the reference decoder, flat to 4.6 MHz, read its peak +4.7 % high (Task 7.5), and F2a was reported. On the pinned truth it reads +0.06 % on the carrier diagnostic, so F2a is judged ([Baselines at videosynth `a7c0467`](#baselines-at-videosynth-a7c0467)). Duration is reported |
 | F3 | 20 | 12.5T pulse | least-squares fit of the modulated-pulse model (a sin² luma pulse plus a sin²-modulated subcarrier, each with its own amplitude, centre and duration); chroma-to-luma gain ratio and delay difference | ±2 %; ±15 ns | Delay: the §9.1.7 tolerance at 3.58 MHz. The disc's pre-distortion is specified to ±15 ns there, so a decoder that applies the matching playback equalisation leaves a residual within it |
 | T1 | all | 0H position | 50 % point of the leading sync edge, sub-sample interpolated; difference | reported | No derivable threshold yet; set from the carrier-diagnostic baseline in Task 7.4 |
 | T2 | all | Burst phase relative to 0H (SC/H) | sinusoid fit on the burst | reported | as T1 |
@@ -453,6 +453,10 @@ Task 7.4 copies these tables below, with the tool versions and the resolved
 projects. `scripts/round_trip.py` regenerates them (`build/round_trip/results.md`).
 
 ### Baseline results (plan Task 7.4)
+
+These baselines are rerun at the pinned videosynth in
+[Baselines at videosynth `a7c0467`](#baselines-at-videosynth-a7c0467): no
+verdict changes, and F2a, reported here, is judged there.
 
 **Tools.** ld-creator `cea9361` with the working tree, its DdD filter
 fitted to the measured board (S13 note, "The fit"); videosynth `cd9e698`
@@ -806,7 +810,8 @@ settle each unattributed discrepancy, are in
 | C1, C3a, F3g (chroma level) | carrier only | Unattributed (U1) | The reference decoder recovers chroma on the carrier diagnostic within 0.2 %, so the FM signal is right. ld-decode reads C1 +4.4 % there with its burst-driven correction (−9.3 % without). ld-decode is not built for MTF-free RF |
 | F3d (chroma-to-luma delay) | all four (ld-decode) | Unattributed (U2) | The reference decoder with the §9.1.7 playback equaliser reads +2.8 ns on the carrier diagnostic; ld-decode adds about 116 ns against the 80 ns the pre-distortion presumes. At 55 mm the mean is +12.5 ns, with one frame outside. ld-decode shifts six real discs' timing by the same +34 to +42 ns as ld-creator's RF, but the discs fall into two groups about 30 ns apart, and their own VITS timing is unknown |
 | C2, C3p, and C3a's spread (chroma phase, differential phase and gain) | all (C2: not at 145 mm) | Unattributed (U4) | The reference decoder reads +0.05° and within ±0.5° on the carrier diagnostic. Every real disc compared decodes with two to four times ld-creator's differential phase and gain, but through the IEC chain the two do not differ |
-| F2a (2T amplitude) | — | Measurement (corrected) | The truth's 2T is not band-limited, so any band-limited decoder misses ±2 % (the reference decoder reads +4.7 %); F2a is now reported, not judged |
+| F2a (2T amplitude), before the pin update | — | Measurement (corrected) | The truth's 2T was narrowed by videosynth's rise-time gate ([videosynth#39](https://github.com/decode-orc/videosynth/issues/39)), so the reference decoder read +4.7 % and F2a was reported. On the pinned truth the reference decoder reads +0.06 %, and F2a is judged ([Baselines at videosynth `a7c0467`](#baselines-at-videosynth-a7c0467)) |
+| F2a (2T amplitude) | carrier only (ld-decode) | Unattributed (U3) | +1.96 %, 12 of 49 frames outside ±2 %, at `a7c0467`; the reference decoder reads +0.06 % on the same RF, and ld-decode confirms F2a on every disc baseline. Its defaults lift the carrier diagnostic's multiburst (+0.48 dB at 3 MHz, −1.05 dB at 4.2 MHz), which raises a 2T pulse's peak |
 | Every chroma row of the MTF bisection run | `cav_inner_equalised` (diagnostic) | Measurement (the run's design) | At 55 mm the S12 equaliser tapers to zero over 10.9–13.09 MHz, where the upper chroma sideband lies |
 
 No discrepancy is a model finding: S2–S5 decode to the truth through the
@@ -2721,6 +2726,55 @@ it, and the output does not clip there. ld-decode reads the same RF
 without it, so it arises in the reference demodulator; it is not yet
 explained ([outliers register](ntsc-model-outliers-plan.md#register),
 P12).
+
+### Baselines at videosynth `a7c0467`
+
+**Tools.** ld-creator `1586d23` with the working tree (the binary is
+`c9833d7`'s); videosynth `a7c0467` (flake pin
+`a7c04671c766a1a812f470077b6c25d0ce0c6fee`), which has the fix for
+[videosynth#39](https://github.com/decode-orc/videosynth/issues/39); ld-decode `8.0.0pre1+git.d6055b3`. Regenerated by
+`scripts/round_trip.py` (`build/round_trip/results.md`). The other sections
+of these results were run at earlier videosynth revisions.
+
+**The truth.** videosynth's fix evaluates the sin² and modulated pulses on
+the continuous time axis without its 200 ns rise-time gate, which had
+narrowed them, so the 2T and 12.5T pulses change and nothing else does. The truth's SHA-256 is
+`4f72c788def7d40b79ecb8d7b57ba66a2f59057b28e3170fb513d0ce28f63a86`, and the
+RF's:
+
+| Baseline | RF SHA-256 |
+|----------|------------|
+| Carrier diagnostic | `b6df7a0374295fe49b1e66c355ace19e21298c5a753e2dfd4f68d0ad80d1aadb` |
+| Ideal disc, CAV, 55 mm | `afab9060d3e04f8603e12a1459a447be5eca3757ec3c7622ef1fe387f8fa6c74` |
+| Ideal disc, CAV, 144.83–145 mm | `7e459d3f701c7bb50a1ac6e84b12aaf244ed136e6718ae7633d729697273e6e2` |
+| Ideal disc, CLV, 10.1 m/s from 55 mm | `35ba892210b4196cfcf5cd4aa8260cd06e5ddc449ecaa70af37b296d3f9ae948` |
+
+The comparator check passes as before, and ld-decode writes 97 of the 100
+frames on every baseline, all paired.
+
+**Verdicts.** No verdict of "Baseline results" changes, for ld-decode or
+the reference decoder. B1 and C1b are rows added since (reported, outliers
+plan Task 2.4). F2a is judged again (±2 %, F2), rescored from the same
+decodes with `--reuse`: confirmed on the three disc baselines, refuted on
+the carrier diagnostic (+1.96 %, 12 of 49 frames outside; Triage, U3). The
+reference decoder confirms it on the carrier diagnostic and refutes it on
+the disc baselines, which it reads through the DdD capture.
+
+**The 2T pulse.** F2a and F2d move on every decode:
+
+| Decode | F2a (%) | F2d (ns) |
+|--------|---------|----------|
+| ld-decode: carrier, CAV 55 mm, CAV 145 mm, CLV | +1.96, +0.28, −0.58, −0.25 (+5.37, +5.55, +2.86, +4.81) | −4.19, −4.53, −1.58, −2.54 (−10.01, −16.18, −9.41, −14.91) |
+| Reference decoder: carrier, CAV 55 mm, CAV 145 mm (DdD), CLV | +0.06, −7.66, −4.53, −8.93 (+4.70, −8.16, −3.01, −10.60) | −1.34, +18.73, +4.97, +24.78 (−12.18, +15.17, −2.34, +23.07) |
+
+In brackets, "Baseline results". On the carrier diagnostic the reference
+decoder now reads the 2T amplitude within 0.06 %, against +4.7 % before:
+the gated pulse, not the decoder's band, caused most of that.
+
+**Every other row** moves by no more than 0.33 % in chroma level, 0.23° in
+chroma phase and 0.65 ns in F3d.
+
+**Not rerun.** Every other run above.
 
 ## Triage classes
 

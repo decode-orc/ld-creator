@@ -356,8 +356,7 @@ run on the same projects, measures:
 | Status code with EFM | Warning on PAL when `efm_audio` or `efm_data` is set and a `programme_status` code's mode is not 2 |
 | PFRAME 23 | `laserdisc.efm_audio.sound: bilingual` gives TOC A0 PFRAME 23 (decoded) |
 
-`flake.lock` now pins `657aff5` (bumped 2026-11-30 at the user's request),
-so the gaps in the first table are closed. The PAL projects (Task 7.1) use
+`flake.lock` pins `a7c0467`, which keeps these fixes, so the gaps in the first table are closed. The PAL projects (Task 7.1) use
 `laserdisc-multiburst` on line 20.
 
 ### Task 1.7 — Metrics and documentation design
@@ -1466,7 +1465,7 @@ output is unchanged.
 
 - **Frame locking changed after the runs.** The model's RF first
   frame-locked a field late: the PAL truth has a sixth post-equalising
-  pulse on line 6 (PAL-M1), and field 1 was told from field 2 by the
+  pulse on line 6 at `657aff5` (PAL-M1), and field 1 was told from field 2 by the
   normal-sync lines alone. `line_lock.frame_starts` now uses the broad
   pulses' half-line phase. The capture measurements, which the old rule
   had locked correctly (their VBI reads field 1 first), give the same frame

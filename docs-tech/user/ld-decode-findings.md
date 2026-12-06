@@ -118,13 +118,14 @@ at 55 mm and at 145 mm:
 - **The colour burst.** The truth's burst was about 7.3 cycles long, and
   ld-decode's chroma correction read it low and over-corrected. It has been
   corrected in videosynth. See the next section.
-- **F2a, 2T pulse amplitude.** The truth's 2T pulse is not band-limited.
-  videosynth samples the 250 ns sin² pulse directly at 4fsc, so it carries
-  energy up to 7 MHz. Any decoder that limits the video band changes the
-  pulse's peak by several percent. The reference decoder, flat to 4.6 MHz,
-  reads it +4.7 % high, and ld-decode, with its chroma correction off, +2.7 %.
-  The ±2 % threshold could not be met by any correct decoder, so F2a is now
-  reported, not judged (Measurement class).
+- **F2a, 2T pulse amplitude.** videosynth's 200 ns rise-time gate
+  multiplied into the sin² pulse and narrowed it ([videosynth#39](https://github.com/decode-orc/videosynth/issues/39)). The reference
+  decoder, flat to 4.6 MHz, read it +4.7 % high, and ld-decode, with its
+  chroma correction off, +2.7 %, so F2a was made reported (Measurement
+  class). On the pinned videosynth `a7c0467` the reference decoder reads
+  +0.06 % on the carrier diagnostic, and F2a is judged again at ±2 %
+  ([NTSC metrics](ntsc-round-trip-metrics.md#baselines-at-videosynth-a7c0467)).
+  ld-decode's +1.96 % there is U3's.
 - **The MTF bisection run** (S12 equaliser, decoded with `-m 0`) cannot test
   chroma at 55 mm. The equaliser tapers to zero between 0.833·fc and fc,
   10.9 to 13.09 MHz, where the upper chroma sideband lies (Measurement class;
@@ -487,6 +488,13 @@ on both. At the inner radius ld-creator's RF and GGV1069 agree (3.58 MHz:
 96.3 mm ld-creator's falls about 1.2–1.4 dB further, the chroma-band
 difference above. With its defaults, ld-decode's automatic correction lifts
 both.
+
+With its defaults on the carrier diagnostic, ld-decode's multiburst reads
++0.48 dB at 3 MHz and −1.05 dB at 4.2 MHz, and its 2T pulse amplitude F2a
++1.96 %, 12 of 49 frames outside ±2 % (videosynth `a7c0467`). The reference
+decoder reads F2a +0.06 % on the same RF, and ld-decode confirms F2a on
+every disc baseline
+([NTSC metrics](ntsc-round-trip-metrics.md#baselines-at-videosynth-a7c0467)).
 
 **Points away from the decoder:** reason 1. ld-decode's video filtering
 presumably works together with its MTF compensation, which `-m 0` removes.
@@ -907,7 +915,9 @@ On the carrier diagnostic ld-decode reads C3a 4.10 % with its defaults and
 3.68 % with its servos off, against Figure 9's 0.5 %. The reference decoder
 reads 0.35 % on the same RF, which is the comparator's floor and the RF's
 noise. The chroma DG servo reads line 332's D2, the staircase C3a measures,
-and does not remove it. On the 145 mm disc ld-decode reads 1.6 % (PAL-U3).
+and does not remove it. On the 145 mm disc ld-decode reads 1.6 %, and
+7.2 % on the pinned videosynth's truth (PAL-U3). On the carrier diagnostic
+the pinned truth gives 4.04 % and 3.63 % ([rerun](pal-round-trip-metrics.md#baselines-at-videosynth-a7c0467)).
 
 - **Points towards the decoder:** the FM signal is shown correct, and the
   DG appears with the decoder's own servo on its own target.
@@ -932,6 +942,11 @@ gives C1 −8.73 %, F1 −0.62 and −1.19 dB, and F2k −0.67 %. The upper chro
 sideband (11.5–12.3 MHz) lies on the low-pass's skirt. The rest is not
 accounted for. The servos then restore C1 to −0.86 %.
 
+On the pinned videosynth's truth, whose 2T pulse is Figure 7b's, F2k with
+the defaults is confirmed (+0.11 %), and so is F2d with the servos off
+(+2.9 ns); F2k with the servos off stays refuted (+0.38 %). The narrow
+pulse made part of these rows ([rerun](pal-round-trip-metrics.md#baselines-at-videosynth-a7c0467)).
+
 - **Points towards the decoder:** the FM signal is shown correct, and most
   of the loss follows from a filter whose edge lies under a sideband the
   standard requires.
@@ -954,6 +969,16 @@ lies. ld-decode's servos-off −22.1 % is the carrier diagnostic's −11.3 %
 times the DdD's −12.0 % (−21.9 %). Its defaults recover all but 2.5 % of the
 chroma. Its DG and DP lie between the `ideal` capture's (0.64 %, 0.41°,
 which are the binary pit pattern's) and the DdD's.
+
+**Its defaults depend on the test lines.** On the pinned videosynth's
+truth, whose RF differs only on line 6 and the test lines, ld-decode's
+defaults read this disc's chroma differently: C1 −1.92 %, C3a 7.16 %, C3p
+1.80°, C1b +4.56 % and B1 −6.17 %, against −2.48 %, 1.63 %, 1.25°, +1.09 %
+and −3.77 %. With its servos off it reads the same RF as before (C1
+−22.12 %, C3a 1.25 %, C1b +1.39 %). Its servos take their settings from the
+test lines, so a change to the 2T pulse alone moves the chroma they
+restore. Which servo does it is not traced: it does not bear on the RF
+([rerun](pal-round-trip-metrics.md#baselines-at-videosynth-a7c0467)).
 
 - **Points towards the decoder:** ld-decode is tuned on DdD captures, and
   NTSC's chroma level is confirmed at 145 mm through the same model.
@@ -978,7 +1003,10 @@ ld-decode restores C1 to +5.8 % at 55 mm with either decode. On CLV it
 restores C1 to −2.7 % with its defaults and to +18.5 % without them. Its
 other rows there: F1 −0.30 to −0.56 dB at 1.3 and 2.3 MHz; at 4.2 and
 4.8 MHz F1 +0.43 and +0.34 dB at 55 mm, −0.13 and −0.67 dB on CLV; F2k +1.05 and +1.14 %, F2d −12.2
-and −10.7 ns, F3d −19.4 and −20.7 ns. With the servos off its DG reaches
+and −10.7 ns, F3d −19.4 and −20.7 ns. On the pinned videosynth's truth,
+whose 2T pulse is Figure 7b's, F2k at 55 mm is confirmed with both decodes
+(+0.07 and +0.04 %) and stays refuted on CLV (+0.40 %); F2d stays −9.6 and
+−11.2 ns, so it is not the narrow pulse's. With the servos off its DG reaches
 25 % (CAV 55 mm) and 32 % (CLV). The chroma DG servo brings that back to
 the RF's own 4.4 %.
 

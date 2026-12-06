@@ -49,10 +49,11 @@ The comparator aligns the decode with the truth by picture number and measures t
 | C1, C3: chroma amplitude (VIRS; staircase, differential gain) | ±2 % | Model choice |
 | C2, C3: chroma phase (VIRS; staircase, differential phase) | ±1° | Model choice |
 | F1: multiburst, 0.5–3.58 MHz | ±0.5 dB (reported at 4.2 MHz) | Model choice |
+| F2: 2T pulse amplitude | ±2 % | As C1 |
 | F3: 12.5T pulse, chroma-to-luma gain and delay | ±2 %; ±15 ns | Gain: as C1. Delay: the IEC 60857 §9.1.7 group-delay tolerance at 3.58 MHz |
 | V1–V3: FM picture number, white flag, 24-bit biphase codes | 100 % correct | Digital codes (IEC 60857 §10): any error is a failure |
 
-The burst amplitude (B1), the chroma relative to the burst (C1b), the 2T pulse (F2), the timing of 0H and the burst (T1, T2) and the picture difference (P1) are reported, not judged: no threshold for them follows from a source.
+The burst amplitude (B1), the chroma relative to the burst (C1b), the 2T pulse's duration (F2d), the timing of 0H and the burst (T1, T2) and the picture difference (P1) are reported, not judged: no threshold for them follows from a source.
 
 
 ## Baselines

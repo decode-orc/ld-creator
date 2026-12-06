@@ -204,7 +204,7 @@ def read_vbi(frame) -> cc.FrameVbi:
 
 # ---------------------------------------------------------------------------
 # Window table (metrics document, open item 2). Positions are the pinned
-# videosynth's (657aff5, src/vits_definition_provider.cpp), as measured on
+# videosynth's (a7c0467, src/vits_definition_provider.cpp), as measured on
 # its truth, each kept 0.4 µs plus the transition clear of a transition.
 # ---------------------------------------------------------------------------
 
