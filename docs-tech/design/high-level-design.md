@@ -611,9 +611,17 @@ recorded in the stage notes and in
 [../user/disc-model/rf-occupancy.md](../user/disc-model/rf-occupancy.md).
 See `scripts/README.md`.
 
+`verify_stages.py --standard pal` runs the same checks on PAL
+([PAL plan](../user/pal-parity-plan.md) Phase 6), against each stage
+note's PAL section. The analogue audio and the EFM are checked on
+separate discs, because a PAL disc carries only one of them (§3.4). The
+reference demodulator's PAL mode, written from IEC 60856 alone, is
+checked on the carrier diagnostic and on the 145 mm disc with the `ideal`
+capture.
+
 ---
 
-## 6. Round-trip harness — *implemented (NTSC video, audio and EFM); designed (PAL)*
+## 6. Round-trip harness — *implemented (NTSC and PAL video, audio and EFM; PAL impairments designed)*
 
 `scripts/round_trip.py` drives the loop in §1 with the pinned tools, writing
 only beneath the build directory:
@@ -697,13 +705,38 @@ Results are in the metrics document, "Audio and EFM baselines", "CX",
 "Impairments and tolerances with audio and EFM" and "Audio and EFM levels
 on real captures".
 
-The PAL round trip is designed ([PAL plan](../user/pal-parity-plan.md)
-Phase 7; [PAL metrics](../user/pal-round-trip-metrics.md)):
-`round_trip.py --standard pal` runs PAL videosynth projects through
-ld-creator and `ld-decode --PAL`, and `cvbs_compare.py` aligns the
-non-orthogonal PAL frame and measures the VITS on lines 19, 20, 332 and 333
-against thresholds derived from IEC 60856. A PAL audio disc and a PAL EFM
-disc are separate runs, since no PAL disc carries both.
+The PAL round trip is implemented ([PAL plan](../user/pal-parity-plan.md)
+Phase 7; [PAL metrics](../user/pal-round-trip-metrics.md)).
+`round_trip.py --standard pal` runs the four
+`pal_round_trip_<baseline>.yaml` projects (carrier diagnostic, CAV inner,
+CAV outer, CLV) into `<build-dir>/round_trip_pal` with `ld-decode --PAL`.
+It decodes each baseline twice, with ld-decode's defaults and with its
+VITS servos off, and decodes it with the reference demodulator as well.
+`cvbs_compare.py` hands PAL files to `cvbs_compare_pal.py`, which aligns
+the non-orthogonal PAL frame and measures the VITS on lines 19, 20, 332
+and 333 against thresholds derived from IEC 60856. Before scoring, the
+runner checks the comparator: the truth against itself must be confirmed
+and the truth + 2 % (14 mV) refuted. `tests/functional/test_round_trip.cpp`
+runs the PAL carrier-diagnostic baseline as a `functional` test.
+
+With `--audio` the PAL runner runs three programmes, each on its own disc,
+because a PAL disc carries analogue audio or EFM, never both (§3.4):
+`pal_analogue_round_trip`, `pal_efm_audio_round_trip` and
+`pal_efm_data_round_trip`. Each runs on the four baseline geometries, and
+each is compared with the same disc without its audio or EFM. The audio and
+EFM comparators and decode-orc are those of NTSC.
+
+Results and their triage are in the PAL metrics document;
+PAL-U1 to PAL-U4, PAL-A1 and PAL-A2 are in
+[../user/ld-decode-findings.md](../user/ld-decode-findings.md#pal).
+Designed, not yet implemented (PAL plan Phase 8):
+
+- the PAL impairment A/B pairs and their sweeps (`--variants`,
+  `--sweep`);
+- the audio and EFM impairment runs and tolerance edges
+  (`--audio-impairments`, `--audio-tolerance`).
+
+All of these are NTSC-only today. The PAL CX round trip is not run either.
 
 ---
 
@@ -722,10 +755,17 @@ disc are separate runs, since no PAL disc carries both.
   26 % low at the 8.15 MHz edge of the §9.2.2 blanking-carrier tolerance,
   where ld-decode does not; every other tolerance edge reads as predicted.
   The cause is open (outliers P12).
-- PAL (designed, [PAL plan](../user/pal-parity-plan.md)): what the pinned
-  videosynth produces for PAL (plan Task 1.6); and the open items in each
-  stage note's PAL section. Real-disc checks use only GGV1011 (CAV), so PAL
-  CLV and PAL EFM on a real disc stay untested unless GGV1011 carries EFM.
+- PAL ([PAL plan](../user/pal-parity-plan.md)). Implemented: video,
+  analogue audio and EFM, the independent verification and the round
+  trip. Still designed: the impairment, noise and tolerance runs (Phase 8),
+  the real-disc checks and a PAL section of the outliers register
+  (Phase 9). Open: the open items in each stage note's PAL section and in
+  the [PAL metrics](../user/pal-round-trip-metrics.md). That includes the
+  unattributed chroma and response discrepancies PAL-U1 to PAL-U4, and the
+  video change that the EFM causes on every disc, because PAL's EFM band
+  meets the video carrier's lower sideband. Real-disc checks will use only
+  GGV1011 (CAV), so PAL CLV and PAL EFM on a real disc stay untested unless
+  GGV1011 carries EFM.
 - The EFM level detector behind Amendment 2 Figure 25 is not stated; rms
   power is declared ([S6 note](../user/disc-model/s06-recording-signal-combiner.md)).
 - The DomesdayDuplicator filter is fitted to one board's measurement,
