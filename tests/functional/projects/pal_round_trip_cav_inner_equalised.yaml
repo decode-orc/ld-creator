@@ -1,0 +1,27 @@
+# ld-creator project for the PAL round trip (PAL plan Task 8.1;
+# docs-tech/user/pal-round-trip-metrics.md, "Impairments and tolerances"):
+# NTSC's MTF bisection run on PAL, the inner-radius disc with the S11 MTF
+# removed by the S12 diagnostic equaliser. Decoded with -m 0, as the
+# carrier diagnostic. The round-trip projects differ only in their stage
+# blocks; every key not shown takes its ideal default.
+
+project:
+  name: PalRoundTripCavInnerEqualised
+  version: "1.0"
+  description: Ideal PAL CAV disc at 55 mm with the S12 diagnostic equaliser
+
+input:
+  video_path: "{output}/round_trip.cvbs"
+
+disc_cutter:
+  format: cav
+  # IEC 60856 §4.11: the programme area starts at >= 55 mm.
+  start_radius_mm: 55.0
+  # (145 - 55) mm / 54 000 frames, 36 minutes at 25 frames/s.
+  track_pitch_um: 1.6667
+player_front_end:
+  mtf_equaliser: inverse
+
+output:
+  rf_path: "{output}/cav_inner_equalised.s16"
+

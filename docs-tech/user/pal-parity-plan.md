@@ -1298,6 +1298,75 @@ and every NTSC output is unchanged.
 - **Acceptance:** the HLD §6 describes the PAL impairment runs as
   implemented.
 
+### Phase 8 result
+
+Done 2026-12-06, on top of `c9833d7`. Phase 8 changed only `scripts/`,
+tests, test projects and documents, so the ld-creator binary is Phase 6's
+and every NTSC output is unchanged.
+
+| Check | Result |
+|---|---|
+| A/B projects (Task 8.1) | 16 `pal_round_trip_cav_inner_<effect>.yaml`, one per NTSC effect project. `scripts/test_round_trip.py` checks that each equals its baseline plus the effect's keys, as `round_trip.py` writes it, and that every PAL reference resolves. The functional test validates all 16 |
+| Sweeps (Tasks 8.1, 8.3) | 61 points: §4.19.1 at 55 and 145 mm, §4.18.1's 80 µm, the time-base errors, the §12.2.2 noise limits at 55 mm, 145 mm and on CLV, NTSC's model sweeps, and the §9.2.2, §9.2.3, Figure 11 and Figure 12 edges. ld-creator's validator accepts all 107 PAL projects |
+| Audio and EFM (Tasks 8.2, 8.3) | 8 impaired runs on the analogue disc and 8 on the EFM disc, and 15 tolerance edges, each on the one disc it concerns (§13.4) |
+| Runs | Every video run decoded twice (defaults, servos off) and every audio and EFM run complete, logging tools and pins. The four Phase 7 baselines reproduce their RF hashes |
+| Script self-tests | 160 of 160 pass, with `test_round_trip.py` |
+| Functional test | The PAL carrier-diagnostic test passes in 89 s |
+| NTSC byte-identity | The runner writes the same NTSC projects, variants and sweeps. An NTSC carrier round trip with HEAD's runner and this one gives the same RF, decodes, audio and EFM, and the same `results.md` and `results.json` apart from the timestamp and commit line |
+| Documentation (Task 8.4) | `mkdocs build --strict` passes. HLD §6 describes the PAL impairment runs as implemented |
+
+**What the runs show** ([PAL metrics](pal-round-trip-metrics.md#disc-impairments-and-tolerances-plan-tasks-81-and-83)).
+
+- **Time base:** ld-decode removes eccentricity and time-base error to
+  §4.19.1's limits and to §4.18.1's 80 µm, in the video and the audio.
+- **Chroma:** with the servos off, ld-decode's chroma change under each
+  disc effect follows the narrow-band estimate. With the defaults, the
+  auto chroma reverses rises of 9 % or more at 55 mm. NTSC's pit-geometry
+  sign disagreement lies there.
+- **Tolerance edges:** Figure 11, Figure 12, §9.2.3, the upper §9.2.2 edge,
+  §8.3, §7.2.2, §13.1.5 and the EFM filters read as their transfer
+  functions predict. At the lower §9.2.2 edge (7.05 MHz) ld-decode decodes
+  no frame (PAL-U5). At §8.1's ±150 kHz its channel II moves below 200 Hz
+  (PAL-A3).
+- **Noise:** the video SNR matches the prediction for detector noise and at
+  145 mm, and reads 6–7 dB better for surface noise at 55 mm and on CLV.
+  The audio noise matches its prediction within 1 dB, and BLER at the
+  §12.2.2 limits is about 1 × 10⁻³.
+- **Phase pits:** the 0.8 µm phase-pit readout overwhelms the EFM
+  (BLER 0.57), as on NTSC; 0.4 µm pits leave it within 1.1 × 10⁻³.
+
+**Departures from the task list.**
+
+- **Register rows.** Task 8.3 asks for each edge that does not read as
+  predicted to be a register row. The PAL section of the outliers register
+  is Phase 9's (Task 9.4). Until then the two edges are findings PAL-U5
+  and PAL-A3, and the departures that are not decoder findings are PAL
+  metrics open items 16 (the tilt delay) and 17 (F1 at 2.3 MHz).
+- **Predictions corrected after the runs.** Figure 12's prediction was
+  referred to 0.5 MHz, where F1 is measured against DC; the corrected
+  values match. The 7.15 MHz edge's chroma change was not predicted; the
+  readout explains it. Both are marked as worked out after the runs.
+- **`chroma_prediction.py` stays NTSC's.** The PAL predictions use the
+  narrow-band estimate (`scripts/impairment_predictions.py`). The
+  full-chain prediction's port waits on open item 16.
+- **The reference demodulator is not run on the A/B runs**, as on NTSC, so
+  the RF's own share of the cutting-exposure change is not measured.
+- **Two PAL settings differ from NTSC's.** The aperture corrector's sweep
+  thresholds are 0.49 and 0.51, because at PAL's 55 mm only 0.482–0.518 is
+  valid. The noise variants use 63 dB and 66 dB, because NTSC's 60 dB is
+  outside §12.2.2 on PAL.
+- **NTSC's 145 mm sweep points start at 144.83 mm,** 3.3 µm inside their
+  baseline's 144.8333 mm, so they move the disc as well as the effect.
+  PAL's use the baseline's radius. NTSC's are unchanged, because changing
+  them would change NTSC's recorded RF.
+- **§8.1 has one edge.** The test programme peaks at ±125.42 kHz at the
+  nominal 100 kHz, so only raising the deviation reaches §8.1's ±150 kHz.
+- **The EFM shaper keys are run as well** (high-pass t₁, pre-emphasis t₂
+  and t₃, the low-pass cutoff), as on NTSC.
+- **Empty decodes.** The comparator now reads a decode with no frames as
+  no frames, scored as no data. It could not map the empty file before,
+  so the first video run stopped at the 7.05 MHz edge.
+
 ---
 
 ## Phase 9 — Real PAL discs and outliers

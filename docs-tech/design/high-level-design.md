@@ -621,7 +621,7 @@ capture.
 
 ---
 
-## 6. Round-trip harness — *implemented (NTSC and PAL video, audio and EFM; PAL impairments designed)*
+## 6. Round-trip harness — *implemented (NTSC and PAL video, audio and EFM, with impairments and tolerances)*
 
 `scripts/round_trip.py` drives the loop in §1 with the pinned tools, writing
 only beneath the build directory:
@@ -726,17 +726,34 @@ because a PAL disc carries analogue audio or EFM, never both (§3.4):
 each is compared with the same disc without its audio or EFM. The audio and
 EFM comparators and decode-orc are those of NTSC.
 
+The PAL impairments and tolerances run as NTSC's do (PAL plan Phase 8),
+with the same options:
+
+- `--variants` runs the committed pairs
+  `pal_round_trip_cav_inner_<effect>.yaml` against
+  `pal_round_trip_cav_inner.yaml`, one per NTSC effect;
+- `--sweep` runs points to IEC 60856's limits (§4.19.1 eccentricity and
+  time-base error at both radii, §4.18.1 beyond it, the §12.2.2 noise
+  limits) and each toleranced video key at both edges (§9.2.2, §9.2.3,
+  Figures 11 and 12);
+- `--audio-impairments` and `--audio-tolerance` run the impaired discs and
+  the audio and EFM keys' edges (§7.2.2, §8.1, §8.3, Amendment 2 §13.1.5
+  and Figure 25). Each runs on the analogue disc and, separately, on the
+  EFM audio disc, because a PAL disc carries one or the other.
+
+Each PAL A/B run is decoded with ld-decode's defaults and with its servos
+off, and each decode is judged against the same decode of its reference.
+The settings that IEC 60856 fixes are PAL's. The disc effects, which are
+properties of the disc in space and of the optics, keep NTSC's settings.
+`scripts/test_round_trip.py` checks that each committed pair differs from
+its baseline only in the effect's keys, and
+`scripts/impairment_predictions.py` derives the predictions from the stage
+notes' models.
+
 Results and their triage are in the PAL metrics document;
-PAL-U1 to PAL-U4, PAL-A1 and PAL-A2 are in
+PAL-U1 to PAL-U5 and PAL-A1 to PAL-A3 are in
 [../user/ld-decode-findings.md](../user/ld-decode-findings.md#pal).
-Designed, not yet implemented (PAL plan Phase 8):
-
-- the PAL impairment A/B pairs and their sweeps (`--variants`,
-  `--sweep`);
-- the audio and EFM impairment runs and tolerance edges
-  (`--audio-impairments`, `--audio-tolerance`).
-
-All of these are NTSC-only today. The PAL CX round trip is not run either.
+The PAL CX round trip is not run.
 
 ---
 
@@ -757,12 +774,13 @@ All of these are NTSC-only today. The PAL CX round trip is not run either.
   The cause is open (outliers P12).
 - PAL ([PAL plan](../user/pal-parity-plan.md)). Implemented: video,
   analogue audio and EFM, the independent verification and the round
-  trip. Still designed: the impairment, noise and tolerance runs (Phase 8),
-  the real-disc checks and a PAL section of the outliers register
+  trip, with its impairment, noise and tolerance runs (Phase 8). Still
+  designed: the real-disc checks and a PAL section of the outliers register
   (Phase 9). Open: the open items in each stage note's PAL section and in
   the [PAL metrics](../user/pal-round-trip-metrics.md). That includes the
-  unattributed chroma and response discrepancies PAL-U1 to PAL-U4, and the
-  video change that the EFM causes on every disc, because PAL's EFM band
+  unattributed chroma and response discrepancies PAL-U1 to PAL-U4,
+  ld-decode's loss of lock at the lower §9.2.2 blanking-carrier edge
+  (PAL-U5), and the video change that the EFM causes on every disc, because PAL's EFM band
   meets the video carrier's lower sideband. Real-disc checks will use only
   GGV1011 (CAV), so PAL CLV and PAL EFM on a real disc stay untested unless
   GGV1011 carries EFM.

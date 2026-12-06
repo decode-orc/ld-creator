@@ -369,7 +369,7 @@ tolerance on the inner CAV disc, against the nominal settings:
 | `efm_signal_shaper.high_pass_t1_us` (Figure 24) | 70, 80 | Audio unchanged. BLER within 3 × 10⁻²; EF3 identical |
 | `efm_signal_shaper.pre_emphasis_t2_us` (Figure 24) | 4.9, 5.1 | As above |
 | `efm_signal_shaper.pre_emphasis_t3_ns` (Figure 24) | 312, 324 | As above |
-| `efm_signal_shaper.low_pass_cutoff_mhz` (§13.1.2, derived) | 1.743, 1.757 | As above. At the edges 1.75 MHz reads −3.48 and −2.55 dB; the passband, the 2 MHz point and every delay point stay within §13.1.2 (E2 note) |
+| `efm_signal_shaper.low_pass_cutoff_mhz` (§13.1.2, derived) | 1.7497, 1.7578 | As above. At the edges 1.75 MHz reads −3.02 and −2.50 dB, and 2 MHz −28.00 and −26.93 dB; every §13.1.2 point the nominal network meets stays inside its limit (E2 note, "Cutoff tolerance") |
 
 S6 sets the EFM gain from the reference digital silence through the
 nominal filters, so a Figure 24 or cutoff edge also moves the recorded EFM

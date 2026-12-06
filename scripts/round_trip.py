@@ -36,8 +36,13 @@ each baseline twice, with ld-decode's defaults and with its VITS servos off
 (docs-tech/user/pal-round-trip-metrics.md, "Servo-referenced
 measurements"), and judges both by that document. `--audio` there runs the
 PAL analogue audio, EFM audio and EFM data programmes, each on its own disc
-(IEC 60856 Amendment 2 §13.4), against the same disc without them. The
-impairment and tolerance runs are NTSC's only (PAL plan Phase 8).
+(IEC 60856 Amendment 2 §13.4), against the same disc without them.
+`--variants` and `--sweep` there run the PAL A/B projects
+(pal_round_trip_<name>.yaml) and sweep points at the IEC 60856 limits and
+tolerance edges, each decoded both ways and judged against the same decode
+of its reference; `--audio-impairments` and `--audio-tolerance` run the
+impairments and tolerance edges on the analogue disc and, separately, the
+EFM audio disc (PAL plan Phase 8). PAL CX is not run.
 
 Exit status: 0 when every judged prediction is confirmed, 1 when one is
 refuted, 2 when a tool fails or the comparator's own check fails.
@@ -52,7 +57,7 @@ import math
 import subprocess
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -106,6 +111,11 @@ PAL_BASELINES = {
         Baseline("cav_inner", "Ideal disc, CAV, 55 mm", ()),
         Baseline("cav_outer", "Ideal disc, CAV, 144.83-145 mm", ()),
         Baseline("clv", "Ideal disc, CLV, 8.4 m/s from 55 mm", ()),
+        # PAL plan Task 8.1: NTSC's MTF bisection run, the readout's MTF
+        # removed by the S12 diagnostic equaliser.
+        Baseline("cav_inner_equalised",
+                 "Ideal disc, CAV, 55 mm, S12 diagnostic equaliser (bisection run)",
+                 ("-m", "0"), has_mtf=False),
     )
 }
 # pal-round-trip-metrics.md, "Servo-referenced measurements": each PAL
@@ -366,12 +376,138 @@ CUTTERS = {
 }
 
 
-PAL_CUTTERS = {**CUTTERS, "clv": {**CUTTERS["clv"], "linear_velocity_m_s": 8.4}}
+# The outer CAV start as the committed baseline has it, so that a PAL sweep
+# point at 145 mm differs from that baseline only in its effect. (NTSC's
+# sweep points start at 144.83 mm, 3.3 µm inside the committed 144.8333 mm;
+# their recorded results use that, so it is kept.)
+PAL_CUTTERS = {**CUTTERS, "cav_outer": {**CUTTERS["cav_outer"], "start_radius_mm": 144.8333},
+               "clv": {**CUTTERS["clv"], "linear_velocity_m_s": 8.4}}
 
 
-def baseline_project(name: str) -> dict:
+# --- PAL impairments, noise and tolerances (PAL plan Phase 8) --------------------------------
+
+# The disc effects are properties of the disc in space and of the optics,
+# the same on both standards (S8, S9, S11 and S12 notes, PAL), so their
+# settings carry over. What changes is set by IEC 60856:
+# - §4.19.1 (S10 PAL): the eccentricity at the time-base limit is 51.84 µm at
+#   55 mm and 52.39 µm at 145 mm, and the limit's corner is 25 Hz.
+# - §12.2.2 (S9 PAL): a predicted video SNR of 30 dB at the run's slower end
+#   needs a noise key of 62.6 dB at CAV 55 mm, 50.3 dB at 145 mm and
+#   63.5 dB on CLV at 8.4 m/s (ld-creator's validator, to 0.1 dB). NTSC's
+#   typical 60 dB is outside §12.2.2 on PAL, so the noise run takes 63 dB,
+#   the upper end of Badger & Allen's 58-63 dB. The 0.8 µm pits lower the
+#   carrier, so with them §12.2.2 needs 65.9 dB: the run with every noise
+#   effect takes 66 dB.
+# - S8's aperture corrector at 55 mm: PAL's slower track (8.64 m/s) makes its
+#   strength k = 0.482 (NTSC 0.44), so the threshold must lie in 0.482-0.518.
+PAL_ECCENTRICITY_LIMIT_UM = {"cav_inner": 51.8, "cav_outer": 52.3}
+PAL_NOISE_LIMIT_CNR_DB = {"cav_inner": 62.6, "cav_outer": 50.3, "clv": 63.5}
+PAL_SURFACE_CNR_DB = 63
+PAL_NOISY_CNR_DB = 66
+PAL_VARIANTS = {**VARIANTS, **{
+    v.name: v for v in (
+        Variant("cav_inner_eccentric",
+                f"CAV 55 mm, eccentricity {PAL_ECCENTRICITY_LIMIT_UM['cav_inner']:g} µm "
+                "(§4.19.1 limit)", "cav_inner",
+                {"playback_mechanics": {
+                    "eccentricity_um": PAL_ECCENTRICITY_LIMIT_UM["cav_inner"]}}),
+        Variant("cav_inner_noise", f"CAV 55 mm, surface noise {PAL_SURFACE_CNR_DB} dB CNR",
+                "cav_inner", {"disc_replicator": {"noise_cnr_db": PAL_SURFACE_CNR_DB}}),
+        Variant("cav_inner_noisy",
+                "CAV 55 mm, 0.8 µm pits, surface and detector noise, crosstalk and the player "
+                "together", "cav_inner",
+                {"disc_replicator": {**PITS, "noise_cnr_db": PAL_NOISY_CNR_DB},
+                 "optical_readout": {**LINEAR, "adjacent_tracks": "recorded"},
+                 "player_front_end": {"profile": "bbc_vlp830",
+                                      "noise_cnr_db": DETECTOR_CNR_DB}},
+                reference="cav_inner_pit_geometry"),
+    )
+}}
+
+# NTSC's sweep points that IEC 60857 sets: the eccentricity and time-base
+# limits, the §12.2.2 noise limits and the tolerance edges. PAL has its own.
+_NTSC_LIMIT_SWEEPS = ("sweep_eccentricity_", "sweep_time_base_", "sweep_surface_noise_",
+                      "sweep_tolerance_", "sweep_corrector_threshold_0p45",
+                      "sweep_corrector_threshold_0p55")
+
+
+def _pal_title(title: str) -> str:
+    return title.replace(BASELINES["clv"].title, PAL_BASELINES["clv"].title).replace(
+        "CLV 10.1 m/s", "CLV 8.4 m/s")
+
+
+# IEC 60856 Figure 11 (S3 PAL): each point at the edge of its tolerance,
+# early (+) or late (−).
+PAL_DELAY_NS = ((2.0, -10, 15), (3.0, -35, 15), (4.0, -85, 20), (4.43, -135, 20),
+                (4.8, -200, 50))
+PAL_DELAY_EARLY = [[0.5, 0], *([f, d + t] for f, d, t in PAL_DELAY_NS)]
+PAL_DELAY_LATE = [[0.5, 0], *([f, d - t] for f, d, t in PAL_DELAY_NS)]
+
+PAL_SWEEPS = [
+    *(Variant(f"sweep_eccentricity_{_tag(e)}", f"Eccentricity {e:g} µm, CAV 55 mm", "cav_inner",
+              {"playback_mechanics": {"eccentricity_um": e}}) for e in (10, 25, 40)),
+    Variant("sweep_eccentricity_145mm",
+            f"Eccentricity {PAL_ECCENTRICITY_LIMIT_UM['cav_outer']:g} µm, CAV 145 mm "
+            "(§4.19.1 limit)", "cav_outer",
+            {"playback_mechanics": {"eccentricity_um": PAL_ECCENTRICITY_LIMIT_UM["cav_outer"]}}),
+    # §4.18.1: 160 µm of radial deviation per revolution, 80 µm of
+    # eccentricity, beyond §4.19.1's time-base limit at both radii (S10).
+    *(Variant(f"sweep_eccentricity_80{tag}", f"Eccentricity 80 µm, CAV {r} mm "
+              "(§4.18.1 limit, beyond §4.19.1)", base,
+              {"playback_mechanics": {"eccentricity_um": 80}},
+              allow=("playback_mechanics.eccentricity_um",))
+      for base, r, tag in (("cav_inner", 55, ""), ("cav_outer", 145, "_145mm"))),
+    # §4.19.1: 12 µs p-p at 25 Hz at 55 mm, 4.6 µs at 145 mm, falling
+    # 12 dB/octave: 0.75 µs at 100 Hz, four times the corner (NTSC: 120 Hz).
+    Variant("sweep_time_base_25hz", "Time-base error 11.9 µs p-p at 25 Hz, CAV 55 mm",
+            "cav_inner", {"playback_mechanics": {"time_base_error_us_pp": 11.9,
+                                                 "time_base_error_hz": 25}}),
+    Variant("sweep_time_base_100hz", "Time-base error 0.74 µs p-p at 100 Hz, CAV 55 mm",
+            "cav_inner", {"playback_mechanics": {"time_base_error_us_pp": 0.74,
+                                                 "time_base_error_hz": 100}}),
+    Variant("sweep_time_base_145mm", "Time-base error 4.5 µs p-p at 25 Hz, CAV 145 mm",
+            "cav_outer", {"playback_mechanics": {"time_base_error_us_pp": 4.5,
+                                                 "time_base_error_hz": 25}}),
+    *(replace(v, title=_pal_title(v.title)) for v in SWEEPS
+      if not v.name.startswith(_NTSC_LIMIT_SWEEPS)),
+    *(Variant(f"sweep_corrector_threshold_{_tag(t)}",
+              f"Aperture corrector, exposure threshold {t:g}, CAV 55 mm", "cav_inner",
+              {"disc_cutter": {"exposure_model": "gaussian_spot", "exposure_threshold": t,
+                               "aperture_corrector": "cosine"}})
+      for t in (0.49, 0.51)),
+    # Surface noise down to the §12.2.2 limit at each baseline.
+    *(Variant(f"sweep_surface_noise_{_tag(c)}", f"Surface noise {c:g} dB CNR, CAV 55 mm",
+              "cav_inner", {"disc_replicator": {"noise_cnr_db": c}})
+      for c in (70, 65, PAL_NOISE_LIMIT_CNR_DB["cav_inner"])),
+    Variant("sweep_surface_noise_145mm",
+            f"Surface noise {PAL_NOISE_LIMIT_CNR_DB['cav_outer']:g} dB CNR, CAV 145 mm "
+            "(§12.2.2 limit)", "cav_outer",
+            {"disc_replicator": {"noise_cnr_db": PAL_NOISE_LIMIT_CNR_DB["cav_outer"]}}),
+    Variant("sweep_surface_noise_clv",
+            f"Surface noise {PAL_NOISE_LIMIT_CNR_DB['clv']:g} dB CNR, CLV 8.4 m/s "
+            "(§12.2.2 limit)", "clv",
+            {"disc_replicator": {"noise_cnr_db": PAL_NOISE_LIMIT_CNR_DB["clv"]}}),
+    # PAL plan Task 8.3: every IEC 60856 video tolerance at both edges.
+    Variant("sweep_tolerance_delay_early", "Figure 11 group delay at its early edge, CAV 55 mm",
+            "cav_inner", {"group_delay_predistorter": {"delay_ns": PAL_DELAY_EARLY}}),
+    Variant("sweep_tolerance_delay_late", "Figure 11 group delay at its late edge, CAV 55 mm",
+            "cav_inner", {"group_delay_predistorter": {"delay_ns": PAL_DELAY_LATE}}),
+    *(Variant(f"sweep_tolerance_t1_{t:g}", f"Figure 12 pre-emphasis t1 {t:g} ns, CAV 55 mm",
+              "cav_inner", {"video_pre_emphasis": {"t1_ns": t}}) for t in (392, 408)),
+    *(Variant(f"sweep_tolerance_t2_{t:g}", f"Figure 12 pre-emphasis t2 {t:g} ns, CAV 55 mm",
+              "cav_inner", {"video_pre_emphasis": {"t2_ns": t}}) for t in (98, 102)),
+    *(Variant(f"sweep_tolerance_blanking_{_tag(f / 1e6)}",
+              f"§9.2.2 blanking carrier {f / 1e6:g} MHz, CAV 55 mm", "cav_inner",
+              {"fm_phase_modulator": {"blanking_hz": f}}) for f in (7.05e6, 7.15e6)),
+    *(Variant(f"sweep_tolerance_deviation_{_tag(d / 1e6)}",
+              f"§9.2.3 deviation {d / 1e3:g} kHz, CAV 55 mm", "cav_inner",
+              {"fm_phase_modulator": {"deviation_hz": d}}) for d in (780e3, 820e3)),
+]
+
+
+def baseline_project(name: str, cutters: dict = CUTTERS) -> dict:
     """The committed baseline's blocks, as the variants extend them."""
-    return {"input": {"video_path": "{output}/" + TRUTH}, "disc_cutter": dict(CUTTERS[name])}
+    return {"input": {"video_path": "{output}/" + TRUTH}, "disc_cutter": dict(cutters[name])}
 
 
 # --- Audio and EFM (audio and EFM plan, Phase 6) ---------------------------------------------
@@ -565,7 +701,74 @@ def _pal_audio_runs() -> dict:
             AudioRun(f"efm_data_{g}", f"{disc('data')}, EFM data (−27 dB)", g, "data", efm=True,
                      reference=f"data_video_{g}"),
         ]
+    runs += _pal_impairment_runs()
     return {r.name: r for r in runs}
+
+
+# PAL plan Task 8.2: NTSC's impairments with audio and EFM, at the IEC 60856
+# limits, each on the analogue disc and, separately, on the EFM audio disc
+# (§13.4), against the same disc without it. (tag, geometry, what, blocks,
+# the run it is judged against, less the disc's name)
+PAL_IMPAIRMENTS = (
+    ("noise", "cav_inner", f"surface noise {PAL_NOISE_LIMIT_CNR_DB['cav_inner']:g} dB CNR "
+     "(§12.2.2 limit)", {"disc_replicator": {"noise_cnr_db": PAL_NOISE_LIMIT_CNR_DB["cav_inner"]}},
+     "cav_inner"),
+    ("noise", "clv", f"surface noise {PAL_NOISE_LIMIT_CNR_DB['clv']:g} dB CNR (§12.2.2 limit)",
+     {"disc_replicator": {"noise_cnr_db": PAL_NOISE_LIMIT_CNR_DB["clv"]}}, "clv"),
+    ("time_base_25hz", "cav_inner", "time-base error 11.9 µs p-p at 25 Hz",
+     {"playback_mechanics": {"time_base_error_us_pp": 11.9, "time_base_error_hz": 25}},
+     "cav_inner"),
+    ("time_base_100hz", "cav_inner", "time-base error 0.74 µs p-p at 100 Hz",
+     {"playback_mechanics": {"time_base_error_us_pp": 0.74, "time_base_error_hz": 100}},
+     "cav_inner"),
+    ("pits", "cav_inner", "0.8 µm pits, 45° walls, linear readout",
+     {"disc_replicator": dict(PITS), "optical_readout": dict(LINEAR)}, "cav_inner"),
+    ("crosstalk", "cav_inner", "0.8 µm pits, linear readout, adjacent tracks recorded",
+     {"disc_replicator": dict(PITS),
+      "optical_readout": {**LINEAR, "adjacent_tracks": "recorded"}}, "cav_inner_pits"),
+    ("phase_pit_0p8", "cav_inner", "0.8 µm pits, 45° walls, phase-pit readout",
+     {"disc_replicator": dict(PITS)}, "cav_inner_pits"),
+    ("phase_pit_0p4", "cav_inner", "0.4 µm pits, 45° walls, phase-pit readout",
+     {"disc_replicator": dict(PRODUCTION_PITS)}, "cav_inner"),
+)
+
+# PAL plan Task 8.3: each toleranced IEC 60856 audio and EFM key at the edges
+# of its tolerance, on the disc that carries it, at CAV 55 mm. §8.1 bounds
+# the deviation by the programme's peak, ±150 kHz: the round-trip programme
+# reaches it at 119.5 kHz at full scale (ld-creator's validator; it peaks at
+# ±125.42 kHz at the nominal 100 kHz), so that key has one edge.
+# (block, key, edges, disc)
+PAL_TOLERANCES = (
+    ("recording_signal_combiner", "analogue_level_db", (-27, -25), "analogue"),
+    ("audio_pre_emphasis", "t1_us", (73.5, 76.5), "analogue"),
+    ("audio_subcarrier_modulator", "deviation_khz_at_full_scale", (119.5,), "analogue"),
+    ("recording_signal_combiner", "efm_level_db", (-28, -26), "efm_audio"),
+    ("efm_signal_shaper", "high_pass_t1_us", (70, 80), "efm_audio"),
+    ("efm_signal_shaper", "pre_emphasis_t2_us", (4.9, 5.1), "efm_audio"),
+    ("efm_signal_shaper", "pre_emphasis_t3_ns", (312, 324), "efm_audio"),
+    ("efm_signal_shaper", "low_pass_cutoff_mhz", (1.7497, 1.7578), "efm_audio"),
+)
+PAL_DISC_SIGNALS = {"analogue": ("analogue audio (−26 dB)", True, False),
+                    "efm_audio": ("EFM audio (−27 dB)", False, True)}
+
+
+def _pal_impairment_runs() -> list:
+    runs = []
+    for disc, (signal, analogue, efm) in PAL_DISC_SIGNALS.items():
+        for tag, g, what, blocks, reference in PAL_IMPAIRMENTS:
+            runs.append(AudioRun(f"{disc}_{g}_{tag}", f"{PAL_BASELINES[g].title}, {signal}, {what}",
+                                 g, disc, analogue=analogue, efm=efm,
+                                 reference=f"{disc}_{reference}", blocks=blocks,
+                                 group="impairment"))
+    for block, key, edges, disc in PAL_TOLERANCES:
+        signal, analogue, efm = PAL_DISC_SIGNALS[disc]
+        for value in edges:
+            runs.append(AudioRun(
+                f"{disc}_cav_inner_tolerance_{key}_{_tag(value)}",
+                f"{PAL_BASELINES['cav_inner'].title}, {signal}, {block}.{key} = {value:g}",
+                "cav_inner", disc, analogue=analogue, efm=efm, reference=f"{disc}_cav_inner",
+                blocks={block: {key: value}}, group="tolerance"))
+    return runs
 
 
 @dataclass(frozen=True)
@@ -592,18 +795,25 @@ class Setup:
     # The programmes whose truths the audio and EFM comparators check.
     check_wav: str
     check_efm: str
+    # The A/B runs: committed variants by name, and the sweep points.
+    variants: dict = field(default_factory=dict)
+    sweeps: tuple = ()
+    # The audio and EFM runs, by name.
+    audio_runs: dict = field(default_factory=dict)
 
 
 NTSC = Setup("NTSC", "--NTSC", "ntsc", VIDEOSYNTH_PROJECT, BASELINES, DEFAULT_BASELINES,
              (("", (), ""),), CUTTERS, PROGRAMMES, VIDEOSYNTH_PROJECTS, PROGRAMME_FRAMES,
-             COMMITTED_AUDIO_RUNS, media.FIRST_ADDRESS, (), 2.0, "2 IRE", "audio", "audio")
+             COMMITTED_AUDIO_RUNS, media.FIRST_ADDRESS, (), 2.0, "2 IRE", "audio", "audio",
+             VARIANTS, tuple(SWEEPS), AUDIO_RUNS)
 # PAL plan Task 7.2: the truth + 2 % (of blanking to white, 14 mV) is refuted.
 PAL = Setup("PAL", "--PAL", "pal", PROJECTS / "pal_round_trip_videosynth.yaml", PAL_BASELINES,
             DEFAULT_BASELINES, PAL_DECODES, PAL_CUTTERS, PAL_PROGRAMMES,
             PAL_VIDEOSYNTH_PROJECTS, PAL_PROGRAMME_FRAMES, PAL_COMMITTED_AUDIO_RUNS,
             media.FIRST_ADDRESS_PAL, ("--standard", "pal"), 14.0, "2 % (14 mV)", "analogue",
-            "efm_audio")
+            "efm_audio", PAL_VARIANTS, tuple(PAL_SWEEPS))
 PAL_AUDIO_RUNS = _pal_audio_runs()
+PAL = replace(PAL, audio_runs=PAL_AUDIO_RUNS)
 
 
 def audio_run_project(run: AudioRun, rf_path: str, setup: Setup = NTSC) -> dict:
@@ -840,7 +1050,7 @@ SUBCARRIERS_HZ = (146.25 * 4.5e6 / 286, 178.75 * 4.5e6 / 286)
 BLER_LIMIT = 8e-2
 
 
-def predicted_noise_db(run: AudioRun) -> list | None:
+def predicted_noise_db(run: AudioRun, setup: Setup = NTSC) -> list | None:
     """AU4 added by the surface noise of a noise run, per channel.
 
     rf_analysis.predicted_audio_noise_db with the subcarrier's amplitude in
@@ -849,18 +1059,20 @@ def predicted_noise_db(run: AudioRun) -> list | None:
     disc speed in the middle of the Silence section.
     """
     cnr = run.blocks.get("disc_replicator", {}).get("noise_cnr_db")
-    if cnr is None:
+    if cnr is None or not run.analogue:
         return None
-    cutter = audio_cutter(run.geometry, run.programme)
+    standard = ra.standard_named(setup.name)
+    cutter = audio_cutter(run.geometry, run.programme, setup)
     disc = ra.DiscGeometry(cutter["format"], cutter["start_radius_mm"] / 1000,
-                           cutter["track_pitch_um"] / 1e6, cutter.get("linear_velocity_m_s", 0.0))
-    lo, hi = ac.section_window("Silence")
+                           cutter["track_pitch_um"] / 1e6, cutter.get("linear_velocity_m_s", 0.0),
+                           standard)
+    lo, hi = ac.section_window("Silence", standard=setup.name)
     v = float(disc.speed(0.5 * (lo + hi) / ac.AUDIO_RATE_HZ))
     level = run.blocks.get("recording_signal_combiner", {}).get(
         "analogue_level_db", -30.0 if run.efm else -26.0)
     roughness = ra.RoughnessTable()
     out = []
-    for fa in SUBCARRIERS_HZ:
+    for fa in SUBCARRIERS_HZ if setup is NTSC else standard.audio_subcarriers_hz:
         amplitude = 2 / math.pi * 10 ** (level / 20) * ra.readout_transfer_spatial(fa / v)
         out.append(ra.predicted_audio_noise_db(
             fa, amplitude, lambda f: ra.surface_noise_density(f, v, cnr, roughness)))
@@ -873,19 +1085,12 @@ def added_db(before: float, after: float) -> float | None:
     return 10 * math.log10(extra) if extra > 0 else None
 
 
-def audio_ab(run: AudioRun, r: dict, ref: dict) -> dict:
-    """Plan Tasks 8.1 and 8.2: the audio and EFM of a run against its reference.
-
-    AU1 and AU2 are judged by their change (AU1's ±0.1 dB, AU2's ±0.5 dB to
-    15 kHz), so ld-decode's own offsets (finding A1) cancel; AU3–AU5 are
-    reported. EF2 is judged absolutely against Amendment 2 §13.1.6, with EF3
-    and EF5 as on the baselines.
-    """
+def _analogue_ab(run: AudioRun, r: dict, ref: dict, setup: Setup) -> dict:
     a, b = ref["audio"], r["audio"]
     level = [y["db"] - x["db"] for x, y in zip(a["level"], b["level"])]
     response = [{"channel": y["channel"], "hz": y["hz"], "db": y["db"] - x["db"],
                  "judged": y["judged"]} for x, y in zip(a["response"], b["response"])]
-    out = {"against": run.reference, "au1_change_db": level,
+    out = {"au1_change_db": level,
            "au1": "confirmed" if all(abs(x) <= ac.AU1_TOLERANCE_DB for x in level)
            else "refuted",
            "au2_worst_change_db": {c: max((x["db"] for x in response
@@ -902,8 +1107,24 @@ def audio_ab(run: AudioRun, r: dict, ref: dict) -> dict:
                                                     r["reference_audio"]["noise"])]
         out["reference_au4"] = pairs
         out["reference_au4_added_db"] = [added_db(x, y) for x, y in pairs]
-    out["au4_predicted_db"] = predicted_noise_db(run)
-    judged = [out["au1"], out["au2"]]
+    out["au4_predicted_db"] = predicted_noise_db(run, setup)
+    return out
+
+
+def audio_ab(run: AudioRun, r: dict, ref: dict, setup: Setup = NTSC) -> dict:
+    """Plan Tasks 8.1 and 8.2: the audio and EFM of a run against its reference.
+
+    AU1 and AU2 are judged by their change (AU1's ±0.1 dB, AU2's ±0.5 dB to
+    15 kHz), so ld-decode's own offsets (finding A1) cancel; AU3–AU5 are
+    reported. EF2 is judged absolutely against Amendment 2 §13.1.6, with EF3
+    and EF5 as on the baselines. A PAL disc carries one or the other
+    (IEC 60856 Amendment 2 §13.4).
+    """
+    out = {"against": run.reference}
+    judged = []
+    if "audio" in r:
+        out.update(_analogue_ab(run, r, ref, setup))
+        judged += [out["au1"], out["au2"]]
     if "efm" in r:
         e, f = ref["efm"], r["efm"]
         worst = f["ef2"]["worst_10s"]
@@ -929,26 +1150,27 @@ def audio_ab_markdown(x: dict) -> list:
                          for c, v in zip(ac.CHANNELS, rows))
 
     out = [f"A/B verdict (audio and EFM): **{x['verdict']}**.", "",
-           "| # | Against the reference | Result | Verdict |", "|---|---|---|---|",
-           "| AU1 | Change in level | " + ", ".join(
-               f"{c} {v:+.3f} dB" for c, v in zip(ac.CHANNELS, x["au1_change_db"]))
-           + f" | {x['au1']} |",
-           "| AU2 | Change in response, worst to 15 kHz; at 20 kHz | " + ", ".join(
-               f"{c} {x['au2_worst_change_db'][c]:+.3f} dB" for c in ac.CHANNELS) + "; "
-           + ", ".join(f"{c} {x['au2_change_20k_db'][c]:+.2f} dB" for c in ac.CHANNELS)
-           + f" | {x['au2']} |",
-           f"| AU3 | THD+N | {pair(x['au3'])} | reported |",
-           f"| AU4 | Noise on silence (ld-decode) | {pair(x['au4'])}; added "
-           f"{added(x['au4_added_db'])} | reported |"]
-    if "reference_au4" in x:
-        out.append(f"| AU4 | Noise on silence (reference demodulator) | "
-                   f"{pair(x['reference_au4'])}; added {added(x['reference_au4_added_db'])} "
-                   f"| reported |")
-    if x["au4_predicted_db"]:
-        out.append("| AU4 | Noise added, predicted from the noise model | " + ", ".join(
-            f"{c} {v:.1f} dB" for c, v in zip(ac.CHANNELS, x["au4_predicted_db"]))
-                   + " | reported |")
-    out.append(f"| AU5 | Crosstalk | {pair(x['au5'])} | reported |")
+           "| # | Against the reference | Result | Verdict |", "|---|---|---|---|"]
+    if "au1" in x:
+        out += ["| AU1 | Change in level | " + ", ".join(
+                    f"{c} {v:+.3f} dB" for c, v in zip(ac.CHANNELS, x["au1_change_db"]))
+                + f" | {x['au1']} |",
+                "| AU2 | Change in response, worst to 15 kHz; at 20 kHz | " + ", ".join(
+                    f"{c} {x['au2_worst_change_db'][c]:+.3f} dB" for c in ac.CHANNELS) + "; "
+                + ", ".join(f"{c} {x['au2_change_20k_db'][c]:+.2f} dB" for c in ac.CHANNELS)
+                + f" | {x['au2']} |",
+                f"| AU3 | THD+N | {pair(x['au3'])} | reported |",
+                f"| AU4 | Noise on silence (ld-decode) | {pair(x['au4'])}; added "
+                f"{added(x['au4_added_db'])} | reported |"]
+        if "reference_au4" in x:
+            out.append(f"| AU4 | Noise on silence (reference demodulator) | "
+                       f"{pair(x['reference_au4'])}; added "
+                       f"{added(x['reference_au4_added_db'])} | reported |")
+        if x["au4_predicted_db"]:
+            out.append("| AU4 | Noise added, predicted from the noise model | " + ", ".join(
+                f"{c} {v:.1f} dB" for c, v in zip(ac.CHANNELS, x["au4_predicted_db"]))
+                       + " | reported |")
+        out.append(f"| AU5 | Crosstalk | {pair(x['au5'])} | reported |")
     if "ef2" in x:
         e = x["ef2"]
         out += [f"| EF2 | BLER | {e['before']:.2e} → {e['after']:.2e} ({e['erroneous']} of "
@@ -990,8 +1212,8 @@ def audio_report(name: str, r: dict) -> list:
     return out
 
 
-def variant_project(v: Variant, rf_path: str) -> dict:
-    project = baseline_project(v.baseline)
+def variant_project(v: Variant, rf_path: str, setup: Setup = NTSC) -> dict:
+    project = baseline_project(v.baseline, setup.cutters)
     project["project"] = {"name": v.name, "description": v.title}
     for block, keys in v.blocks.items():
         project.setdefault(block, {}).update(keys)
@@ -1206,11 +1428,12 @@ def main(argv=None) -> int:
                         choices=sorted(BASELINES))
     parser.add_argument("--no-reference", action="store_true",
                         help="skip the reference IEC demodulator")
-    parser.add_argument("--variants", nargs="*", choices=sorted(VARIANTS),
+    parser.add_argument("--variants", nargs="*", choices=sorted({*VARIANTS, *PAL_VARIANTS}),
                         help="committed A/B projects to run (none named: all)")
-    parser.add_argument("--sweep", nargs="*", choices=[v.name for v in SWEEPS],
-                        help="generated sweep points to run (plan Tasks 8.5 and 9.4; "
-                             "none named: all)")
+    parser.add_argument("--sweep", nargs="*",
+                        choices=sorted({v.name for v in (*SWEEPS, *PAL_SWEEPS)}),
+                        help="generated sweep points to run (plan Tasks 8.5 and 9.4; PAL plan "
+                             "Tasks 8.1 and 8.3 with --standard pal; none named: all)")
     parser.add_argument("--reuse", action="store_true",
                         help="keep an existing decode and its RF instead of rerunning "
                              "ld-creator and ld-decode (to rescore)")
@@ -1221,38 +1444,36 @@ def main(argv=None) -> int:
                              "the cx_ runs being the CX round trip; PAL plan Task 7.3 with "
                              "--standard pal; none named: all of those); each one's A/B "
                              "reference is run too")
-    parser.add_argument("--audio-impairments", nargs="*",
-                        choices=sorted(n for n, r in AUDIO_RUNS.items()
-                                       if r.group == "impairment"),
+
+    def grouped(group):
+        return sorted({n for runs in (AUDIO_RUNS, PAL_AUDIO_RUNS) for n, r in runs.items()
+                       if r.group == group})
+
+    parser.add_argument("--audio-impairments", nargs="*", choices=grouped("impairment"),
                         help="the disc impairments with audio and EFM (audio and EFM plan "
-                             "Task 8.1; none named: all), each against the same programme "
-                             "without it")
-    parser.add_argument("--audio-tolerance", nargs="*",
-                        choices=sorted(n for n, r in AUDIO_RUNS.items()
-                                       if r.group == "tolerance"),
+                             "Task 8.1; PAL plan Task 8.2; none named: all), each against the "
+                             "same programme without it")
+    parser.add_argument("--audio-tolerance", nargs="*", choices=grouped("tolerance"),
                         help="the audio and EFM tolerance sweep (audio and EFM plan "
-                             "Task 8.2; none named: all), each edge against the nominal "
-                             "settings")
+                             "Task 8.2; PAL plan Task 8.3; none named: all), each edge "
+                             "against the nominal settings")
     args = parser.parse_args(argv)
     setup = PAL if args.standard == "pal" else NTSC
-    runs_of_standard = PAL_AUDIO_RUNS if setup is PAL else AUDIO_RUNS
-    if setup is PAL:
-        if any(x is not None for x in (args.variants, args.sweep, args.audio_impairments,
-                                       args.audio_tolerance)):
-            parser.error("the impairment, sweep and tolerance runs are NTSC's only "
-                         "(PAL plan Phase 8)")
-        unknown = [n for n in args.baselines if n not in PAL_BASELINES]
-        unknown += [n for n in (args.audio or []) if n not in PAL_AUDIO_RUNS]
-    else:
-        unknown = [n for n in (args.audio or []) if n not in AUDIO_RUNS]
+    runs_of_standard = setup.audio_runs
+    sweeps = {v.name: v for v in setup.sweeps}
+    unknown = [n for n in args.baselines if n not in setup.baselines]
+    unknown += [n for names in (args.audio, args.audio_impairments, args.audio_tolerance)
+                for n in (names or []) if n not in runs_of_standard]
+    unknown += [n for n in (args.variants or []) if n not in setup.variants]
+    unknown += [n for n in (args.sweep or []) if n not in sweeps]
     if unknown:
         parser.error(f"not a {setup.name} run: {', '.join(unknown)}")
 
     variants = []
     if args.variants is not None:
-        variants += [VARIANTS[n] for n in (args.variants or sorted(VARIANTS))]
+        variants += [setup.variants[n] for n in (args.variants or sorted(setup.variants))]
     if args.sweep is not None:
-        variants += [v for v in SWEEPS if not args.sweep or v.name in args.sweep]
+        variants += [v for v in setup.sweeps if not args.sweep or v.name in args.sweep]
     # A run judged against another runs after it; a reference that was not
     # asked for is added.
     ordered = []
@@ -1261,8 +1482,7 @@ def main(argv=None) -> int:
         if v in ordered:
             return
         if v.reference:
-            place(VARIANTS.get(v.reference) or
-                  next(x for x in SWEEPS if x.name == v.reference))
+            place(setup.variants.get(v.reference) or sweeps[v.reference])
         ordered.append(v)
 
     for v in variants:
@@ -1351,7 +1571,7 @@ def main(argv=None) -> int:
         sweep_dir = out / "sweep"
         sweep_dir.mkdir(exist_ok=True)
         for v in variants:
-            committed = PROJECTS / f"ntsc_round_trip_{v.name}.yaml"
+            committed = PROJECTS / f"{setup.prefix}_round_trip_{v.name}.yaml"
             if committed.exists():
                 project = committed
                 rf = out / f"{v.name}.s16"
@@ -1359,33 +1579,47 @@ def main(argv=None) -> int:
                 project = sweep_dir / f"{v.name}.yaml"
                 rf = sweep_dir / f"{v.name}.s16"
                 # JSON is a subset of YAML.
-                project.write_text(json.dumps(variant_project(v, str(rf)), indent=2) + "\n")
+                project.write_text(json.dumps(variant_project(v, str(rf), setup), indent=2)
+                                   + "\n")
             command = [ld_creator, "--project", project, "--output-root", out]
             if args.threads:
                 command += ["--threads", args.threads]
-            decoded = rf.parent / f"{v.name}_decoded"
-            ld_decode = ["ld-decode", "--NTSC", *BASELINES[v.baseline].ld_decode_args,
-                         rf.name, decoded.name]
-            if not (args.reuse and decoded.with_suffix(".cvbs").exists()):
+            b = setup.baselines[v.baseline]
+            # Each decode of the run is judged against the same decode of its
+            # reference (PAL: ld-decode's defaults, and its servos off).
+            fresh = not (args.reuse and all(
+                (rf.parent / f"{v.name}{suffix}_decoded.cvbs").exists()
+                for suffix, _, _ in setup.decodes))
+            if fresh:
                 log.run(command)
-                log.run(ld_decode, cwd=rf.parent)
-            comparison = cc.compare(truth, cc.read_cvbs(decoded.with_suffix(".cvbs")))
-            data = comparison.to_json()
             judged_against = v.reference or v.baseline
-            rows = ab_compare(results.get(judged_against) or runs[judged_against], data)
-            runs[v.name] = data
-            judged = [r["verdict"] for r in rows if r["threshold"] is not None]
-            verdict = "refuted" if ("refuted" in judged or "no data" in judged) else "confirmed"
             resolved = rf.parent / (rf.stem + ".resolved.yaml")
             sha = next((line.split('"')[1] for line in resolved.read_text().splitlines()
                         if line.strip().startswith("rf_sha256")), "")
-            ab[v.name] = {"title": v.title, "baseline": judged_against,
-                          "project": str(project.relative_to(REPO) if project.is_relative_to(REPO)
-                                         else project.relative_to(out)),
-                          "rf_sha256": sha, "pairs": len(data["pairs"]),
-                          "verdict": verdict, "absolute_verdict": data["verdict"],
-                          "rows": rows, "table": ab_table(rows),
-                          "absolute": data["metrics"]}
+            for suffix, extra, label in setup.decodes:
+                decoded = rf.parent / f"{v.name}{suffix}_decoded"
+                ld_decode = ["ld-decode", setup.ld_decode_flag, *b.ld_decode_args, *extra,
+                             rf.name, decoded.name]
+                if fresh or not decoded.with_suffix(".cvbs").exists():
+                    log.run(ld_decode, cwd=rf.parent)
+                comparison = cc.compare(truth, cc.read_cvbs(decoded.with_suffix(".cvbs")))
+                data = comparison.to_json()
+                against = judged_against + suffix
+                rows = ab_compare(results.get(against) or runs[against], data)
+                runs[v.name + suffix] = data
+                judged = [r["verdict"] for r in rows if r["threshold"] is not None]
+                verdict = ("refuted" if ("refuted" in judged or "no data" in judged)
+                           else "confirmed")
+                title = v.title + (f", ld-decode {label}" if label else "")
+                ab[v.name + suffix] = {
+                    "title": title, "baseline": against,
+                    "project": str(project.relative_to(REPO) if project.is_relative_to(REPO)
+                                   else project.relative_to(out)),
+                    "rf_sha256": sha, "pairs": len(data["pairs"]),
+                    "verdict": verdict, "absolute_verdict": data["verdict"],
+                    "rows": rows, "table": ab_table(rows),
+                    "absolute": data["metrics"]}
+                print(f"A/B {title}: {verdict}")
             if (not args.no_reference and judged_against in reference_data
                     and not has_time_base_error(resolved.read_text())):
                 # Reported, not judged: whether the RF itself carries the
@@ -1393,7 +1627,7 @@ def main(argv=None) -> int:
                 # same options as its baseline.
                 reference = rf.parent / f"{v.name}_reference.cvbs"
                 options = ["--playback-equaliser"]
-                if BASELINES[v.baseline].has_mtf:
+                if b.has_mtf:
                     options += ["--mtf", str(resolved)]
                 if not (args.reuse and reference.exists()):
                     log.file.write(f"# reference_demod {rf.name} {' '.join(options)}\n")
@@ -1403,7 +1637,6 @@ def main(argv=None) -> int:
                 ref_rows = ab_compare(reference_data[judged_against], ref)
                 ab[v.name]["reference"] = {"options": " ".join(options), "rows": ref_rows,
                                            "table": ab_table(ref_rows)}
-            print(f"A/B {v.title}: {verdict}")
         audio, audio_check = {}, None
         if audio_runs:
             # Plan Task 5.1: the seeded media first, then both programmes.
@@ -1433,7 +1666,7 @@ def main(argv=None) -> int:
                         # Plan Phase 8: judged on the audio and EFM A/B; the
                         # video A/B is reported (the video plan judges the
                         # impairments' effect on the video).
-                        r["audio_ab"] = audio_ab(run, r, audio[run.reference])
+                        r["audio_ab"] = audio_ab(run, r, audio[run.reference], setup)
                         r["verdict"] = r["audio_ab"]["verdict"]
                     elif r["ab"]["verdict"] != "confirmed":
                         r["verdict"] = "refuted"

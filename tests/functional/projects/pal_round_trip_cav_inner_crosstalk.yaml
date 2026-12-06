@@ -1,0 +1,34 @@
+# ld-creator A/B project for the PAL round trip (PAL plan Task 8.1;
+# docs-tech/user/pal-round-trip-metrics.md, "Impairments and tolerances"):
+# pal_round_trip_cav_inner_pit_geometry.yaml (0.8 µm pits, 45° walls) with
+# the neighbouring tracks read, so the spot picks up their crosstalk (S11
+# note, "Adjacent tracks"; PAL: the neighbour is one frame, 1/25 s, away).
+# Crosstalk needs the pit geometry, so it is judged against that project,
+# from which only optical_readout differs.
+
+# With pit geometry the default readout is the phase-pit model (S11 note);
+# this project names the linear model, which its recorded results use.
+
+project:
+  name: PalRoundTripCavInnerCrosstalk
+  version: "1.0"
+  description: CAV 55 mm with 0.8 um pits and crosstalk from the adjacent tracks
+
+input:
+  video_path: "{output}/round_trip.cvbs"
+
+disc_cutter:
+  format: cav
+  start_radius_mm: 55.0
+  track_pitch_um: 1.6667
+
+disc_replicator:
+  pit_width_um: 0.8
+  wall_angle_deg: 45
+
+optical_readout:
+  model: linear
+  adjacent_tracks: recorded
+
+output:
+  rf_path: "{output}/cav_inner_crosstalk.s16"

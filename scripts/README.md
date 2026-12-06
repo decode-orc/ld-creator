@@ -26,7 +26,9 @@ keeps Python's bytecode cache out of the source tree.
 | `test_cvbs_compare.py` | Self-tests of the comparator on synthetic lines |
 | `cvbs_compare_pal.py` | The PAL comparator (PAL plan Task 7.2), which `cvbs_compare.py` uses for a PAL truth: PAL's exact sample lattice (four 1136-sample lines a frame), the IEC 60856 §10 biphase codes, the measurements of `docs-tech/user/pal-round-trip-metrics.md` on the §9.1.3 test signals, the truth's conformance to IEC 60856 Figures 7–10, and the comparator's floor from requantising the truth |
 | `test_cvbs_compare_pal.py` | Self-tests of the PAL comparator on synthetic PAL frames: the lattice, the subcarrier phase and 4-frame sequence, the biphase codes, the levels and the PAL standard burst |
-| `round_trip.py` | The round-trip runner: videosynth, ld-creator, ld-decode, the reference demodulator and the comparator (plan Tasks 7.2 and 7.4), and the A/B runs and sweeps of the disc impairments, noise and crosstalk, the phase-pit readout and the IEC tolerance edges (plan Tasks 8.5, 9.4, 10.1 and 10.3); with `--audio`, the audio and EFM discs scored by `audio_compare.py`, `efm_compare.py` and decode-orc, and the CX discs (audio and EFM plan, Phases 6 and 7); with `--audio-impairments` and `--audio-tolerance`, the audio programme on impaired discs and at each new key's tolerance edges (audio and EFM plan, Tasks 8.1 and 8.2); with `--standard pal`, the PAL baselines decoded with ld-decode's defaults and with its servos off, and the PAL analogue audio, EFM audio and EFM data discs (PAL plan Task 7.3) |
+| `round_trip.py` | The round-trip runner: videosynth, ld-creator, ld-decode, the reference demodulator and the comparator (plan Tasks 7.2 and 7.4), and the A/B runs and sweeps of the disc impairments, noise and crosstalk, the phase-pit readout and the IEC tolerance edges (plan Tasks 8.5, 9.4, 10.1 and 10.3); with `--audio`, the audio and EFM discs scored by `audio_compare.py`, `efm_compare.py` and decode-orc, and the CX discs (audio and EFM plan, Phases 6 and 7); with `--audio-impairments` and `--audio-tolerance`, the audio programme on impaired discs and at each new key's tolerance edges (audio and EFM plan, Tasks 8.1 and 8.2); with `--standard pal`, the PAL baselines decoded with ld-decode's defaults and with its servos off, and the PAL analogue audio, EFM audio and EFM data discs (PAL plan Task 7.3), and the PAL A/B projects, sweep points, audio and EFM impairments and tolerance edges at the IEC 60856 limits (PAL plan Phase 8) |
+| `test_round_trip.py` | Self-tests of the runner's tables: each committed A/B project is its baseline plus the effect's keys alone, on both standards; the PAL references resolve, the Figure 11 edges, and no PAL disc with both analogue audio and EFM |
+| `impairment_predictions.py` | The PAL disc impairments' predicted effect before the runs (PAL plan Task 8.1): the S11 narrow-band estimate through pit geometry, focus, tilt, the player and the phase-pit readout; the S10 time base; the S9 and S12 video SNR; the S11 crosstalk |
 | `audio_compare.py` | The analogue audio comparator (audio and EFM plan Task 6.1): the decoded WAV aligned to the truth by cross-correlation and the multitone's phase slope, and measurements AU1–AU7 of the metrics document; `--standard pal` reads a PAL programme at 1920 samples a frame. `audio_efm_checks.py` scores the reference demodulator's audio with the same measurements |
 | `test_audio_compare.py` | Self-tests on synthetic audio: the truth against itself, +0.5 dB, ld-decode's scale, sign and delay, a lost treble and crosstalk |
 | `efm_compare.py` | The EFM comparator (audio and EFM plan Task 6.1): t-values aligned by a unique 1000-run window and a banded edit distance (EF1); BLER from an independent 14-to-8 demodulation and C1 syndrome check written from IEC 60908 (EF2), with the run-in after a restart and the run-out before a stop counted apart; subcode Q with its CRC (EF5); and decode-orc's PCM and sectors from the truth's and the decode's `.efm` (EF3, EF4); `--standard pal` takes PAL's 294-frame run-in and decode-orc's PAL source |
@@ -374,10 +376,15 @@ demodulator from IEC 60856. The comparator's own check adds 2 % (14 mV)
 to the truth. `results.md` adds the truth's conformance to IEC 60856 and
 the comparator's floor. `--audio` runs the PAL programmes of
 `PAL_AUDIO_RUNS`: `analogue_<g>`, `efm_audio_<g>` and `efm_data_<g>`, each
-with its video-only reference, on each geometry `<g>`. `--variants`,
-`--sweep`, `--audio-impairments`, `--audio-tolerance` and the CX runs are
-NTSC only and are refused. The recorded results are in
-`docs-tech/user/pal-round-trip-metrics.md`.
+with its video-only reference, on each geometry `<g>`. `--variants`
+runs the committed `pal_round_trip_cav_inner_<effect>.yaml` projects and
+`--sweep` the points of `PAL_SWEEPS`, at the IEC 60856 limits and
+tolerance edges (PAL plan Tasks 8.1 and 8.3). Each is decoded both ways
+and each decode is judged against the same decode of its reference.
+`--audio-impairments` and `--audio-tolerance` run `PAL_IMPAIRMENTS` and
+`PAL_TOLERANCES` on the analogue disc and, separately, the EFM audio disc
+(PAL plan Tasks 8.2 and 8.3). The CX runs are NTSC only and are refused.
+The recorded results are in `docs-tech/user/pal-round-trip-metrics.md`.
 
 ### Audio and EFM
 

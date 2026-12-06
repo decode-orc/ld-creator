@@ -447,30 +447,138 @@ AV1 compares the video with A2 on and off. The runs follow plan Task 4.3.
 
 ## Impairments and tolerances
 
-Plan Phase 8. Every run is an A/B against the same programme without the one
-change, judged as on NTSC
-([NTSC: impairments with audio and EFM](ntsc-round-trip-metrics.md#impairments-and-tolerances-with-audio-and-efm)).
-Impairment predictions (surface noise, time base, pits, crosstalk) come from
-the PAL sections of the stage notes and `scripts/rf_analysis.py` once it is
-parameterised (plan Task 6.1); they are open item 6.
+Plan Phase 8. Every run is an A/B against the same disc or programme without
+the one change, judged as on NTSC
+([NTSC: disc impairments](ntsc-round-trip-metrics.md#disc-impairments-plan-task-85),
+[NTSC: impairments with audio and EFM](ntsc-round-trip-metrics.md#impairments-and-tolerances-with-audio-and-efm)).
+
+**Video (plan Tasks 8.1 and 8.3).** `scripts/round_trip.py --standard pal
+--variants --sweep`. Each run is decoded twice, with ld-decode's defaults
+and with its servos off (Servo-referenced measurements). Each decode is
+judged against the same decode of its reference, frame by frame: an A/B is
+**confirmed** when every paired frame changes by no more than the
+measurement's threshold, so the baseline's own discrepancies (PAL-U1 to
+PAL-U4) cancel. Reported measurements give their mean change. The
+reference demodulator is not run on the A/B runs, as on NTSC (plan Task
+8.5 there).
+
+**The settings.** The disc effects are properties of the disc in space and
+of the optics, so their settings are NTSC's (S8, S9, S11 and S12 notes,
+PAL). IEC 60856 sets these:
+
+| Effect | PAL setting | Basis |
+|--------|-------------|-------|
+| Eccentricity at the time-base limit | 51.8 µm at 55 mm (11.99 µs p-p), 52.3 µm at 145 mm (4.60 µs) | §4.19.1, S10 PAL: 51.84 and 52.39 µm |
+| Eccentricity beyond it | 80 µm at 55 and 145 mm | §4.18.1: 160 µm of radial deviation per revolution |
+| Time-base error | 11.9 µs p-p at 25 Hz and 0.74 µs at 100 Hz (55 mm); 4.5 µs at 25 Hz (145 mm) | §4.19.1: 12 µs and 4.6 µs at the 25 Hz corner, 12 dB/octave above it (12 × (25/100)² = 0.75 µs) |
+| Surface noise at the §12.2.2 limit | 62.6 dB at 55 mm, 50.3 dB at 145 mm, 63.5 dB on CLV 8.4 m/s | ld-creator's validator, to 0.1 dB (S9 PAL: 62.6, 50.3 and 63.5 dB) |
+| Surface noise, typical disc | 63 dB (NTSC: 60 dB) | NTSC's 60 dB gives 27.4 dB at 55 mm, outside §12.2.2; 63 dB is the upper end of Badger & Allen's 58–63 dB |
+| Surface noise with 0.8 µm pits, crosstalk and the player | 66 dB | The pits lower the carrier by 3.25 dB, so §12.2.2 needs 65.9 dB (63 dB gives 27.2 dB) |
+| Aperture corrector thresholds | 0.49, 0.51 at 55 mm (NTSC 0.45, 0.55) | S8: at PAL's 8.64 m/s the corrector's strength is k = 0.482, and the threshold must lie in k … 1 − k |
+| Outer CAV start of the 145 mm sweep points | 144.8333 mm, the committed baseline's | NTSC's sweep points start at 144.83 mm, 3.3 µm inside their baseline |
+
+`cav_inner_equalised` is NTSC's MTF bisection baseline on PAL
+(`pal_round_trip_cav_inner_equalised.yaml`, S12's inverse equaliser,
+decoded with `-m 0`).
+
+**What the RF carries** (derived before the runs by
+`scripts/impairment_predictions.py`, from the stage notes' models through
+`rf_analysis.py`; not fitted to the runs). The readout columns use the S11
+note's narrow-band estimate at the 7.1 MHz blanking carrier, against the
+ideal disc at the same speed, for a decoder that compensates the nominal
+readout only. At CAV 55 mm and on CLV the chroma's upper sideband lies
+beyond the optical cut-off, so chroma is read on its lower sideband and
+the estimate is an estimate only (S11 note, PAL). The aberration and
+crosstalk rows reproduce the S11 PAL tables.
+
+| Effect | Setting | RF level at the carrier | Chroma (4.43 MHz) | F1 at 1.3 / 2.3 / 4.2 / 4.8 MHz | Chroma–luma delay |
+|--------|---------|-------------------------|-------------------|---------------------------------|-------------------|
+| Pit geometry | 0.8 µm, 45°, 55 mm | −3.25 dB | +0.85 dB (+10.3 %) | +0.20 / +0.50 / +0.85 / +0.84 dB | 0 |
+| Pit geometry | 0.6 / 0.7 / 1.0 µm, vertical walls | −5.19 / −4.08 / −1.85 dB | +0.99 / +0.90 / +0.59 dB | 4.2 MHz +0.99 / +0.90 / +0.59 dB | 0 |
+| Focus | 1.3 µm, 55 mm | −0.41 dB | +0.17 dB (+2.0 %) | −0.02 / −0.03 / +0.14 / +0.22 dB | 0 |
+| Focus | 0.65 µm, 55 mm | −0.10 dB | +0.04 dB | within 0.05 dB | 0 |
+| Focus | 2.49 µm, 145 mm | −0.92 dB | +0.24 dB (+2.8 %) | +0.02 / +0.08 / +0.22 / +0.28 dB | 0 |
+| Focus | 1.3 µm, CLV 8.4 m/s | −0.39 dB | +0.14 dB | −0.04 / −0.06 / +0.11 / +0.19 dB | 0 |
+| Tilt | 7.07 + 7.07 mrad, 55 mm | −0.22 dB | −0.07 dB (−0.8 %) | −0.06 / −0.15 / −0.09 / −0.03 dB | +17.2 ns |
+| Tilt | 10 mrad tangential | −0.30 dB | −0.13 dB (−1.4 %) | −0.09 / −0.24 / −0.16 / −0.07 dB | +23.9 ns |
+| Tilt | 10 mrad radial | −0.15 dB | −0.01 dB | within 0.07 dB | 0 |
+| Player `bbc_vlp830` | 55 mm | −0.19 dB | +0.15 dB (+1.7 %) | +0.03 / +0.07 / +0.14 / +0.16 dB | −1.1 ns (and a common delay of about 22 ns) |
+| Phase-pit readout | 0.8 µm, against the same pits read linearly | +3.53 dB | −2.90 dB (−28 %) | −0.61 / −1.55 / −2.83 / −3.00 dB | 0 |
+| Phase-pit readout | 0.4 µm, 55 mm / 145 mm / CLV | −0.22 / −0.17 / −0.26 dB | +0.04 / −0.10 / +0.09 dB | within 0.12 dB | 0 |
+| Cutting exposure | 0.6 µm spot, θ = 0.5; the corrector at θ = 0.5 | Edges move only where neighbouring pits differ | No change | No change | 0 |
+| Cutting exposure | θ = 0.4 … 0.6 | Duty cycle 60 … 40 %, so a carrier 2nd harmonic at 14.2 MHz: beyond the 10.92 MHz cut-off at 55 mm, passed at 145 mm | No change in the video band: the zero-crossing midpoints, which carry the FM, do not move | — | — |
+
+The phase-pit rows read each sideband through the fundamental of a 50 %
+pit train at that spatial frequency, a further approximation for a
+non-linear readout. On NTSC the full-chain prediction
+(`chroma_prediction.py`) replaced the narrow-band one for the phase pits
+(finding U8); its PAL port is not made (Departures, plan Phase 8 result).
+
+Time base (S10). δ is the relative frequency modulation, e/r or π·f·A:
+
+| Effect | Setting | In the RF | A decoder with no time-base correction |
+|--------|---------|-----------|----------------------------------------|
+| Eccentricity | 51.8 µm, 55 mm | δ = 9.42 × 10⁻⁴, ±6.69 kHz at blanking | With fixed constants ±5.85 mV at blanking; clamped to each line's blanking ±0.66 mV at white; with each line aligned at its sync, chroma drifts by 96° along the line |
+| Eccentricity | 52.3 µm, 145 mm | 3.61 × 10⁻⁴, ±2.56 kHz | ±2.24 mV; ±0.25 mV; 37° |
+| Eccentricity | 80 µm, 55 / 145 mm | 1.46 × 10⁻³ / 5.52 × 10⁻⁴ | ±9.04 / ±3.43 mV; ±1.02 / ±0.39 mV; 149° / 56° |
+| Time-base error | 11.9 µs at 25 Hz; 0.74 µs at 100 Hz; 4.5 µs at 25 Hz, 145 mm | 9.35 × 10⁻⁴; 2.33 × 10⁻⁴; 3.53 × 10⁻⁴ | ±5.81 / ±1.44 / ±2.20 mV; ±0.65 / ±0.16 / ±0.25 mV; 95° / 24° / 36° |
+
+Noise (S9, S12), the video SNR at blanking at the run's slower end, for a
+flat receiver: surface noise 70 / 65 / 63 dB at 55 mm gives 37.4 / 32.4 /
+30.4 dB; each §12.2.2 limit gives 30.0 dB; detector noise 70 / 60 dB gives
+45.9 / 35.9 dB; the 0.8 µm pits with surface noise at 66 dB, detector noise
+at 70 dB and the player give 29.7 dB (the validator, which leaves out the
+detector noise and the player, gives 30.0 dB). Each adds random changes to
+every frame's measurements, with no mean change. Crosstalk (S11), each
+neighbour at the blanking carrier with 0.8 µm pits: −60.8 dB at 55 mm,
+−52.8 dB at 145 mm and −69.7 dB on CLV at the 1.6667 µm pitch; −43.9 and
+−56.3 dB at 1.4 and 2.0 µm at 55 mm. In CAV the neighbours are the frames
+before and after, so they add a faint copy of them; no judged measurement
+is expected to change.
+
+**Hypothesis.** For a disc inside its IEC 60856 tolerances, a decoder that
+meets the standard recovers the same picture as from the ideal disc: every
+judged measurement's A/B change is within its threshold. Where a row above
+predicts a change beyond a threshold, a decoder that does not measure and
+correct the response will show it.
+
+**Audio and EFM (plan Task 8.2).** `--audio-impairments`, on the inner CAV
+disc unless named, each effect on the analogue disc (`analogue_<…>`, −26 dB)
+and separately on the EFM audio disc (`efm_audio_<…>`, −27 dB), against the
+same disc without it. AU1 and AU2 are judged by their change, AU3–AU5 are
+reported, EF2 is judged against Amendment 2 §13.1.6 with EF3 and EF5 as on
+the baselines, and the video A/B is reported:
+
+| Effect | Setting | Against | Prediction |
+|--------|---------|---------|------------|
+| Surface noise | 62.6 dB at 55 mm; 63.5 dB on CLV (§12.2.2 limits) | the ideal disc | AU4 added −68.6 / −68.6 dB (I / II) at 55 mm, −69.4 / −69.3 dB on CLV (`rf_analysis.predicted_audio_noise_db`, as NTSC). Lower than NTSC's −57.4 dB: the PAL subcarriers lie at 0.68 and 1.07 MHz, where the readout passes more and the noise density is lower. BLER within 3 × 10⁻² |
+| Time-base error | 11.9 µs p-p at 25 Hz | the ideal disc | A decoder on the nominal clock: a 25 Hz tone of fa·π·f·A = 639 Hz (I) and 997 Hz (II) of deviation, AU4 −43.9 and −40.0 dB (at the edge of the 20 Hz–20 kHz band). One that follows the time base: no change. BLER unchanged |
+| Time-base error | 0.74 µs p-p at 100 Hz | the ideal disc | As above: 159 and 248 Hz, AU4 −56.0 and −52.1 dB, or no change |
+| Pit geometry | 0.8 µm, 45°, linear readout | the ideal disc | No change beyond the thresholds: the subcarriers are FM and the EFM is sliced, and the pits change only their read level |
+| Crosstalk | as above, adjacent tracks recorded | the pit-geometry disc | No change: the neighbours carry the same programme one frame earlier and later |
+| Phase-pit readout | 0.8 µm against the linear 0.8 µm; 0.4 µm against the ideal disc | as named | The phase-pit readout's replica of the video below the carrier (NTSC finding U8) falls in the subcarrier and EFM bands: AU4 and BLER may rise; reported |
 
 **Tolerance sweep (plan Task 8.3)**, each key at both edges of its IEC 60856
-tolerance on the inner CAV disc, against the nominal settings. Predictions
-derived from the tolerance, with results empty:
+tolerance on the inner CAV disc, against the nominal settings: the video
+keys by `--sweep sweep_tolerance_*`, the audio and EFM keys by
+`--audio-tolerance`. Predictions derived from the tolerance (results under
+Results):
 
-| Key (tolerance) | Edges | Prediction | Result |
-|-----------------|-------|------------|--------|
-| Blanking carrier (§9.2.2, 7.1 MHz ± 50 kHz) | 7.05, 7.15 MHz | A decoder that takes blanking at 7.1 MHz: every level moves by ∓43.75 mV (50 kHz at 8/7 kHz/mV). One that clamps to the back porch: no change | — |
-| Deviation (§9.2.3, 800 ± 20 kHz) | 780, 820 kHz | A decoder at the nominal 8/7 kHz/mV: levels from blanking scale by −2.5 / +2.5 % (B2 ∓17.5 mV), chroma ratios by the same. One that scales by the VITS white bar: L3 unchanged | — |
-| Video pre-emphasis (Figure 12, t₁ 400 ± 8 ns, t₂ 100 ± 2 ns) | each corner | Read with the nominal de-emphasis, re 0.5 MHz: F1 ±0.11 dB at 1.3 MHz, ±0.16 dB at 2.3 MHz, ±0.20 dB at 4.2 MHz, ±0.21 dB at 4.8 MHz; C1 −3.7 … +3.8 % at fsc (re DC); F3d ±2.3 ns at 4.43 MHz re 0.5 MHz | — |
-| Group-delay pre-distortion (§9.1.6, Figure 11) | −135 ± 20 ns at 4.43 MHz | F3d moves by ±20 ns | — |
-| Audio pre-emphasis (§8.3, Figure 5, t₁ 75 ± 1.5 µs) | 73.5, 76.5 µs | AU1 −0.031 / +0.032 dB; AU2 re 1 kHz −0.141 / +0.137 dB at 15 kHz and −0.142 / +0.138 dB at 20 kHz | — |
-| Analogue level (§7.2.2, −26 ± 1 dB) | −27, −25 dB | AU1, AU2 unchanged (FM). Where the AU4 floor is additive interference, it moves by minus the level change | — |
-| EFM level (Amendment 2 §13.1.5, −27 ± 1 dB) | −28, −26 dB | BLER within 3 × 10⁻²; EF3 identical | — |
+| Key (tolerance) | Edges | Prediction |
+|-----------------|-------|------------|
+| Blanking carrier (§9.2.2, 7.1 MHz ± 50 kHz) | 7.05, 7.15 MHz | A decoder that takes blanking at 7.1 MHz: every level moves by ∓43.75 mV (50 kHz at 8/7 kHz/mV). One that clamps to the back porch: no change |
+| Deviation (§9.2.3, 800 ± 20 kHz) | 780, 820 kHz | A decoder at the nominal 8/7 kHz/mV: levels from blanking scale by −2.5 / +2.5 % (B2 ∓17.5 mV), chroma ratios by the same. One that scales by the VITS white bar: L3 unchanged |
+| Video pre-emphasis (Figure 12, t₁ 400 ± 8 ns, t₂ 100 ± 2 ns) | t₁ 392, 408 ns; t₂ 98, 102 ns | Read with the nominal de-emphasis, re 0.5 MHz: F1 ±0.11 dB at 1.3 MHz, ±0.16 dB at 2.3 MHz, ±0.20 dB at 4.2 MHz, ±0.21 dB at 4.8 MHz; C1 −3.7 … +3.8 % at fsc (re DC); F3d ±2.3 ns at 4.43 MHz re 0.5 MHz. These are the worst corner, t₁ and t₂ moving in opposite directions; one key at a time moves about half as much |
+| Group-delay pre-distortion (§9.1.6, Figure 11) | every point at its early edge (+5 ns at 2 MHz … −150 ns at 4.8 MHz) or late edge (−25 … −250 ns) | F3d moves by +20 / −20 ns, the tolerance at 4.43 MHz |
+| Audio pre-emphasis (§8.3, Figure 5, t₁ 75 ± 1.5 µs) | 73.5, 76.5 µs | AU1 −0.031 / +0.032 dB; AU2 re 1 kHz −0.141 / +0.137 dB at 15 kHz and −0.142 / +0.138 dB at 20 kHz |
+| Analogue level (§7.2.2, −26 ± 1 dB) | −27, −25 dB | AU1, AU2 unchanged (FM). Where the AU4 floor is additive interference, it moves by minus the level change |
+| Deviation at full scale (§8.1, peak ±150 kHz) | 119.5 kHz (one edge: the round-trip programme peaks at ±125.42 kHz at 100 kHz) | ld-decode reads full scale at a fixed 371 kHz: AU1 +1.55 dB (20·log₁₀ 1.195), refuted by AU1's ±0.1 dB by design; AU2 unchanged |
+| EFM level (Amendment 2 §13.1.5, −27 ± 1 dB) | −28, −26 dB | BLER within 3 × 10⁻²; EF3 identical |
+| EFM high-pass and pre-emphasis (Amendment 2 Figure 25: t₁, t₂, t₃) | 70, 80 µs; 4.9, 5.1 µs; 312, 324 ns | BLER within 3 × 10⁻²; EF3 identical (Figure 25's values equal NTSC's Figure 24) |
+| EFM low-pass cutoff (Amendment 2 §13.1.2, derived) | 1.7497, 1.7578 MHz | As above: the network is NTSC's (Figure 24 equals NTSC's Figure 23), and so is the derived tolerance (E2 note, "Cutoff tolerance") |
 
 The figures for Figure 12 and Figure 5 were computed from the transfer
-functions at the corner values; the worst corner is t₁ and t₂ moving in
-opposite directions.
+functions at the corner values.
 
 ## Results
 
@@ -863,6 +971,371 @@ What they show:
 | AV1 | no change beyond each threshold | **refuted** on all 4 | Carrier diagnostic: noise at the comparator's floor (both decoders, 2 dB of N1). Discs: disc effect, as NTSC's, with ld-decode's calibration moving |
 | AV2 | no change beyond each threshold | **refuted** on all 8 | Disc effect, in the RF itself: the EFM's products fall in the video band, and the reference decoder reads them too (open item 14). On the discs the pit pattern and the calibration add to them |
 
+### Disc impairments and tolerances (plan Tasks 8.1 and 8.3)
+
+**Run.** `scripts/round_trip.py --standard pal --no-reference --baselines
+carrier cav_inner cav_outer clv cav_inner_equalised --variants --sweep`,
+ld-creator `c9833d7` with the working tree (Phase 8 changed `scripts/`,
+the test projects, tests and documents; the binary is Phase 6's).
+videosynth `657aff5`, ld-decode `8.0.0pre1+git.d6055b3`. The four Phase 7
+baselines reproduce their recorded RF hashes (`415a460d…`, `b647f393…`,
+`38942eff…`, `953a6068…`), so each A/B is against the recorded baseline.
+Every run pairs 95 decoded frames with the truth, as the baselines do,
+except the 7.05 MHz blanking edge, where ld-decode decodes no frame (below).
+The first run stopped there, because the comparator could not map the empty
+decode. The comparator now reads an empty decode as no frames, which every
+measurement scores as no data, and the run was completed with `--reuse`,
+which rescored the decodes already made.
+
+**The equalised baseline** (`cav_inner_equalised`, S12's inverse equaliser,
+`-m 0`). As predicted for 55 mm (Readout MTF and decoder settings), it
+cannot test chroma: the equaliser cannot restore a sideband the optics
+never delivered. With the servos off C1 is −56.2 % and F1 −7.0 dB at
+4.2 MHz (one of two equal sidebands is −50 %); with the defaults the auto
+chroma servo restores C1 to −18.6 %. Below the chroma band it flattens the
+response: F1 −0.15 / −0.19 dB at 1.3 / 2.3 MHz, against −0.37 / −0.47 dB
+without it.
+
+**Results.** Mean change over the 95 paired frames, in the measurement's
+unit, and the largest single-frame change. Each run is judged on each
+decode against the same decode of its reference (Impairments and
+tolerances). C3a and C3p are given apart: their thresholds lie inside the
+comparator's own floor (0.52 %, 0.24°; Baseline results), so a
+single-frame change of about 1 % or 1° in them is not resolved, and every
+run except the 0.3 µm cutting spot is refuted on them. "Servos off" lists
+the rows that decode is judged on (F2k and the chroma levels: C1, C3m, C4,
+F1 4.2 and 4.8 MHz; Servo-referenced measurements); every other row there is
+reported. C1 and F1 4.2 MHz are given for both decodes (defaults /
+servos off). With the defaults every level (L1–L8) changed by at most
+0.56 mV on average in every run that decoded (0.9 mV with the servos off),
+except under the three cutting exposures that move the chroma most
+(θ 0.4 and 0.6, the 0.8 µm spot), where the DC under the chroma (L7, L8)
+moves by up to −7.4 mV with the servos off. Single frames reach +10.5 mV
+on L7 (0.8 µm spot) and +7.5 mV on L1 (surface noise at 145 mm). Every VBI
+code (V3) is unchanged.
+
+| Run | Against | Refuted, defaults, beside C3a and C3p (mean / largest frame change) | Servos off, of its judged rows | C3a / C3p largest, defaults | C1 % | F1 4.2 dB | F3g % | F3d ns | RF SHA-256 (first 16) |
+|---|---|---|---|---|---|---|---|---|---|
+| `cav_inner_exposure` | cav_inner | C1 -7.72 / -7.88; C3m -7.95 / -8.14; C4 20 % -8.71 / -10.06; C4 60 % -7.70 / -8.45; C4 100 % -5.80 / -6.04; F1 1.3 +0.22 / +0.24; F1 2.3 +0.13 / +0.16; F1 4.2 -0.50 / -0.52; F1 4.8 -0.95 / -1.00; F2k +1.18 / +1.34; F3g -6.15 / -6.61 | C1, C3m, C4 20 %, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | -1.39 / +0.76 | -7.72 / +26.06 | -0.50 / +1.79 | -6.15 | -3.6 | `2f755abe829da08b` |
+| `cav_inner_corrector` | cav_inner_exposure | C1 -2.72 / -5.11; C2 +1.81 / +5.13; C3m -2.13 / -5.59; C4 20 % -2.37 / -6.16; C4 60 % -2.52 / -6.82; C4 100 % -6.67 / -9.09; F1 1.3 -0.31 / -0.42; F1 2.3 -0.61 / -0.84; F1 4.2 -0.30 / -0.72; F1 4.8 -0.12 / -0.43; F2k +1.78 / +5.75; F2d -6.48 / +58.13; F3g -5.38 / -9.20 | C1, C3m, C4 20 %, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | +9.19 / +2.21 | -2.72 / -39.93 | -0.30 / -2.86 | -5.38 | -4.7 | `74dc221cfde7609f` |
+| `cav_inner_pit_geometry` | cav_inner | C1 -8.75 / -8.90; C3m -8.45 / -8.67; C4 20 % -8.72 / -10.30; C4 60 % -8.74 / -9.11; C4 100 % -8.83 / -9.01; F1 4.2 -0.56 / -0.58; F1 4.8 -1.08 / -1.10; F2k +0.36 / +0.47; F3g -8.71 / -9.02 | C1, C3m, C4 20 %, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | -1.78 / +0.62 | -8.75 / +13.63 | -0.56 / +1.05 | -8.71 | -1.7 | `cf8328e8f138bd48` |
+| `cav_inner_crosstalk` | cav_inner_pit_geometry | — | — | +1.30 / -2.92 | -0.58 / +0.01 | -0.05 / -0.00 | -0.60 | +0.1 | `725eb02e89435f73` |
+| `cav_inner_detector_noise` | cav_inner | C4 20 % -0.64 / -5.95; F2k -0.00 / +0.41 | C4 20 %, F2k | +2.71 / -3.03 | -0.02 / -0.02 | -0.00 / -0.00 | -0.00 | +0.4 | `5493e0926ffe5d58` |
+| `cav_inner_eccentric` | cav_inner | — | — | +0.74 / +0.80 | +0.15 / +0.15 | -0.01 / -0.01 | -0.12 | +0.7 | `57f00301cd356be7` |
+| `cav_inner_focus` | cav_inner | C4 100 % +0.94 / +1.19; F1 4.8 +0.13 / +0.15; F2k -0.22 / -0.33 | C4 100 %, F1 4.8, F2k | +1.13 / +0.69 | +0.95 / +0.95 | +0.05 / +0.05 | +0.92 | +1.0 | `76cba70fc36bd72e` |
+| `cav_inner_impaired` | cav_inner | C1 -6.73 / -6.93; C3m -6.75 / -6.91; C4 20 % -7.84 / -9.16; C4 60 % -6.65 / -7.11; C4 100 % -4.59 / -5.00; F1 1.3 +0.30 / +0.32; F1 2.3 +0.29 / +0.32; F1 4.2 -0.38 / -0.40; F1 4.8 -1.02 / -1.07; F2k +1.60 / +2.12; F2d -2.71 / -6.47; F3g -5.48 / -5.89 | C1, C3m, C4 20 %, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | -1.68 / -1.03 | -6.73 / +41.78 | -0.38 / +2.71 | -5.48 | +15.4 | `78d47ed54b56a8d9` |
+| `cav_inner_noise` | cav_inner | C1 +0.17 / -1.70; C2 +0.15 / -7.19; C4 20 % -0.68 / +19.21; C4 60 % -0.14 / +6.44; C4 100 % +0.09 / +3.13; F1 0.5 -0.01 / -0.14; F1 2.3 +0.00 / +0.14; F1 4.2 +0.02 / +0.35; F1 4.8 -0.01 / -0.43; F2k -0.09 / -1.43; F2d +0.55 / +10.92; F3g +0.40 / -3.82; F3d -0.65 / +46.61 | C1, C4 20 %, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | +13.33 / +4.82 | +0.17 / +0.17 | +0.02 / +0.02 | +0.40 | -0.6 | `166fbae03512264c` |
+| `cav_inner_noisy` | cav_inner_pit_geometry | C2 +2.05 / +7.33; C4 20 % -1.34 / -18.72; C4 60 % -0.13 / +5.76; C4 100 % +0.19 / +2.59; F1 0.5 +0.00 / -0.18; F1 1.3 +0.04 / +0.19; F1 2.3 +0.03 / +0.20; F1 4.2 +0.02 / +0.26; F1 4.8 -0.00 / +0.40; F2k -0.33 / -1.36; F2d +2.60 / +10.38; F3g +0.23 / -3.47; F3d -1.79 / -37.78 | C1, C4 20 %, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | +13.41 / +3.57 | +0.05 / +2.32 | +0.02 / +0.17 | +0.23 | -1.8 | `5fee4aeecb8e577b` |
+| `cav_inner_phase_pit` | cav_inner_pit_geometry | C1 -5.29 / -5.55; C2 +1.39 / -10.24; C3m -5.10 / -6.88; C4 20 % -4.34 / -8.12; C4 60 % -4.94 / -8.65; C4 100 % -6.65 / -7.47; F1 1.3 -0.32 / -0.41; F1 2.3 -0.91 / -1.08; F1 4.2 -0.63 / -1.03; F1 4.8 -0.22 / -0.37; F2k +0.68 / +3.25; F2d +2.38 / +49.31; F3g -6.58 / -7.69 | C1, C3m, C4 20 %, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | +8.17 / +6.28 | -5.29 / -28.31 | -0.63 / -2.28 | -6.58 | +1.5 | `3bd247ee303f4deb` |
+| `cav_inner_production_pits` | cav_inner | C1 +1.84 / +2.00; C4 60 % +1.92 / +3.04; C4 100 % +1.72 / +2.05; F1 2.3 -0.24 / -0.30; F1 4.2 +0.17 / +0.29; F1 4.8 +0.12 / +0.17; F2k +0.49 / +2.22; F2d -3.47 / -17.71; F3g +1.87 / +2.28 | C1, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | +2.82 / -2.73 | +1.84 / +1.84 | +0.17 / +0.17 | +1.87 | -0.9 | `b6987a74e7bbedbd` |
+| `cav_inner_phase_pit_crosstalk` | cav_inner_production_pits | C4 60 % +1.46 / +1.99; C4 100 % +1.45 / +1.81; F1 4.8 +0.12 / +0.15; F2k +0.21 / +0.41; F3g +1.51 / +2.02 | C4 60 %, C4 100 %, F1 4.8, F2k | -1.73 / +3.85 | +1.47 / +1.47 | +0.11 / +0.11 | +1.51 | +0.1 | `9d936106c134ec24` |
+| `cav_inner_player` | cav_inner | C1 +1.91 / +2.02; C4 60 % +2.00 / +2.50; C4 100 % +2.15 / +2.50; F1 2.3 -0.16 / -0.25; F1 4.2 +0.15 / +0.17; F1 4.8 +0.20 / +0.23; F3g +1.90 / +2.53 | C1, C4 60 %, C4 100 %, F1 4.2, F1 4.8 | -1.18 / -3.32 | +1.91 / +1.90 | +0.15 / +0.15 | +1.90 | -1.6 | `0ddf8dbab1a289b0` |
+| `cav_inner_tilt` | cav_inner | C1 -1.59 / -1.77; C4 60 % -1.57 / -2.05; C4 100 % -1.47 / -1.95; F1 4.2 -0.15 / -0.19; F2k -0.49 / -0.62; F3g -1.64 / -2.21; F3d +18.91 / +22.51 | C1, C4 60 %, C4 100 %, F1 4.2, F2k | -1.91 / -1.12 | -1.59 / -1.59 | -0.15 / -0.15 | -1.64 | +18.9 | `730c634d601416df` |
+| `sweep_eccentricity_10` | cav_inner | — | — | +1.07 / -0.64 | +0.04 / +0.04 | -0.00 / -0.00 | -0.06 | +0.1 | `61b7f915870078b2` |
+| `sweep_eccentricity_25` | cav_inner | F2k -0.08 / -0.31 | F2k | -0.88 / +0.58 | +0.07 / +0.07 | -0.01 / -0.01 | -0.04 | +0.1 | `fd32eee8f6022382` |
+| `sweep_eccentricity_40` | cav_inner | F2k -0.08 / -0.26 | F2k | -1.23 / +0.86 | +0.11 / +0.11 | -0.01 / -0.01 | -0.09 | +0.4 | `c0c9eea2796f8ae5` |
+| `sweep_eccentricity_145mm` | cav_outer | — | — | +0.50 / -0.56 | -0.04 / +0.02 | -0.00 / -0.00 | -0.03 | +0.0 | `196cc4482bbc944a` |
+| `sweep_eccentricity_80` | cav_inner | — | — | +1.06 / -0.71 | +0.23 / +0.23 | -0.02 / -0.02 | -0.18 | +0.8 | `42b39d6a4e6256d5` |
+| `sweep_eccentricity_80_145mm` | cav_outer | — | — | -0.52 / -0.64 | -0.10 / +0.02 | -0.01 / -0.00 | -0.08 | +0.3 | `7d74c2060026b7ed` |
+| `sweep_time_base_25hz` | cav_inner | — | — | -0.70 / +0.59 | +0.15 / +0.15 | -0.01 / -0.01 | -0.04 | +0.8 | `f4712d7f9f39ee9e` |
+| `sweep_time_base_100hz` | cav_inner | — | — | -1.06 / -3.27 | -0.02 / -0.02 | +0.00 / +0.00 | +0.04 | +0.3 | `6b67ac6f2a299633` |
+| `sweep_time_base_145mm` | cav_outer | — | — | +0.48 / +0.55 | +0.11 / +0.01 | +0.01 / +0.00 | +0.12 | +0.2 | `c6c361b457b90692` |
+| `sweep_exposure_threshold_0p4` | cav_inner | C1 -3.88 / -5.57; C2 +1.94 / +5.25; C3m -4.14 / -6.99; C4 20 % -5.62 / -9.46; C4 60 % -3.60 / -8.12; C4 100 % +0.37 / -2.26; F1 1.3 +0.46 / +0.51; F1 2.3 +0.47 / +0.59; F1 4.2 -0.08 / -0.45; F1 4.8 -0.77 / -1.08; F2k +1.99 / +5.82; F2d -8.07 / -36.62; F3g -0.34 / -3.97 | C1, C3m, C4 20 %, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | +9.00 / +2.20 | -3.88 / +49.20 | -0.08 / +3.16 | -0.34 | -5.7 | `ec7f6cc4348fac6a` |
+| `sweep_exposure_threshold_0p45` | cav_inner | C1 -7.47 / -7.76; C3m -7.73 / -8.60; C4 20 % -8.60 / -10.74; C4 60 % -7.36 / -9.05; C4 100 % -5.17 / -5.74; F1 1.3 +0.27 / +0.30; F1 2.3 +0.27 / +0.33; F1 4.2 -0.45 / -0.61; F1 4.8 -0.98 / -1.07; F2k +1.60 / +4.53; F2d -3.81 / -22.33; F3g -5.58 / -6.28 | C1, C3m, C4 20 %, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | +3.71 / -2.81 | -7.47 / +31.00 | -0.45 / +2.10 | -5.58 | -4.4 | `b3d694658f5d4629` |
+| `sweep_exposure_threshold_0p55` | cav_inner | C1 -6.74 / -6.96; C3m -6.90 / -7.84; C4 20 % -7.88 / -9.60; C4 60 % -6.79 / -8.08; C4 100 % -4.38 / -4.85; F1 1.3 +0.28 / +0.31; F1 2.3 +0.29 / +0.35; F1 4.2 -0.39 / -0.53; F1 4.8 -0.90 / -0.98; F2k +1.66 / +4.52; F2d -4.14 / -22.01; F3g -4.85 / -5.42 | C1, C3m, C4 20 %, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | +3.44 / -2.70 | -6.74 / +31.01 | -0.39 / +2.10 | -4.85 | -4.8 | `bc4fa66c23432f3a` |
+| `sweep_exposure_threshold_0p6` | cav_inner | C1 -2.78 / -3.11; C4 20 % -4.87 / -7.54; C4 60 % -2.91 / -5.62; C4 100 % +1.60 / +2.51; F1 1.3 +0.46 / +0.52; F1 2.3 +0.47 / +0.59; F1 4.2 +0.00 / +0.29; F1 4.8 -0.66 / -0.82; F2k +2.11 / +5.88; F2d -7.98 / -36.90; F3g +0.64 / +2.60 | C1, C3m, C4 20 %, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | +8.66 / +1.71 | -2.78 / +49.23 | +0.00 / +3.15 | +0.64 | -7.8 | `7a6a75e3269c871b` |
+| `sweep_cutting_spot_0p3` | cav_inner | — | — | -0.38 / -0.16 | +0.01 / +0.01 | +0.00 / -0.00 | +0.03 | +0.0 | `19d3689f934e6190` |
+| `sweep_cutting_spot_0p8` | cav_inner | L7 +0.91 / +10.47; C1 +21.13 / +21.49; C3m +18.24 / +18.55; C4 20 % +14.91 / +15.99; C4 60 % +21.10 / +21.79; C4 100 % +35.78 / +37.99; F1 0.5 +0.16 / +0.18; F1 1.3 +0.98 / +1.00; F1 2.3 +0.98 / +1.01; F1 4.2 +1.81 / +1.84; F1 4.8 +1.08 / +1.22; F2k +4.02 / +4.81; F2d -25.82 / -28.99; F3g +33.82 / +40.73; F3d -6.83 / -37.70 | C1, C3m, C4 20 %, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | +1.65 / -3.11 | +21.13 / +130.33 | +1.81 / +6.60 | +33.82 | -6.8 | `b1a7090f29faeb1a` |
+| `sweep_corrector_threshold_0p4_145mm` | cav_outer | F2k +0.51 / +1.06; F2d -0.13 / -12.20 | F2k | -1.29 / -0.89 | -0.47 / -0.13 | -0.04 / -0.01 | -0.48 | +0.6 | `837f337560d22528` |
+| `sweep_corrector_spot_0p3` | cav_inner | C1 -2.39 / -2.58; C4 60 % -2.37 / -2.79; C4 100 % -2.69 / -2.87; F1 4.2 -0.18 / -0.23; F1 4.8 -0.22 / -0.25; F2k -0.36 / -1.02; F2d +2.35 / +7.43; F3g -2.67 / -3.12 | C1, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | -1.36 / +1.09 | -2.39 / -2.39 | -0.18 / -0.18 | -2.67 | +0.8 | `3a02d76855a8e458` |
+| `sweep_exposure_threshold_0p4_145mm` | cav_outer | F2k +0.51 / +1.07; F2d -0.26 / -12.32 | F2k | -1.30 / -0.99 | -0.49 / +0.03 | -0.04 / +0.01 | -0.44 | +0.5 | `ba70ee94ade45fc1` |
+| `sweep_pit_width_0p6` | cav_inner | C1 -8.40 / -8.56; C3m -8.12 / -8.31; C4 20 % -8.40 / -9.74; C4 60 % -8.42 / -8.97; C4 100 % -8.48 / -8.72; F1 1.3 +0.15 / +0.16; F1 2.3 +0.11 / +0.14; F1 4.2 -0.51 / -0.54; F1 4.8 -1.07 / -1.10; F2k +0.52 / +0.63; F3g -8.36 / -8.74 | C1, C3m, C4 20 %, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | -1.40 / +0.74 | -8.40 / +15.87 | -0.51 / +1.20 | -8.36 | -1.9 | `b63a76177e28890e` |
+| `sweep_pit_width_0p7` | cav_inner | C1 -8.62 / -8.74; C3m -8.34 / -8.59; C4 20 % -8.71 / -10.27; C4 60 % -8.60 / -9.00; C4 100 % -8.70 / -8.91; F1 1.3 +0.13 / +0.15; F1 4.2 -0.54 / -0.58; F1 4.8 -1.08 / -1.09; F2k +0.42 / +0.55; F3g -8.56 / -9.05 | C1, C3m, C4 20 %, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | -1.69 / -0.66 | -8.62 / +14.46 | -0.54 / +1.10 | -8.56 | -1.7 | `8b937f072254c365` |
+| `sweep_pit_width_1` | cav_inner | C1 -9.49 / -9.63; C3m -9.26 / -9.45; C4 20 % -9.49 / -10.99; C4 60 % -9.51 / -10.05; C4 100 % -9.59 / -9.77; F1 2.3 -0.10 / -0.15; F1 4.2 -0.64 / -0.66; F1 4.8 -1.11 / -1.14; F3g -9.48 / -9.88 | C1, C3m, C4 20 %, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | -1.78 / +0.56 | -9.49 / +9.63 | -0.64 / +0.76 | -9.48 | -1.7 | `d0aa23974d643540` |
+| `sweep_pit_depth_0p8` | cav_inner | C1 -8.99 / -9.22; C3m -8.72 / -8.94; C4 20 % -8.96 / -10.11; C4 60 % -9.03 / -9.57; C4 100 % -9.08 / -9.28; F1 4.2 -0.58 / -0.60; F1 4.8 -1.10 / -1.12; F2k +0.28 / +0.39; F3g -8.98 / -9.35 | C1, C3m, C4 20 %, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | -1.51 / -3.28 | -8.99 / +12.93 | -0.58 / +1.00 | -8.98 | -2.1 | `e02ba07e45d67670` |
+| `sweep_focus_m1p3` | cav_inner | C4 100 % +0.94 / +1.19; F1 4.8 +0.13 / +0.15; F2k -0.22 / -0.33 | C4 100 %, F1 4.8, F2k | +1.13 / +0.69 | +0.95 / +0.95 | +0.05 / +0.05 | +0.92 | +1.0 | `76cba70fc36bd72e` |
+| `sweep_focus_0p65` | cav_inner | — | — | -0.75 / +0.44 | +0.23 / +0.23 | +0.01 / +0.01 | +0.21 | +0.3 | `98f6cc06fca828f5` |
+| `sweep_focus_145mm` | cav_outer | — | C1, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | +1.70 / +0.69 | +0.14 / +3.14 | +0.02 / +0.31 | +0.10 | -1.2 | `cfd25a3d6aacc600` |
+| `sweep_focus_clv` | clv | F1 2.3 +0.17 / +0.20; F2k -0.25 / -0.38 | F2k | +1.06 / +0.58 | -0.51 / +0.52 | -0.07 / +0.01 | -0.59 | +0.9 | `8076b0cd412a8d0c` |
+| `sweep_radial_tilt_10` | cav_inner | C4 100 % -0.72 / -1.02; F2k -0.23 / -0.38 | C4 100 %, F2k | -1.39 / -0.85 | -0.72 / -0.72 | -0.07 / -0.07 | -0.72 | +0.6 | `7767024d51efe2b5` |
+| `sweep_tangential_tilt_10` | cav_inner | C1 -2.54 / -2.69; C4 60 % -2.45 / -3.00; C4 100 % -2.34 / -2.72; F1 4.2 -0.23 / -0.26; F1 4.8 -0.13 / -0.19; F2k -0.50 / -0.66; F3g -2.53 / -3.13; F3d +26.38 / +30.11 | C1, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | -1.75 / -3.35 | -2.54 / -2.54 | -0.23 / -0.23 | -2.53 | +26.4 | `ef868d05f51cc5f8` |
+| `sweep_detector_noise_60` | cav_inner | C2 +1.33 / +6.47; C4 20 % -1.78 / -19.23; C4 60 % -0.04 / +3.38; C4 100 % -0.04 / +1.92; F1 0.5 +0.01 / +0.18; F1 1.3 +0.02 / +0.22; F1 2.3 -0.02 / -0.30; F1 4.2 +0.00 / -0.39; F1 4.8 +0.01 / -0.29; F2k -0.02 / +1.27; F2d +0.11 / +7.30; F3g -0.03 / -4.87; F3d +1.48 / +28.03 | C4 20 %, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | +9.53 / +5.11 | -0.08 / -0.08 | +0.00 / +0.00 | -0.03 | +1.5 | `6d9b7ccab4165f82` |
+| `sweep_pits_pitch_1p4` | cav_inner | C1 -8.69 / -8.83; C3m -8.41 / -8.63; C4 20 % -8.68 / -10.39; C4 60 % -8.67 / -9.17; C4 100 % -8.79 / -8.97; F1 1.3 +0.12 / +0.14; F1 4.2 -0.55 / -0.58; F1 4.8 -1.08 / -1.11; F2k +0.37 / +0.50; F3g -8.69 / -9.14 | C1, C3m, C4 20 %, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | -1.46 / +0.62 | -8.69 / +13.81 | -0.55 / +1.06 | -8.69 | -1.8 | `d1ec60311f12162e` |
+| `sweep_crosstalk_pitch_1p4` | sweep_pits_pitch_1p4 | C1 -0.86 / -1.78; C4 60 % -0.88 / -1.78; C4 100 % -0.84 / -1.66; F1 2.3 -0.02 / -0.19; F1 4.2 -0.07 / -0.19; F1 4.8 -0.10 / -0.28; F2k -0.07 / -0.30 | C4 100 %, F1 4.8 | -1.73 / -0.79 | -0.86 / -0.07 | -0.07 / -0.01 | -0.83 | +0.1 | `85cd0d5d169d4a0f` |
+| `sweep_pits_pitch_2` | cav_inner | C1 -8.98 / -9.21; C3m -8.68 / -8.88; C4 20 % -8.95 / -10.33; C4 60 % -8.97 / -9.47; C4 100 % -9.04 / -9.27; F1 4.2 -0.58 / -0.61; F1 4.8 -1.10 / -1.14; F2k +0.32 / +0.45; F3g -8.95 / -9.20 | C1, C3m, C4 20 %, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | -1.55 / +0.44 | -8.98 / +13.40 | -0.58 / +1.03 | -8.95 | -2.0 | `6673bc6279ec65e8` |
+| `sweep_crosstalk_pitch_2` | sweep_pits_pitch_2 | — | — | +1.45 / -3.22 | +0.05 / +0.03 | +0.00 / +0.00 | +0.05 | +0.2 | `216ec00eb9d994eb` |
+| `sweep_pits_145mm` | cav_outer | — | C4 100 %, F1 4.8 | +0.63 / -0.60 | -0.04 / -1.04 | -0.00 / -0.10 | +0.02 | +0.1 | `2da01b7e35ad0b8c` |
+| `sweep_crosstalk_145mm` | sweep_pits_145mm | — | — | +0.58 / -0.58 | -0.24 / +0.03 | -0.03 / -0.00 | -0.31 | +0.0 | `8034cde25824f963` |
+| `sweep_pits_clv` | clv | C1 +2.37 / +2.51; C4 60 % +2.42 / +2.74; C4 100 % +2.37 / +2.58; F1 1.3 +0.18 / +0.21; F1 2.3 +0.18 / +0.21; F1 4.2 +0.31 / +0.33; F2k +1.35 / +1.45; F2d -5.39 / -6.03; F3g +2.52 / +2.89 | C1, C3m, C4 20 %, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | +1.09 / -3.44 | +2.37 / +17.47 | +0.31 / +1.19 | +2.52 | -2.2 | `42a0f35989424218` |
+| `sweep_crosstalk_clv` | sweep_pits_clv | — | — | +0.72 / +0.56 | +0.16 / -0.01 | +0.01 / +0.00 | +0.15 | -0.4 | `581593411dd60514` |
+| `sweep_phase_pit_width_0p5` | cav_inner | C1 -4.16 / -4.32; C4 20 % -4.00 / -6.53; C4 60 % -4.05 / -5.75; C4 100 % -4.45 / -4.79; F1 2.3 -0.09 / -0.17; F1 4.2 -0.32 / -0.49; F1 4.8 -0.39 / -0.45; F2k +0.01 / +2.24; F2d +0.10 / +21.12; F3g -4.32 / -4.85 | C1, C4 20 %, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | +3.06 / +2.41 | -4.16 / -4.16 | -0.32 / -0.32 | -4.32 | -0.4 | `bd01359a62c609f8` |
+| `sweep_phase_pit_width_0p6` | cav_inner | C1 -10.51 / -10.75; C2 +0.06 / -6.29; C3m -10.27 / -11.13; C4 20 % -10.07 / -12.67; C4 60 % -10.36 / -12.45; C4 100 % -11.04 / -11.44; F1 1.3 -0.17 / -0.22; F1 2.3 -0.29 / -0.40; F1 4.2 -0.86 / -1.09; F1 4.8 -0.97 / -1.08; F2k -0.05 / +2.29; F2d +3.16 / +30.14; F3g -10.91 / -11.62 | C1, C3m, C4 20 %, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | +4.03 / +4.23 | -10.51 / -10.52 | -0.86 / -0.86 | -10.91 | -0.1 | `373f31c68713041c` |
+| `sweep_phase_pit_width_1` | cav_inner | C1 -7.34 / -7.77; C2 +1.38 / +15.70; C3m -6.01 / -9.24; C4 20 % -4.77 / -11.44; C4 60 % -6.59 / -13.97; C4 100 % -11.41 / -12.97; F1 1.3 -0.22 / -0.42; F1 2.3 -0.87 / -1.24; F1 4.2 -0.69 / -1.36; F1 4.8 -0.48 / -0.76; F2k +3.95 / +8.93; F2d -10.86 / +80.45; F3g -10.92 / -12.72 | C1, C3m, C4 20 %, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | +15.08 / +9.57 | -7.34 / -20.68 | -0.69 / -1.81 | -10.92 | -1.6 | `0b02ed110f92a8f3` |
+| `sweep_phase_pit_145mm` | cav_outer | F2k +0.99 / +2.41; F2d -4.00 / -28.30 | C4 100 %, F1 4.2, F1 4.8, F2k | +0.95 / -0.93 | +0.01 / -1.09 | +0.00 / -0.11 | +0.10 | +0.6 | `0aace43b042383ec` |
+| `sweep_phase_pit_clv` | clv | F1 2.3 +0.11 / +0.16; F1 4.2 +0.05 / +0.16; F2k +0.61 / +2.04; F2d -2.83 / -15.08 | C1, C4 20 %, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | +3.16 / -2.85 | +0.03 / +3.07 | +0.05 / +0.24 | +0.01 | -1.1 | `9c4fa60e78fffef8` |
+| `sweep_crosstalk_offset_0p1` | cav_inner_pit_geometry | C4 60 % -0.76 / -1.74; C4 100 % -0.78 / -1.49; F1 4.2 -0.07 / -0.16; F1 4.8 -0.08 / -0.17; F2k -0.13 / -0.33 | C1, C4 60 %, C4 100 %, F1 4.2, F2k | -1.36 / -3.02 | -0.76 / -0.76 | -0.07 / -0.06 | -0.82 | -0.1 | `07b4e8b938f9af9f` |
+| `sweep_crosstalk_offset_0p2` | cav_inner_pit_geometry | C1 -1.04 / -2.30; C4 60 % -1.03 / -2.36; C4 100 % -1.05 / -2.32; F1 2.3 -0.12 / -0.28; F1 4.2 -0.11 / -0.23; F1 4.8 -0.08 / -0.21; F2k -0.33 / -0.63; F3g -1.11 / -2.52 | C1, C4 20 %, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | -1.29 / -3.16 | -1.04 / -3.08 | -0.11 / -0.23 | -1.11 | +0.3 | `2bfa891d1ac8091c` |
+| `sweep_corrector_threshold_0p49` | cav_inner | C1 -10.81 / -11.45; C2 +1.72 / +5.10; C3m -10.41 / -12.32; C4 20 % -11.42 / -15.02; C4 60 % -10.59 / -13.64; C4 100 % -12.73 / -13.61; F1 1.3 -0.06 / -0.17; F1 2.3 -0.40 / -0.62; F1 4.2 -0.81 / -1.14; F1 4.8 -1.14 / -1.29; F2k +3.08 / +7.01; F2d -10.27 / +54.62; F3g -11.87 / -14.05 | C1, C3m, C4 20 %, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | +8.79 / +2.18 | -10.81 / -11.48 | -0.81 / -0.86 | -11.87 | -8.3 | `0a20099e17fb845b` |
+| `sweep_corrector_threshold_0p51` | cav_inner | C1 -10.59 / -12.15; C2 +1.79 / +5.21; C3m -10.27 / -12.94; C4 20 % -11.17 / -15.64; C4 60 % -10.38 / -14.18; C4 100 % -12.71 / -14.59; F1 1.3 -0.13 / -0.24; F1 2.3 -0.56 / -0.76; F1 4.2 -0.82 / -1.19; F1 4.8 -1.05 / -1.29; F2k +2.84 / +6.90; F2d -9.54 / +53.27; F3g -11.76 / -14.76 | C1, C3m, C4 20 %, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | +8.33 / -2.08 | -10.59 / -16.05 | -0.82 / -1.28 | -11.76 | -7.9 | `acd95473afd313a4` |
+| `sweep_surface_noise_70` | cav_inner | C4 20 % -0.51 / +8.16; C4 60 % -0.10 / +2.53; C4 100 % +0.05 / +1.49; F1 4.2 +0.01 / +0.17; F1 4.8 -0.00 / -0.19; F2k -0.05 / -0.61; F3d -0.30 / +20.98 | C4 20 %, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | +5.62 / +1.89 | +0.08 / +0.08 | +0.01 / +0.01 | +0.17 | -0.3 | `9e392f4f0426a25e` |
+| `sweep_surface_noise_65` | cav_inner | C2 +0.12 / -5.29; C4 20 % -0.78 / +15.07; C4 60 % -0.10 / +4.93; C4 100 % +0.07 / +2.35; F1 4.2 +0.02 / +0.27; F1 4.8 -0.01 / -0.33; F2k -0.08 / -1.13; F2d +0.50 / +8.50; F3g +0.36 / -2.96; F3d -0.25 / +34.89 | C4 20 %, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | +11.06 / +3.94 | +0.14 / +0.13 | +0.02 / +0.02 | +0.36 | -0.2 | `99f58f1d6f455b93` |
+| `sweep_surface_noise_62p6` | cav_inner | C1 +0.19 / -1.82; C2 +0.18 / -7.43; C4 20 % -0.76 / +19.34; C4 60 % -0.12 / +6.60; C4 100 % +0.11 / +3.20; F1 0.5 -0.01 / -0.15; F1 2.3 -0.01 / -0.16; F1 4.2 +0.02 / +0.36; F1 4.8 -0.01 / -0.45; F2k -0.09 / -1.42; F2d +0.52 / +10.94; F3g +0.48 / -3.98; F3d -0.64 / +45.48 | C1, C4 20 %, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | +14.35 / +5.51 | +0.19 / +0.19 | +0.02 / +0.02 | +0.48 | -0.6 | `b70ba0ba41202e99` |
+| `sweep_surface_noise_145mm` | cav_outer | L1 +0.02 / +7.49; C1 -0.19 / +2.87; C2 -0.26 / -14.08; C3m -0.18 / -5.81; C4 20 % -0.46 / +43.98; C4 60 % +0.30 / -11.82; C4 100 % -0.03 / +6.93; F1 0.5 +0.00 / -0.23; F1 1.3 +0.01 / +0.37; F1 2.3 +0.31 / +0.79; F1 4.2 -0.07 / -0.92; F1 4.8 -0.04 / -0.92; F2k +0.51 / +2.08; F2d +0.94 / +18.32; F3g -0.20 / +8.58; F3d -0.84 / -56.56 | C1, C4 20 %, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | +26.66 / +16.53 | -0.19 / -0.09 | -0.07 / -0.05 | -0.20 | -0.8 | `52e0dcd8535f945e` |
+| `sweep_surface_noise_clv` | clv | C1 +0.79 / +2.12; C2 +1.25 / +6.19; C4 20 % +0.60 / +17.35; C4 60 % +0.94 / +6.29; C4 100 % +1.05 / +2.98; F1 1.3 +0.01 / +0.16; F1 2.3 +0.27 / +0.53; F1 4.2 +0.06 / -0.35; F1 4.8 +0.08 / +0.45; F2k +0.17 / +1.86; F2d +0.18 / -12.43; F3g +0.88 / +4.67; F3d -1.36 / -34.90 | C1, C4 20 %, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | +13.74 / +6.73 | +0.79 / -0.04 | +0.06 / -0.01 | +0.88 | -1.4 | `3a9e6e975a45ea43` |
+| `sweep_tolerance_delay_early` | cav_inner | F2k -0.21 / -0.44; F3d +23.72 / +27.96 | F2k | -1.82 / +0.76 | +0.00 / +0.00 | +0.00 / +0.00 | -0.00 | +23.7 | `c8dc3255387e9600` |
+| `sweep_tolerance_delay_late` | cav_inner | F2k -0.20 / -0.53; F3d -23.75 / -26.63 | F2k | +1.36 / +0.84 | +0.03 / +0.02 | +0.00 / +0.00 | +0.07 | -23.7 | `8586be839c827c73` |
+| `sweep_tolerance_t1_392` | cav_inner | C1 -2.12 / -2.24; C4 60 % -2.10 / -2.65; C4 100 % -2.17 / -2.37; F1 1.3 -0.16 / -0.18; F1 2.3 -0.16 / -0.19; F1 4.2 -0.17 / -0.23; F1 4.8 -0.17 / -0.20; F2k -0.48 / -0.61; F3g -1.75 / -2.08 | C1, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | +0.90 / -0.68 | -2.12 / -2.12 | -0.17 / -0.17 | -1.75 | -5.9 | `0919093f2a767acf` |
+| `sweep_tolerance_t1_408` | cav_inner | C1 +2.12 / +2.26; C4 60 % +2.11 / +2.63; C4 100 % +2.17 / +2.47; F1 1.3 +0.16 / +0.18; F1 2.3 +0.17 / +0.20; F1 4.2 +0.18 / +0.20; F1 4.8 +0.17 / +0.21; F2k +0.48 / +0.61; F3g +1.78 / +2.12 | C1, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | -1.42 / +0.70 | +2.12 / +2.12 | +0.18 / +0.18 | +1.78 | +6.2 | `852925de7d3e1806` |
+| `sweep_tolerance_t2_98` | cav_inner | C1 +1.92 / +2.05; C4 60 % +1.90 / +2.37; C4 100 % +1.97 / +2.25; F1 2.3 -0.16 / -0.19; F1 4.2 +0.16 / +0.18; F1 4.8 +0.16 / +0.18; F2k +0.18 / +0.31; F3g +1.97 / +2.39 | C1, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | -1.33 / -0.86 | +1.92 / +1.92 | +0.16 / +0.16 | +1.97 | +2.5 | `1112243ff08e420c` |
+| `sweep_tolerance_t2_102` | cav_inner | C1 -1.86 / -2.09; C4 60 % -1.88 / -2.37; C4 100 % -1.92 / -2.14; F1 4.2 -0.15 / -0.18; F1 4.8 -0.16 / -0.18; F2k -0.29 / -0.40; F3g -1.86 / -2.35 | C1, C4 60 %, C4 100 %, F1 4.2, F1 4.8, F2k | +0.85 / +1.15 | -1.86 / -1.86 | -0.15 / -0.15 | -1.86 | -2.0 | `6894f1023e8b4d6b` |
+| `sweep_tolerance_blanking_7p05` | cav_inner | no frames | no frames | — / — | — / — | — / — | — | — | `a7b647b98eaef076` |
+| `sweep_tolerance_blanking_7p15` | cav_inner | C4 60 % +1.45 / +2.07; C4 100 % +1.42 / +1.77; F1 4.8 +0.16 / +0.23; F2k +0.14 / +0.34; F3g +1.50 / +2.32 | C4 60 %, C4 100 %, F1 4.8, F2k | -2.03 / +0.98 | +1.43 / +1.42 | +0.10 / +0.10 | +1.50 | -0.6 | `6968b756dbd96b6f` |
+| `sweep_tolerance_deviation_0p78` | cav_inner | F1 4.8 -0.04 / -0.15; F2k -0.09 / -0.35 | F1 4.8, F2k | -1.37 / -0.70 | -0.38 / -0.39 | -0.03 / -0.03 | -0.36 | +0.4 | `44d0bcabcd052b71` |
+| `sweep_tolerance_deviation_0p82` | cav_inner | F2k +0.13 / +0.39 | F2k | -1.58 / +0.87 | +0.24 / +0.24 | +0.02 / +0.02 | +0.46 | -0.7 | `6e16293efe4e1cca` |
+
+**Against the predictions.** The narrow-band chroma estimates are for a
+decoder that compensates the nominal readout only. The servos-off decode
+is nearest to one; the defaults decode adds ld-decode's auto chroma, which
+sets the chroma gain from the burst.
+
+- **Eccentricity and time-base error.** Nothing changes beyond 0.25 % or
+  0.9 ns on average, at any setting up to §4.19.1's limit and to §4.18.1's
+  80 µm, at 55 and 145 mm, with either decode; levels within 0.05 mV. So
+  ld-decode removes both the ±5.85 mV frequency swing and the 12 µs timing
+  swing, as on NTSC. Confirmed, apart from C3a and C3p at the floor and
+  single frames of F2k at 25 and 40 µm (−0.31, −0.26 % against 0.25 %).
+- **Chroma through the readout** (pit geometry, focus, tilt, the player,
+  phase pits). With the servos off, ld-decode's chroma change follows the
+  estimate in sign and roughly in size:
+
+  | Effect | Estimate | Servos off | Defaults |
+  |---|---|---|---|
+  | Pit geometry 0.8 µm, 45° | +10.3 % | +13.6 % | −8.8 % |
+  | Pit width 0.6 / 0.7 / 1.0 µm | +12.1 / +10.9 / +7.0 % | +15.9 / +14.5 / +9.6 % | −8.4 / −8.6 / −9.5 % |
+  | Phase pits 0.8 µm, against linear 0.8 µm | −28.4 % | −28.3 % | −5.3 % |
+  | Phase pits 0.4 µm, 55 mm / 145 mm / CLV | +0.5 / −1.2 / +1.0 % | +1.8 / −1.1 / +3.1 % | +1.8 / +0.0 / +0.0 % |
+  | Focus 1.3 µm / 0.65 µm, 55 mm | +2.0 / +0.5 % | +1.0 / +0.2 % | +1.0 / +0.2 % |
+  | Focus 2.49 µm, 145 mm / 1.3 µm, CLV | +2.8 / +1.6 % | +3.1 / +0.5 % | +0.1 / −0.5 % |
+  | Tilt 7.07 + 7.07 mrad / 10 mrad tangential / 10 mrad radial | −0.8 / −1.4 / −0.1 % | −1.6 / −2.5 / −0.7 % | −1.6 / −2.5 / −0.7 % |
+  | Player `bbc_vlp830` | +1.7 % | +1.9 % | +1.9 % |
+
+  F1 follows likewise: the pit geometry's +0.85 dB at 4.2 MHz reads +1.05
+  with the servos off, and the phase pits' −2.83 dB reads −2.28. For
+  changes within about 2 % the defaults read what the servos-off decode
+  reads. For larger changes at 55 mm they depart: every rise of 9 % or
+  more with the servos off reads as a fall of 2.8–9.5 % with the defaults
+  (pit geometry and widths, the cutting exposures, `cav_inner_impaired`),
+  except the 0.8 µm spot's +130 %, which reads +21 %. Falls are reduced
+  (phase pits 0.8 µm −28.3 → −5.3 %, 1 µm −20.7 → −7.3 %) or kept (0.5,
+  0.6 µm). At 145 mm and on CLV the defaults hold the chroma within 0.1 %
+  where the servos-off decode moves by 1–3 %. NTSC's pit-geometry sign
+  disagreement (U6) had no servos-off decode to compare; on PAL it lies in
+  the servos.
+- **Chroma–luma delay** (tilt). F3d +18.9 ns (7.07 + 7.07 mrad) and
+  +26.4 ns (10 mrad tangential), against the narrow-band +17.2 and
+  +23.9 ns. NTSC's tilt runs read alike (+21, +29 ns), but there the full
+  readout showed the RF carries only about +2 ns, so the narrow-band
+  estimate does not hold at this modulation index and the delay arises in
+  the decoder (NTSC "Disc impairments through the full readout"). That
+  derivation is not made for PAL (open item 16). The 10 mrad tangential
+  tilt refutes F3d's ±20 ns.
+- **Cutting exposure.** No change was predicted at θ ½. The 0.6 µm spot
+  moves C1 by −7.7 % (defaults) and +26.1 % (servos off), and the 0.8 µm
+  spot by +21.1 % and +130 %; the 0.3 µm spot changes nothing. θ 0.45 and
+  0.55 give −7.5 / −6.7 % and +31.0 / +31.0 %, θ 0.4 and 0.6 −3.9 / −2.8 %
+  and +49 / +49 %. At 145 mm θ 0.4 changes C1 by −0.5 %. As on NTSC (U5),
+  the prediction missed the cutting spot's own MTF, which at 55 mm weights
+  the one chroma sideband the optics deliver. The aperture corrector at θ ½
+  moves C1 by a further −2.7 % (defaults) and −39.9 % (servos off) against
+  the uncorrected cut; θ 0.49 gives −10.8 % (defaults) and −11.5 % (servos
+  off) against the ideal disc, and θ 0.51 −10.6 and −16.1 %; at 145 mm (θ 0.4) and with the
+  0.3 µm spot it changes C1 by −0.5 and −2.4 %. The reference demodulator,
+  which settled the RF's share on NTSC, is not run on the A/B runs.
+- **Crosstalk.** No judged change was predicted. At the 1.6667 and 2.0 µm
+  pitches, and at 145 mm and on CLV, none occurs beyond C3a and C3p. At
+  1.4 µm (−43.9 dB neighbours) and with a tracking offset of 0.1 and
+  0.2 µm, C1 falls by 0.76–1.04 % on average (−3.1 % with the servos off at
+  0.2 µm) and single frames refute C4 and F1. With the phase pits the
+  neighbours change C1 by +1.5 %.
+- **Noise.** Predicted: random changes, no mean change. Every noise run's
+  mean change is within every judged threshold except C3a and C3p, which
+  are spreads and so rise with any noise, and except: F1 at 2.3 MHz
+  (+0.31 dB at 145 mm, +0.27 dB on CLV), F2k at 145 mm (+0.51 %), C4 100 %
+  on CLV (+1.05 %), and `cav_inner_noisy` with the servos off (C1 +2.3 %,
+  the player's +1.9 % with the 0.8 µm pits). Single frames refute nearly
+  every row, as noise must. The video SNR (N1, reported) matches the
+  prediction for the white detector noise (45.9 and 36.2 dB against 45.9
+  and 35.9 dB) and for surface noise at 145 mm (30.1 against 30.0 dB). At
+  55 mm and on CLV ld-decode reads 5.9 and 7.0 dB more than the flat
+  receiver of the prediction (36.3 dB at 63 dB, 35.9 dB at the 62.6 dB
+  limit, 37.0 dB at CLV's 63.5 dB limit, against 30.4, 30.0 and 30.0 dB),
+  with the RF's noise verified within 0.1 dB of the same prediction (S9
+  note, PAL). So ld-decode rejects part of the surface noise at the
+  slower speeds, where its density is highest at low RF frequencies; not
+  derived (open item 6). §12.2.2 is met in every run by ld-decode's
+  reading.
+- **Figure 12 pre-emphasis.** The prediction table above gave F1 re
+  0.5 MHz at the worst corner. F1 is measured against the truth, so its
+  reference is DC. Re DC, one key at a time (worked out after the runs):
+
+  | Edge | Predicted F1 0.5 / 1.3 / 2.3 / 4.2 / 4.8 MHz (dB) | Measured (defaults) | C1 predicted / measured | F3d predicted / measured |
+  |---|---|---|---|---|
+  | t₁ 392 ns | −0.11 / −0.16 / −0.17 / −0.17 / −0.17 | −0.11 / −0.16 / −0.16 / −0.18 / −0.17 | −1.98 / −2.12 % | −8.1 / −5.9 ns |
+  | t₁ 408 ns | +0.11 / +0.16 / +0.17 / +0.17 / +0.17 | +0.11 / +0.16 / +0.17 / +0.18 / +0.17 | +1.98 / +2.13 % | +8.1 / +6.2 ns |
+  | t₂ 98 ns | +0.02 / +0.07 / +0.12 / +0.15 / +0.16 | +0.02 / +0.07 / **−0.16** / +0.16 / +0.16 | +1.80 / +1.93 % | +2.2 / +2.5 ns |
+  | t₂ 102 ns | −0.02 / −0.07 / −0.12 / −0.15 / −0.16 | −0.02 / −0.07 / −0.07 / −0.15 / −0.16 | −1.74 / −1.86 % | −2.2 / −2.0 ns |
+
+  ld-decode reads each edge as the transfer function gives it, within
+  0.01 dB and 0.15 % of C1, except F1 at 2.3 MHz under t₂ (−0.28 and
+  +0.05 dB from the prediction, both decodes; open item 17). Each edge is
+  refuted by design: one key at its edge moves F1 by more than ±0.14 dB at
+  1.3–4.8 MHz and C1 by more than ±1.67 %.
+- **Figure 11 group delay.** F3d +23.7 ns at the early edge and −23.8 ns
+  at the late edge, against ±20 ns at 4.43 MHz. The 20T pulse's chroma
+  spans 4.43 ± 0.5 MHz, where the edges' delay rises more steeply above
+  4.43 MHz (+50 ns at 4.8 MHz) than below (+20 ns at 4 MHz). The edge sits
+  on the threshold by construction, so it refutes F3d as predicted; the
+  3.7 ns beyond follows from the table's slope. Nothing else changes
+  beyond single frames of F2k (−0.44 and −0.53 %, means −0.21 %).
+- **Blanking carrier (§9.2.2).** At 7.15 MHz every level moves by at most
+  −0.53 mV, so ld-decode clamps to the signal, as the prediction allows.
+  C1 rises 1.4 % and F1 0.10 / 0.16 dB at 4.2 / 4.8 MHz. The readout
+  explains it (worked out after the run): the narrow-band estimate at a
+  carrier 50 kHz higher gives C1 +1.7 % and F1 +0.14 / +0.15 dB, because the
+  sidebands move up the readout transfer. At 7.05 MHz **ld-decode decodes
+  no frame**, with either decode: "Unable to find any sync pulses" for the
+  whole RF. The RF carries its carrier at 7.056 MHz (spectrum peak, against
+  7.106 MHz on the nominal run) at the same level. Shorter runs (25 frames)
+  locate the edge: ld-decode decodes at 7.06, 7.07, 7.08, 7.09 and
+  7.10 MHz and nothing at 7.055 and 7.05 MHz. So it loses lock between 40
+  and 45 kHz below the nominal carrier, inside §9.2.2's ±50 kHz
+  ([PAL-U5](ld-decode-findings.md#pal-u5-no-lock-at-the-lower-blanking-carrier-edge)).
+- **Deviation (§9.2.3).** At 780 and 820 kHz the levels move by −0.53 and
+  −0.56 mV (L3), against ∓17.5 mV for fixed constants, so ld-decode scales
+  by a reference within the signal. C1 moves by −0.4 and +0.2 %. Confirmed
+  apart from single frames of F2k (−0.35, +0.39 %) and, at 780 kHz, F1 at
+  4.8 MHz (−0.15 dB).
+
+**Triage.**
+
+| Refuted (A/B) | Runs | Class | Evidence |
+|---------------|------|-------|----------|
+| C3a, C3p | every run but the 0.3 µm spot | Noise, at the comparator's floor | Single frames of about 1 % and 1° against a floor of 0.52 % and 0.24° (Baseline results); means below 0.3 % and 0.1° where nothing else changes |
+| Every row (single frames) | surface and detector noise | Noise | Mean changes within every threshold but the exceptions above; the RF's noise matches its prediction (S9 PAL) |
+| C1, C3m, C4, F1 4.2–4.8 MHz, F3g, F2k; C2 and F2d in single frames (phase pits) | pit geometry and widths, phase pits, focus at 1.3 µm, tilt, the player, the 0.4 µm phase pits on CLV | Disc effect (servos off); Unattributed (PAL-U4, defaults) | With the servos off ld-decode reads the narrow-band estimate's sign and size (table above). With the defaults the 55 mm chroma is ld-decode's own compensation of one sideband (PAL-U4), and its auto chroma reverses changes beyond about 2 % |
+| F3d | tangential tilt 10 mrad | Unattributed | Reads the narrow-band estimate within 2.5 ns, as NTSC's did; on NTSC the full readout showed the RF carries about +2 ns, which is not yet derived for PAL (open item 16) |
+| C1, C3m, C4, F1, F2k, F2d, F3g, L7, L8 | cutting exposure, the aperture corrector, `cav_inner_impaired` | Unattributed (as NTSC U5) | No change was predicted; the cutting spot's MTF moves the chroma, and the RF's share is not measured on the A/B runs |
+| C1, C4, F1, F2k | crosstalk at 1.4 µm and with tracking offsets | Disc effect | Neighbours at −44 dB and the offsets' added crosstalk (S11); no prediction of the decoded size was made |
+| F1, C1, C4, F3g, F2k, F3d | Figure 11 and Figure 12 edges, blanking 7.15 MHz | Disc effect | Read as the transfer functions predict (above), except F1 2.3 MHz under t₂ (open item 17) |
+| Every row (no frames) | blanking 7.05 MHz | Unattributed ([PAL-U5](ld-decode-findings.md#pal-u5-no-lock-at-the-lower-blanking-carrier-edge)) | The RF carries a 7.05 MHz carrier, inside §9.2.2; ld-decode finds no sync at 7.055 MHz and below, and locks at 7.06 MHz |
+| F2k (single frames) | eccentricity 25, 40 µm; deviation edges | Noise | −0.26 to +0.39 % in single frames, means within 0.13 % |
+
+No A/B discrepancy is a model finding: every impaired stage conforms to its
+PAL note (Phase 6). None is a decoder finding: no PAL capture has been
+compared (Phase 9).
+
+### Impairments and tolerances with audio and EFM (plan Tasks 8.2 and 8.3)
+
+**Run.** `scripts/round_trip.py --standard pal --baselines
+--audio-impairments --audio-tolerance`, with the same tools as the video
+runs. The inner CAV and CLV discs carry the analogue programme (−26 dB) or
+the EFM audio programme (−27 dB). Each run is judged against the same disc
+without the change. Every run pairs 296 of the 330 truth frames, as the
+Phase 7 discs do. The video A/B of each run is reported. It changes as the
+video runs do, plus the EFM's products in the video on the EFM discs (AV2),
+and is not repeated here. AU4 "added" is the power difference.
+
+| Run | AU1, AU2 change (I, II) | AU4 added: ld-decode / reference / predicted (I, II) | AU3 (I) | EF2 (BLER, worst 10 s) | EF3; EF5 | Verdict |
+|-----|-------------------------|-------------------------------------------------------|---------|------------------------|----------|---------|
+| Noise 62.6 dB CNR, CAV 55 mm | 0.000; ≤ 0.002 dB | −68.4, −67.6 / −68.6, −68.5 / −68.6, −68.6 dB | −57.1 → −54.7 dB | 1.27 × 10⁻³, 1.51 × 10⁻³ | identical PCM; Q as the baseline | confirmed (analogue); EF5 refuted (EFM) |
+| Noise 63.5 dB CNR, CLV | 0.000; ≤ 0.002 dB | −69.2, −68.4 / −69.4, −69.3 / −69.4, −69.3 dB | −57.1 → −55.0 dB | 1.03 × 10⁻³, 1.22 × 10⁻³ | identical PCM; Q loses one more section | confirmed; EF5 refuted |
+| Time-base error 11.9 µs p-p, 25 Hz | +0.002; ≤ 0.004 dB | −77.9, −74.2 / −43.9, −40.0 / −43.9, −40.0 dB (nominal clock) | −57.1 → −54.9 dB | 3.42 × 10⁻⁴ | identical PCM; Q as the baseline | confirmed; EF5 refuted |
+| Time-base error 0.74 µs p-p, 100 Hz | +0.002; ≤ 0.081 dB | −77.9, −74.2 / −56.0, −52.1 / −56.0, −52.1 dB (nominal clock) | −57.1 → −55.3 dB | 3.42 × 10⁻⁴ | identical PCM; Q as the baseline | confirmed; EF5 refuted |
+| 0.8 µm pits, linear | 0.000; 0.000 dB | −85.4, none / none, −114 dB | unchanged | 2.74 × 10⁻⁴ | identical PCM; Q as the baseline | confirmed; EF5 refuted |
+| Crosstalk (against 0.8 µm pits) | 0.000; 0.000 dB | none, −97.2 / none, none | unchanged | 3.20 × 10⁻⁴ | identical PCM; Q as the baseline | confirmed; EF5 refuted |
+| 0.8 µm phase pits (against the same pits, linear) | 0.000; ≤ 0.006 dB | −62.0, −61.1 / −25.5, −73.8 dB | −57.1 → −50.5 dB | **0.573**, 0.635: beyond the 8 × 10⁻² limit | **PCM differs** (176 567 of 320 969 samples); Q loses 607 sections | confirmed (analogue); refuted (EFM) |
+| 0.4 µm phase pits | 0.000; ≤ 0.001 dB | −73.6, −73.2 / −78.6, −85.3 dB | −57.1 → −56.2 dB | 1.04 × 10⁻³ | identical PCM; Q loses one more section | confirmed; EF5 refuted |
+
+The EFM baseline (CAV 55 mm and CLV alike) reads BLER 3.31 × 10⁻⁴ and loses
+one subcode section, the Phase 7 disc effect (Audio and EFM results). EF5
+is judged absolutely, as on the baselines, so every EFM run is refuted on
+it. Every EFM run but the 0.8 µm phase pits loses that same section
+(absolute time 00:08:30), and two runs lose one more (below).
+
+**Tolerance sweep with audio and EFM**, on the inner CAV disc:
+
+| Key | Edge | AU1 change | AU2 change at 15 / 20 kHz | AU4 (ld-decode; reference) | EF2 | Verdict |
+|-----|------|------------|---------------------------|----------------------------|-----|---------|
+| `analogue_level_db` | −27 | 0.000 dB | 0.000 / 0.00 dB | −71.8 → −70.8; −71.4 → −70.4 dB | — | confirmed |
+| | −25 | 0.000 dB | 0.000 / 0.00 dB | −71.8 → −72.9; −71.4 → −72.5 dB | — | confirmed |
+| `audio_pre_emphasis.t1_us` | 73.5 | −0.031 dB | −0.138 / −0.14 dB | unchanged | — | confirmed |
+| | 76.5 | +0.032 dB | +0.135 / +0.14 dB | unchanged | — | confirmed |
+| `deviation_khz_at_full_scale` (§8.1) | 119.5 | **+1.547 dB** (reference +1.547) | I −0.019, **II −0.881 dB** (worst, at 20 Hz) / −0.00, −0.06 dB | unchanged | — | refuted |
+| `efm_level_db` | −28 | — | — | — | 1.31 × 10⁻³ | EF2, EF3 confirmed; EF5 as the baseline |
+| | −26 | — | — | — | 6.85 × 10⁻⁵ | as above |
+| `high_pass_t1_us` | 70, 80 | — | — | — | 3.08, 3.20 × 10⁻⁴ | as above |
+| `pre_emphasis_t2_us` | 4.9, 5.1 | — | — | — | 2.05, 4.11 × 10⁻⁴ | as above |
+| `pre_emphasis_t3_ns` | 312, 324 | — | — | — | 3.77, 2.28 × 10⁻⁴ | as above |
+| `low_pass_cutoff_mhz` | 1.7497, 1.7578 | — | — | — | 3.08, 3.20 × 10⁻⁴ | as above |
+
+Every EFM edge gives decode-orc's PCM identical to the truth's and loses
+only the baseline's subcode section.
+
+**Against the predictions.**
+
+- **Noise: confirmed.** The added noise in the reference demodulator is
+  the noise model's within 0.1 dB, and ld-decode's within 1.0 dB of it. On
+  NTSC ld-decode added 4–5 dB more than the reference (A2); on PAL it does
+  not. BLER at the §12.2.2 limits is 1.27 and 1.03 × 10⁻³, inside the
+  recommended 3 × 10⁻² (NTSC 7.0 and 4.75 × 10⁻²): the PAL EFM band lies
+  lower, where the readout passes more and the noise density is lower.
+  The CLV run loses one more subcode section to a CRC failure at that BLER.
+- **Time-base error: the decoder follows the time base**, as on NTSC. The
+  reference demodulator, on the RF's nominal clock, reads exactly the
+  predicted tones (−43.9 / −40.0 dB at 25 Hz, −56.0 / −52.1 dB at
+  100 Hz). ld-decode adds −77.9 / −74.2 dB at either rate. EFM is
+  unaffected.
+- **Pits and crosstalk: no change**, as predicted.
+- **Phase pits.** At 0.4 µm the audio is unchanged, BLER rises to
+  1.0 × 10⁻³ and one more subcode section is lost. At 0.8 µm the replica
+  of the video below the carrier (NTSC finding U8) overwhelms the EFM:
+  BLER 0.57, decode-orc's PCM differs, 607 sections lost. In the analogue
+  audio the reference demodulator adds −25.5 dB on channel I (0.68 MHz,
+  nearer the replica) and −73.8 dB on channel II, and ld-decode −62.0 /
+  −61.1 dB; THD+N rises to −50.5 dB. AU1 and AU2 hold, where NTSC's
+  ld-decode response moved by up to 2.5 dB. As on NTSC, this is the
+  model's prediction for pits wider than production discs' (0.4–0.6 µm),
+  read by its least certain part (S11 note), not a decoder finding.
+- **Levels.** The audio is unchanged, as predicted for FM. On the
+  analogue disc without EFM, the AU4 floor moves by +1.0 and −1.1 dB for
+  the −1 and +1 dB level edges, in both decoders: minus the level change,
+  as predicted for additive interference.
+- **§8.3's t₁: confirmed to 0.003 dB.** AU1 −0.031 / +0.032 dB and AU2 at
+  15 kHz −0.138 / +0.135 dB, against −0.031 / +0.032 and −0.141 /
+  +0.137 dB predicted.
+- **§8.1: AU1 as predicted, AU2 not.** At 119.5 kHz at full scale the
+  programme peaks at §8.1's ±150 kHz, and both decoders read AU1 +1.547 dB
+  against the predicted +1.55 dB, refuting AU1's ±0.1 dB by design.
+  AU2 was predicted unchanged. The reference demodulator reads it within
+  0.004 dB on both channels. ld-decode's channel I is unchanged, but its
+  channel II moves by −0.88 dB at 20 Hz and +0.22 dB at 100 Hz (within
+  0.03 dB from 200 Hz to 15 kHz), so the change is ld-decode's
+  ([PAL-A3](ld-decode-findings.md#pal-a3-channel-ii-low-frequency-response-at-the-81-deviation)).
+- **EFM level and filters: confirmed.** BLER stays within 1.3 × 10⁻³ at
+  every edge (−28 dB EFM is the highest), decode-orc's PCM is identical
+  and the subcode loses only the baseline's section.
+
+**Triage.**
+
+| Refuted | Runs | Class | Evidence |
+|---------|------|-------|----------|
+| EF5 (the baseline's section) | every EFM run | Disc effect | The Phase 7 baseline loses the same subcode section at 00:08:30 to one subcode symbol, on every disc; EF5 is judged absolutely |
+| EF5 (one more section) | noise on CLV, 0.4 µm phase pits | Noise | A subcode CRC failure at BLER about 1 × 10⁻³; PCM identical |
+| EF2, EF3, EF5 | 0.8 µm phase pits, EFM | Disc effect | The phase-pit readout's replica of the video falls in the EFM band, as on NTSC (U8); the model's prediction for wide pits |
+| AU1 | §8.1 edge | Disc effect | Predicted +1.55 dB, read +1.547 dB by both decoders: the RF carries more deviation for the same programme, which §8.1 allows, and both decoders read full scale at a fixed deviation |
+| AU2 | §8.1 edge | Unattributed ([PAL-A3](ld-decode-findings.md#pal-a3-channel-ii-low-frequency-response-at-the-81-deviation)) | Channel II only, at 20 and 100 Hz, in ld-decode only; the reference demodulator reads the same RF flat |
+| AU2 (absolute) | every analogue run | Decoder characteristic (PAL-A1) | As the baselines: AU2 is judged by its change here, and every change but §8.1's is within 0.1 dB |
+
 ## Open items
 
 1. **videosynth's SC/H**: resolved. The truth's +U phase at 0H of line 1
@@ -893,7 +1366,15 @@ What they show:
    `rf_analysis.py` (plan Tasks 6.1, 8.1). `rf_analysis.py` is
    parameterised (Task 6.1). Its PAL video-SNR prediction matches the S9
    table and the measured 30.31 dB at 55 mm with a 63 dB key (30.41 dB
-   predicted). The Phase 8 predictions remain.
+   predicted). The Phase 8 predictions were made before the runs
+   (Impairments and tolerances). In the runs ld-decode's video SNR matches
+   them for the white detector noise and for surface noise at 145 mm, and
+   is 5.9 dB (CAV 55 mm) and 7.0 dB (CLV) higher for surface noise
+   (Disc impairments and tolerances). The RF carries the predicted noise
+   (S9 PAL), so ld-decode rejects part of it at the slower speeds, where
+   its density is highest at low RF frequencies. ld-decode's 2.3 MHz
+   high-pass in its RF band (PAL-U2) is a candidate; the share is not
+   derived.
 7. **CLV baseline speed**: resolved. `pal_round_trip_clv.yaml` runs at
    8.4 m/s, §4.7.2's lower limit, the PAL counterpart of NTSC's 10.1 m/s
    (plan Task 7.3).
@@ -928,3 +1409,16 @@ What they show:
     them out would change NTSC's EF4 counts (its truth's last sector before
     the gap is not recovered, so the rule would drop sector 300 instead),
     so the comparator is unchanged and the sector is classified here.
+16. **The tilt's chroma–luma delay through the full readout**: ld-decode
+    reads F3d +18.9 and +26.4 ns under 7.07 + 7.07 and 10 mrad tangential
+    tilt, as the narrow-band estimate gives (+17.2, +23.9 ns). On NTSC the
+    full-readout derivation showed the RF carries about +2 ns, and the rest
+    arises in the decoder (NTSC "Disc impairments through the full
+    readout"). The PAL derivation, and the reference decoder's reading of
+    the tilted RF at 145 mm (at 55 mm it reads one sideband), are not made.
+17. **F1 at 2.3 MHz**: the one packet that departs from its prediction. Under
+    t₂ 98 ns it reads −0.16 dB against +0.12 dB, and under 102 ns −0.07 dB
+    against −0.12 dB, with both decodes; surface noise at 145 mm and on
+    CLV raises its mean by 0.31 and 0.27 dB, where every other packet's
+    mean stays within 0.1 dB. Not explained. Which part lies in the RF
+    could be read by the reference decoder at 145 mm.

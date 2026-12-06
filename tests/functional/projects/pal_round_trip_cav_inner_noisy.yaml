@@ -1,0 +1,40 @@
+# ld-creator A/B project for the PAL round trip (PAL plan Task 8.1;
+# docs-tech/user/pal-round-trip-metrics.md, "Impairments and tolerances"):
+# pal_round_trip_cav_inner_pit_geometry.yaml with crosstalk from the
+# adjacent tracks, the disc's surface noise at 66 dB CNR, and a bbc_vlp830
+# player with detector noise at 70 dB CNR, together. The 0.8 µm pits lower
+# the carrier, so IEC 60856 §12.2.2 needs 65.9 dB here (63 dB on the ideal
+# pits of pal_round_trip_cav_inner_noise.yaml would give 27.2 dB). Judged
+# against the pit-geometry project.
+
+# With pit geometry the default readout is the phase-pit model (S11 note);
+# this project names the linear model, which its recorded results use.
+
+project:
+  name: PalRoundTripCavInnerNoisy
+  version: "1.0"
+  description: CAV 55 mm with 0.8 um pits, crosstalk, surface and detector noise, bbc_vlp830 player
+
+input:
+  video_path: "{output}/round_trip.cvbs"
+
+disc_cutter:
+  format: cav
+  start_radius_mm: 55.0
+  track_pitch_um: 1.6667
+
+disc_replicator:
+  pit_width_um: 0.8
+  wall_angle_deg: 45
+  noise_cnr_db: 66
+
+optical_readout:
+  model: linear
+  adjacent_tracks: recorded
+
+player_front_end:
+  profile: bbc_vlp830
+  noise_cnr_db: 70
+
+output:
+  rf_path: "{output}/cav_inner_noisy.s16"

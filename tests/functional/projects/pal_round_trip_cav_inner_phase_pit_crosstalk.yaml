@@ -1,0 +1,29 @@
+# ld-creator A/B project for the PAL round trip (PAL plan Task 8.1;
+# docs-tech/user/pal-round-trip-metrics.md, "Impairments and tolerances"):
+# pal_round_trip_cav_inner_production_pits.yaml (0.4 µm pits, 45° walls,
+# phase-pit readout) with the neighbouring tracks read with it, so the
+# light from the three tracks interferes (S11 note, "Phase-pit readout").
+# Judged against that project, from which only optical_readout differs.
+
+project:
+  name: PalRoundTripCavInnerPhasePitCrosstalk
+  version: "1.0"
+  description: CAV 55 mm with 0.4 um pits, phase-pit readout, crosstalk
+
+input:
+  video_path: "{output}/round_trip.cvbs"
+
+disc_cutter:
+  format: cav
+  start_radius_mm: 55.0
+  track_pitch_um: 1.6667
+
+disc_replicator:
+  pit_width_um: 0.4
+  wall_angle_deg: 45
+
+optical_readout:
+  adjacent_tracks: recorded
+
+output:
+  rf_path: "{output}/cav_inner_phase_pit_crosstalk.s16"

@@ -863,6 +863,17 @@ refutations are the comparator's floor and the RF's noise, the disc itself
 (one chroma sideband at 55 mm and on CLV; the binary pit pattern at 145 mm),
 or the reference decoder's design (it does not compensate the DdD capture).
 
+The impairment and tolerance runs (PAL plan Phase 8) add two, both
+unattributed. ld-decode finds no sync on a disc whose blanking carrier lies
+at the lower edge of §9.2.2 (PAL-U5). At §8.1's peak deviation its
+channel II audio departs at 20 and 100 Hz, where the reference demodulator
+reads it flat (PAL-A3). Their other refutations are classified in the metrics
+document
+([Disc impairments and tolerances](pal-round-trip-metrics.md#disc-impairments-and-tolerances-plan-tasks-81-and-83)).
+They also show where PAL-U4 lies. With the servos off, ld-decode's chroma
+change under each disc effect follows the narrow-band estimate, and with
+its defaults the auto chroma reverses rises of 9 % or more at 55 mm.
+
 The audio and EFM discs add NTSC's two audio findings on PAL (PAL-A1, a
 decoder characteristic; PAL-A2, unattributed). Their EFM is exact on the
 carrier diagnostic, and within the §13.1.6 BLER on every disc, with
@@ -989,6 +1000,34 @@ PAL's is 0.06 dB lower at 15 kHz and 0.14 dB lower at 20 kHz than NTSC's.
 That difference is not derived: the findings read ld-decode's PAL source
 only for PAL-U2's RF band.
 
+### PAL-U5: No lock at the lower blanking-carrier edge
+
+**Class: unattributed.** IEC 60856 §9.2.2 sets the blanking carrier at
+7.1 MHz ± 50 kHz. On the inner CAV disc with the carrier at 7.05 MHz,
+ld-decode decodes no frame, with its defaults and with its servos off. For
+the whole 4 s of RF it reports "Unable to find any sync pulses", and it
+writes an empty `.cvbs`. The disc differs from the inner CAV baseline only
+in `fm_phase_modulator.blanking_hz` (PAL tolerance sweep,
+[metrics](pal-round-trip-metrics.md#disc-impairments-and-tolerances-plan-tasks-81-and-83)).
+Its RF has the baseline's level, and its spectrum peaks at 7.056 MHz,
+against the baseline's 7.106 MHz: the carrier is where the key puts it.
+
+Shorter RF (25 frames, the same programme and settings) locates the edge.
+ld-decode decodes 23 frames at 7.06, 7.07, 7.08, 7.09 and 7.10 MHz and
+none at 7.055 or 7.05 MHz. So it loses lock between 40 and 45 kHz below the
+nominal carrier, inside the tolerance. At the upper edge, 7.15 MHz, it
+decodes every frame, and its levels move by at most 0.53 mV.
+
+- **Points towards the decoder:** the RF carries a carrier the standard
+  allows, the edge is sharp, and nothing else changes between a disc that
+  decodes and one that does not.
+- **Points away from it:** a real disc's carrier sits where its recorder
+  put it, and how near the edges of §9.2.2 real PAL discs lie is not known.
+  ld-decode is tuned on real discs.
+- **What would settle it:** a PAL capture whose blanking carrier is
+  measured below 7.06 MHz, or ld-decode's sync detection read at the pin
+  to show what sets the edge.
+
 ### PAL-A2: Analogue audio distortion
 
 **Class: unattributed**, as [A2](#a2-analogue-audio-distortion-and-noise).
@@ -1001,6 +1040,28 @@ the same in both decoders within 0.4 dB, except at 145 mm, where
 ld-decode's is 3.0 dB lower (−74.4 dB against −71.4 dB). On channel II at
 145 mm it is 13.2 dB higher in ld-decode (−68.6 dB against −81.8 dB). Not settled, for
 A2's reasons.
+
+### PAL-A3: Channel II low-frequency response at the §8.1 deviation
+
+**Class: unattributed.** IEC 60856 §8.1 allows each audio subcarrier a
+peak deviation of ±150 kHz. The PAL tolerance sweep raises the deviation
+at full scale from 100 to 119.5 kHz, so that the test programme reaches
+±150 kHz
+([metrics](pal-round-trip-metrics.md#impairments-and-tolerances-with-audio-and-efm-plan-tasks-82-and-83)).
+Both decoders read the level 1.547 dB higher, as predicted. The reference
+demodulator reads the response of both channels within 0.004 dB of the
+nominal disc's. ld-decode reads channel I within 0.02 dB, but channel II
+moves by −0.88 dB at 20 Hz and +0.22 dB at 100 Hz, and stays within 0.03 dB
+from 200 Hz to 15 kHz. At the nominal deviation ld-decode's channel II
+response at 20 and 100 Hz is within 0.01 dB of channel I's.
+
+- **Points towards the decoder:** the RF is within §8.1, the reference
+  demodulator reads it flat, and only one of ld-decode's two channels moves.
+- **Points away from it:** the change appears only at the largest deviation
+  §8.1 allows, with the test programme's own low-frequency content. How
+  often real discs reach it is not known.
+- **What would settle it:** ld-decode's channel II audio filters read at the
+  pin, or a PAL capture of a disc recorded near ±150 kHz.
 
 ## Reproducing
 

@@ -112,9 +112,13 @@ def open_pal(path: Path, encoding: str) -> PalCvbsFile:
     dtypes = {"CVBS_S16_4FSC": "<i2", "CVBS_U16_4FSC": "<u2", "CVBS_U10_4FSC": "<u2"}
     if encoding not in dtypes:
         raise ValueError(f"{path}: sample encoding {encoding} is not supported")
-    raw = np.memmap(path, dtype=dtypes[encoding], mode="r")
+    # A decode that found no frames writes an empty file, which cannot
+    # be mapped: it reads as no frames, and its metrics as no data.
+    raw = (np.memmap(path, dtype=dtypes[encoding], mode="r") if path.stat().st_size
+           else np.zeros(0, dtype=dtypes[encoding]))
     count = raw.size // FRAME_SAMPLES
-    return PalCvbsFile(path, encoding, count, raw[: count * FRAME_SAMPLES].reshape(count, -1))
+    return PalCvbsFile(path, encoding, count,
+                       raw[: count * FRAME_SAMPLES].reshape(count, FRAME_SAMPLES))
 
 
 def level(frame, line, t_begin_us, t_end_us, whole_cycles=True) -> float:

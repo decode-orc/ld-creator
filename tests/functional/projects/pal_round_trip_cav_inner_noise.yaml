@@ -1,0 +1,26 @@
+# ld-creator A/B project for the PAL round trip (PAL plan Task 8.1;
+# docs-tech/user/pal-round-trip-metrics.md, "Impairments and tolerances"):
+# the pal_round_trip_cav_inner.yaml baseline with the disc's surface noise
+# at 63 dB carrier-to-noise ratio in 30 kHz (S9 note's shared reference),
+# the upper end of the 58–63 dB of typical discs (Badger & Allen 1982).
+# IEC 60856 §12.2.2 needs 62.6 dB at 55 mm (S9 note, PAL), so NTSC's 60 dB
+# is outside it here. Only the stage blocks differ from the baseline.
+
+project:
+  name: PalRoundTripCavInnerNoise
+  version: "1.0"
+  description: CAV 55 mm with surface noise at 63 dB CNR
+
+input:
+  video_path: "{output}/round_trip.cvbs"
+
+disc_cutter:
+  format: cav
+  start_radius_mm: 55.0
+  track_pitch_um: 1.6667
+
+disc_replicator:
+  noise_cnr_db: 63
+
+output:
+  rf_path: "{output}/cav_inner_noise.s16"

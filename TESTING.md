@@ -310,8 +310,11 @@ and their classification. With `--audio` it runs the PAL analogue audio,
 EFM audio and EFM data programmes
 (`pal_*_round_trip_videosynth.yaml`), each on its own disc because a PAL
 disc carries one or the other, and each against the same disc without
-them. The A/B variants, sweeps, CX runs, impairments and tolerances are
-NTSC only.
+them. `--variants`, `--sweep`, `--audio-impairments` and
+`--audio-tolerance` run the PAL A/B projects, sweep points, impairments
+and tolerance edges at the IEC 60856 limits, each decode against the same
+decode of its reference; the functional test validates the committed PAL
+A/B projects but does not run them. The CX runs are NTSC only.
 
 `scripts/end_to_end.py` runs the same loop for viewing rather than
 measuring: a programme of stills and moving clips from `scripts/projects/end_to_end/` on five
