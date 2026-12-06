@@ -21,11 +21,11 @@ If the track's centre is a distance *e* from the spindle axis, the track passes 
 ![An off-centre track, and the time error and carrier shift it gives over one revolution](images/eccentricity.svg)
 
 - Every frequency in the RF, the carrier and the line rate alike, swings by ±*e*/*r*. At 55 mm and 51.7 µm that is ±0.094 %, ±7.6 kHz on the 8.1 MHz blanking carrier, or ±0.63 IRE at the 12 143 Hz/IRE of [FM modulation](fm-modulation.md#the-equations) (from the track-speed equation below). On PAL, at 55 mm and 51.8 µm, it is ±6.69 kHz on the 7.1 MHz blanking carrier, or ±5.85 mV at 800 kHz per 700 mV.
-- The time at which each part of the track is read swings by \(2r\arcsin(e/r)/v\) peak to peak: 9.65 µs for 50 µm at 55 mm (CAV), from the time-base equation below. A PAL CAV disc turns more slowly, at 25 rev/s (IEC 60856 §4.7.1), so the same 50 µm gives 11.57 µs.
+- The time at which each part of the track is read swings by \(2r\arcsin(e/r)/v\) peak to peak: 9.66 µs for 50 µm at 55 mm on an NTSC CAV disc, from the time-base equation below. A PAL CAV disc turns more slowly, at 25 rev/s (IEC 60856 §4.7.1), so the same 50 µm gives 11.57 µs.
 
 A separate sinusoidal **time-base error** can be added at any frequency. It stands for any other cause, such as a spindle speed error. One sinusoid is a **Model choice**: real players also show harmonics of the rotation rate and servo wander, which one sinusoid cannot carry together (measured on captures including GGV1069 on the LD-V4300D, LD-V4400 and CLD-V2800).
 
-The total is checked against IEC 60857 §4.19.1: 10 µs peak to peak at 55 mm, and 4 µs (CAV) or 10 µs (CLV) at 145 mm, with a 12 dB per octave roll-off above 30 Hz (10 Hz at 145 mm on CLV). In CAV this limit is reached before the §4.18.1 radial-deviation limit of 160 µm per revolution: at 55 mm it allows *e* up to 51.78 µm, and at 145 mm up to 54.61 µm (from the time-base equation below), so 51.7 µm and 54.6 µm are the largest values to 0.1 µm that pass.
+The total is checked against §4.19.1 of the run's standard. On NTSC, IEC 60857 §4.19.1 gives 10 µs peak to peak at 55 mm, and 4 µs (CAV) or 10 µs (CLV) at 145 mm, with a 12 dB per octave roll-off above 30 Hz (10 Hz at 145 mm on CLV). In CAV this limit is reached before the §4.18.1 radial-deviation limit of 160 µm per revolution: at 55 mm it allows *e* up to 51.78 µm, and at 145 mm up to 54.61 µm (from the time-base equation below), so 51.7 µm and 54.6 µm are the largest values to 0.1 µm that pass.
 
 On PAL, IEC 60856 §4.19.1 gives 12 µs peak to peak at 55 mm, and 4.6 µs (CAV) or 12 µs (CLV) at 145 mm, with the roll-off above 25 Hz (9 Hz at 145 mm on CLV). These describe nearly the same eccentricity as NTSC's: 12 µs is 10 µs × 30/25. In CAV the limit allows *e* up to 51.84 µm at 55 mm and 52.39 µm at 145 mm, so 51.8 µm and 52.3 µm are the largest values to 0.1 µm that pass. The [project file reference](../reference/project-file.md#playback_mechanics) gives the exact rule.
 
@@ -35,8 +35,8 @@ The reading spot is focused through the 1.2 mm substrate. If the information pla
 
 ![The reading cone in focus, out of focus, and through a tilted disc](images/focus-and-tilt.svg)
 
-- A **focus error** blurs the spot, lowering the readout's response a little, more at high spatial frequencies. IEC 60857 §11.3.2 allows ±1.3 µm at the inner radius (CAV) and ±2.5 µm at the outer, and ±1.3 µm on CLV.
-- A **tilt** makes light cross the substrate at a slant, which gives the spot a comet-shaped aberration (coma). Tilt across the track (radial) and along it (tangential) are set separately. A tangential tilt makes the spot lopsided along the track, so it delays the RF slightly as well as blurring it. §11.3.1 allows a combined tilt of 10 mrad.
+- A **focus error** blurs the spot, lowering the readout's response a little, more at high spatial frequencies. IEC 60857 §11.3.2 and IEC 60856 §11.3.2 both allow ±1.3 µm at the inner radius (CAV) and ±2.5 µm at the outer, and ±1.3 µm on CLV.
+- A **tilt** makes light cross the substrate at a slant, which gives the spot a comet-shaped aberration (coma). Tilt across the track (radial) and along it (tangential) are set separately. A tangential tilt makes the spot lopsided along the track, so it delays the RF slightly as well as blurring it. IEC 60857 §11.3.1 and IEC 60856 §11.3.1 allow a combined tilt of 10 mrad.
 
 Both are static over a run. Focus changes during playback, the vertical deviation of §4.16, are followed by the player's focus servo and are not modelled (**Model choice**: the servo's residual is the static focus error). IEC 60856 §4.16.4 adds a maximum vertical velocity of 0.18 m/s on PAL, which for the same reason is not modelled. The focus and tilt limits (§11.3.1, §11.3.2) are the same on both standards. The [optical readout](optical-readout.md) page shows how much each one changes the response. A positive radial tilt tilts the disc normal outward.
 
@@ -44,7 +44,7 @@ Both are static over a run. Focus changes during playback, the vertical deviatio
 
 The tracking servo keeps the spot on the track, but a real player holds it slightly off the centre. `tracking_offset_um` sets a static offset, positive outward. It moves the spot off its own pits, so the signal falls slightly (−0.19 dB at 0.1 µm with 0.8 µm pits, computed by the [optical readout](optical-readout.md) model; S11 note), and towards one neighbour and away from the other, which changes the [crosstalk](optical-readout.md#crosstalk).
 
-Pits read as stripes span every track, so the offset needs [pit geometry](replication.md#pit-geometry). IEC 60857 sets no limit on it (Amendment 1 §12.1.4.5 bounds only the servo's noise during a measurement); the range is ±0.5 µm (**Model choice**: it keeps the spot nearer its own track than a neighbour at the smallest pitch).
+Pits read as stripes span every track, so the offset needs [pit geometry](replication.md#pit-geometry). Neither IEC 60857 nor IEC 60856 sets a limit on it (Amendment 1 §12.1.4.5 of each bounds only the servo's noise during a measurement); the range is ±0.5 µm (**Model choice**: it keeps the spot nearer its own track than a neighbour at the smallest pitch).
 
 ### The equations
 
@@ -66,9 +66,9 @@ At the ideal setting, \(e = 0\) and \(A = 0\), this is \(x_s(\tau) = x(\tau)\): 
 |--------|---------|-------|--------|
 | \(x(t)\), \(r(t)\) | Arc length and radius of the cut spiral | — | [Disc cutting](disc-cutting.md#the-equations) |
 | \(n(t)\) | Revolutions since the start, \((r(t) - r_0)/p\) | — | [Disc cutting](disc-cutting.md#the-equations) |
-| \(e\) | Distance of the track's centre from the spindle axis, `eccentricity_um` | 0 | Model choice: the ideal; at most 80 µm, half the IEC 60857 §4.18.1 radial deviation of 160 µm per revolution, and within §4.19.1 (below). Real players measured 17.6–69.5 µm, median 56.6 µm (10 CAV captures on eight players, including GGV1069 on the LD-V4300D, LD-V4400 and CLD-V2800) |
+| \(e\) | Distance of the track's centre from the spindle axis, `eccentricity_um` | 0 | Model choice: the ideal; at most 80 µm, half the §4.18.1 radial deviation of 160 µm per revolution (IEC 60857, IEC 60856), and within §4.19.1 (below). Real players measured 17.6–69.5 µm, median 56.6 µm (10 CAV captures on eight players, including GGV1069 on the LD-V4300D, LD-V4400 and CLD-V2800) |
 | \(\phi_e\) | Disc angle of the offset at \(t = 0\), in turns: `eccentricity_phase_deg`/360 | 0 | Model choice: any phase is valid; 0 reproduces the committed results ([register `S10.eccentricity_phase`](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/parameter-register.md){target="_blank"}) |
-| \(A\) | Peak-to-peak time-base error, `time_base_error_us_pp` | 0 | Model choice: the ideal; within IEC 60857 §4.19.1 with the eccentricity (below) |
+| \(A\) | Peak-to-peak time-base error, `time_base_error_us_pp` | 0 | Model choice: the ideal; within §4.19.1 (IEC 60857, IEC 60856) with the eccentricity (below) |
 | \(f_w\) | Its frequency, `time_base_error_hz` | NTSC: 30 Hz. PAL: 25 Hz | Model choice: the §4.19.1 roll-off corner at 55 mm (IEC 60857, IEC 60856), where the limit is unweighted |
 | \(\phi_w\) | Its phase in turns, `time_base_error_phase_deg`/360 | 0 | Model choice: any phase is valid; 0 reproduces the committed results ([register `S10.time_base_error`](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/parameter-register.md){target="_blank"}) |
 
@@ -88,9 +88,9 @@ all evaluated at \(t'\). The disc turns at \(v/(2\pi r)\) revolutions per second
 \text{TBE}_\text{pp} = \frac{2 r \arcsin(e/r)}{v}
 \]
 
-which in CAV, with \(v = 2\pi f_r r\), is \(\arcsin(e/r)/(\pi f_r)\): 9.65 µs for 50 µm at 55 mm on NTSC (\(f_r\) = 30000/1001 Hz), 11.57 µs on PAL (\(f_r\) = 25 Hz).
+which in CAV, with \(v = 2\pi f_r r\), is \(\arcsin(e/r)/(\pi f_r)\): 9.66 µs for 50 µm at 55 mm on NTSC (\(f_r\) = 30000/1001 Hz), 11.57 µs on PAL (\(f_r\) = 25 Hz).
 
-**The §4.19.1 check.** IEC 60857 §4.19.1 states the limit at 55 mm and 145 mm, with a roll-off of 12 dB per octave above a corner frequency. ld-creator weights each component by \(W\) (the 12 dB per octave roll-off, as \((f_\text{c}/f)^2\)), adds the eccentricity's component, at the rotation rate \(f_\text{rot} = v/(2\pi r)\), to the sinusoid's, and checks the total at the run's first and last radius (**Model choice**: the standard gives the limit and roll-off, not how components combine; adding them is the conservative reading):
+**The §4.19.1 check.** IEC 60857 §4.19.1 (NTSC) and IEC 60856 §4.19.1 (PAL) state the limit at 55 mm and 145 mm, with a roll-off of 12 dB per octave above a corner frequency. ld-creator weights each component by \(W\) (the 12 dB per octave roll-off, as \((f_\text{c}/f)^2\)), adds the eccentricity's component, at the rotation rate \(f_\text{rot} = v/(2\pi r)\), to the sinusoid's, and checks the total at the run's first and last radius (**Model choice**: the standard gives the limit and roll-off, not how components combine; adding them is the conservative reading):
 
 \[
 \text{TBE}_\text{pp}\, W(f_\text{rot}) + A\, W(f_w) \le L(r), \qquad
@@ -123,15 +123,15 @@ Here a ray leaves the objective in the direction \(\mathbf{s} = \bigl(\text{NA}\
 \lvert\Delta z\rvert \le \text{DOF}(r), \qquad \sqrt{\theta_r^2 + \theta_t^2} \le 10\ \text{mrad}
 \]
 
-with the depth of focus DOF 1.3 µm at 55 mm rising linearly to 2.5 µm at 145 mm for CAV, and 1.3 µm for CLV (IEC 60857 §11.3.2 at 110 and 290 mm diameter; the linear rise between is a **Model choice**). The 10 mrad tilt limit is §11.3.1; Amendment 2 §4.16.4 (IEC 60856 Amendment 2 §4.16.5 on PAL) allows the disc ±1° of radial tilt, but the disc is specified only within §11.3.1, so that is the tolerance.
+with the depth of focus DOF 1.3 µm at 55 mm rising linearly to 2.5 µm at 145 mm for CAV, and 1.3 µm for CLV, on both standards (IEC 60857 §11.3.2 and IEC 60856 §11.3.2, at 110 and 290 mm diameter; the linear rise between is a **Model choice**). The 10 mrad tilt limit is §11.3.1 of either standard; IEC 60857 Amendment 2 §4.16.4 (IEC 60856 Amendment 2 §4.16.5 on PAL) allows the disc ±1° of radial tilt, but the disc is specified only within §11.3.1, so that is the tolerance.
 
 | Symbol | Meaning | Value | Source |
 |--------|---------|-------|--------|
-| \(\Delta z\) | Focus error in the substrate, `focus_error_um`; positive is the information plane behind the focus | 0 | Model choice: the ideal; DOF from IEC 60857 §11.3.2 (±1.3 µm at 110 mm diameter, ±2.5 µm at 290 mm), linear in radius between (Model choice) |
-| \(\theta_r\), \(\theta_t\) | Radial and tangential tilt of the disc normal, `radial_tilt_mrad`, `tangential_tilt_mrad`; positive radial tilt is outward | 0, 0 | Model choice: the ideal; combined at most 10 mrad, IEC 60857 §11.3.1 |
-| \(n\) | Substrate refractive index | 1.525 | IEC 60857 §5.1, Figure 1a |
-| \(d\) | Substrate (protective layer) thickness | 1.225 mm | IEC 60857 §4.1.1, Figure 1a |
-| \(\text{NA}\) | Numerical aperture, `optical_readout.numerical_aperture` | 0.40 | IEC 60857 §11.1.2 |
+| \(\Delta z\) | Focus error in the substrate, `focus_error_um`; positive is the information plane behind the focus | 0 | Model choice: the ideal; DOF from IEC 60857 §11.3.2 and IEC 60856 §11.3.2 (±1.3 µm at 110 mm diameter, ±2.5 µm at 290 mm), linear in radius between (Model choice) |
+| \(\theta_r\), \(\theta_t\) | Radial and tangential tilt of the disc normal, `radial_tilt_mrad`, `tangential_tilt_mrad`; positive radial tilt is outward | 0, 0 | Model choice: the ideal; combined at most 10 mrad, IEC 60857 §11.3.1, IEC 60856 §11.3.1 |
+| \(n\) | Substrate refractive index | 1.525 | IEC 60857 §5.1, IEC 60856 §5.1, Figure 1a |
+| \(d\) | Substrate (protective layer) thickness | 1.225 mm | IEC 60857 §4.1.1, IEC 60856 §4.1.1, Figure 1a |
+| \(\text{NA}\) | Numerical aperture, `optical_readout.numerical_aperture` | 0.40 | IEC 60857 §11.1.2, IEC 60856 §11.1.2 (Amendment 2 in both) |
 
 **Tracking offset.** A static offset \(\delta\), `tracking_offset_um` (positive outward), places the centre of the pit track at \(y_0 = -\delta\) across the spot, and the neighbouring tracks at \(\mp p - \delta\). The [optical readout](optical-readout.md) then reads each track through the pit's cross-track spectrum \(Q\) ([replication](replication.md#the-equations)) shifted to \(y_0\) (**Derived**: a shift across the track is a phase in its spectrum):
 
@@ -139,7 +139,7 @@ with the depth of focus DOF 1.3 µm at 55 mm rising linearly to 2.5 µm at 145 m
 H(\nu; y_0) = S(\nu) \int_{-Y}^{Y} H_2(\nu, \nu_y)\, Q(\nu_y)\, e^{2\pi i \nu_y y_0}\, d\nu_y
 \]
 
-For pits read as stripes the integral is \(H_2(\nu, 0)\) and \(y_0\) has no effect, which is why the offset needs pit geometry. The default is 0, the ideal, and the range ±0.5 µm is a **Model choice**: it keeps the spot nearer its own track than a neighbour at the smallest pitch in tolerance, 1.4 µm (IEC 60857 §4.15) ([register `S10.tracking_offset`](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/parameter-register.md){target="_blank"}).
+For pits read as stripes the integral is \(H_2(\nu, 0)\) and \(y_0\) has no effect, which is why the offset needs pit geometry. The default is 0, the ideal, and the range ±0.5 µm is a **Model choice**: it keeps the spot nearer its own track than a neighbour at the smallest pitch in tolerance, 1.4 µm (IEC 60857 §4.15, IEC 60856 §4.15) ([register `S10.tracking_offset`](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/parameter-register.md){target="_blank"}).
 
 ### Numerical settings
 

@@ -17,7 +17,7 @@ ld-creator --project <path> [options]
 
 Every default and limit here is a **Model choice** of ld-creator's (see [Where the numbers come from](../mastering-process/mastering-flow.md#where-the-numbers-come-from)): no standard governs a command line. The 4096-thread cap is a sanity bound on the value, not a performance limit.
 
-No option changes the RF: everything that does is in the project file.
+No option changes the RF: everything that does is in the project file. There is no option for the video standard either: NTSC (IEC 60857) or PAL (IEC 60856) is read from the input's `.meta`, and the run logs it on its `Input:` line (see [Video standard](project-file.md#video-standard)). Every option works the same on both standards.
 
 Logging goes to standard error. A missing `--project`, an unrecognised option, a missing option value, an unknown log level or an invalid thread count is an error: ld-creator prints the problem and the usage text and exits with a non-zero status.
 

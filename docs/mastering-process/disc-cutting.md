@@ -41,13 +41,13 @@ Neither IEC 60857 nor IEC 60856 gives a tolerance for the cutting spot or thresh
 
 ### The equations
 
-**The spiral.** Recording time \(t\) is counted from the start of the run. In CAV the disc turns once per frame, and the radius grows by one track pitch per revolution. The arc length is the track speed \(2\pi f_r r\) integrated over time (**Derived** from IEC 60857 §4.7.1 and §4.15):
+**The spiral.** Recording time \(t\) is counted from the start of the run. In CAV the disc turns once per frame, and the radius grows by one track pitch per revolution. The arc length is the track speed \(2\pi f_r r\) integrated over time (**Derived** from IEC 60856 §4.7.1 and §4.15 for PAL, IEC 60857 §4.7.1 and §4.15 for NTSC):
 
 \[
 \text{CAV:}\quad r(t) = r_0 + p f_r t, \qquad x(t) = 2\pi f_r \left(r_0 t + \tfrac{1}{2} p f_r t^2\right), \qquad \frac{dx}{dt} = 2\pi f_r\, r(t)
 \]
 
-In CLV the track speed is constant. Each revolution covers a ring one pitch wide, so the area swept per second is \(p v\), and \(2\pi r\,dr = p v\,dt\) (**Derived** from IEC 60857 §4.7.2 and §4.15):
+In CLV the track speed is constant. Each revolution covers a ring one pitch wide, so the area swept per second is \(p v\), and \(2\pi r\,dr = p v\,dt\) (**Derived** from IEC 60856 §4.7.2 and §4.15 for PAL, IEC 60857 §4.7.2 and §4.15 for NTSC):
 
 \[
 \text{CLV:}\quad r(t) = \sqrt{r_0^2 + \frac{p v t}{\pi}}, \qquad x(t) = v t, \qquad \frac{dx}{dt} = v
@@ -58,8 +58,8 @@ Each recorded switching time \(t_k\) from the [recording limiter](recording-limi
 | Symbol | Meaning | Value | Source |
 |--------|---------|-------|--------|
 | \(t\) | Recording time from the start of the run | — | [Recording limiter](recording-limiter.md) |
-| \(r_0\) | Radius at the first frame, `start_radius_mm` | required; the run must end at or inside 145 mm | IEC 60857 §4.10–4.12 |
-| \(p\) | Track pitch, `track_pitch_um` | required; 1.4–2.0 µm in tolerance | IEC 60857 §4.15 |
+| \(r_0\) | Radius at the first frame, `start_radius_mm` | required; the run must end at or inside 145 mm | IEC 60856 §4.10–4.12, IEC 60857 §4.10–4.12 |
+| \(p\) | Track pitch, `track_pitch_um` | required; 1.4–2.0 µm in tolerance on both standards | IEC 60856 §4.15, IEC 60857 §4.15 |
 | \(f_r\) | CAV rotation rate, one revolution per frame | NTSC: 30000/1001 Hz ≈ 29.97 Hz. PAL: 25 Hz | IEC 60857 §4.7.1, IEC 60856 §4.7.1; the frame rate |
 | \(v\) | CLV track speed, `linear_velocity_m_s` | required for CLV; in tolerance 10.1–11.4 m/s on NTSC, 8.4–9.5 m/s on PAL | IEC 60857 §4.7.2, IEC 60856 §4.7.2 |
 | \(x\) | Arc length along the track from the cutting position at \(t = 0\) | — | the equations above |
@@ -83,7 +83,7 @@ The point on a neighbouring track at the same disc angle, \(N\) revolutions furt
 \text{CLV:}\quad x' = v\,\frac{\pi\,(r' - r_0)(r' + r_0)}{p v}, \quad r' = r(t) + N p
 \]
 
-**The cutting exposure** (`exposure_model: gaussian_spot`). The spot is a circular Gaussian. Along the track centre, its exposure from a laser that switches on (\(\sigma_j = +1\)) and off (\(\sigma_j = -1\)) at arc lengths \(x_j\) is a sum of smoothed steps, normalised so that a long pit gives 1 (IEC 60857 does not cover this; the form is that of Isailović 1985 App. 2.2). One threshold, read on the track centre only, with a Gaussian spot, is a **Model choice**: a development curve only moves which contour of \(E\) is cut, which \(\theta\) already sets, and the resist constants that would give the curve have not been found:
+**The cutting exposure** (`exposure_model: gaussian_spot`). The spot is a circular Gaussian. Along the track centre, its exposure from a laser that switches on (\(\sigma_j = +1\)) and off (\(\sigma_j = -1\)) at arc lengths \(x_j\) is a sum of smoothed steps, normalised so that a long pit gives 1 (neither IEC 60856 nor IEC 60857 covers this; the form is that of Isailović 1985 App. 2.2). One threshold, read on the track centre only, with a Gaussian spot, is a **Model choice**: a development curve only moves which contour of \(E\) is cut, which \(\theta\) already sets, and the resist constants that would give the curve have not been found:
 
 \[
 E(u) = E_0 + \sum_j \sigma_j\, \Phi\!\left(\frac{u - x_j}{s}\right), \qquad s = \frac{w}{2\sqrt{2\ln 2}}

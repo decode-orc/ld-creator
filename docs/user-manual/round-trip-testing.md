@@ -8,14 +8,14 @@ videosynth ──CVBS──► ld-creator ──RF──► ld-decode ──CVBS
      └────────────────── original (truth) ─────────────────────┘
 ```
 
-1. **videosynth** generates the original: NTSC composite video with LaserVision VITS and VBI codes.
+1. **videosynth** generates the original: NTSC or PAL composite video with LaserVision VITS and VBI codes.
 2. **ld-creator** modulates it into the RF a player would read from a disc.
 3. **ld-decode** decodes that RF.
 4. A comparator measures the decoded video against the original: levels, chroma, frequency response, pulse response, timing and the VBI codes.
 
-The same RF is also decoded by a reference demodulator written from the LaserVision standard alone. If it recovers the original, the RF itself is right by the standard.
+The same RF is also decoded by a reference demodulator written from the LaserVision standard alone (IEC 60857 for NTSC, IEC 60856 for PAL). If it recovers the original, the RF itself is right by the standard.
 
-The round trip covers NTSC video and, with `--audio`, the two analogue audio channels and the EFM channel, carrying digital audio or data (see [Audio and EFM](#audio-and-efm)).
+The round trip covers NTSC by default: the video and, with `--audio`, the two analogue audio channels and the EFM channel, carrying digital audio or data (see [Audio and EFM](#audio-and-efm)). `--standard pal` runs the PAL round trip: the video and, with `--audio`, the analogue audio or the EFM, each on its own disc (see [PAL](#pal)). The impairment, sweep, CX and audio tolerance runs are NTSC only.
 
 ## Running it
 
@@ -26,7 +26,7 @@ nix develop "git+file://$PWD" --command cmake --build build
 nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py
 ```
 
-It writes everything into `build/round_trip/`:
+It writes everything into `build/round_trip/` (with `--standard pal`, `build/round_trip_pal/`):
 
 | File | Contents |
 |------|----------|
@@ -35,9 +35,11 @@ It writes everything into `build/round_trip/`:
 | `runs.log` | Every command run, its output and its run time |
 | `round_trip.cvbs`, `<baseline>.s16`, `<baseline>_decoded.cvbs`, `<baseline>_reference.cvbs` | The truth, the RF, and the video decoded by ld-decode and by the reference demodulator |
 
-The exit status is 0 when every measurement ld-decode is judged on is confirmed, 1 when one is refuted, and 2 when a tool fails or the comparator's own check fails (before any disc, the truth is compared with itself, which must be confirmed, and with itself plus 2 IRE, which must be refuted). The verdicts follow ld-decode's measurements only; the reference demodulator's are reported.
+The exit status is 0 when every measurement ld-decode is judged on is confirmed, 1 when one is refuted, and 2 when a tool fails or the comparator's own check fails (before any disc, the truth is compared with itself, which must be confirmed, and with itself plus 2 IRE on NTSC or 14 mV on PAL, which must be refuted). The verdicts follow ld-decode's measurements only; the reference demodulator's are reported.
 
 ## What is measured
+
+This section and the next describe the NTSC round trip; PAL's comparator and baselines are under [PAL](#pal).
 
 The comparator aligns the decode with the truth by picture number and measures the test signals every frame carries (VIRS, the NTC-7 composite and combination signals) and the VBI codes. Its method, every window and every threshold are defined in the repository's [round-trip metrics](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/ntsc-round-trip-metrics.md){target="_blank"}. The judged thresholds, and where they come from:
 
@@ -199,7 +201,7 @@ On each of the four geometries (the carrier diagnostic and the three ideal discs
 - without its audio or EFM (`analogue_video_<geometry>`, `efm_audio_video_<geometry>`, `data_video_<geometry>`);
 - with it (`analogue_<geometry>` at −26 dB, `efm_audio_<geometry>` and `efm_data_<geometry>` at −27 dB).
 
-That makes 24 discs. The projects are written into `build/round_trip_pal/audio/`, except the inner CAV disc's three, which are the committed `pal_analogue_round_trip.yaml`, `pal_efm_audio_round_trip.yaml` and `pal_efm_data_round_trip.yaml`. The audio, EFM, decode-orc and video A/B comparisons are those of [Audio and EFM](#audio-and-efm), at 1920 audio samples per PAL frame. Decode-orc reads the EFM through its PAL source. For example, `--standard pal --baselines --audio efm_audio_cav_inner` runs one disc and its video-only reference. Expect the video A/B with EFM to change on every PAL disc, the carrier diagnostic included: PAL's EFM band meets the video carrier's lower sideband, so the EFM's products with the carrier fall inside the 5.5 MHz video band, and any FM decoder sees them (ld-decode's video SNR on the carrier diagnostic falls from about 64 dB to 40 dB). The variants, sweeps, CX runs, impairments and tolerances are NTSC only.
+That makes 24 discs. The projects are written into `build/round_trip_pal/audio/`, except the inner CAV disc's three, which are the committed `pal_analogue_round_trip.yaml`, `pal_efm_audio_round_trip.yaml` and `pal_efm_data_round_trip.yaml`. The audio, EFM, decode-orc and video A/B comparisons are those of [Audio and EFM](#audio-and-efm), at 1920 audio samples per PAL frame, with the block error rate judged against IEC 60856 Amendment 2 §13.1.6 (the same 8 × 10⁻² limit and 3 × 10⁻² recommendation) and the audio's expected level, −11.39 dB, from the same ±100 kHz at full scale (IEC 60856 §8.1). Decode-orc reads the EFM through its PAL source. For example, `--standard pal --baselines --audio efm_audio_cav_inner` runs one disc and its video-only reference. Expect the video A/B with EFM to change on every PAL disc, the carrier diagnostic included: PAL's EFM band meets the video carrier's lower sideband, so the EFM's products with the carrier fall inside the 5.5 MHz video band, and any FM decoder sees them (ld-decode's video SNR on the carrier diagnostic falls from about 64 dB to 40 dB). The variants, sweeps, CX runs, impairments and tolerances are NTSC only.
 
 ## Viewing a round trip
 
@@ -209,7 +211,7 @@ The round trip measures; to look at the pictures in decode-orc instead, run the 
 nix develop "git+file://$PWD" --command python3 -E -B scripts/end_to_end.py
 ```
 
-It makes a short programme of stills (SMPTE bars, two photographs, tartan, green-magenta edges, multiburst, the luma and chroma zone plates, and a grey step) and moving clips (scrolling colour bars, and film with 2:3 pulldown), and plays it from five discs, whose projects are in the repository's `scripts/projects/end_to_end/`:
+It is NTSC only. It makes a short programme of stills (SMPTE bars, two photographs, tartan, green-magenta edges, multiburst, the luma and chroma zone plates, and a grey step) and moving clips (scrolling colour bars, and film with 2:3 pulldown), and plays it from five discs, whose projects are in the repository's `scripts/projects/end_to_end/`:
 
 | Disc | What it shows |
 |------|---------------|

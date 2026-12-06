@@ -14,7 +14,7 @@ The carrier frequency is a straight-line function of the video level. On NTSC it
 
 ![The carrier frequency against video level (PAL, in mV), and a carrier following a video signal](images/fm-modulation-pal.svg)
 
-The carriers below follow from the equation in *The equations*, at the SMPTE 170M-2004 levels:
+The carriers below follow from the equation in *The equations*. On NTSC, at the SMPTE 170M-2004 levels:
 
 | Level | IRE | Carrier |
 |-------|-----|---------|
@@ -89,7 +89,7 @@ c = \frac{(11,\ -93,\ 802,\ 802,\ -93,\ 11)}{1440}
 | \(c_j\) | Integration weights | as above; they sum to 1 | Derived: integrating the Lagrange polynomial through samples \(m-2\) … \(m+3\) over \([t_m, t_{m+1}]\) |
 | \(v[m]\) | The video at sample \(m\), in IRE (NTSC) or mV (PAL) | 0 outside the run | [Pre-emphasis](pre-emphasis.md) |
 
-Because the weights sum to 1, a constant level advances the phase by exactly \(f/F_m\) turns per interval: at blanking 0.094 286 turns (0.592 rad) on NTSC (33/350) and 0.066 725 turns (0.419 rad) on PAL (142 000/2 128 137). For \(M\) video samples there are \(M + 1\) phase samples, the last at the end of the run. With each phase sample \(\varphi_m\) the stage passes on the frequency \(f_m = f_b + k\,v[m]\), the phase's slope there, and the slice level \(s_m = 0\), which [signal combination](signal-combination.md) moves for the audio and EFM.
+Because the weights sum to 1, a constant level advances the phase by exactly \(f/F_m\) turns per interval: at blanking 0.094 286 turns (0.592 rad) on NTSC (33/350) and 0.066 725 turns (0.419 rad) on PAL (142 000/2 128 137). For \(M\) video samples there are \(M + 1\) phase samples, the last at the end of the run. With each phase sample \(\varphi_m\) the stage passes on the frequency \(f_m = f_b + k\,v[m]\), the phase's slope there, and the slice level \(s_m = 0\) with slope 0, which [signal combination](signal-combination.md) moves for the audio and EFM.
 
 Between samples, the phase is the cubic that matches \(\varphi\) and its slope \(2\pi f\) at both ends of the interval (cubic Hermite interpolation; Model choice, with its error bound in [Rate conversion](rate-conversion.md)). At a fraction \(u \in [0, 1]\) of interval \(m\), with \(h = 1/F_m\):
 

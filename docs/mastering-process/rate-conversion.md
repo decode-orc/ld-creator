@@ -32,10 +32,10 @@ The resampler is a band-limited interpolator (a Kaiser-windowed sinc, 40 taps pe
 \max|\varphi''''| \le 2\pi\,(2\pi B)^3\,\Delta f_{\max}
 \]
 
-At \(F_m = 6 \times 4f_{sc}\) this is \(1.1 \times 10^{-4}\) rad, an edge-time error \(\delta\varphi/(2\pi f)\) of 1.45 ps at 12.15 MHz: 36 % of the 4 ps budget. By the same bound, \(5 \times 4f_{sc}\) would use 75 % of it, leaving less than half for the other steps, so 6 is the smallest whole multiple of 4fsc that is enough (Model choice: more than half the budget is kept for the other steps). A whole multiple keeps the input and output time grids in an exact ratio.
+On NTSC, at \(F_m = 6 \times 4f_{sc}\), this is \(1.1 \times 10^{-4}\) rad, an edge-time error \(\delta\varphi/(2\pi f)\) of 1.45 ps at 12.15 MHz: 36 % of the 4 ps budget. By the same bound, \(5 \times 4f_{sc}\) would use 75 % of it, leaving less than half for the other steps, so 6 is the smallest whole multiple of 4fsc that is enough (Model choice: more than half the budget is kept for the other steps). A whole multiple keeps the input and output time grids in an exact ratio.
 
-| Symbol | Meaning | Value | Source |
-|--------|---------|-------|--------|
+| Symbol | Meaning | NTSC value | Source |
+|--------|---------|------------|--------|
 | \(F_m\) | Modelling rate | \(6 \times 4f_{sc}\) = 85 909 090.9 Hz | Derived: the bound above |
 | \(f_{sc}\) | Colour subcarrier | 315/88 MHz | [Programme input](programme-input.md) |
 | \(\varphi\), \(\varphi_H\) | Carrier phase, and its cubic interpolant | — | [FM modulation](fm-modulation.md) |
@@ -57,11 +57,11 @@ At \(F_m = 6 \times 4f_{sc}\) this is \(1.1 \times 10^{-4}\) rad, an edge-time e
 
 | \(F_m\) | Phase error bound | Edge-time error at 12.36 MHz | Share of the 2.6 ps budget |
 |---------|-------------------|------------------------------|----------------------------|
-| \(5 \times 4f_{sc}\) = 88.67 MHz | \(2.4 \times 10^{-4}\) rad | 3.1 ps | 118 % |
-| \(6 \times 4f_{sc}\) = 106.41 MHz | \(1.16 \times 10^{-4}\) rad | 1.49 ps | 57 % |
+| \(5 \times 4f_{sc}\) = 88.67 MHz | \(2.4 \times 10^{-4}\) rad | 3.1 ps | 119 % |
+| \(6 \times 4f_{sc}\) = 106.41 MHz | \(1.16 \times 10^{-4}\) rad | 1.49 ps | 58 % |
 | \(7 \times 4f_{sc}\) = 124.14 MHz | \(6.3 \times 10^{-5}\) rad | 0.80 ps | 31 % |
 
-\(5 \times 4f_{sc}\) fails on this error alone, so 6 is again the smallest whole multiple that is enough, but on PAL it does not leave half the budget for the other steps: with the [FM modulator's](fm-modulation.md) phase rounding (0.39 ps) and the edge-time rounding over the longest PAL side (0.45 ps), the total is 2.34 ps, 89 % of the budget (Model choice: \(6 \times 4f_{sc}\) kept with this margin, since \(7 \times 4f_{sc}\) would cost about 17 % more). The bound is a worst case: real video never steps from the pilot burst's trough straight to white, since the back porch lies between them.
+\(5 \times 4f_{sc}\) fails on this error alone, so 6 is again the smallest whole multiple that is enough, but on PAL it does not leave half the budget for the other steps: with the rounding of the phase and its slice target (0.39 ps) and the edge-time rounding over the longest PAL side (0.45 ps) ([Recording limiter](recording-limiter.md)), the total is 2.34 ps, 90 % of the budget (Model choice: \(6 \times 4f_{sc}\) kept with this margin, since \(7 \times 4f_{sc}\) would cost about 17 % more). The bound is a worst case: real video never steps from the pilot burst's trough straight to white, since the back porch lies between them.
 
 **Output positions** (Derived). Output sample \(m\) is at \(t_m = m/F_m\), with the same time origin as the input. On NTSC input sample \(n\) is at \((n + 57/90)/4f_{sc}\), and on PAL at \((n + 1/2)/4f_{sc}\) ([Programme input](programme-input.md)). In input sample periods, output sample \(m\) therefore sits at
 
@@ -110,7 +110,7 @@ Dividing each set of weights by its sum makes the gain at DC exactly 1, so const
 | Images | NTSC: ≥ 91.5 dB down from 8.32 MHz (4fsc − 6 MHz) upwards. PAL: ≥ 96.8 dB down from 11.73 MHz upwards | Computed from the kernel. 91.5 dB below a 140 IRE signal is 0.004 IRE, which after the pre-emphasis gain of at most \(t_1/t_2 = 2.67\) moves the carrier by at most 120 Hz, a tenth of the 1 214 Hz behind the edge budget. On PAL, 96.8 dB below 1000 mV is 0.015 mV, which after the gain of at most 4 moves the carrier by at most 66 Hz |
 | Weight normalisation | Each set divided by its sum | Model choice: DC gain 1 to rounding, so constant levels pass unchanged |
 | Run ends | Input taken as 0 IRE (NTSC) or 0 mV (PAL) outside the run | Model choice: 0 is blanking, the level that ends line 525 (NTSC) or line 625 (PAL) before line 1 |
-| Sine and \(I_0\) | Computed from basic arithmetic only: sine by its Taylor series to \(x^{17}\) after exact reduction to \(\lvert x\rvert \le \pi/4\); \(I_0\) by its power series, summed until a term no longer changes the sum | Model choice: the weights, and so the output, are identical on every host |
+| Sine and \(I_0\) | Computed from basic arithmetic only: sine from the Taylor series of \(\sin x\) to \(x^{17}\) and \(\cos x\) to \(x^{18}\), after exact reduction of the argument to within an eighth of a turn (\(\lvert x\rvert \le \pi/4\)); \(I_0\) by its power series, summed until a term no longer changes the sum | Model choice: the weights, and so the output, are identical on every host |
 | Cost | 40 multiply-adds per output sample | Follows from the 40 taps. A PAL second has 1.24 times as many \(F_m\) samples as an NTSC second |
 
 ## Settings

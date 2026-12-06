@@ -36,13 +36,13 @@
 <text x="380.0" y="314.0" text-anchor="middle" font-size="13" fill="#24292f" font-weight="normal">Track pitch (µm)</text>
 <text x="36.0" y="155.0" text-anchor="middle" fill="#24292f" transform="rotate(-90 36.0 155.0)">Crosstalk of one neighbour (dB)</text>
 <rect x="155.0" y="30.0" width="450.0" height="250.0" rx="0.0" fill="#1a7f37" stroke="none" fill-opacity="0.08"/>
-<text x="380.0" y="24.0" text-anchor="middle" font-size="11" fill="#1a7f37" font-weight="normal">IEC 60857 §4.15: 1.4–2.0 µm</text>
+<text x="380.0" y="24.0" text-anchor="middle" font-size="11" fill="#1a7f37" font-weight="normal">IEC 60857 and IEC 60856 §4.15: 1.4–2.0 µm</text>
 <polyline points="80.0,126.5 95.0,117.5 110.0,112.4 125.0,109.9 140.0,109.3 155.0,110.1 170.0,112.2 185.0,115.6 200.0,120.2 215.0,126.3 230.0,134.0 245.0,143.8 260.0,156.9 275.0,175.3 290.0,206.5 305.0,280.0 320.0,210.1 335.0,182.0 350.0,166.7 365.0,156.8 380.0,150.0 395.0,145.3 410.0,142.1 425.0,140.1 440.0,139.1 455.0,139.1 470.0,139.9 485.0,141.5 500.0,143.9 515.0,147.1 530.0,151.2 545.0,156.4 560.0,162.8 575.0,170.8 590.0,180.9 605.0,194.2 620.0,213.2 635.0,246.4 650.0,280.0 665.0,240.9 680.0,214.5" fill="none" stroke="#0969da" stroke-width="2.5" stroke-linejoin="round"/>
 <polyline points="80.0,121.3 95.0,124.8 110.0,127.3 125.0,129.0 140.0,129.9 155.0,130.2 170.0,130.2 185.0,130.0 200.0,129.8 215.0,129.6 230.0,129.6 245.0,129.8 260.0,130.3 275.0,131.2 290.0,132.3 305.0,133.8 320.0,135.6 335.0,137.8 350.0,140.4 365.0,143.3 380.0,146.7 395.0,150.5 410.0,154.7 425.0,159.3 440.0,164.3 455.0,169.8 470.0,175.8 485.0,182.2 500.0,189.0 515.0,196.2 530.0,203.8 545.0,211.6 560.0,219.5 575.0,227.1 590.0,234.0 605.0,239.9 620.0,244.2 635.0,246.6 650.0,247.0 665.0,245.7 680.0,243.0" fill="none" stroke="#bc4c00" stroke-width="2.5" stroke-linejoin="round" stroke-dasharray="6 3"/>
 <line x1="477.5" y1="46.0" x2="503.5" y2="46.0" stroke="#0969da" stroke-width="2.5"/>
-<text x="509.5" y="50.0" text-anchor="start" font-size="12" fill="#24292f" font-weight="normal">blanking carrier, CAV 55 mm</text>
+<text x="509.5" y="50.0" text-anchor="start" font-size="12" fill="#24292f" font-weight="normal">NTSC blanking carrier, CAV 55 mm</text>
 <line x1="477.5" y1="64.0" x2="503.5" y2="64.0" stroke="#bc4c00" stroke-width="2.5" stroke-dasharray="6 3"/>
-<text x="509.5" y="68.0" text-anchor="start" font-size="12" fill="#24292f" font-weight="normal">blanking carrier, CAV 145 mm</text>
+<text x="509.5" y="68.0" text-anchor="start" font-size="12" fill="#24292f" font-weight="normal">NTSC blanking carrier, CAV 145 mm</text>
 <text x="80.0" y="335.0" text-anchor="start" font-size="12" fill="#24292f" font-weight="normal">0.8 µm pits with 45° walls, read on the track centre. The spot's side-lobes make the level rise</text>
 <text x="80.0" y="353.0" text-anchor="start" font-size="12" fill="#24292f" font-weight="normal">and fall with pitch rather than fall steadily; the dips are where a neighbour's signal cancels.</text>
 </svg>

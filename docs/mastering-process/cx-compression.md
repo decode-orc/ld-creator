@@ -65,7 +65,7 @@ The patent's own compressor threshold, −40 dB, is for records and is not used:
 
 ### The equations
 
-In order: the output is the input divided by the control voltage; the control path high-passes the output, rectifies it with the knee as a floor, smooths it in the fast block, and charges the common capacitor and the compensator from that. Each block is the first-order response that IEC 60857 Appendix B, B2 1)–7) and Figure B2's detail control path give it, with the points Appendix B leaves open taken from US 4 376 916 (the table above).
+In order: the output is the input divided by the control voltage; the control path high-passes the output, rectifies it with the knee as a floor, smooths it in the fast block, and charges the common capacitor and the compensator from that. Each block is the first-order response that Appendix B, B2 1)–7) and Figure B2's detail control path give it (IEC 60857 and IEC 60856 alike), with the points Appendix B leaves open taken from US 4 376 916 (the table above).
 
 \[
 y = \frac{x}{V_c}, \qquad r = \max\bigl(k\,\lvert h\rvert,\ V_K\bigr), \qquad h = y - P, \quad P' = \frac{y - P}{\tau_h}

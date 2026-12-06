@@ -38,7 +38,7 @@
 <text x="380.0" y="314.0" text-anchor="middle" font-size="13" fill="#24292f" font-weight="normal">Pit frequency along the track (pits per mm)</text>
 <text x="36.0" y="155.0" text-anchor="middle" fill="#24292f" transform="rotate(-90 36.0 155.0)">Photocurrent (land = 1)</text>
 <rect x="351.9" y="30.0" width="102.5" height="250.0" rx="0.0" fill="#1a7f37" stroke="none" fill-opacity="0.1"/>
-<text x="403.1" y="24.0" text-anchor="middle" font-size="11" fill="#1a7f37" font-weight="normal">carrier, CAV 55 mm</text>
+<text x="403.1" y="24.0" text-anchor="middle" font-size="11" fill="#1a7f37" font-weight="normal">NTSC carrier, CAV 55 mm</text>
 <polyline points="80.0,160.6 111.2,163.0 142.5,165.5 173.8,168.1 205.0,170.7 236.2,173.3 267.5,175.9 298.8,178.4 330.0,180.7 361.2,182.9 392.5,184.8 423.8,186.4 455.0,187.8 486.2,188.9 517.5,189.8 548.8,190.4 580.0,190.9 611.2,191.1 642.5,191.3 673.8,191.3" fill="none" stroke="#0969da" stroke-width="2.5" stroke-linejoin="round"/>
 <polyline points="80.0,260.1 111.2,260.9 142.5,259.8 173.8,256.7 205.0,252.6 236.2,247.6 267.5,241.9 298.8,235.7 330.0,229.6 361.2,223.8 392.5,218.3 423.8,213.2 455.0,208.5 486.2,204.3 517.5,200.7 548.8,197.6 580.0,195.1 611.2,193.2 642.5,191.9 673.8,191.3" fill="none" stroke="#0969da" stroke-width="1.2" stroke-linejoin="round" stroke-dasharray="4 3"/>
 <polyline points="80.0,36.0 111.2,43.9 142.5,55.6 173.8,69.9 205.0,84.0 236.2,97.3 267.5,109.7 298.8,121.1 330.0,131.9 361.2,142.0 392.5,151.3 423.8,159.7 455.0,167.1 486.2,173.6 517.5,179.0 548.8,183.3 580.0,186.7 611.2,189.1 642.5,190.6 673.8,191.3" fill="none" stroke="#0969da" stroke-width="1.2" stroke-linejoin="round" stroke-dasharray="4 3"/>

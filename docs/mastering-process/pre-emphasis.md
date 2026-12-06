@@ -14,7 +14,7 @@ The video passes through a lead network with one zero and one pole: the IEC 6085
 
 ![Pre-emphasis gain against frequency (PAL, IEC 60856 Figure 12)](images/pre-emphasis-pal.svg)
 
-Low frequencies pass unchanged. Above about 0.5 MHz (the zero) the gain rises, levelling off at t₁/t₂ = +8.52 dB; at the colour subcarrier it is +8.04 dB. These numbers follow from the equations below. On sharp edges the boost overshoots: a step first appears \(t_1/t_2 = 2.67\) times its height, then relaxes with time constant \(t_2\). The [FM modulator](fm-modulation.md) turns this into brief carrier excursions beyond its normal range.
+Low frequencies pass unchanged. On NTSC, above about 0.5 MHz (the zero) the gain rises, levelling off at t₁/t₂ = +8.52 dB; at the colour subcarrier it is +8.04 dB. These numbers follow from the equations below. On sharp edges the boost overshoots: a step first appears \(t_1/t_2 = 2.67\) times its height, then relaxes with time constant \(t_2\). The [FM modulator](fm-modulation.md) turns this into brief carrier excursions beyond its normal range.
 
 On PAL the boost is larger. Above about 0.4 MHz the gain rises, levelling off at \(t_1/t_2 = 4\) (+12.04 dB); it is +11.37 dB at the 3.75 MHz pilot burst, +11.55 dB at the colour subcarrier and +11.71 dB at 5.5 MHz, the edge of the PAL video band. A step first appears 4 times its height, then relaxes with time constant \(t_2 = 100\) ns. The §9.1.2 pilot burst ([Programme input](programme-input.md)) passes as video: a settled 600 mV peak-to-peak burst leaves 3.703 times larger, 2222 mV peak to peak, from −1411 to +811 mV.
 

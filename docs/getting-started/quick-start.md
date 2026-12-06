@@ -81,7 +81,7 @@ For fault-finding, `mode: carrier_diagnostic` in the `output` block writes the b
 
 ## What the walkthrough will cover
 
-1. Generate a short NTSC test signal with videosynth.
+1. Generate a short NTSC or PAL test signal with videosynth.
 2. Modulate it to RF with ld-creator.
 3. Decode the RF with ld-decode.
 4. Compare the decoded output with the original.

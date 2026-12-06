@@ -74,7 +74,7 @@ The same key appears twice in one block. Remove one.
 
 #### `… is required` / `… block is required`
 
-The `input`, `disc_cutter` and `output` blocks are required, and so are `input.video_path`, `disc_cutter.format`, `disc_cutter.start_radius_mm`, `disc_cutter.track_pitch_um` and `output.rf_path`. None has a default: IEC 60857 gives ranges, not nominal values, for the disc's format, radius and pitch, so each project states them. Each tap needs `stage` and `path`, and a `diagnostics` block needs `taps`. In a resolved project, `resolved` needs `ld_creator_version`, `cvbs_sha256`, `meta_sha256` and `rf_sha256`.
+The `input`, `disc_cutter` and `output` blocks are required, and so are `input.video_path`, `disc_cutter.format`, `disc_cutter.start_radius_mm`, `disc_cutter.track_pitch_um` and `output.rf_path`. None has a default: IEC 60857 and IEC 60856 give ranges, not nominal values, for the disc's format, radius and pitch, so each project states them. Each tap needs `stage` and `path`, and a `diagnostics` block needs `taps`. In a resolved project, `resolved` needs `ld_creator_version`, `cvbs_sha256`, `meta_sha256` and `rf_sha256`.
 
 #### `… must be a number` / `must be an integer` / `must be true or false` / `must be a string`
 
@@ -134,7 +134,7 @@ Only the keys listed under [`allow_out_of_tolerance`](../reference/project-file.
 
 #### `video_pre_emphasis.t1_ns = … must be greater than video_pre_emphasis.t2_ns = …` / `efm_signal_shaper.pre_emphasis_t2_us = … µs must be greater than efm_signal_shaper.pre_emphasis_t3_ns = … ns`
 
-A pre-emphasis network's first time constant must be the longer, or it would cut the high frequencies instead of boosting them (IEC 60857 §9.2.4; Amendment 2 Figure 24).
+A pre-emphasis network's first time constant must be the longer, or it would cut the high frequencies instead of boosting them (§9.2.4 of IEC 60857 and IEC 60856; IEC 60857 Amendment 2 Figure 24, IEC 60856 Amendment 2 Figure 25).
 
 #### `group_delay_predistorter.delay_ns must start at [0.5, 0] and have at least two points, with frequencies ascending within 0.5–4.2 MHz` (PAL: `0.5–4.8 MHz`)
 
@@ -150,7 +150,7 @@ IEC 60857 Amendment 2 §13.5 fixes the polarity of the analogue subcarriers on a
 
 #### `disc_cutter.linear_velocity_m_s is required when disc_cutter.format is clv` / `applies to clv only; …`
 
-A CLV disc needs its linear velocity; a CAV disc turns once per frame (§4.7.1) and takes none. The CLV tolerance is 10.1–11.4 m/s on NTSC and 8.4–9.5 m/s on PAL (§4.7.2).
+A CLV disc needs its linear velocity; a CAV disc turns once per frame (§4.7.1 of both standards: 30000/1001 rev/s on NTSC, 25 rev/s on PAL) and takes none. The CLV tolerance is 10.1–11.4 m/s on NTSC and 8.4–9.5 m/s on PAL (§4.7.2).
 
 #### `disc_cutter.start_radius_mm = …: the run of N frames ends at radius … mm, which is outside the IEC 60857 §4.12 limit of 145 mm` (or `IEC 60856 §4.12`)
 
@@ -166,7 +166,7 @@ The aperture corrector equalises the laser drive against the cutting spot's blur
 
 The corrector's strength grows with the spot's size and its delay, and falls with the track speed. Past these bounds the corrected drive no longer crosses the threshold once per edge ([Disc cutting](../mastering-process/disc-cutting.md#aperture-corrector)). Reduce `disc_cutter.cutting_spot_fwhm_um` or `disc_cutter.aperture_corrector_delay_ns`, or move `exposure_threshold` towards 0.5.
 
-The bound is tighter on PAL, whose track speeds are lower (25 rev/s CAV, 8.4–9.5 m/s CLV). With the default 0.6 µm spot and PAL delay (37.65 ns), \( k \) = 0.4820 at CAV 55 mm, so only thresholds of 0.482–0.518 pass, and a CLV disc at 8.4 m/s, where \( k \) = 0.5098, is refused at any threshold; the 0.6 µm spot passes only from 8.482 m/s (Derived, S8 note).
+The bound is tighter on PAL, whose track speeds are lower (25 rev/s CAV, 8.4–9.5 m/s CLV). With the default 0.6 µm spot and PAL delay (37.65 ns), \( k \) = 0.4819 at CAV 55 mm, so only thresholds of 0.482–0.518 pass, and a CLV disc at 8.4 m/s, where \( k \) = 0.5098, is refused at any threshold; the 0.6 µm spot passes only from 8.482 m/s (Derived, S8 note).
 
 #### `disc_cutter.aperture_corrector = cosine is defined for the video FM only: …; remove input.audio_pair and input.efm_path`
 
@@ -192,7 +192,7 @@ The readout model reaches its largest HFMI at full pit contrast. The message giv
 
 #### `optical_readout.hfmi = … is outside the IEC 60857 Figure 18 band …` (PAL: `IEC 60856 Figure 19 band`)
 
-The value is outside the Figure 18 band (on PAL, IEC 60856 Amendment 2 Figure 19, which has the same limits) at the configured track pitch. The band, read from the figure, runs from 0.16–0.40 at 1.4 µm to 0.18–0.42 at 2.0 µm, linear in pitch between them (IEC 60857 Amendment 2 Figure 18, read from the figure to ±0.01). Figure 18 defines the band only for pitches 1.4–2.0 µm.
+The value is outside the Figure 18 band (on PAL, IEC 60856 Amendment 2 Figure 19, which has the same limits) at the configured track pitch. The band, read from the figure, runs from 0.16–0.40 at 1.4 µm to 0.18–0.42 at 2.0 µm, linear in pitch between them (IEC 60857 Amendment 2 Figure 18, read from the figure to ±0.01; IEC 60856 Amendment 2 Figure 19 has the same limits). The figures define the band only for pitches 1.4–2.0 µm.
 
 #### `the HFMI predicted from the pit geometry, …, is outside the IEC 60857 Figure 18 band` (PAL: `IEC 60856 Figure 19 band`)
 
@@ -264,7 +264,7 @@ On a disc with EFM, the analogue and EFM levels together would drive the slice l
 
 IEC 60857 §8.1 (IEC 60856 §8.1 on PAL; the message cites the input's standard) requires every instantaneous deviation to stay below ±150 kHz. The audio pre-emphasis raises high frequencies, so at the default ±100 kHz for full scale a full-scale tone above 2.37 kHz goes beyond the limit (Derived: \( |1 + j\omega t_1| = 1.5 \) at \( f = \sqrt{1.25}/(2\pi \cdot 75\,\mu\text{s}) \), A3 note), and so can loud programme with strong treble. The message names the first frame that reaches the limit.
 
-With `audio_compressor.enabled: true` the scan judges the CX-compressed programme. CX raises quiet passages by up to 21.94 dB (Derived from the knee of IEC 60857 Appendix B Figure B1, 0.08 of the 0 dB reference; A2 note), and a sound that starts suddenly after quiet overshoots for a millisecond or so before the compressor's gain falls, so a programme well inside the limit can exceed it once compressed. Lower the programme's level, or let loud passages rise gradually.
+With `audio_compressor.enabled: true` the scan judges the CX-compressed programme. CX raises quiet passages by up to 21.94 dB (Derived from the knee of Appendix B Figure B1, 0.08 of the 0 dB reference, the same in IEC 60857 and IEC 60856; A2 note), and a sound that starts suddenly after quiet overshoots for a millisecond or so before the compressor's gain falls, so a programme well inside the limit can exceed it once compressed. Lower the programme's level, or let loud passages rise gradually.
 
 - Lower the programme's level in videosynth.
 - Lower `audio_subcarrier_modulator.deviation_khz_at_full_scale`, which also lowers the 100 % modulation level.

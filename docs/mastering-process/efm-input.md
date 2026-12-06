@@ -10,13 +10,13 @@ On a disc with digital sound, an EFM encoder (the compact-disc system's eight-to
 
 Off unless `input.efm_path` names an `.efm` file. The file holds one t-value per byte, the run length 3–11 between two transitions of the NRZI channel signal, and its `.efm.meta` index assigns the t-values to video frames (CVBS spec, EFM extension). ld-creator does not encode CIRC, subcode or sectors: it records the t-values it is given, so EFM digital audio and EFM data are the same here. The step is the same on NTSC and PAL; only the frame spans and the time origin differ (*The equations*). On PAL a project with EFM must not also name `input.audio_pair`: a PAL disc with EFM records no analogue audio subcarriers (IEC 60856 Amendment 2 §13.4).
 
-Each run is placed on the channel-bit clock, from its stretch's start, by the `.efm` timing contract in videosynth's high-level design at the pinned revision (the frame spans, the rows, the gaps of an `efm_data` stream; see [Input files](../reference/input-files.md)). The NRZ level \(u\) is ±1 on a run, alternating, with the first run of each stretch at +1, and 0 in a gap or outside the stream. The +1 start is a Model choice: EFM is read by its transitions, so the polarity does not change what is decoded. The 0 outside the stream is a Model choice too: the disc carries no EFM there, as the video is 0 IRE outside the run. The runs read also cover the lead-in, about 3 ms before the run, that [EFM signal shaping](efm-signal-shaping.md) starts its filters from.
+Each run is placed on the channel-bit clock, from its stretch's start, by the `.efm` timing contract in videosynth's high-level design at the pinned revision (the frame spans, the rows, the gaps of an `efm_data` stream; see [Input files](../reference/input-files.md)). The NRZ level \(u\) is ±1 on a run, alternating, with the first run of each stretch at +1, and 0 in a gap or outside the stream. The +1 start is a Model choice: EFM is read by its transitions, so the polarity does not change what is decoded. The 0 outside the stream is a Model choice too: the disc carries no EFM there, as the video is at blanking (0 IRE on NTSC, 0 mV on PAL) outside the run. The runs read also cover the lead-in, about 3 ms before the run, that [EFM signal shaping](efm-signal-shaping.md) starts its filters from.
 
 Before the run, and with `--validate`, the stream is checked against its index and the video: each frame's channel-bit budget (the timing contract), the t-values 3–11 (IEC 60908), and no doubt flags (CVBS spec, EFM extension; a doubted t-value is not a truth to record).
 
 ### The equations
 
-Channel bit 0, the first bit of the first frame sync, is at video frame 0's first stored sample, the instant the CVBS spec gives WAV sample 0 (videosynth's `.efm` timing contract), and the bit clock is locked to the line rate (Amendment 2 §13.2). On NTSC, bit \(b\) of a run that starts at frame \(F\) is therefore at (Derived)
+Channel bit 0, the first bit of the first frame sync, is at video frame 0's first stored sample, the instant the CVBS spec gives WAV sample 0 (videosynth's `.efm` timing contract), and the bit clock is locked to the line rate (IEC 60857 Amendment 2 §13.2; IEC 60856 Amendment 2 §13.2). On NTSC, bit \(b\) of a run that starts at frame \(F\) is therefore at (Derived)
 
 \[
 f_{bit} = 98\,F_s = \tfrac{343\,343}{1250}\,f_H = 4\,321\,800\ \text{bit/s}, \qquad t_b = \frac{57/90}{4f_{sc}} + \frac{b}{f_{bit}} - F\cdot\frac{1001}{30\,000}\ \text{s}
@@ -24,7 +24,7 @@ f_{bit} = 98\,F_s = \tfrac{343\,343}{1250}\,f_H = 4\,321\,800\ \text{bit/s}, \qq
 
 | Symbol | Meaning | Value | Source |
 |--------|---------|-------|--------|
-| \(F_s\) | Digital audio sample rate | \(\tfrac{7007}{2500}\,f_H = 44\,100\) Hz exactly | Amendment 2 §13.2 |
+| \(F_s\) | Digital audio sample rate | \(\tfrac{7007}{2500}\,f_H = 44\,100\) Hz exactly | IEC 60857 Amendment 2 §13.2 |
 | \(f_{bit}\) | Channel bit rate | 98 \(F_s\) = 4 321 800 bit/s | Derived: an EFM frame of 588 channel bits carries 6 stereo samples (IEC 60908), so 98 bits per sample period |
 | \(f_H\) | NTSC line rate | 4.5 MHz / 286 | SMPTE 170M-2004 |
 | 1001/30 000 s | NTSC frame period | 33.37 ms | SMPTE 170M-2004 |

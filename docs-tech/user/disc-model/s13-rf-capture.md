@@ -400,12 +400,12 @@ As NTSC. IEC 60856 sets nothing on the capture.
 |--------|-----------|----------|
 | Lower chroma sidebands, sync tip to white | 2.32–3.47 MHz | −0.70 to −1.34 dB |
 | Carrier, sync tip to white | 6.757–7.9 MHz | −1.60 to −1.15 dB |
-| Upper chroma sidebands, sync tip to white | 11.19–12.33 MHz | −2.61 to −3.02 dB |
+| Upper chroma sidebands, sync tip to white | 11.19–12.33 MHz | −2.61 to −3.06 dB (−3.02 dB at white; the dip is at 12.1 MHz) |
 | Pre-emphasis excursion | 12.36 MHz | −3.01 dB |
 
 The upper chroma sideband is 1.7–2.0 dB below the lower one at the same
-carrier (NTSC, 3.58 MHz chroma on 7.6–9.3 MHz: lower 4.02–5.72 MHz at
-−1.58 to −1.83 dB, upper 11.18–12.88 MHz at −2.48 to −2.96 dB, 0.6–1.2 dB
+carrier (NTSC, 3.58 MHz chroma on 7.614–9.314 MHz: lower 4.03–5.73 MHz at
+−1.59 to −1.85 dB, upper 11.19–12.89 MHz at −2.45 to −3.06 dB, 0.6–1.3 dB
 apart). PAL's lower sidebands lie below the response's dip at 5.4 MHz,
 NTSC's around it. What this does to the chroma of a decoder that does not
 compensate the capture filter is a prediction for plan Phase 6 (NTSC:

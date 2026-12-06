@@ -469,9 +469,9 @@ worst-case carrier:
 | D3 phase and target rounding: 2 × ½ ulp of φ ≈ 2.2 × 10¹¹ rad (3.05 × 10⁻⁵ rad) | 0.39 ps |
 | Edge time rounding: ½ ulp of t; 4809 s is past 4096 s | 0.45 ps (0.23 ps for runs up to 4096 s) |
 | Solver | < 10⁻²³ s |
-| **Total** | **2.34 ps**, 89 % of the 2.6 ps budget (2.11 ps up to 4096 s) |
+| **Total** | **2.34 ps**, 90 % of the 2.6 ps budget (2.11 ps up to 4096 s) |
 
-S2's bound alone is 57 % of the PAL budget (37 % of 4 ps).
+S2's bound alone is 58 % of the PAL budget (37 % of 4 ps).
 
 **With a slice level.** PAL records the analogue subcarriers or EFM, never
 both (Amendment 2 §13.4). The s-interpolation error scales with (ω·h)⁴:

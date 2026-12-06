@@ -8,7 +8,7 @@ The capture application writes the converter's samples to a file, which ld-decod
 
 ## What ld-creator does
 
-The samples are written to `output.rf_path`, which must end in `.s16`, as signed 16-bit little-endian words with no header, at 40 MHz: the `.s16` format ld-decode reads by default (ld-decode's command-line interface; `-f` sets another rate).
+The samples are written to `output.rf_path`, which must end in `.s16`, as signed 16-bit little-endian words with no header, at 40 MHz: the `.s16` format ld-decode reads by default (ld-decode's command-line interface; `-f` sets another rate). The format and rate are the same for PAL and NTSC. The file does not record the standard, so ld-decode is told it on its command line (`--pal` or `--NTSC`).
 
 | Capture profile | Stored word |
 |-----------------|-------------|
@@ -31,13 +31,19 @@ w_\text{DdD} = 64\,(c - 512), \qquad w_\text{ideal} = c
 | 512 | The 10-bit converter's mid-scale code, stored as 0 | 512 | DomesdayDuplicator repository (commit `0f015fa0c5d7`), `docs/content/capture-gui/capture-files.md` and `ddd-gui/tests/unit/test_sample_format.cpp` |
 | 64 | Scale from 10 to 16 bits, \(2^{16}/2^{10}\) | 64 | as above |
 
-So codes 0, 512 and 1023 are stored as −32768, 0 and 32704 (from the equation above). Combined with the converter's rounding, an unclipped sample \(u\) of the converter's input is stored as \(w_\text{DdD} = 64\,\operatorname{round}(512\,u)\): the `ideal` word rounded to a step of 64. Each word is written as two bytes, the low byte first, with no header:
+So codes 0, 512 and 1023 are stored as −32768, 0 and 32704 (from the equation above). Combined with the converter's rounding, an unclipped sample \(u\) of the converter's input is stored as \(w_\text{DdD} = 64\,\bigl(\operatorname{round}(512 + 512\,u) - 512\bigr)\): the `ideal` word rounded to a step of 64. Each word is written as two bytes, the low byte first, with no header:
 
 \[
 \text{byte}_{2n} = w[n] \bmod 256, \qquad \text{byte}_{2n+1} = \lfloor w[n] / 256 \rfloor \bmod 256
 \]
 
-taking \(w\) in two's complement, at \(F_s\) = 40 MHz, so a file of \(N\) samples is \(2N\) bytes long.
+taking \(w\) in two's complement, at \(F_s\) = 40 MHz, so a file of \(N\) samples is \(2N\) bytes long. A disc run (`output.mode: disc`) of \(F\) frames at the frame rate \(f_\text{frame}\) has
+
+\[
+N = \left\lceil \frac{F\, F_s}{f_\text{frame}} \right\rceil
+\]
+
+samples: exactly 1 600 000 per frame on PAL (25 Hz), and \(4\,004\,000/3\) per frame on NTSC (30000/1001 Hz), rounded up over the whole run.
 
 ### Numerical settings
 

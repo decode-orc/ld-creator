@@ -34,6 +34,12 @@ Every problem is reported, each naming its key path, for example:
 Project validation error: video_pre_emphasis.t1_ns = 340 is outside the IEC 60857 §9.2.4 tolerance 312–328 (list video_pre_emphasis.t1_ns in allow_out_of_tolerance to allow it)
 ```
 
+The same key on a PAL input is checked against IEC 60856 instead:
+
+```text
+Project validation error: video_pre_emphasis.t1_ns = 340 is outside the IEC 60856 §9.2.4 tolerance 392–408 (list video_pre_emphasis.t1_ns in allow_out_of_tolerance to allow it)
+```
+
 On success ld-creator logs the input, the disc's radius range and the output path, then `Project is valid`, and exits with status 0. With analogue audio it also logs the WAV and the programme's peak deviation (and CX, when on); with EFM, the `.efm` and its indexed frames; with either, the slice level's subcarrier amplitude and EFM gain (a PAL disc with EFM logs `Slice level: subcarrier amplitude 0.000000, EFM gain 1.835808`). Every message is explained in [Troubleshooting](../misc/troubleshooting.md).
 
 ## Running a project

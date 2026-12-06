@@ -8,7 +8,7 @@ A player's video low-pass filter delays high video frequencies more than low one
 
 ## What ld-creator does
 
-The video passes through a filter with a flat magnitude and the group delay of §9.1.7, relative to 0.5 MHz. §9.1.7 specifies the delay only, so the flat magnitude is a Model choice. The table and tolerances are IEC 60857 §9.1.7 and Figure 8, as replaced by Amendment 2 (the same curve and band, with the axis labelled 3.58 MHz instead of 3.6):
+The video passes through a filter with a flat magnitude and the group delay of IEC 60857 §9.1.7 (NTSC) or IEC 60856 §9.1.6 (PAL), relative to 0.5 MHz. Both clauses specify the delay only, so the flat magnitude is a Model choice. On NTSC the table and tolerances are IEC 60857 §9.1.7 and Figure 8, as replaced by Amendment 2 (the same curve and band, with the axis labelled 3.58 MHz instead of 3.6):
 
 ![The §9.1.7 delay against frequency, with the Figure 8 tolerance band](images/group-delay.svg)
 
@@ -38,7 +38,7 @@ Between the table points the delay follows a smooth curve through them, which st
 
 On PAL the method is the same. Above 4.8 MHz, where §9.1.6 is silent, the target holds −200 ns and the magnitude stays flat through the 5.5 MHz PAL video band (Model choice, as on NTSC). The realised PAL delays, relative to 0.5 MHz, are −9.4, −34.7, −86.1, −136.4 and −198.4 ns at 2, 3, 4, 4.43 and 4.8 MHz; every 10 kHz from 0.6 to 4.8 MHz the delay is at least 11.5 ns inside the Figure 11 band. The §9.1.2 pilot burst ([Programme input](programme-input.md)) passes as video: at 3.75 MHz it leaves 67.3 ns earlier than 0.5 MHz content, which the player's low-pass filter restores like any other 3.75 MHz component.
 
-The [pre-emphasis](pre-emphasis.md) that follows has a group delay of its own, which the player's de-emphasis cancels, so it is not counted against §9.1.7. The two steps are linear, so their order does not change the result; this order follows the standard, where §9.1 is the video signal and §9.2.4 is applied "prior to modulation".
+The [pre-emphasis](pre-emphasis.md) that follows has a group delay of its own, which the player's de-emphasis cancels, so it is not counted against §9.1.7 (NTSC) or §9.1.6 (PAL). The two steps are linear, so their order does not change the result; this order follows the standard, where §9.1 is the video signal and §9.2.4 is applied "prior to modulation".
 
 ### The equations
 
@@ -103,7 +103,7 @@ For the §9.1.7 table (NTSC), \(23.5\,T + 100\ \text{ns} = 1\,741.27\) ns, so \(
 | \(c_k\) | Tap weights | designed when the run starts | the fit above |
 | \(x[m]\), \(y[m]\) | Video in and out, in IRE (NTSC) or mV (PAL) | 0 (blanking) outside the run | Model choice: blanking, as in [Rate conversion](rate-conversion.md) |
 | \(f_i\) | Fit frequencies | 10 kHz steps from 0 to 6.8 MHz (NTSC, 681 points) or 8.4 MHz (PAL, 841 points) | Model choice: Numerical settings below |
-| \(w_i\) | Fit weights | 1 up to 4.2 MHz (NTSC, the last table frequency) or 5.5 MHz (PAL, the video band), 0.1 above | Model choice: Numerical settings below |
+| \(w_i\) | Fit weights | 1 up to the table's last frequency on NTSC (4.2 MHz for the §9.1.7 table), and up to the larger of that and 5.5 MHz, the video band, on PAL (so 5.5 MHz for any accepted PAL table); 0.1 above | Model choice: Numerical settings below |
 | \(\varepsilon\) | Ridge, relative to the diagonal | \(10^{-6}\) | Model choice: Numerical settings below |
 | \(D\), \(\tau_b\) | Constant delay removed, in \(F_m\) periods and in time | 150, 1 746.03 ns for the §9.1.7 table; 182, 1 710.42 ns for the §9.1.6 table | Derived: the rounding above |
 | \(\min_i t_i\) | Most negative table delay | −200 ns for both tables | IEC 60857 §9.1.7, IEC 60856 §9.1.6 |
@@ -119,7 +119,7 @@ On PAL the table is in tolerance when it has the six §9.1.6 frequencies and eac
 | Filter length | NTSC: 48 taps at 4fsc spacing (3.28 µs). PAL: 58 taps (3.21 µs) | Model choice. On NTSC, the shortest length that puts the delay at every table frequency inside the middle third of its tolerance (Model choice: an acceptance margin, so that the disc is nominal rather than at the edge of the band). Realised, relative to 0.5 MHz: −15.6, −46.3, −81.7, −141.1 and −193.2 ns at 2, 3, 3.58, 4 and 4.2 MHz. On PAL, the same span as NTSC; it meets the middle thirds with −9.4, −34.7, −86.1, −136.4 and −198.4 ns at 2, 3, 4, 4.43 and 4.8 MHz (48 taps would meet them too, but with 4.43 MHz at −138.9 ns and a 0.0099 dB magnitude error to 5.5 MHz) |
 | Tap spacing | One 4fsc period (6 \(F_m\) periods) | Model choice. The response then repeats every 4fsc, which is exact for video that [rate conversion](rate-conversion.md) confines below 2fsc (images ≥ 91.5 dB down on NTSC, ≥ 96.8 dB on PAL); 48 multiply-adds per sample instead of the 288 of the same span at full rate (PAL: 58 instead of 348) |
 | Fit band | NTSC: 0–6.8 MHz. PAL: 0–8.4 MHz. Both 0.95 × 2fsc, on a 10 kHz grid | Model choice. Covers the 0–6 MHz band rate conversion keeps accurate. On NTSC the magnitude is within 0.0064 dB from 0 to 4.2 MHz (0.1 dB allowed, a Model choice: §9.1.7 sets no magnitude tolerance); above 6.8 MHz it falls (−4.4 dB at 7 MHz, −16 dB at 2fsc), where the video has no content. On PAL it is within 0.0050 dB from 0 to 5.5 MHz and 0.078 dB to 8.4 MHz, and −7.5 dB at 2fsc |
-| Weight 1 up to | NTSC: 4.2 MHz, the last table frequency. PAL: 5.5 MHz, the video band | Model choice. Flat magnitude across the video band, which on PAL extends past the last table point |
+| Weight 1 up to | NTSC: the table's last frequency, 4.2 MHz for the §9.1.7 table. PAL: 5.5 MHz, the video band (a PAL table ends at or below 4.8 MHz) | Model choice. Flat magnitude across the video band, which on PAL extends past the last table point |
 | Weight above | 0.1 | Model choice. Keeps the magnitude flat above the weight-1 band, where the standard is silent and the target holds −200 ns, without pulling the fit away from the table |
 | Ridge | \(10^{-6}\) of the diagonal | Model choice. The band left free between the fit's end and 2fsc makes the normal equations nearly singular; the ridge bounds the response there |
 | Solver | Cholesky factorisation, in a fixed order | Model choice. The equations are symmetric positive definite; the fixed order, and sines and cosines from basic arithmetic only, give the same taps on every host |

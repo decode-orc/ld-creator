@@ -44,7 +44,7 @@ The limiter cuts a pit while \(\cos\varphi > s\), so within each carrier cycle t
 d = \frac{\arccos s}{\pi}
 \]
 
-of the cycle. With \(s = 0\), \(d = \tfrac{1}{2}\) exactly. A varying \(s\) moves the two edges of a pit by equal amounts in opposite directions, which is the symmetrical double-edge pulse-width modulation of IEC 60857 §7.2.1.
+of the cycle. With \(s = 0\), \(d = \tfrac{1}{2}\) exactly. A varying \(s\) moves the two edges of a pit by equal amounts in opposite directions, which is the symmetrical double-edge pulse-width modulation of IEC 60857 §7.2.1 and IEC 60856 §7.2.1.
 
 The cut waveform is \(b = +1\) on a pit and −1 on land. From its Fourier series in \(\varphi\) (Derived in the S6 developer note; exact, because the pit condition depends only on the present \(\varphi\) and \(s\)), its baseband part is \(-(2/\pi)\arcsin s\), which is the recorded audio, and its carrier line is \((4/\pi)\sqrt{1 - s^2}\cos\varphi\). The level of the subcarriers is the ratio of their line to the carrier line in that spectrum, with silent audio. §7.2.2's "in the recorded frequency spectrum" is read as the spectrum of the cut pits, before any readout, with the carrier line measured in the same spectrum (Model choice). The recorders' own descriptions support it: the signals are added at about one tenth of the carrier before the limiter, 6 dB higher than on the disc (Philips Technical Review 33 (1973) p. 182; US 4 683 502 (Pioneer); Isailović, *Videodisc Systems* (1987) p. 236), and Bouwhuis et al., *Principles of Optical Disc Systems* (1985) p. 233 gives the subcarriers "−26 dB below the unmodulated video carrier". The level is then (Derived)
 
@@ -129,7 +129,7 @@ A PAL run with EFM logs `Slice level: subcarrier amplitude 0.000000, EFM gain 1.
 | \(a_A\) solver | False position (Illinois) on \(0 < a \le 0.4995\), to \(10^{-14} a\); expectations by the 512 × 512 periodic trapezoidal rule | Model choice. Exact to rounding for these smooth periodic functions |
 | PAL level check | The cut pit pattern over 20 lines, a common period of the carrier at blanking and both subcarriers (9088, 875 and 1365 cycles), its lines integrated exactly from the edges | Model choice. A whole common period leaves no leakage between the lines; the subcarriers come back within \(10^{-4}\) dB of −26 dB. The same \(a_A\) solver serves both standards |
 | Levels with EFM | NTSC: \(a_A\) and \(a_E\) by false position in turn until neither moves; the phases by a 64 × 64 rule, \(|e|\) by 64 equal-probability bins of the reference | Model choice. Both levels returned to \(10^{-9}\) dB; the bins reproduce \(E[e^2]\) exactly and \(E[e^4]\) to 0.2 %. On PAL \(a_A = 0\): only \(a_E\) is solved, over the PAL reference's bins, and the phases do not enter |
-| Calibration limit | The amplitudes are solved where \(\lvert s\rvert\) stays below 0.999 on digital silence | Model choice. The level equations above hold while no pit or land vanishes; 0.4995 is the \(a_A\) at which \(2a_A\) reaches 0.999. Without EFM this allows up to −9.25 dB, above the key's range. It does not limit the slice level of the programme: where programme EFM reaches the carrier's peak, the [recording limiter](recording-limiter.md#past-the-carriers-peak) cuts the vanished pit or land |
+| Calibration limit | The amplitudes are solved where \(\lvert s\rvert\) stays below 0.999 on digital silence, taken as \(2a_A + a_E\,\lvert e\rvert_{64} < 0.999\) with \(\lvert e\rvert_{64}\) the largest of the reference's 64 bins (0.284312 on NTSC, 0.283984 on PAL), not its peak | Model choice. The level equations above hold while no pit or land vanishes, and they see \(\lvert e\rvert\) only through the bins; 0.4995 is the \(a_A\) at which \(2a_A\) reaches 0.999. With EFM alone it allows at most −19.50 dB on NTSC and −19.44 dB on PAL (\(a_E \le 0.999/0.283984 = 3.5178\)). Without EFM this allows up to −9.25 dB, above the key's range. It does not limit the slice level of the programme: where programme EFM reaches the carrier's peak, the [recording limiter](recording-limiter.md#past-the-carriers-peak) cuts the vanished pit or land |
 
 ## Settings
 
@@ -139,7 +139,7 @@ A PAL run with EFM logs `Slice level: subcarrier amplitude 0.000000, EFM gain 1.
 
 On NTSC a run with any EFM input, audio or data, uses the −30 dB default for the whole run, its gaps included (Model choice: Amendment 2 §13.4 sets the level for a disc with EFM).
 
-The audio and EFM inputs are named in `input.audio_pair` and `input.efm_path`; their stages have their own pages and blocks, from [Audio input](audio-input.md) to [EFM signal shaping](efm-signal-shaping.md). `--validate` solves the levels; a pair of levels that would need \(|s| \ge 0.999\) on digital silence is an error. Every key is described in the [project file reference](../reference/project-file.md).
+The audio and EFM inputs are named in `input.audio_pair` and `input.efm_path`; their stages have their own pages and blocks, from [Audio input](audio-input.md) to [EFM signal shaping](efm-signal-shaping.md). `--validate` solves the levels; a pair of levels that would need \(|s| \ge 0.999\) on digital silence (on the reference's bins, *Numerical settings*) is an error. Every key is described in the [project file reference](../reference/project-file.md).
 
 ## Checking it
 

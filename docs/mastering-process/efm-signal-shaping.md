@@ -31,7 +31,7 @@ Only the event grid differs: the modelling-rate samples are at PAL's \(F_m = 6 \
 
 ### The equations
 
-The three filters multiply (Amendment 2 Figure 22 chains them, and Figure 24 gives the high-pass and shelf formulas); they are linear, so their order does not matter:
+The three filters multiply (IEC 60857 Amendment 2 Figure 22 chains them and Figure 24 gives the high-pass and shelf formulas; on PAL, IEC 60856 Amendment 2 Figures 23 and 25); they are linear, so their order does not matter:
 
 \[
 H_E(s) = H_{LP}\!\left(s\cdot\frac{1.75\ \text{MHz}}{F_c}\right)\cdot\frac{s\,t_1}{1 + s\,t_1}\cdot\frac{1 + s\,t_3}{1 + s\,t_2}
@@ -39,11 +39,11 @@ H_E(s) = H_{LP}\!\left(s\cdot\frac{1.75\ \text{MHz}}{F_c}\right)\cdot\frac{s\,t_
 
 | Symbol | Meaning | Value | Source |
 |--------|---------|-------|--------|
-| \(H_{LP}\) | The Figure 23 network | 0 dB in its passband | Amendment 2 Figure 23, §13.1.2 |
+| \(H_{LP}\) | The Figure 23 network | 0 dB in its passband | IEC 60857 Amendment 2 Figure 23, §13.1.2; IEC 60856 Amendment 2 Figure 24, §13.1.2 |
 | — | Frequency of the network's \(\omega = 1\) | 1.7302 MHz | Derived: puts the whole network's −3 dB at 1.75 MHz (§13.1.2) |
-| \(F_c\) | Low-pass cutoff (`low_pass_cutoff_mhz`) | 1.75 MHz (1.7497–1.7578 in tolerance) | Amendment 2 §13.1.2; the tolerance Derived above |
-| \(t_1\) | High-pass time constant | 75 µs ± 5 µs | Amendment 2 Figure 24 |
-| \(t_2\), \(t_3\) | Shelf pole and zero | 5 µs ± 0.1 µs, 318 ns ± 6 ns | Amendment 2 Figure 24 |
+| \(F_c\) | Low-pass cutoff (`low_pass_cutoff_mhz`) | 1.75 MHz (1.7497–1.7578 in tolerance), both standards | Amendment 2 §13.1.2 of each standard; the tolerance Derived above |
+| \(t_1\) | High-pass time constant | 75 µs ± 5 µs, both standards | IEC 60857 Amendment 2 Figure 24; IEC 60856 Amendment 2 Figure 25 |
+| \(t_2\), \(t_3\) | Shelf pole and zero | 5 µs ± 0.1 µs, 318 ns ± 6 ns, both standards | IEC 60857 Amendment 2 Figure 24; IEC 60856 Amendment 2 Figure 25 |
 
 \(H_E\) has 23 poles, all simple, and falls as \(1/f\), so it is exactly a sum \(\sum_i r_i/(s - p_i)\). The NRZ is constant between transitions, so each term is followed exactly from one event (a transition or a modelling-rate sample) to the next (Derived: the exact solution of \(z_i' = p_i z_i + u\) for a constant \(u\)):
 

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="720" height="360" viewBox="0 0 720 360" role="img" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
-<title>Audio pre-emphasis: IEC 60857 Figure 5</title>
+<title>Audio pre-emphasis: IEC 60857 and IEC 60856 Figure 5</title>
 <rect x="0.5" y="0.5" width="719" height="359" rx="6" fill="#ffffff" stroke="#d0d7de"/>
 <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#24292f"/></marker><radialGradient id="spot"><stop offset="0" stop-color="#cf222e" stop-opacity="0.85"/><stop offset="0.45" stop-color="#cf222e" stop-opacity="0.45"/><stop offset="1" stop-color="#cf222e" stop-opacity="0"/></radialGradient></defs>
 <line x1="80.0" y1="30.0" x2="80.0" y2="260.0" stroke="#d0d7de" stroke-width="1.0"/>

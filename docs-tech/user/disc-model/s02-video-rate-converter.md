@@ -214,8 +214,8 @@ max |φ⁗| ≤ 2π · (2π · 8.867 MHz)³ · 5.26 MHz = 5.71 × 10³⁰ rad/s�
 | Fm | Phase error bound | Edge-time error at 12.36 MHz | Share of the PAL 2.6 ps budget |
 |----|-------------------|------------------------------|--------------------------------|
 | 4 × 4fsc = 70.94 MHz | 5.9 × 10⁻⁴ rad | 7.6 ps | 289 % |
-| 5 × 4fsc = 88.67 MHz | 2.4 × 10⁻⁴ rad | 3.1 ps | 118 % |
-| **6 × 4fsc = 106.41 MHz** | **1.16 × 10⁻⁴ rad** | **1.49 ps** | **57 %** |
+| 5 × 4fsc = 88.67 MHz | 2.4 × 10⁻⁴ rad | 3.1 ps | 119 % |
+| **6 × 4fsc = 106.41 MHz** | **1.16 × 10⁻⁴ rad** | **1.49 ps** | **58 %** |
 | 7 × 4fsc = 124.14 MHz | 6.3 × 10⁻⁵ rad | 0.80 ps | 31 % |
 
 The edge time is converted at the peak frequency, as on NTSC. The PAL
@@ -224,7 +224,7 @@ tenth of the level threshold: 0.7 mV is 800 Hz of carrier, against NTSC's
 1214 Hz for 0.1 IRE ([S7](s07-recording-limiter.md#pal-iec-60856)).
 6 × 4fsc meets it, but it does not leave half the budget as it does on
 NTSC. With S5's phase rounding (0.39 ps) and the edge-time rounding at
-4809 s (0.45 ps), the video-only total is 2.34 ps, 89 % of the budget;
+4809 s (0.45 ps), the video-only total is 2.34 ps, 90 % of the budget;
 with EFM it is 2.52 ps, 96 %. 5 × 4fsc fails on S2's error alone. The
 user kept 6 × 4fsc with this margin (plan Task 1.5). The bound is a worst case:
 real video does not step from the burst's trough to white, since the back

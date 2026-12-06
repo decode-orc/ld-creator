@@ -23,7 +23,7 @@ The spot cannot resolve detail finer than its optical cut-off, 2·NA/λ = 1264 c
 
 ![The readout response against spatial frequency, in focus and with focus error or tilt](images/readout-transfer.svg)
 
-The same carrier frequency is packed into finer detail where the track moves more slowly. At the inner CAV radius of 55 mm the track passes the spot at 10.4 m/s, so the cut-off is 13.1 MHz; at 145 mm it is 34.5 MHz (the cut-off times the track speed; see [The spot and its response](#the-spot-and-its-response)). Isailović (1985, §3.1) gives 13.2 MHz at 55 mm. The carrier therefore comes out weaker at the inner radius. Its upper sidebands come out weaker than its lower ones too, so chroma demodulates larger relative to luma there (Isailović 1985 §3.4, App. 3.2 and §6.3.2 describe this unequal attenuation of the FM sidebands). This is real physics, so it stays in the RF. A decoder has to compensate it; ld-decode does so by default.
+The same carrier frequency is packed into finer detail where the track moves more slowly. On NTSC, at the inner CAV radius of 55 mm the track passes the spot at 10.4 m/s, so the cut-off is 13.1 MHz; at 145 mm it is 34.5 MHz (the cut-off times the track speed; see [The spot and its response](#the-spot-and-its-response)). Isailović (1985, §3.1) gives 13.2 MHz at 55 mm for NTSC. The carrier therefore comes out weaker at the inner radius. Its upper sidebands come out weaker than its lower ones too, so chroma demodulates larger relative to luma there (Isailović 1985 §3.4, App. 3.2 and §6.3.2 describe this unequal attenuation of the FM sidebands). This is real physics, so it stays in the RF. A decoder has to compensate it; ld-decode does so by default.
 
 On PAL the optics are the same, and so is the response against spatial frequency; what changes is where the PAL carrier falls on it. The PAL track is slower (8.64 m/s at CAV 55 mm, 8.4–9.5 m/s on CLV; IEC 60856 §4.7) and its carrier lower (7.1 MHz at blanking, IEC 60856 §9.2.2), so the cut-off is 10.92 MHz at CAV 55 mm, 28.79 MHz at 145 mm, and 10.62–12.01 MHz on CLV. The PAL carrier from sync tip to white spans 782–914 cycles per mm at 55 mm, about where NTSC's 734–898 does. The difference is the chroma: the upper sideband of the 4.43 MHz chroma on the blanking carrier, 11.53 MHz, lies beyond the cut-off at CAV radii inside 58.1 mm and on CLV discs slower than 9.12 m/s. There chroma is read on its lower sideband alone, and demodulates about +5.7 dB relative to luma at CAV 55 mm (+6.5 dB at CLV 8.4 m/s), against +2.7 dB for NTSC's 3.58 MHz chroma at 55 mm, where both sidebands are read (computed from the equations below, for small modulation; with one sideband this is an estimate not yet checked against a measurement). The pre-emphasis overshoot to 12.36 MHz is likewise beyond the cut-off on every PAL CLV disc and at CAV radii inside 62.2 mm.
 
@@ -71,15 +71,15 @@ Pits read as stripes across the track see only the along-track slice \(H(\nu) = 
 
 | Symbol | Meaning | Value | Source |
 |--------|---------|-------|--------|
-| \(\lambda\) | Laser wavelength | 632.8 nm (fixed) | IEC 60857 §11.1.1 |
-| \(\mathrm{NA}\) | Numerical aperture | 0.40 (0.39–0.41 in tolerance) | IEC 60857 §11.1.2 |
-| \(I_\text{rim}\) | Intensity at the lens rim, against the centre | 0.23 (0.22–0.24) | IEC 60857 §11.1.3 |
+| \(\lambda\) | Laser wavelength | 632.8 nm (fixed) on both standards | IEC 60857 §11.1.1, IEC 60856 §11.1.1 |
+| \(\mathrm{NA}\) | Numerical aperture | 0.40 (0.39–0.41 in tolerance) on both standards | IEC 60857 §11.1.2, IEC 60856 §11.1.2 |
+| \(I_\text{rim}\) | Intensity at the lens rim, against the centre | 0.23 (0.22–0.24) on both standards | IEC 60857 §11.1.3, IEC 60856 §11.1.3 |
 | \(\beta\) | Gaussian exponent | \(-\ln 0.23 = 1.4697\) | Derived from \(I_\text{rim}\) |
 | \(\eta\) | Pupil coordinate, rim at 1 | — | — |
 | \(\nu\), \(\bar\nu\) | Spatial frequency in cycles per metre, and normalised to \(\mathrm{NA}/\lambda\) = 632.1 cycles/mm | — | — |
 | \(W(\eta)\) | Wavefront error of the incident light | 0 in focus | [below](#focus-error-and-tilt-in-the-pupil) |
 | \(f_c\) | Optical cut-off | 1264.2 cycles/mm | Derived from \(\lambda\) and NA, as BBC RD 1986/01 §1.2 gives it; §3.6 of that report measured about 1250 |
-| \(v\) | Track speed | 10.36 m/s at 55 mm CAV, 27.30 m/s at 145 mm | [Disc cutting](disc-cutting.md) |
+| \(v\) | Track speed | NTSC CAV: 10.36 m/s at 55 mm, 27.30 m/s at 145 mm. PAL CAV: 8.64 m/s at 55 mm, 22.78 m/s at 145 mm | [Disc cutting](disc-cutting.md) |
 
 The numbers the page quotes are Derived from these, by the equations above (the spot's diameter and ring by a Hankel transform of the pupil). The last column checks them against a document where one gives the value:
 
@@ -87,7 +87,7 @@ The numbers the page quotes are Derived from these, by the equations above (the 
 |--------|-------|-------|
 | Light inside the pupil, \(1 - e^{-\beta}\) | 0.77 of the beam | Philips Tech. Rev. 33 (1973) p. 186: about 80 % |
 | Half-intensity spot diameter | 0.871 µm | Philips Tech. Rev. 33: about 0.9 µm |
-| First diffraction ring | 0.72 % of the peak | IEC 60857 §11.1.4: below 2 % |
+| First diffraction ring | 0.72 % of the peak | IEC 60857 §11.1.4, IEC 60856 §11.1.4: below 2 % |
 | \(H\) at 802 cycles/mm | 0.21317 | none; the integration matches the uniform pupil's closed form (Goodman) within 10⁻¹² ([register](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/parameter-register.md){target="_blank"} S11.mtf_at_reference) |
 | Temporal cut-off \(f_c v\) | NTSC CAV: 13.09 MHz at 55 mm, 34.52 MHz at 145 mm. PAL CAV: 10.92 MHz at 55 mm, 28.79 MHz at 145 mm | Isailović 1985 §3.1: 13.2 MHz at 55 mm (NTSC) |
 
@@ -149,10 +149,10 @@ These are Derived from the geometry of the substrate (Snell's law and the sine c
 
 | Symbol | Meaning | Value | Source |
 |--------|---------|-------|--------|
-| \(\Delta z\) | Focus error, in the substrate; positive with the information plane behind the focus | 0 (`playback_mechanics.focus_error_um`) | [Playback mechanics](playback-mechanics.md#focus-error-and-tilt); limit IEC 60857 §11.3.2 |
-| \(t_\text{rad}\), \(t_\text{tan}\) | Tilt across and along the track, in radians | 0 | [Playback mechanics](playback-mechanics.md#focus-error-and-tilt); limit IEC 60857 §11.3.1 |
-| \(n\) | Substrate refractive index | 1.525 | IEC 60857 §5.1, Figure 1a design point (register S9.substrate_index) |
-| \(d\) | Substrate thickness | 1.225 mm | IEC 60857 §4.1.1, Figure 1a design point (register S9.substrate_thickness) |
+| \(\Delta z\) | Focus error, in the substrate; positive with the information plane behind the focus | 0 (`playback_mechanics.focus_error_um`) | [Playback mechanics](playback-mechanics.md#focus-error-and-tilt); limit IEC 60857 §11.3.2, IEC 60856 §11.3.2 (the same on both) |
+| \(t_\text{rad}\), \(t_\text{tan}\) | Tilt across and along the track, in radians | 0 | [Playback mechanics](playback-mechanics.md#focus-error-and-tilt); limit IEC 60857 §11.3.1, IEC 60856 §11.3.1: 10 mrad on both |
+| \(n\) | Substrate refractive index | 1.525 on both standards | IEC 60857 §5.1, IEC 60856 §5.1: Figure 1a design point of each (register S9.substrate_index) |
+| \(d\) | Substrate thickness | 1.225 mm on both standards | IEC 60857 §4.1.1, IEC 60856 §4.1.1: Figure 1a design point of each (register S9.substrate_thickness) |
 | \(N\) | Tilted disc normal, with \(\tan t \approx t\) | — | Model choice: the small-angle form differs by 3·10⁻⁵ at 10 mrad, which only rescales the tilt |
 | \(L(\gamma)\) | Optical path through the plate, \(d\,(n\cos\psi' - \cos\psi)\) with \(\sin\psi = n\sin\psi'\) | — | Derived from Snell's law |
 
@@ -172,11 +172,11 @@ A pit reflects as much light as the land; its floor only delays the light by hal
 
 ![The photocurrent of a 50 % pit train against pit frequency, for phase pits of 0.4 and 0.8 µm and for the linear model](images/phase-pits.svg)
 
-- **Depth of modulation.** The modulation that IEC 60857 §12.3 measures (HFMI) comes out at 0.27–0.30 for pits 0.4–0.8 µm wide at the optimum depth, near the middle of the Figure 18 band, as a real disc's must. The linear model, which keeps only the term proportional to the pit pattern, gives 0.10–0.19 for the same pits. (Computed by the model, [A pit train](#the-phase-pit-model), with the reference optics in focus; vertical or 45° walls.)
-- **What changes in the RF.** Denser pits send more light outside the lens, so the photocurrent's average falls as the pit frequency rises. The FM carrier sweeps its frequency with the video, so the RF carries a replica of the video below the carrier. It is stronger for wider pits: in the 100-frame round-trip RF at 55 mm, the 0–1 MHz band holds about 24 dB less power than the carrier's 7–9.5 MHz band with 0.4 µm pits, and 15 dB less with 0.8 µm pits. At the outer radius a 50 % pit pattern also gives a second harmonic, and the pits read slightly longer than they are (48–140 nm at 300 cycles/mm, from the pit-train equations).
-- **What it does to a decode.** The replica's chroma lies under the carrier's lower sidebands. In the round trips, ld-decode recovers chroma within 1 % on 0.4 µm pits, 5 % low on 0.6 µm pits and 37 % low on 0.8 µm pits at 55 mm (45° walls).
+- **Depth of modulation.** The modulation that IEC 60857 §12.3 and IEC 60856 §12.3 measure (HFMI) comes out at 0.27–0.30 for pits 0.4–0.8 µm wide at the optimum depth, near the middle of the HFMI band (IEC 60857 Figure 18, IEC 60856 Figure 19), as a real disc's must. The linear model, which keeps only the term proportional to the pit pattern, gives 0.10–0.19 for the same pits. (Computed by the model, [A pit train](#the-phase-pit-model), with the reference optics in focus; vertical or 45° walls.)
+- **What changes in the RF.** Denser pits send more light outside the lens, so the photocurrent's average falls as the pit frequency rises. The FM carrier sweeps its frequency with the video, so the RF carries a replica of the video below the carrier. It is stronger for wider pits: in the 100-frame NTSC round-trip RF at 55 mm, the 0–1 MHz band holds about 24 dB less power than the carrier's 7–9.5 MHz band with 0.4 µm pits, and 15 dB less with 0.8 µm pits. At the outer radius a 50 % pit pattern also gives a second harmonic, and the pits read slightly longer than they are (48–140 nm at 300 cycles/mm, from the pit-train equations).
+- **What it does to a decode.** The replica's chroma lies under the carrier's lower sidebands. In the NTSC round trips, ld-decode recovers chroma within 1 % on 0.4 µm pits, 5 % low on 0.6 µm pits and 37 % low on 0.8 µm pits at 55 mm (45° walls).
 
-These are results of ld-creator's own runs, recorded in the [stage note](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/s11-optical-readout.md#phase-pit-readout){target="_blank"} and the [round-trip metrics](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/ntsc-round-trip-metrics.md#phase-pit-readout-plan-task-101){target="_blank"}; no measurement of a real disc confirms them yet. Choosing the phase-pit model as the default with pit geometry is a Model choice: only it can reach the middle of the Figure 18 band with the 0.4–0.6 µm pits of production discs (Philips Tech. Rev. 39 p. 37 and 40 pp. 287–288).
+These are results of ld-creator's own runs, recorded in the [stage note](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/s11-optical-readout.md#phase-pit-readout){target="_blank"} and the [round-trip metrics](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/ntsc-round-trip-metrics.md#phase-pit-readout-plan-task-101){target="_blank"}; no measurement of a real disc confirms them yet. Choosing the phase-pit model as the default with pit geometry is a Model choice: only it can reach the middle of the HFMI band (IEC 60857 Figure 18, IEC 60856 Figure 19) with the 0.4–0.6 µm pits of production discs (Philips Tech. Rev. 39 p. 37 and 40 pp. 287–288).
 
 The linear model stays available with `model: linear`; the two agree for pits much narrower than the spot, where the linear model's contrast is taken four times larger.
 
@@ -229,7 +229,7 @@ H(\nu; y_0) = S_\text{lin}(\nu)\int H(\bar\nu, \bar\nu_y)\,Q_\text{lin}(\nu_y)\,
 | \(D\) | Pressed pit depth: master depth × `depth_transfer` | master depth \(\lambda/(4n)\) = 103.74 nm by default; transfer 1 | [Replication](replication.md#pit-geometry): the depth Derived from the optimum (Isailović 1985 §2.3.1.3); the transfer No source yet (registers S9.pit_depth_optimum, S9.depth_transfer) |
 | \(w\) | Pit width at half depth | no default (`pit_width_um`) | [Replication](replication.md#pit-geometry): 0.4–0.8 µm in the Philips sources, which disagree, so no default (register S9.pit_width) |
 | \(\alpha\) | Wall angle from the disc normal | 0° (vertical) | [Replication](replication.md#pit-geometry): No source yet for pressed discs, so the ideal vertical wall; US 4,230,915 gives 45–50° for masters (register S9.wall_angle) |
-| \(n\), \(\lambda\) | Substrate index, wavelength | 1.525, 632.8 nm | IEC 60857 §5.1, §11.1.1 |
+| \(n\), \(\lambda\) | Substrate index, wavelength | 1.525, 632.8 nm on both standards | IEC 60857 §5.1, §11.1.1; IEC 60856 §5.1, §11.1.1 |
 | \(c\) | Complex contrast of the floor | −2 at the optimum depth | Derived from the phase delay |
 | \(m\) | Linear model's pit contrast | 1 at the optimum depth | Derived: the real part of \(-c/2\) |
 | \(y_0\) | The pit track's centre, from the spot, positive outward | \(-\delta\) for the followed track | [Crosstalk](#crosstalk) |
@@ -318,11 +318,11 @@ The spot's tails reach the neighbouring tracks, one track pitch either side, and
 
 ![Each neighbour's crosstalk against track pitch, at the inner and outer radius](images/crosstalk.svg)
 
-- **What changes in the RF.** Each neighbour adds its signal, at most −46 dB at 55 mm and −50 dB at 145 mm across the IEC 60857 §4.15 pitch range (0.8 µm pits), and −57 and −52 dB at the common 1.67 µm pitch. The level does not fall steadily with pitch: the spot's side-lobes make it rise and fall, as Satoh et al. (*J. ITE Japan* 44, 1990) found. These levels are computed from the equations below, at the blanking carrier with 45° walls. A [tracking offset](playback-mechanics.md#tracking-offset) moves the spot nearer one neighbour, which changes the level the same way. On PAL, at the 7.1 MHz blanking carrier, the same calculation gives −43.9 dB (1.4 µm), −60.8 dB (1.6667 µm) and −56.3 dB (2.0 µm) at CAV 55 mm, and −50.9, −52.8 and −75.6 dB at 145 mm.
-- **CAV and CLV.** On a CAV disc one revolution is one frame (1/25 s on PAL), so the neighbours beside any line are the same line of the previous and next frames: the crosstalk is a faint copy of their picture in place. On a CLV disc the revolution time changes with radius, so the neighbours' lines slide past.
+- **What changes in the RF.** On NTSC, at the 8.1 MHz blanking carrier, each neighbour adds its signal, at most −46 dB at 55 mm and −50 dB at 145 mm with 0.8 µm pits across the 1.4–2.0 µm pitch range (IEC 60857 §4.15, IEC 60856 §4.15), and −57 and −52 dB at the common 1.67 µm pitch. The level does not fall steadily with pitch: the spot's side-lobes make it rise and fall, as Satoh et al. (*J. ITE Japan* 44, 1990) found. These levels are computed from the equations below, at CAV radii, at the blanking carrier with 45° walls. A [tracking offset](playback-mechanics.md#tracking-offset) moves the spot nearer one neighbour, which changes the level the same way. On PAL, at the 7.1 MHz blanking carrier, the same calculation gives −43.9 dB (1.4 µm), −60.8 dB (1.6667 µm) and −56.3 dB (2.0 µm) at CAV 55 mm, and −50.9, −52.8 and −75.6 dB at 145 mm.
+- **CAV and CLV.** On a CAV disc one revolution is one frame (1001/30000 s on NTSC, 1/25 s on PAL), so the neighbours beside any line are the same line of the previous and next frames: the crosstalk is a faint copy of their picture in place. On a CLV disc the revolution time changes with radius, so the neighbours' lines slide past.
 - **The run's ends.** The first revolution has no inner neighbour, and the last no outer one.
 
-Crosstalk needs [pit geometry](replication.md#pit-geometry): pits read as stripes span every track, so there is no separate neighbour to read. IEC 60857 sets no crosstalk limit. Published results for similar optical discs, Kondo (*Rev. Laser Eng.* 21, 1993) and Satoh et al. (1990), scaled to LaserVision's spot by \(\lambda/\mathrm{NA}\), give about −40 to −55 dB. No measurement of LaserVision crosstalk is known: on real CLV captures it is not detected, which puts it below about −45 dB per neighbour at 100–111 mm (Measured; [round-trip metrics](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/ntsc-round-trip-metrics.md#readout-outliers-on-real-discs-outliers-plan-phase-4){target="_blank"}). The figures above are the linear model's. The phase-pit model reads the three tracks together, so their light interferes: an unrelated neighbour leaks in at about −39 to −72 dB (0.4–0.8 µm pits, 1.4–2.0 µm pitch), but neighbours carrying the same pattern at the same angle, as on a CAV still frame, act as a grating across the tracks and change the carrier by far more (about −26 dB).
+Crosstalk needs [pit geometry](replication.md#pit-geometry): pits read as stripes span every track, so there is no separate neighbour to read. Neither IEC 60857 nor IEC 60856 sets a crosstalk limit. Published results for similar optical discs, Kondo (*Rev. Laser Eng.* 21, 1993) and Satoh et al. (1990), scaled to LaserVision's spot by \(\lambda/\mathrm{NA}\), give about −40 to −55 dB. No measurement of LaserVision crosstalk is known: on real NTSC CLV captures it is not detected, which puts it below about −45 dB per neighbour at 100–111 mm (Measured; [round-trip metrics](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/ntsc-round-trip-metrics.md#readout-outliers-on-real-discs-outliers-plan-phase-4){target="_blank"}). The figures above are the linear model's. The phase-pit model reads the three tracks together, so their light interferes: an unrelated neighbour leaks in at about −39 to −72 dB (0.4–0.8 µm pits, 1.4–2.0 µm pitch), but neighbours carrying the same pattern at the same angle, as on a CAV still frame, act as a grating across the tracks and change the carrier by far more (about −26 dB).
 
 #### The equations of crosstalk
 
@@ -346,7 +346,7 @@ The phase-pit model reads the three tracks as one phase object: the \(y_k\) ente
 
 | Symbol | Meaning | Value | Source |
 |--------|---------|-------|--------|
-| \(p\) | Track pitch (`disc_cutter.track_pitch_um`) | required; 1.4–2.0 µm in tolerance, 1.6667 µm in the figures | [Disc cutting](disc-cutting.md#the-equations); IEC 60857 §4.15 |
+| \(p\) | Track pitch (`disc_cutter.track_pitch_um`) | required; 1.4–2.0 µm in tolerance on both standards, 1.6667 µm in the figures | [Disc cutting](disc-cutting.md#the-equations); IEC 60857 §4.15, IEC 60856 §4.15 |
 | \(\delta\) | Tracking offset, positive outward | 0 (`playback_mechanics.tracking_offset_um`) | [Playback mechanics](playback-mechanics.md#tracking-offset) |
 | \(f_r\) | CAV revolution rate, one per frame | NTSC: 30000/1001 Hz. PAL: 25 Hz | [Disc cutting](disc-cutting.md#the-equations); IEC 60857 §4.7.1, IEC 60856 §4.7.1 |
 | \(X_k\) | Arc length beside the spot on track \(k\) | \(X_0 = x_s\) | Derived from the cutting trajectory |
@@ -368,7 +368,7 @@ R(\nu) = \int \bigl\lvert H(\bar\nu, \bar\nu_y)\bigr\rvert^2\,\mathrm{d}\nu_y,
 \text{spectrum of the noise} = \rho\,R(\nu)
 \]
 
-\(H\) here is the run's own optics, with its numerical aperture, rim intensity, focus error and tilt. Roughness is read as it is, whatever the pits' shape, so the pit cross-section and the tracking offset do not enter. The scale \(\rho\) is set by the key `noise_cnr_db`: the carrier-to-noise ratio, in 30 kHz, of a fixed reference carrier, the ideal disc's 802 cycles/mm carrier read at 10.1 m/s through the IEC 60857 §11.1 optics:
+\(H\) here is the run's own optics, with its numerical aperture, rim intensity, focus error and tilt. Roughness is read as it is, whatever the pits' shape, so the pit cross-section and the tracking offset do not enter. The scale \(\rho\) is set by the key `noise_cnr_db`: the carrier-to-noise ratio, in 30 kHz, of a fixed reference carrier, the ideal disc's 802 cycles/mm carrier read at 10.1 m/s through the IEC 60857 §11.1 optics (the same as IEC 60856 §11.1), on both standards:
 
 \[
 \rho = \frac{A_\text{ref}^2/2\cdot v_\text{ref}}{2\,R_\text{ref}(802\text{ cycles/mm})\,B\,10^{\mathrm{CNR}/10}},
@@ -415,9 +415,9 @@ S_n(f) = \frac{2\rho\,R(f/v)}{v}, \qquad
 |--------|---------|-------|--------|
 | \(\rho\) | Scale of the noise spectrum, land = 1 | from `disc_replicator.noise_cnr_db`; none by default | [Replication](replication.md#surface-noise); typical discs 58–63 dB (Badger & Allen, AES preprint 1935, 1982) (register S9.noise_cnr) |
 | \(A_\text{ref}\) | Reference carrier's amplitude: pit contrast 1, stripes, IEC optics | 0.13571 | Derived: \((2/\pi)\,H_\text{ref}\) at the 802 pits/mm of IEC 60857 §12.3.1, with the §11.1 optics; the choice of reference is a Model choice (register S9.noise_reference) |
-| \(H_\text{ref}\), \(R_\text{ref}\) | \(H\) and \(R\) of the IEC reference optics, NA 0.40, rim 0.23, in focus | — | IEC 60857 §11.1.2, §11.1.3 |
+| \(H_\text{ref}\), \(R_\text{ref}\) | \(H\) and \(R\) of the IEC reference optics, NA 0.40, rim 0.23, in focus | — | IEC 60857 §11.1.2, §11.1.3 (IEC 60856 §11.1.2, §11.1.3 give the same values) |
 | \(v_\text{ref}\) | Reference speed: the NTSC CLV minimum, so the carrier is at 8.1 MHz | 10.1 m/s on both standards | IEC 60857 §4.7.2; using it, and keeping it on PAL so that one key is one disc surface, is a Model choice (register S9.noise_reference) |
-| \(B\) | Noise bandwidth | 30 kHz | IEC 60857 Amendment 2 §13.1.5, Figure 25 (resolution bandwidth); taken as the unstated bandwidth of Badger & Allen's figures, which matches Isailović 1985 §6.5.1 (inferred) |
+| \(B\) | Noise bandwidth | 30 kHz on both standards | IEC 60857 Amendment 2 §13.1.5, Figure 25; IEC 60856 Amendment 2 §13.1.5, Figure 26 (resolution bandwidth); taken as the unstated bandwidth of Badger & Allen's figures, which matches Isailović 1985 §6.5.1 (inferred) |
 | \(\delta_n\) | Noise grid spacing | 0.25 µm | Model choice: Nyquist frequency above the optical cut-off ([Numerical settings](#numerical-settings); register S11.noise_rendering) |
 | \(w_n\) | Window: unchanged to ±5 µm, raised cosine to zero at ±10 µm | — | Model choice: transform within 1.2·10⁻⁴ of \(\sqrt{R(0)}\) (register S11.noise_rendering) |
 | \(g_j\) | Standard normal values: SplitMix64 at stream positions \(2j + 1\), \(2j + 2\) of the mixed seed, then Box–Muller | `disc_replicator.seed`, 0 by default | Model choice: reproducible on every host (register S11.noise_generator); SplitMix64 from Steele, Lea & Flood 2014 |
@@ -432,11 +432,11 @@ S_n(f) = \frac{2\rho\,R(f/v)}{v}, \qquad
 
 ### Depth of modulation
 
-For pits read as stripes, `hfmi` sets how strongly the pits modulate the light, as the high-frequency modulation index of IEC 60857 §12.3. The default, 0.271, is the most the linear model can give, and it lies inside the Figure 18 band. With [pit geometry](replication.md#pit-geometry) the index follows from the pit's cross-section and the readout model instead.
+For pits read as stripes, `hfmi` sets how strongly the pits modulate the light, as the high-frequency modulation index of IEC 60857 §12.3 and IEC 60856 §12.3. The default, 0.271, is the most the linear model can give, and it lies inside the HFMI band (IEC 60857 Figure 18, IEC 60856 Figure 19; the same band on both standards). With [pit geometry](replication.md#pit-geometry) the index follows from the pit's cross-section and the readout model instead.
 
 #### The equations of the depth of modulation
 
-IEC 60857 §12.3.1 and Figure 17 define the index on a 50 % pit train of 802 pits/mm as
+IEC 60857 §12.3.1 and Figure 17 (IEC 60856 §12.3.1 and Figure 18) define the index on a 50 % pit train of 802 pits/mm as
 
 \[
 \mathrm{HFMI} = \frac{V_2 - V_3}{V_1}
@@ -450,13 +450,13 @@ m = \frac{\mathrm{HFMI}}{(4/\pi)\,H(802\text{ cycles/mm})},
 \mathrm{HFMI}_\text{max} = \frac{4}{\pi}\times 0.21317 = 0.27142
 \]
 
-\(H\) is that of the configured numerical aperture and rim intensity; 0.27142 is its value for the reference optics. The default is \(\mathrm{HFMI}_\text{max}\), \(m = 1\), a Model choice: the largest modulation the linear model can give, and inside the Figure 18 band at every pitch from 1.4 to 2.0 µm. The linear model's photocurrent lies between \(1 - m\) and 1, because the line-spread function is never negative, so a value with \(m > 1\) would make the light negative and is refused.
+\(H\) is that of the configured numerical aperture and rim intensity; 0.27142 is its value for the reference optics. The default is \(\mathrm{HFMI}_\text{max}\), \(m = 1\), a Model choice: the largest modulation the linear model can give, and inside the HFMI band at every pitch from 1.4 to 2.0 µm. The linear model's photocurrent lies between \(1 - m\) and 1, because the line-spread function is never negative, so a value with \(m > 1\) would make the light negative and is refused.
 
-With pit geometry \(m = (1 - \cos\varphi)/2\) comes from the depth ([The pit's cross-section](#the-pits-cross-section)), and ld-creator predicts the index and checks it against the Figure 18 band at the configured pitch. The linear model gives \(m\,(4/\pi)\,\lvert H(802\text{ cycles/mm}; 0)\rvert\). The phase-pit model gives \(\max i - \min i\) over one period of its 802 cycles/mm pit train ([A pit train](#the-phase-pit-model)), in focus, on one track.
+With pit geometry \(m = (1 - \cos\varphi)/2\) comes from the depth ([The pit's cross-section](#the-pits-cross-section)), and ld-creator predicts the index and checks it against the HFMI band at the configured pitch (IEC 60857 Figure 18 on NTSC, IEC 60856 Figure 19 on PAL). The linear model gives \(m\,(4/\pi)\,\lvert H(802\text{ cycles/mm}; 0)\rvert\). The phase-pit model gives \(\max i - \min i\) over one period of its 802 cycles/mm pit train ([A pit train](#the-phase-pit-model)), in focus, on one track.
 
 | Symbol | Meaning | Value | Source |
 |--------|---------|-------|--------|
-| HFMI | High-frequency modulation index | 0.27142 by default for stripes; predicted with pit geometry | Definition: IEC 60857 §12.3.1, Figure 17; default Derived from \(m = 1\) (register S11.hfmi) |
+| HFMI | High-frequency modulation index | 0.27142 by default for stripes; predicted with pit geometry | Definition: IEC 60857 §12.3.1, Figure 17; IEC 60856 §12.3.1, Figure 18; default Derived from \(m = 1\) (register S11.hfmi) |
 | — | Reference frequency of the HFMI | 802 pits/mm (±26) on both standards | IEC 60857 Figure 18, IEC 60856 Figure 19 (Amendment 2 of each; register S11.hfmi_reference_frequency) |
 | — | HFMI band | about 0.17–0.41 at 1.67 µm, from 0.16–0.40 at 1.4 µm to 0.18–0.42 at 2.0 µm | IEC 60857 Figure 18 (Amendment 2), read from the figure to ±0.01 and taken as linear in pitch between (register S11.hfmi_limits); IEC 60856 Figure 19 (Amendment 2) is the same drawing with the same limits |
 | \(H(802)\) | Readout response at 802 cycles/mm, reference optics | 0.21317 | Derived: [The spot and its response](#the-spot-and-its-response) |
@@ -484,7 +484,7 @@ Both models build the photocurrent from the same pit edges, as follows.
 i(\tau) = 1 - m\Bigl[\tfrac12\,G_0 + M\,d_\text{left} + \sum_{x_s - u_w < x_j < x_s + u_w}\Delta_j\,E\bigl(x_s(\tau) - x_j\bigr)\Bigr]
 \]
 
-This is the single-track form; [Crosstalk](#the-equations-of-crosstalk) adds the neighbours, and [surface noise](#the-equations-of-surface-noise) adds \(n(x_s)\). Steps more than \(u_w\) behind the spot are folded into \(d_\text{left}\), the value of \(d\) just before the window, which the kernel's whole area \(M\) reads. The transfer this gives is exact at zero frequency and equal to the kernel's transform elsewhere. For a pit pattern without content below 110 cycles/mm, as an FM carrier is, the difference from \(H\) is below 1.1·10⁻⁴ (Model choice of window, register S11.kernel_window). The subcarriers and EFM do put content below 110 cycles/mm, through the slice level; there the difference is at most the kernel's missing area, \(1 - M\) = 3.05·10⁻³ (−0.026 dB), at zero frequency, and under 1.2·10⁻³ from 5 cycles/mm. Over the EFM band that is at most 0.035 dB from end to end, and at the subcarriers at most 0.0014 dB, each under a tenth of its tolerance (±1 dB for the subcarrier levels and ±0.5 dB for the EFM passband; the stage note's Rendering section computes these). At the inner radius about 64 edges lie inside the window.
+This is the single-track form; [Crosstalk](#the-equations-of-crosstalk) adds the neighbours, and [surface noise](#the-equations-of-surface-noise) adds \(n(x_s)\). Steps more than \(u_w\) behind the spot are folded into \(d_\text{left}\), the value of \(d\) just before the window, which the kernel's whole area \(M\) reads. The transfer this gives is exact at zero frequency and equal to the kernel's transform elsewhere. For a pit pattern without content below 110 cycles/mm, as an FM carrier is, the difference from \(H\) is below 1.1·10⁻⁴ (Model choice of window, register S11.kernel_window). The subcarriers and EFM do put content below 110 cycles/mm, through the slice level; there the difference is at most the kernel's missing area, \(1 - M\) = 3.05·10⁻³ (−0.026 dB), at zero frequency, and under 1.2·10⁻³ from 5 cycles/mm. Over the EFM band that is at most 0.035 dB from end to end on either standard, and at the subcarriers at most 0.0014 dB on NTSC and 0.008 dB on PAL (whose subcarriers, at 683.59 and 1066.41 kHz, IEC 60856 §8, lie lower), each under a tenth of its tolerance (±1 dB for the subcarrier levels and ±0.5 dB for the EFM passband; the stage note's Rendering and PAL sections compute these). At the inner radius about 64 edges lie inside the window.
 
 **The record's ends.** Outside the record nothing is known about the track, so the pattern there is taken as its mean, \(d = 0\) (Model choice: it adds no step of its own; register S11.record_boundary). The record starts at arc length 0 with a step \(p_0 - \tfrac12\), where \(p_0\) is the state the first edge leaves, and ends at the last frame's cutting position with a step \(\tfrac12 - p_\text{end}\). Only samples within 20 µm of either end see these steps.
 
@@ -507,10 +507,10 @@ No document specifies any of these settings: each is a Model choice, and the las
 
 | Setting | Value | Why |
 |---------|-------|-----|
-| Readout rate \(F_r\) | 80 MHz on both standards: 3 200 000 samples per PAL frame | \(H\) is zero above \(f_c\), so the photocurrent is band-limited to \(f_c v\), at most 35.7 MHz (NTSC CAV at the 150 mm edge, 28.25 m/s; PAL 29.8 MHz at 23.56 m/s); the 40 MHz Nyquist frequency is above it, so sampling adds no aliasing. It is twice the 40 MHz capture rate, so the [capture](rf-capture.md) decimates exactly |
+| Readout rate \(F_r\) | 80 MHz on both standards: 3 200 000 samples per PAL frame, \(2\,669\,333\tfrac13\) per NTSC frame | \(H\) is zero above \(f_c\), so the photocurrent is band-limited to \(f_c v\), at most 35.7 MHz (NTSC CAV at the 150 mm edge, 28.25 m/s; PAL 29.8 MHz at 23.56 m/s); the 40 MHz Nyquist frequency is above it, so sampling adds no aliasing. It is twice the 40 MHz capture rate, so the [capture](rf-capture.md) decimates exactly |
 | \(H\) in focus | Across the track in closed form (an error function); along it 64-point Gauss–Legendre after \(x = \cos\theta\) | Matches the uniform pupil's closed form within 10⁻¹² and gives 0.21317 at 802 cycles/mm (register S11.mtf_at_reference) |
 | Line-spread function | \(\nu = f_c(1 - t^2)\), 32 panels of 16-point Gauss–Legendre (512 values of \(H\)) | The substitution makes \(H\)'s \((f_c - \nu)^{3/2}\) edge smooth in \(t\) (register S11.line_spread_quadrature); the kernel's transform matches \(H\) within 1.1·10⁻⁴ |
-| Kernel window | Unchanged to ±10 µm, raised cosine to zero at ±20 µm | Transfer within 1.1·10⁻⁴ of \(H\) from 110 cycles/mm, which is 3 MHz at the outer CAV speed, below the FM spectrum; within 3.05·10⁻³ below it, where the EFM and subcarriers lie (−0.026 dB at most). On PAL 110 cycles/mm is 2.5 MHz at the outer CAV speed, so the lowest chroma sideband of the sync-tip carrier, 2.32 MHz, reaches 102 cycles/mm at 145 mm: inside the region below 110 cycles/mm, where the transfer is within 3.05·10⁻³ (−0.026 dB at most). The error peaks near the cut-off and falls only slowly with a wider window (6·10⁻⁵ at ±25 µm, 2.5·10⁻⁵ at ±40 µm), so ±20 µm is used (register S11.kernel_window) |
+| Kernel window | Unchanged to ±10 µm, raised cosine to zero at ±20 µm | Transfer within 1.1·10⁻⁴ of \(H\) from 110 cycles/mm, which is 3 MHz at the outer NTSC CAV speed, below the FM spectrum; within 3.05·10⁻³ below it, where the EFM and subcarriers lie (−0.026 dB at most). On PAL 110 cycles/mm is 2.5 MHz at the outer CAV speed, so the lowest chroma sideband of the sync-tip carrier, 2.32 MHz, reaches 102 cycles/mm at 145 mm: inside the region below 110 cycles/mm, where the transfer is within 3.05·10⁻³ (−0.026 dB at most). The error peaks near the cut-off and falls only slowly with a wider window (6·10⁻⁵ at ±25 µm, 2.5·10⁻⁵ at ±40 µm), so ±20 µm is used (register S11.kernel_window) |
 | Edge-response table | 5 nm spacing, 5-point Gauss–Legendre per interval (exact to degree 9), read by cubic Hermite interpolation | Below 10⁻¹⁰ per edge, so below 10⁻⁸ for the 64 edges in a window (register S11.kernel_table_spacing) |
 | Arc length | Double precision from the start of the run | 7 pm resolution after an hour (40 km), 0.6 ps of track time, within the edge-time budget (4 ps NTSC, 2.6 ps PAL) of the [recording limiter](recording-limiter.md) |
 | Render margin | A sample waits until every edge within \(u_w\) of it is known, less 1 nm | Covers rounding in converting time to arc length; it only delays rendering |
@@ -552,7 +552,7 @@ No document specifies any of these settings: each is a Model choice, and the las
 |---------|-------|-----|
 | Noise grid \(\delta_n\) | 0.25 µm | Its Nyquist frequency, 2000 cycles/mm, is above every frequency the windowed kernel passes, so the noise is stationary (register S11.noise_rendering); 80 grid points per sample |
 | Noise kernel | The readout kernel's 512 frequency nodes; unchanged to ±5 µm, raised cosine to zero at ±10 µm; tabulated at 5 nm | \(\sqrt R\) behaves as \((f_c - \nu)^{1.75}\) at the cut-off, smooth in \(t\); \(R\) has a weaker corner at 0 than \(H\), so a shorter window suffices. Transform within 1.2·10⁻⁴ of \(\sqrt{R(0)}\) from 110 cycles/mm (unit test bound 2·10⁻³), under 0.01 dB wherever the FM signal has content |
-| Video SNR integral | 64-point Gauss–Legendre over 0–4.2 MHz | The integrand is smooth over the band |
+| Video SNR integral | 64-point Gauss–Legendre over the video band \(B_v\): 0–4.2 MHz on NTSC, 0–5.5 MHz on PAL | The integrand is smooth over the band |
 
 **Shared tools.**
 
@@ -568,7 +568,7 @@ No document specifies any of these settings: each is a Model choice, and the las
 |-------|------|
 | [`optical_readout`](../reference/project-file.md#optical_readout) | `numerical_aperture` (0.39–0.41 in tolerance), `rim_intensity` (0.22–0.24), `hfmi`, `adjacent_tracks` (`blank` or `recorded`), `model` (`linear` or `phase_pit`) |
 
-The readout and the capture filter take most of a run's time: about a second per frame with eight threads. With the linear model, crosstalk makes a run about 2.6 times as long, and surface noise about twice as long. The phase-pit model shares its work over the worker threads: on 32 threads a 100-frame run takes about as long as a linear one, and crosstalk about three times as long again.
+The readout and the capture filter take most of a run's time: about 1.05 s per frame on NTSC and 1.3 s on PAL with eight threads, for an ideal disc. With the linear model, crosstalk makes a run about 2.6 times as long, and surface noise about twice as long. The phase-pit model shares its work over the worker threads: on 32 threads a 100-frame run takes about as long as a linear one, and crosstalk about three times as long again.
 
 ## Checking it
 

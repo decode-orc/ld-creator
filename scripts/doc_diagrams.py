@@ -661,7 +661,7 @@ def pit_width_transfer() -> str:
     lo, hi = 735, 899
     svg.rect(plot.x(lo), plot.y(1.0), plot.x(hi) - plot.x(lo), plot.h, fill=GREEN,
              opacity=0.1)
-    svg.text(plot.x((lo + hi) / 2), plot.y0 - 6, "carrier, CAV 55 mm", anchor="middle",
+    svg.text(plot.x((lo + hi) / 2), plot.y0 - 6, "NTSC carrier, CAV 55 mm", anchor="middle",
              size=11, fill=GREEN)
     for label, values, colour, dash in curves:
         plot.curve(nus, values, stroke=colour, width=2.5, dash=dash)
@@ -686,7 +686,7 @@ def phase_pits() -> str:
     lo, hi = 735, 899
     svg.rect(plot.x(lo), plot.y(1.0), plot.x(hi) - plot.x(lo), plot.h, fill=GREEN,
              opacity=0.1)
-    svg.text(plot.x((lo + hi) / 2), plot.y0 - 6, "carrier, CAV 55 mm", anchor="middle",
+    svg.text(plot.x((lo + hi) / 2), plot.y0 - 6, "NTSC carrier, CAV 55 mm", anchor="middle",
              size=11, fill=GREEN)
     entries = []
     for width, colour in ((0.4, BLUE), (0.8, ORANGE)):
@@ -766,7 +766,7 @@ def eccentricity() -> str:
     bottom.axes([0, 90, 180, 270, 360], [-8, 0, 8], "Disc angle over one revolution (°)",
                 "Carrier shift (kHz)")
     bottom.curve(np.degrees(psi), freq, stroke=BLUE, width=2.5)
-    svg.text(450, 28, f"e = 50 µm at 55 mm (CAV): {2 * tbe.max():.2f} µs p-p, "
+    svg.text(450, 28, f"NTSC, e = 50 µm at 55 mm (CAV): {2 * tbe.max():.2f} µs p-p, "
              f"±{freq.max():.1f} kHz", size=12)
     return svg.write()
 
@@ -862,7 +862,7 @@ def readout_spot() -> str:
     svg.text(spot_x + 0.6e-6 * px, centre - 0.83e-6 * px + 4, "reading spot "
              "(dashed: half intensity, 0.87 µm)", size=12, fill=RED)
     svg.text(x0, 26, "Three tracks, 1.67 µm apart. The centre track carries sync tip, "
-             "then white, at 55 mm (CAV).", size=12, fill=MUTED)
+             "then white, at 55 mm (NTSC CAV).", size=12, fill=MUTED)
     plot = Plot(svg, x0, 270, x1 - x0, 130, (0, scale_len * 1e6), (0, 1))
     for a, b in edges:
         svg.rect(plot.x(a * 1e6), plot.y(1), plot.x(b * 1e6) - plot.x(a * 1e6), plot.h,
@@ -900,7 +900,7 @@ def pupil_orders() -> str:
     it vanishes at λf/NA = 2: the cut-off 2NA/λ.
     """
     na, wavelength = 0.40, 632.8e-9
-    cases = [(300, "300 cycles/mm"), (820, "820 cycles/mm (carrier, 55 mm)"),
+    cases = [(300, "300 cycles/mm"), (820, "820 cycles/mm (NTSC carrier, 55 mm)"),
              (1200, "1200 cycles/mm")]
     svg = Svg(780, 250, "Diffracted orders in the lens pupil")
     r = 36.0
@@ -949,7 +949,7 @@ def readout_transfer() -> str:
     plot.axes(range(0, 1301, 200), [0, 0.2, 0.4, 0.6, 0.8, 1.0],
               "Spatial frequency along the track (cycles per mm)", "Response",
               yfmt=lambda t: f"{t:.1f}")
-    for lo, hi, label in [(279, 341, "carrier, CAV 145 mm"), (735, 899, "carrier, CAV 55 mm")]:
+    for lo, hi, label in [(279, 341, "NTSC carrier, CAV 145 mm"), (735, 899, "NTSC carrier, CAV 55 mm")]:
         svg.rect(plot.x(lo), plot.y(1.0), plot.x(hi) - plot.x(lo), plot.h, fill=GREEN,
                  opacity=0.1)
         svg.text(plot.x((lo + hi) / 2), plot.y0 - 6, label, anchor="middle", size=11,
@@ -983,7 +983,7 @@ def surface_noise() -> str:
               "Noise in 30 kHz (dB re carrier)")
     lo, hi = 7.6, 9.3
     svg.rect(plot.x(lo), plot.y0, plot.x(hi) - plot.x(lo), plot.h, fill=GREEN, opacity=0.1)
-    svg.text(plot.x((lo + hi) / 2), plot.y0 - 6, "carrier", anchor="middle", size=11,
+    svg.text(plot.x((lo + hi) / 2), plot.y0 - 6, "NTSC carrier", anchor="middle", size=11,
              fill=GREEN)
     fc = 2 * 0.40 / rf_analysis.READOUT_WAVELENGTH_M
     for radius, colour, dash in ((0.055, BLUE, None), (0.145, ORANGE, "6 3")):
@@ -1001,8 +1001,8 @@ def surface_noise() -> str:
              dash="3 3")
     svg.text(plot.x(cutoff) + 4, plot.y(-96), "cut-off at 55 mm", size=11, fill=MUTED)
     legend(svg, plot.x(14.3), plot.y(-78), [
-        ("surface noise, CAV 55 mm", BLUE, None),
-        ("surface noise, CAV 145 mm", ORANGE, "6 3"),
+        ("surface noise, NTSC CAV 55 mm", BLUE, None),
+        ("surface noise, NTSC CAV 145 mm", ORANGE, "6 3"),
         ("detector noise, 70 dB", PURPLE, "2 3"),
     ])
     svg.text(80, 335, "Surface noise at noise_cnr_db = 60, relative to the reference carrier. "
@@ -1023,7 +1023,7 @@ def crosstalk() -> str:
               "Track pitch (µm)", "Crosstalk of one neighbour (dB)",
               xfmt=lambda t: f"{t:.1f}")
     svg.rect(plot.x(1.4), plot.y0, plot.x(2.0) - plot.x(1.4), plot.h, fill=GREEN, opacity=0.08)
-    svg.text(plot.x(1.7), plot.y0 - 6, "IEC 60857 §4.15: 1.4–2.0 µm", anchor="middle",
+    svg.text(plot.x(1.7), plot.y0 - 6, "IEC 60857 and IEC 60856 §4.15: 1.4–2.0 µm", anchor="middle",
              size=11, fill=GREEN)
     for radius, colour, dash in ((0.055, BLUE, None), (0.145, ORANGE, "6 3")):
         v = 2 * math.pi * radius / rf_analysis.NTSC_FRAME_PERIOD_S
@@ -1033,8 +1033,8 @@ def crosstalk() -> str:
             nu, width, wall, offset_m=p * 1e-6) / on), 1e-4)) for p in pitches]
         plot.curve(pitches, np.maximum(level, -80), stroke=colour, width=2.5, dash=dash)
     legend(svg, plot.x(1.83), plot.y(-34), [
-        ("blanking carrier, CAV 55 mm", BLUE, None),
-        ("blanking carrier, CAV 145 mm", ORANGE, "6 3"),
+        ("NTSC blanking carrier, CAV 55 mm", BLUE, None),
+        ("NTSC blanking carrier, CAV 145 mm", ORANGE, "6 3"),
     ])
     svg.text(80, 335, "0.8 µm pits with 45° walls, read on the track centre. The spot's "
              "side-lobes make the level rise", size=12)
@@ -1056,11 +1056,11 @@ def vlp830_response() -> str:
     """S12: the bbc_vlp830 profile against the digitised BBC Fig. 8."""
     freqs = np.linspace(0.0, 30e6, 301)
     response = 20 * np.log10(np.abs(rf_analysis.vlp830_response(freqs)))
-    svg = Svg(720, 360, "Player profile bbc_vlp830")
+    svg = Svg(720, 378, "Player profile bbc_vlp830")
     plot = Plot(svg, 80, 30, 600, 240, (0, 30), (-16, 2))
     plot.axes(range(0, 31, 5), range(-16, 3, 4), "Frequency (MHz)", "Response (dB)")
     svg.rect(plot.x(3.9), plot.y0, plot.x(13.5) - plot.x(3.9), plot.h, fill=GREEN, opacity=0.08)
-    svg.text(plot.x(8.7), plot.y0 - 6, "FM signal: carrier and sidebands", anchor="middle",
+    svg.text(plot.x(8.7), plot.y0 - 6, "NTSC FM signal: carrier and sidebands", anchor="middle",
              size=11, fill=GREEN)
     plot.curve(freqs / 1e6, response, stroke=BLUE, width=2.5)
     for mhz, db in FIGURE_8_POINTS:
@@ -1068,8 +1068,10 @@ def vlp830_response() -> str:
     legend(svg, plot.x(1.0), plot.y(-10), [("fitted response (minimum phase)", BLUE, None)])
     svg.circle(plot.x(1.0) + 13, plot.y(-10) + 14, 3.0, fill=PANEL, stroke=ORANGE, width=1.5)
     svg.text(plot.x(1.0) + 32, plot.y(-10) + 18, "BBC RD 1986/01 Fig. 8, digitised", size=12)
-    svg.text(80, 340, "A real pole at 13.17 MHz and a pole pair at 16.63 MHz (Q 1.14): "
-             "−0.23 dB at 8.1 MHz, about 22 ns of delay.", size=12)
+    svg.text(80, 340, "A real pole at 13.17 MHz and a pole pair at 16.63 MHz (Q 1.14), "
+             "about 22 ns of delay:", size=12)
+    svg.text(80, 358, "−0.23 dB at the NTSC blanking carrier (8.1 MHz), −0.19 dB at "
+             "PAL's (7.1 MHz).", size=12)
     return svg.write()
 
 
@@ -1083,7 +1085,7 @@ def minus(t) -> str:
 
 def cx_static_curve() -> str:
     """A2: the model's steady output against IEC 60857 Figure B1."""
-    svg = Svg(720, 380, "CX compression: the static curve against IEC 60857 Figure B1")
+    svg = Svg(720, 380, "CX compression: the static curve against IEC 60857 and IEC 60856 Figure B1")
     plot = Plot(svg, 80, 30, 600, 250, (-70, 0), (-50, 0))
     plot.axes(range(-70, 1, 10), range(-50, 1, 10), "Input level (dB re 100 % modulation)",
               "Output level (dB)", xfmt=minus, yfmt=minus)
@@ -1112,7 +1114,7 @@ def cx_static_curve() -> str:
 
 def audio_pre_emphasis() -> str:
     """A3: IEC 60857 Figure 5, 1 + jωt₁, and the §8.1 limit for a full-scale tone."""
-    svg = Svg(720, 360, "Audio pre-emphasis: IEC 60857 Figure 5")
+    svg = Svg(720, 360, "Audio pre-emphasis: IEC 60857 and IEC 60856 Figure 5")
     plot = Plot(svg, 80, 30, 600, 230, (20, 20e3), (0, 20), xlog=True)
     plot.axes([20, 50, 100, 200, 500, 1e3, 2e3, 5e3, 10e3, 20e3], range(0, 21, 4),
               "Audio frequency (Hz, logarithmic)", "Gain (dB)",
@@ -1265,7 +1267,7 @@ def low_band_pal_efm() -> str:
 
 def efm_low_pass() -> str:
     """E2: the Figure 23 low-pass against the §13.1.2 table, magnitude and delay."""
-    svg = Svg(720, 380, "EFM low-pass: IEC 60857 Amendment 2 Figure 23 against §13.1.2")
+    svg = Svg(720, 380, "EFM low-pass: IEC 60857 Amendment 2 Figure 23 (IEC 60856 Figure 24) against §13.1.2")
     mag = Plot(svg, 70, 30, 270, 260, (0, 3), (-60, 5))
     mag.axes([0, 0.5, 1, 1.5, 2, 2.5, 3], range(-60, 1, 10), "Frequency (MHz)",
              "Magnitude (dB re 0.5 MHz)", xfmt=lambda t: f"{t:g}", yfmt=minus)
@@ -1300,7 +1302,7 @@ def efm_low_pass() -> str:
 
 def efm_shaping() -> str:
     """E2: the whole EFM chain, the low-pass with Figure 24's high-pass and shelf."""
-    svg = Svg(720, 340, "EFM filters: IEC 60857 Amendment 2 Figures 23 and 24")
+    svg = Svg(720, 340, "EFM filters: IEC 60857 Amendment 2 Figures 23 and 24 (IEC 60856 Figures 24 and 25)")
     plot = Plot(svg, 80, 30, 600, 210, (1e3, 4e6), (-50, 5), xlog=True)
     plot.axes([1e3, 1e4, 1e5, 1e6, 4e6], range(-50, 1, 10), "Frequency (Hz, logarithmic)",
               "Gain (dB)", xfmt=lambda t: {1e3: "1k", 1e4: "10k", 1e5: "100k", 1e6: "1M",

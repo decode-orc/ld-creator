@@ -36,10 +36,10 @@ The board's response falls differently across the PAL signal than across NTSC's,
 |------------|-----------|----------|
 | Lower chroma sidebands, sync tip to white | 2.32–3.47 MHz | −0.70 to −1.34 dB |
 | Carrier, sync tip to white | 6.757–7.9 MHz | −1.60 to −1.15 dB |
-| Upper chroma sidebands, sync tip to white | 11.19–12.33 MHz | −2.61 to −3.02 dB |
+| Upper chroma sidebands, sync tip to white | 11.19–12.33 MHz | −2.61 to −3.06 dB (−3.02 dB at white; the dip is at 12.1 MHz) |
 | Pre-emphasis overshoot | 12.36 MHz | −3.01 dB |
 
-So a PAL upper chroma sideband is 1.7–2.0 dB below the lower one on the same carrier, against 0.6–1.2 dB for NTSC's 3.58 MHz chroma (lower sidebands 4.02–5.72 MHz at −1.58 to −1.83 dB, upper 11.18–12.88 MHz at −2.48 to −2.96 dB). A decoder that does not compensate the capture filter sees that tilt in its chroma.
+So a PAL upper chroma sideband is 1.7–2.0 dB below the lower one on the same carrier, against 0.6–1.3 dB for NTSC's 3.58 MHz chroma on its 7.614–9.314 MHz carrier (lower sidebands 4.03–5.73 MHz at −1.59 to −1.85 dB, upper 11.19–12.89 MHz at −2.45 to −3.06 dB). A decoder that does not compensate the capture filter sees that tilt in its chroma.
 
 ### The equations
 

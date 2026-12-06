@@ -12,7 +12,7 @@ The developed glass master is electroplated with nickel to make a metal master. 
 
 At the ideal setting the pressed disc is an **exact copy** of the master: every pit edge is where the cutter put it. Isailović 1985 §2.5 gives exact reproduction as the ideal of each replication step, and measurements of real pressed discs found their resolution limited by the reading optics, not by mastering or pressing (BBC Research Report RD 1986/01 §3.7). No source quantifies how far a pressed disc departs from its master along the track, so the exact copy is the ideal (**No source yet**).
 
-At the ideal setting the pits have no width or depth. The [optical readout](optical-readout.md) reads each pit as a stripe across the track, and the depth of modulation is set directly by the readout's `hfmi` key (**Model choice**: the IEC 60857 Figure 18 HFMI is what a disc is specified by, so it can be set without choosing a pit shape).
+At the ideal setting the pits have no width or depth. The [optical readout](optical-readout.md) reads each pit as a stripe across the track, and the depth of modulation is set directly by the readout's `hfmi` key (**Model choice**: the HFMI of IEC 60857 Figure 18 (NTSC) and IEC 60856 Figure 19 (PAL) is what a disc is specified by, so it can be set without choosing a pit shape).
 
 ### Pit geometry
 
@@ -31,7 +31,7 @@ The pits are still placed exactly where they were cut along the track. What chan
 With pit geometry, the depth of modulation follows from the cross-section, so `optical_readout.hfmi` must not be set. ld-creator predicts the disc's HFMI from the geometry and checks it against the IEC 60857 Figure 18 band (IEC 60856 Figure 19 on PAL: the same drawing and limits, so the check and its result are the same on both standards). The phase-pit model gives 0.27–0.30 for 0.4–0.8 µm pits at the optimum depth, inside the band (computed by the model, the HFMI equation below). The width matters for the RF as well: the narrower the pits, the weaker the video replica the phase-pit model puts below the carrier.
 
 !!! warning
-    With `optical_readout.model: linear`, pits narrower than about 0.69 µm predict an HFMI below the Figure 18 band: 0.105 at 0.4 µm and 0.151 at 0.6 µm (from the linear-model HFMI equation below). That is a limitation of the linear model. To run such widths with it, list `disc_replicator.pit_width_um` in `allow_out_of_tolerance`.
+    With `optical_readout.model: linear`, pits narrower than about 0.69 µm predict an HFMI below the HFMI band (IEC 60857 Figure 18, IEC 60856 Figure 19): 0.105 at 0.4 µm and 0.151 at 0.6 µm (from the linear-model HFMI equation below). That is a limitation of the linear model. To run such widths with it, list `disc_replicator.pit_width_um` in `allow_out_of_tolerance`.
 
 ### Surface noise
 
@@ -41,9 +41,9 @@ ld-creator treats the roughness as a fine random pattern fixed to the disc, the 
 
 ![The surface noise's spectrum at the inner and outer radius, and white detector noise](images/surface-noise.svg)
 
-- **The key.** `noise_cnr_db` is a carrier-to-noise ratio in a 30 kHz bandwidth, the IEC 60857 spectrum convention. It is measured on a fixed reference: the ideal disc's 8.1 MHz carrier at 802 pits/mm, the HFMI reference frequency (IEC 60857 §12.3.1), read at 10.1 m/s, the slowest CLV speed (§4.7.2). The choice of reference is a **Model choice**, so that one value describes one disc at any radius. Typical discs are 58–63 dB (Badger & Allen, Pioneer, 1982).
+- **The key.** `noise_cnr_db` is a carrier-to-noise ratio in a 30 kHz bandwidth, the spectrum convention of IEC 60857 and IEC 60856. It is measured on a fixed reference, the same on both standards: the ideal disc's 8.1 MHz carrier at 802 pits/mm, the HFMI reference frequency (IEC 60857 §12.3.1, IEC 60856 §12.3.1), read at 10.1 m/s, the slowest NTSC CLV speed (IEC 60857 §4.7.2). The choice of reference is a **Model choice**, so that one value describes one disc at any radius. Typical discs are 58–63 dB (Badger & Allen, Pioneer, 1982).
 - **What changes in the RF.** Noise is added, fixed to its place on the disc; `seed` chooses which disc. Because the noise is fixed to the track, its density in time falls as the track speeds up, so the outer radius of a CAV disc is cleaner than the inner one. The noise does not depend on the pits, so a disc whose carrier is weaker, for example with narrow pits, has a lower carrier-to-noise ratio at the same key.
-- **The IEC limit.** IEC 60857 §12.2.2 requires an unweighted video signal-to-noise ratio of at least 30 dB at blanking. ld-creator predicts it at the run's slower end. At a key of 60 dB the prediction is 35.2 dB at 55 mm and 44.1 dB at 145 mm (CAV). The limit is reached at 54.8 dB at 55 mm, 45.9 dB at 145 mm and 55.3 dB on a 10.1 m/s CLV disc. These figures follow from the signal-to-noise equation below, for the ideal disc's pits.
+- **The IEC limit.** IEC 60857 §12.2.2 and IEC 60856 §12.2.2 require an unweighted video signal-to-noise ratio of at least 30 dB at blanking. ld-creator predicts it at the run's slower end. On NTSC, at a key of 60 dB the prediction is 35.2 dB at 55 mm and 44.1 dB at 145 mm (CAV). The limit is reached at 54.8 dB at 55 mm, 45.9 dB at 145 mm and 55.3 dB on a 10.1 m/s CLV disc. These figures follow from the signal-to-noise equation below, for the ideal disc's pits. The PAL figures are in [On PAL](#on-pal).
 
 The noise is off by default: the ideal disc is noiseless.
 
@@ -81,8 +81,8 @@ d = d_m\, t_d, \qquad d_m = \frac{\lambda}{4 n} \text{ by default}, \qquad s = d
 | \(\alpha\) | Wall angle from the disc normal, `wall_angle_deg` | 0° (vertical) | No source yet: the ideal; the design in US 4,230,915 is 45–50°, acceptable 30–65° |
 | \(d\), \(s\) | Pressed depth, and each wall's horizontal run; \(s\) must be less than \(w\) | — | the equation above |
 | \(\varphi\) | Round-trip phase of the pit floor against the land | \(\pi\) at the default depth | Derived: the equation above |
-| \(\lambda\) | Reading wavelength | 632.8 nm | IEC 60857 §11.1.1 |
-| \(n\) | Substrate refractive index | 1.525 | IEC 60857 §5.1, Figure 1a (the design point of the reference objective) |
+| \(\lambda\) | Reading wavelength | 632.8 nm | IEC 60857 §11.1.1, IEC 60856 §11.1.1 |
+| \(n\) | Substrate refractive index | 1.525 | IEC 60857 §5.1, IEC 60856 §5.1, Figure 1a (the design point of the reference objective) |
 
 **The pit's contrast.** The term of the reflected light that is linear in the pit pattern has a strength proportional to \(1 - \cos\varphi\) (**Derived**: the interference of floor and land light). ld-creator normalises it to 1 at the optimum depth, where \(\varphi = \pi\) (**Model choice**: then \(m\) replaces the stripe contrast that `hfmi` sets). On a wall the depth falls linearly from \(d\) to 0, so at the fraction \(f\) of the full depth the wall has the relative contrast \(q\):
 
@@ -116,13 +116,13 @@ H_\text{eff}(\nu) = S(\nu) \int_{-Y}^{Y} H_2(\nu, \nu_y)\, Q(\nu_y)\, d\nu_y, \q
 
 A tracking offset multiplies the integrand by a phase ([playback mechanics](playback-mechanics.md#tracking-offset)). For wide pits with vertical walls \(H_\text{eff}\) is the stripe model's \(H\). \(H_\text{eff}(0)\), the fraction of the spot's light that falls on a long pit, is 0.72 at 0.8 µm (from the equation above).
 
-**The predicted HFMI.** With pit geometry the depth of modulation follows from the cross-section, at nominal focus on the IEC 60857 §11 reference optics, where §12.3 measures it (the HFMI belongs to the disc, so the player's `optical_readout` optics do not change it), at the HFMI reference frequency \(\nu_\text{ref}\). In the linear model it is the fundamental of a 50 % pit train, peak to peak (**Derived**: the fundamental of a square wave is \(4/\pi\) of its peak-to-peak):
+**The predicted HFMI.** With pit geometry the depth of modulation follows from the cross-section, at nominal focus on the §11 reference optics of IEC 60857 and IEC 60856 (the same on both), where §12.3 measures it (the HFMI belongs to the disc, so the player's `optical_readout` optics do not change it), at the HFMI reference frequency \(\nu_\text{ref}\). In the linear model it is the fundamental of a 50 % pit train, peak to peak (**Derived**: the fundamental of a square wave is \(4/\pi\) of its peak-to-peak):
 
 \[
 \text{HFMI} = m \cdot \frac{4}{\pi} \cdot \bigl\lvert H_\text{eff}(\nu_\text{ref}) \bigr\rvert
 \]
 
-In the phase-pit model it is the peak-to-peak of the same train's photocurrent, computed by the [optical readout](optical-readout.md#phase-pits). Either is checked against the Figure 18 band, which ld-creator takes as linear in the track pitch \(p\) between the values read from the figure at 1.4 and 2.0 µm (**Model choice**: the figure's limit lines are read at their ends only):
+In the phase-pit model it is the peak-to-peak of the same train's photocurrent, computed by the [optical readout](optical-readout.md#phase-pits). Either is checked against the HFMI band of IEC 60857 Figure 18 (NTSC) or IEC 60856 Figure 19 (PAL), the same limits on both, which ld-creator takes as linear in the track pitch \(p\) between the values read from the figure at 1.4 and 2.0 µm (**Model choice**: the figure's limit lines are read at their ends only):
 
 \[
 \text{HFMI}_\text{min} = 0.16 + 0.02\,\frac{p - 1.4\ \mu\text{m}}{0.6\ \mu\text{m}}, \qquad \text{HFMI}_\text{max} = 0.40 + 0.02\,\frac{p - 1.4\ \mu\text{m}}{0.6\ \mu\text{m}}
@@ -134,10 +134,10 @@ At 1.6667 µm (the example projects' pitch, [disc cutting](disc-cutting.md)) the
 |--------|---------|-------|--------|
 | \(\nu\), \(\nu_y\) | Spatial frequency along and across the track | — | — |
 | \(H_2\) | The spot's two-dimensional transfer function | — | [Optical readout](optical-readout.md) |
-| \(\text{NA}\) | Numerical aperture of the objective | 0.40 | IEC 60857 §11.1.2 |
+| \(\text{NA}\) | Numerical aperture of the objective | 0.40 | IEC 60857 §11.1.2, IEC 60856 §11.1.2 (Amendment 2 in both) |
 | \(\nu_c\) | Optical cut-off, \(2\,\text{NA}/\lambda\) | 1264 cycles/mm | Derived: \(2 \times 0.40 / 632.8\ \text{nm}\) |
-| \(\nu_\text{ref}\) | HFMI reference frequency | 802 pits/mm | IEC 60857 Figure 18 (Amendment 2), §12.3.1 |
-| Band at 1.4 and 2.0 µm | Figure 18's HFMI limits | 0.16–0.40 and 0.18–0.42 | IEC 60857 Figure 18 (Amendment 2), read from the figure |
+| \(\nu_\text{ref}\) | HFMI reference frequency | 802 pits/mm | IEC 60857 Figure 18, IEC 60856 Figure 19 (Amendment 2 in both), §12.3.1 |
+| Band at 1.4 and 2.0 µm | The HFMI limits | 0.16–0.40 and 0.18–0.42, on both standards | IEC 60857 Figure 18, IEC 60856 Figure 19 (Amendment 2 in both), read from the figure |
 
 **Surface noise.** The roughness is white across the disc's surface, the same in every direction, and read through the spot's linear response (**Model choice**, as above; the fall towards the optical cut-off agrees with BBC RD 1986/01 Fig. 9(f)). Along the track its spatial power spectrum is the spot's response squared and summed across the track. Read at track speed \(v\), the noise's one-sided density in time is:
 
@@ -151,15 +151,15 @@ So the density falls as \(1/v\): the outer radius of a CAV disc is cleaner. The 
 \rho = \frac{(A_\text{ref}^2/2)\; v_\text{ref}}{2\, R_\text{ref}(\nu_\text{ref})\, B\, 10^{\text{CNR}/10}}, \qquad A_\text{ref} = \frac{2}{\pi}\, H(\nu_\text{ref}) = 0.13571
 \]
 
-\(R_\text{ref}\) and \(H\) are those of the IEC 60857 §11 reference optics, in focus, with pits as stripes. \(\rho\) then describes the disc whatever the run's radius, speed, pits or optics. The rendered noise uses \(R\) through the run's own optics, including any focus error and tilt.
+\(R_\text{ref}\) and \(H\) are those of the §11 reference optics (IEC 60857, IEC 60856), in focus, with pits as stripes. \(\rho\) then describes the disc whatever the run's radius, speed, pits or optics. The rendered noise uses \(R\) through the run's own optics, including any focus error and tilt.
 
 | Symbol | Meaning | Value | Source |
 |--------|---------|-------|--------|
 | CNR | Carrier-to-noise ratio of the reference carrier in \(B\), `noise_cnr_db` | unset: no noise | typical discs 58–63 dB (Badger & Allen, AES preprint 1935, 1982) |
 | \(\rho\) | The disc's roughness density, in the photocurrent (land = 1) | from CNR | the equation above |
 | \(v_\text{ref}\) | Reference track speed | 10.1 m/s, so the reference carrier is 8.1 MHz; the same on PAL | IEC 60857 §4.7.2, the slowest NTSC CLV disc; kept on PAL so that one key is one surface (Model choice) |
-| \(B\) | Noise bandwidth of the key | 30 kHz | IEC 60857 Amendment 2 Figure 25 (RBW 30 kHz); the bandwidth of Badger & Allen's figure is inferred from it |
-| \(A_\text{ref}\) | Reference carrier's amplitude, the fundamental of a 50 % stripe train | 0.13571 | Derived: \((2/\pi) H(802\ \text{pits/mm})\) with the IEC 60857 §11 reference optics |
+| \(B\) | Noise bandwidth of the key | 30 kHz | IEC 60857 Amendment 2 Figure 25, IEC 60856 Amendment 2 Figure 26 (RBW 30 kHz); the bandwidth of Badger & Allen's figure is inferred from it |
+| \(A_\text{ref}\) | Reference carrier's amplitude, the fundamental of a 50 % stripe train | 0.13571 | Derived: \((2/\pi) H(802\ \text{pits/mm})\) with the §11 reference optics of IEC 60857 and IEC 60856 |
 | \(v\) | The run's track speed | — | [Disc cutting](disc-cutting.md) |
 | `seed` | Chooses which disc's roughness | 0 | Model choice: any seed gives a valid disc; 0 reproduces the committed results ([register `S9.seed`](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/parameter-register.md){target="_blank"} |
 

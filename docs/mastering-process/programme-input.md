@@ -43,7 +43,7 @@ A PAL LaserVision disc carries a pilot burst on every sync pulse: a 3.75 MHz (24
 | `CVBS_S16_4FSC` | \(v = w_s / 32 + v_b\) |
 | `CVBS_TPG21_4FSC` | \(v = w_s / 64 + 508\) |
 
-\(v\) is kept as a double-precision number, never rounded or clamped (Model choice, see Numerical settings).
+\(v_b\) is the standard's blanking code: 240 on NTSC, 256 on PAL (tables below). \(v\) is kept as a double-precision number, never rounded or clamped (Model choice, see Numerical settings).
 
 **Conversion to IRE (NTSC).** The conversion above follows from the IEC 60857 §9.1.6 note (100 IRE from blanking to white) and the SMPTE 244M-2003 levels. With those levels it is \(\text{IRE} = (v - 240)/5.6\). So, from this equation, the SMPTE 244M-2003 codes for sync tip (16), black (282), white (800) and peak (1019) are −40, +7.5, 100 and 139.1 IRE.
 
@@ -72,7 +72,7 @@ A PAL LaserVision disc carries a pilot burst on every sync pulse: a 3.75 MHz (24
 | 700 | mV from blanking to white | 700 mV | IEC 60856 §9.2.2, §9.2.3 (blanking 30 %, white 100 %) |
 | 25/21 | mV per 10-bit code | 700/(844 − 256) | Derived from the two levels |
 
-**Timing.** The colour subcarrier and the sampling rate follow from the line frequency:
+**Timing (NTSC).** The colour subcarrier and the sampling rate follow from the line frequency:
 
 \[
 f_H = \frac{4.5\ \text{MHz}}{286}, \qquad f_{sc} = \frac{455}{2} f_H, \qquad 4f_{sc} = 14\,318\,181.82\ \text{Hz}

@@ -81,17 +81,17 @@ A path without a root is relative to the project file's directory; an absolute p
 | [`project`](#project) | No | — | Identity |
 | [`input`](#input) | Yes | S1 | The videosynth recording |
 | [`group_delay_predistorter`](#group_delay_predistorter) | No | S3 | IEC 60857 §9.1.7 (IEC 60856 §9.1.6) group-delay pre-distortion |
-| [`video_pre_emphasis`](#video_pre_emphasis) | No | S4 | IEC 60857 §9.2.4 pre-emphasis |
-| [`fm_phase_modulator`](#fm_phase_modulator) | No | S5 | IEC 60857 §9.2 video carrier |
-| [`audio_compressor`](#audio_compressor) | No; only with `input.audio_pair` | A2 | IEC 60857 §8.4 CX compression |
-| [`audio_pre_emphasis`](#audio_pre_emphasis) | No; only with `input.audio_pair` | A3 | IEC 60857 §8.3 audio pre-emphasis |
-| [`audio_subcarrier_modulator`](#audio_subcarrier_modulator) | No; only with `input.audio_pair` | A4 | IEC 60857 §8 audio subcarriers |
+| [`video_pre_emphasis`](#video_pre_emphasis) | No | S4 | IEC 60857 §9.2.4 (IEC 60856 §9.2.4) pre-emphasis |
+| [`fm_phase_modulator`](#fm_phase_modulator) | No | S5 | IEC 60857 §9.2 (IEC 60856 §9.2) video carrier |
+| [`audio_compressor`](#audio_compressor) | No; only with `input.audio_pair` | A2 | IEC 60857 §8.4 (IEC 60856 §8.4) CX compression |
+| [`audio_pre_emphasis`](#audio_pre_emphasis) | No; only with `input.audio_pair` | A3 | IEC 60857 §8.3 (IEC 60856 §8.3) audio pre-emphasis |
+| [`audio_subcarrier_modulator`](#audio_subcarrier_modulator) | No; only with `input.audio_pair` | A4 | IEC 60857 §8 (IEC 60856 §8) audio subcarriers |
 | [`efm_signal_shaper`](#efm_signal_shaper) | No; only with `input.efm_path` | E2 | IEC 60857 Amendment 2 §13.1 (IEC 60856 Amendment 2 §13.1) EFM filters |
 | [`recording_signal_combiner`](#recording_signal_combiner) | No | S6 | Audio and EFM levels |
 | [`disc_cutter`](#disc_cutter) | Yes | S8 | Disc format and geometry; cutting exposure |
 | [`disc_replicator`](#disc_replicator) | No | S9 | Pressed pit geometry; the disc's surface noise |
 | [`playback_mechanics`](#playback_mechanics) | No | S10 | Eccentricity, time-base error, focus, tilt and tracking offset |
-| [`optical_readout`](#optical_readout) | No | S11 | IEC 60857 §11 readout optics; crosstalk |
+| [`optical_readout`](#optical_readout) | No | S11 | IEC 60857 §11 (IEC 60856 §11) readout optics; crosstalk |
 | [`player_front_end`](#player_front_end) | No | S12 | Player RF path: profile, diagnostic equaliser, detector noise |
 | [`rf_capture`](#rf_capture) | No | S13 | Capture device |
 | [`output`](#output) | Yes | S14 | RF file and mode |
@@ -125,7 +125,7 @@ None of these affects the output.
 
 The recording must be NTSC or PAL composite video at 4fsc; see [Input files](input-files.md). `first_frame` and `frame_count` count the standard's frames.
 
-`audio_pair` names the channel pair recorded on the two analogue subcarriers: the WAV `<base>_audio_<audio_pair>.wav` beside the `.cvbs`, whose first channel (left) is channel I and second (right) channel II (IEC 60857 §7.1). `efm_path` names the EFM t-value stream, digital audio or data. Nothing is recorded because it happens to be beside the `.cvbs`: without these keys the run is video only, and its RF and resolved project are the same as before they existed.
+`audio_pair` names the channel pair recorded on the two analogue subcarriers: the WAV `<base>_audio_<audio_pair>.wav` beside the `.cvbs`, whose first channel (left) is channel I and second (right) channel II (IEC 60857 §8; IEC 60856 §8). `efm_path` names the EFM t-value stream, digital audio or data. Nothing is recorded because it happens to be beside the `.cvbs`: without these keys the run is video only, and its RF and resolved project are the same as before they existed.
 
 ## `group_delay_predistorter`
 
@@ -166,7 +166,7 @@ With `enabled: true` the two channels are compressed by the CX system of IEC 608
 
 The compressor starts at rest at the start of the WAV and runs over everything before the run, so the recorded programme does not depend on the run's first frame (**Model choice**). The IEC 60857 §8.1 scan (below) judges the compressed programme: CX raises quiet passages by up to 21.94 dB (**Derived** from Appendix B: a gain of 1/0.08 below the knee; see [CX compression](../mastering-process/cx-compression.md)), and a sudden loud start overshoots before the compressor reacts, so a programme within ±150 kHz uncompressed can exceed it compressed.
 
-The disc's programme status code, written by videosynth (`code_type: programme_status`), should say CX on ("8DC…") when `enabled` is true and off ("8BA…") otherwise (IEC 60857 Appendix C). ld-creator does not check it.
+The disc's programme status code, written by videosynth (`code_type: programme_status`), should say CX on ("8DC…") when `enabled` is true and off ("8BA…") otherwise (IEC 60857 Appendix C; IEC 60856 Appendix C). ld-creator does not check it.
 
 ## `audio_pre_emphasis`
 
@@ -187,7 +187,7 @@ Only with `input.audio_pair`; without it, the block is an error.
 | `deviation_khz_at_full_scale` | float | 100 | 1–150 (the upper end is the §8.1 peak limit) | The pre-emphasised programme must peak below ±150 kHz (IEC 60857 §8.1; IEC 60856 §8.1 on PAL), checked on the WAV | §8.1: ±100 kHz for 100 % modulation; that full scale is 100 % is a Model choice |
 | `polarity` | string | `positive` | `positive`, `negative` | NTSC: `negative` is outside IEC 60857 Amendment 2 §13.5 on a disc with EFM. PAL: either is within tolerance (IEC 60856 §8.2) | Amendment 2 §13.5 with EFM; §8.2 allows either without it (and on PAL), so `positive` there is a Model choice |
 
-`deviation_khz_at_full_scale` is the deviation of a low-frequency full-scale sample: IEC 60857 §8.1's 100 % modulation, ±100 kHz. `positive` means a higher sample gives a higher subcarrier frequency. IEC 60857 §8.2 requires both subcarriers to have the same polarity, which this key sets.
+`deviation_khz_at_full_scale` is the deviation of a low-frequency full-scale sample: the 100 % modulation of §8.1 (IEC 60857; IEC 60856 on PAL), ±100 kHz. `positive` means a higher sample gives a higher subcarrier frequency. §8.2 of both standards requires both subcarriers to have the same polarity, which this key sets.
 
 IEC 60857 §8.1 (IEC 60856 §8.1 on PAL) also requires every instantaneous peak to stay below ±150 kHz. That depends on the programme, so `--validate` and every run scan the run's pre-emphasised WAV (compressed first when `audio_compressor.enabled` is true) on a grid of 16 points per sample and report its peak (**Model choice**: the peak between grid points is at most 0.48 % higher). A programme that reaches ±150 kHz is an error naming the channel and the first frame that reaches it, unless `audio_subcarrier_modulator.deviation_khz_at_full_scale` is in `allow_out_of_tolerance`; the audio is then recorded as given. The run also checks every modelling-rate sample, and stops if one reaches the limit that the scan's grid missed. Nothing is clipped.
 
@@ -220,8 +220,8 @@ The subcarrier amplitude that gives `analogue_level_db`, and with EFM the EFM ga
 | Key | Type | Required | Range | IEC tolerance | Source |
 |-----|------|----------|-------|---------------|--------|
 | `format` | string | Yes | `cav`, `clv` | — | §4.7.1 (CAV), §4.7.2 (CLV) |
-| `start_radius_mm` | float | Yes | 41.5–150 | the run must end at a radius of 145 mm or less (IEC 60857 §4.12) | Range: §4.5.2 (outer radius of the clamping area, 41.5 mm) to §4.2 (outer radius of the disc, 150 mm) |
-| `track_pitch_um` | float | Yes | 0.5–5.0 | 1.4–2.0 (IEC 60857 §4.15) | §4.15 |
+| `start_radius_mm` | float | Yes | 41.5–150 | the run must end at a radius of 145 mm or less (IEC 60857 §4.12; IEC 60856 §4.12) | Range: §4.5.2 (outer radius of the clamping area, 41.5 mm) to §4.2 (outer radius of the disc, 150 mm) |
+| `track_pitch_um` | float | Yes | 0.5–5.0 | 1.4–2.0 (IEC 60857 §4.15; IEC 60856 §4.15) | §4.15 |
 | `linear_velocity_m_s` | float | CLV only | 5–20 | NTSC 10.1–11.4 (IEC 60857 §4.7.2); PAL 8.4–9.5 (IEC 60856 §4.7.2) | §4.7.2 |
 
 `start_radius_mm` is the radius at 0H of the first input frame. The radius at the end of the run is checked against the input's frame count:
@@ -243,7 +243,7 @@ The cutting exposure:
 | `aperture_corrector` | string | `none` | `none`, `cosine` | `cosine` passes the laser drive through the recorder's aperture corrector of US 4,616,356, a cosine equaliser that inverts the cutting spot's response ([disc cutting](../mastering-process/disc-cutting.md#aperture-corrector)). `none`, the ideal, is a Model choice. Needs `gaussian_spot`, no audio or EFM, and a threshold between the corrector's strength \( k \) and \( 1 - k \), with \( k < 1/2 \) (**Derived**: a long run of the drive is exposed to \( k \) or \( 1 - k \)) |
 | `aperture_corrector_delay_ns` | float | NTSC 33; PAL 37.65 | 10–100 (a crossover \( 1/(4\tau) \) of 2.5–25 MHz) | The corrector's delay \( \tau \); its crossover is \( 1/(4\tau) \). The NTSC default is US 4,616,356's "approximately 33 ns", given for an NTSC carrier. No PAL value is published: the PAL default scales it to the carrier, \( 33 \cdot 8.1/7.1 = 33 \cdot 81/71 \) ns, so that the corrector has the same phase at blanking (**Model choice**) |
 
-The two spot keys and the corrector keys are used only with `gaussian_spot`. The corrector's bound \( k < \theta < 1 - k \) is checked at the run's slowest track speed, and PAL's speeds are lower: with the default 0.6 µm spot and PAL delay, \( k \) = 0.4820 at CAV 55 mm (8.639 m/s), so only thresholds of 0.482–0.518 pass, and a CLV disc at 8.4 m/s (\( k \) = 0.5098) is refused (**Derived**; NTSC: 0.4365 at CAV 55 mm). The standard gives no tolerance for them. With `gaussian_spot`, a pit or land too short for the spot to develop is not cut, and both its edges vanish. A setting that would lose one edge of a pit without the other stops the run with an error.
+The two spot keys and the corrector keys are used only with `gaussian_spot`. The corrector's bound \( k < \theta < 1 - k \) is checked at the run's slowest track speed, and PAL's speeds are lower: with the default 0.6 µm spot and PAL delay, \( k \) = 0.4819 at CAV 55 mm (8.639 m/s), so only thresholds of 0.482–0.518 pass, and a CLV disc at 8.4 m/s (\( k \) = 0.5098) is refused (**Derived**; NTSC: 0.4365 at CAV 55 mm). The standard gives no tolerance for them. With `gaussian_spot`, a pit or land too short for the spot to develop is not cut, and both its edges vanish. A setting that would lose one edge of a pit without the other stops the run with an error.
 
 ## `disc_replicator`
 
@@ -280,8 +280,8 @@ The player's view of the disc. Every default is the ideal player.
 | `time_base_error_us_pp` | float | 0 | 0–50 | with the eccentricity, within §4.19.1 (IEC 60857 or IEC 60856) | Model choice: the ideal player |
 | `time_base_error_hz` | float | NTSC 30; PAL 25 | 0.1–2000 | — | Model choice: the §4.19.1 roll-off corner at 55 mm of the run's standard |
 | `time_base_error_phase_deg` | float | 0 | −360 to 360 | — | Model choice, as `eccentricity_phase_deg` |
-| `focus_error_um` | float | 0 | −10 to 10 | within the IEC 60857 §11.3.2 depth of focus | Model choice: the ideal player |
-| `radial_tilt_mrad` | float | 0 | −50 to 50 | \( \sqrt{\text{radial}^2 + \text{tangential}^2} \le 10 \) mrad (IEC 60857 §11.3.1), checked on each non-zero tilt key | Model choice: the ideal player |
+| `focus_error_um` | float | 0 | −10 to 10 | within the §11.3.2 depth of focus (IEC 60857 or IEC 60856, the same values) | Model choice: the ideal player |
+| `radial_tilt_mrad` | float | 0 | −50 to 50 | \( \sqrt{\text{radial}^2 + \text{tangential}^2} \le 10 \) mrad (IEC 60857 §11.3.1; IEC 60856 §11.3.1), checked on each non-zero tilt key | Model choice: the ideal player |
 | `tangential_tilt_mrad` | float | 0 | −50 to 50 | as `radial_tilt_mrad` | Model choice: the ideal player |
 | `tracking_offset_um` | float | 0 | −0.5 to 0.5; needs `disc_replicator.pit_width_um` | — | Model choice: the ideal player |
 
@@ -294,13 +294,13 @@ The time-base error is checked against §4.19.1 at the run's first and last radi
 - **Limit.** On NTSC, for CAV it is 10 µs p-p at 55 mm and 4 µs at 145 mm, and for CLV 10 µs at both. On PAL (IEC 60856 §4.19.1), for CAV it is 12 µs p-p at 55 mm and 4.6 µs at 145 mm, and for CLV 12 µs at both.
 - **Roll-off.** A component above the corner frequency is weighted by \( (f_\text{corner}/f)^2 \), the 12 dB per octave roll-off, and the weighted components are added. The corner is 30 Hz on NTSC, except for CLV, where it falls to 10 Hz at 145 mm; on PAL it is 25 Hz, falling to 9 Hz at 145 mm for CLV.
 - **Between the stated radii.** Both the limit and the corner are interpolated linearly in radius, and held beyond them.
-- **Eccentricity.** Its error is \( 2r \arcsin(e/r)/v \) p-p at the rotation rate (**Derived**: law of sines). At 55 mm (CAV) the 10 µs limit is reached at \( e \) = 51.78 µm (from that equation, with \( v \) = 10.36 m/s; 51.7 µm is the largest value to 0.1 µm that passes), before §4.18.1's 80 µm. On PAL the 12 µs limit at 55 mm is reached at 51.84 µm (\( v \) = 8.639 m/s; 51.8 µm passes), and the 4.6 µs limit at 145 mm at 52.39 µm (**Derived**).
+- **Eccentricity.** Its error is \( 2r \arcsin(e/r)/v \) p-p at the rotation rate (**Derived**: law of sines). On NTSC, at 55 mm (CAV) the 10 µs limit is reached at \( e \) = 51.78 µm (from that equation, with \( v \) = 10.36 m/s; 51.7 µm is the largest value to 0.1 µm that passes), before §4.18.1's 80 µm. On PAL the 12 µs limit at 55 mm is reached at 51.84 µm (\( v \) = 8.639 m/s; 51.8 µm passes), and the 4.6 µs limit at 145 mm at 52.39 µm (**Derived**).
 
 `focus_error_um` is the information plane's distance behind (+) or in front of (−) the spot's focus, in the substrate. The depth of focus for CAV is ±1.3 µm at 55 mm and ±2.5 µm at 145 mm (§11.3.2, given at 110 mm and 290 mm diameter), linear between (**Model choice**), and ±1.3 µm for CLV (§11.3.2). Tilt is the angle between the disc normal and the optical axis, across the track (radial) and along it (tangential).
 
-The focus error and tilt are static. Changing focus during playback, the vertical deviation of IEC 60857 §4.16, is followed by the player's focus servo and is not modelled. A positive radial tilt tilts the disc normal outward.
+The focus error and tilt are static. Changing focus during playback, the vertical deviation of §4.16 (IEC 60857; IEC 60856), is followed by the player's focus servo and is not modelled. A positive radial tilt tilts the disc normal outward.
 
-`tracking_offset_um` is a static offset of the spot from the track's centre, positive outward. It lowers the signal and changes the crosstalk from the neighbouring tracks (`optical_readout.adjacent_tracks`). Pits read as stripes span every track, so it needs `disc_replicator.pit_width_um`. IEC 60857 sets no limit on it.
+`tracking_offset_um` is a static offset of the spot from the track's centre, positive outward. It lowers the signal and changes the crosstalk from the neighbouring tracks (`optical_readout.adjacent_tracks`). Pits read as stripes span every track, so it needs `disc_replicator.pit_width_um`. Neither IEC 60857 nor IEC 60856 sets a limit on it.
 
 None of focus error, tilt, tracking offset, pit geometry or noise can be combined with `player_front_end.mtf_equaliser: inverse`. That diagnostic equaliser inverts the nominal, noiseless readout only.
 
@@ -308,8 +308,8 @@ None of focus error, tilt, tracking offset, pit geometry or noise can be combine
 
 | Key | Type | Default | Range | IEC tolerance | Source |
 |-----|------|---------|-------|---------------|--------|
-| `numerical_aperture` | float | 0.40 | 0.30–0.60 | 0.39–0.41 (IEC 60857 §11.1.2) | §11.1.2 (Amendment 2 wording) |
-| `rim_intensity` | float | 0.23 | 0.05–1.0 | 0.22–0.24 (IEC 60857 §11.1.3) | §11.1.3 |
+| `numerical_aperture` | float | 0.40 | 0.30–0.60 | 0.39–0.41 (IEC 60857 §11.1.2; IEC 60856 §11.1.2) | §11.1.2 (Amendment 2 wording) |
+| `rim_intensity` | float | 0.23 | 0.05–1.0 | 0.22–0.24 (IEC 60857 §11.1.3; IEC 60856 §11.1.3) | §11.1.3 |
 | `hfmi` | float | the largest value the optics allow (0.27142 at the default optics) | above 0, and at most the largest value the optics allow (pit contrast \( m \le 1 \)); not allowed with `disc_replicator` pit geometry | inside the IEC 60857 Amendment 2 Figure 18 band (PAL: IEC 60856 Amendment 2 Figure 19, the same limits) at `disc_cutter.track_pitch_um` | **Derived**: \( m = 1 \) in the equation below |
 | `adjacent_tracks` | string | `blank` | `blank`: nothing is read from the neighbouring tracks. `recorded`: the run's neighbouring revolutions are read through the spot's tails (crosstalk); needs `disc_replicator.pit_width_um` | — | Model choice: the ideal, no crosstalk |
 | `model` | string | `phase_pit` with `disc_replicator.pit_width_um`, `linear` without | `linear`: the term linear in the pit pattern, with pit contrast m. `phase_pit`: scalar diffraction from phase pits, the interference of pit and land light; needs `disc_replicator.pit_width_um` | — | Model choice: the more complete model wherever pits have a width |
@@ -318,7 +318,7 @@ For pits read as stripes (no pit geometry) the readout is the linear model, whic
 
 \[ \text{HFMI} = m \cdot \frac{4}{\pi} \cdot H(802\ \text{pits/mm}) \]
 
-where \( H \) is the optics' transfer function and \( m \) the pit contrast, which cannot exceed 1 (**Derived**, see [optical readout](../mastering-process/optical-readout.md); 802 pits/mm is the Figure 18 measuring frequency). The default is \( m = 1 \). The Figure 18 band runs from 0.16–0.40 at 1.4 µm to 0.18–0.42 at 2.0 µm (read from IEC 60857 Amendment 2 Figure 18), linearly in between (**Model choice**); at other pitches the figure gives no band, so `hfmi` is out of tolerance there. The resolved project records the computed default.
+where \( H \) is the optics' transfer function and \( m \) the pit contrast, which cannot exceed 1 (**Derived**, see [optical readout](../mastering-process/optical-readout.md); 802 pits/mm is the Figure 18 measuring frequency). The default is \( m = 1 \). The Figure 18 band runs from 0.16–0.40 at 1.4 µm to 0.18–0.42 at 2.0 µm (read from IEC 60857 Amendment 2 Figure 18; IEC 60856 Amendment 2 Figure 19 has the same limits), linearly in between (**Model choice**); at other pitches the figure gives no band, so `hfmi` is out of tolerance there. The resolved project records the computed default.
 
 With `adjacent_tracks: recorded`, the neighbours are the spiral one revolution in and out, at `disc_cutter.track_pitch_um`, beside the spot at the same disc angle. On a CAV disc they are the previous and next frames, so the crosstalk is a faint copy of those frames' picture in place; on a CLV disc it slides. The first revolution has no inner neighbour and the last no outer one. With the phase-pit model the three tracks are read as one phase object, so their light interferes; neighbours carrying the same pattern at the same angle (a CAV still frame) change the carrier by far more than unrelated ones. With the linear model a run with crosstalk takes about 2.6 times as long, and one with surface noise about twice as long. The phase-pit model shares its rendering over the worker threads (`--threads`); a run takes about as long as a linear one on many cores, and crosstalk costs it about three times as much.
 
@@ -328,7 +328,7 @@ The phase-pit model needs pits of finite width: a phase pit as wide as every tra
 
 | Key | Type | Default | Values | Source |
 |-----|------|---------|--------|--------|
-| `profile` | string | `iec_reference` | `iec_reference`: flat, unity gain (IEC 60857 §11.2). `bbc_vlp830`: the photodiode and preamplifier response of a domestic player measured by BBC RD 1986/01 §3.2.2 (Fig. 8): −0.23 dB at 8.1 MHz, −3 dB at 16.6 MHz, about 22 ns of delay (**Fitted** to Fig. 8; the figures follow from the fit) | §11.2 |
+| `profile` | string | `iec_reference` | `iec_reference`: flat, unity gain (IEC 60857 §11.2; IEC 60856 §11.2). `bbc_vlp830`: the photodiode and preamplifier response of a domestic player measured by BBC RD 1986/01 §3.2.2 (Fig. 8): −0.23 dB at 8.1 MHz, −3 dB at 16.6 MHz, about 22 ns of delay (**Fitted** to Fig. 8; the figures follow from the fit) | §11.2 |
 | `mtf_equaliser` | string | `none` | `none`: the unequalised signal at a player's RF test point, as real captures carry. `inverse`: a diagnostic that removes the readout's frequency response up to 84 % of the optical cut-off, tapering to nothing at the cut-off (**Model choice** of taper); decode it with ld-decode `-m 0` | Model choice: what real captures carry |
 | `noise_cnr_db` | float | — (no noise) | 20–100: white noise from the photodiode, preamplifier and laser, as a carrier-to-noise ratio in 30 kHz on the same reference as `disc_replicator.noise_cnr_db`. A real player's is 10–20 dB below the disc's noise (BBC RD 1986/01 §3.3) | Model choice: the ideal, noiseless player |
 | `seed` | integer | 0 | 0 or more: chooses the detector noise | Model choice: any seed is valid; 0 reproduces the committed results |
