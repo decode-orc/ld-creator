@@ -18,8 +18,11 @@ The plan works in this order:
    compare the two RF signals sample by sample;
 6. close-out: calibrated parameters, settled findings, documentation.
 
-Scope: NTSC, as the model is. PAL captures (most of the Domesday material)
-wait for a PAL model.
+Scope: NTSC. The PAL real-disc checks are the
+[PAL plan](pal-parity-plan.md)'s Phase 9, on GGV1011 alone (its decision
+6), catalogued in [PAL (GGV1011)](#pal-ggv1011) below. The other PAL
+captures (most of the Domesday material) are not used: outliers row
+[PAL-G1](ntsc-model-outliers-plan.md#pal).
 
 ---
 

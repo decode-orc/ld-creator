@@ -122,7 +122,7 @@ The disc's programme status code, written by videosynth, should say CX on when `
 
 ## Checking it
 
-The `audio_compressor` [diagnostic tap](../reference/diagnostic-taps.md) writes the programme after this step: the compressed programme with CX on, the input unchanged with it off. The [round trip](../user-manual/round-trip-testing.md) compares ld-decode's audio with it, since ld-decode does not expand CX.
+The `audio_compressor` [diagnostic tap](../reference/diagnostic-taps.md) writes the programme after this step: the compressed programme with CX on, the input unchanged with it off. The [round trip](../user-manual/round-trip-testing.md#cx) compares ld-decode's audio with it on both standards, since ld-decode does not expand CX.
 
 ## Technical detail
 

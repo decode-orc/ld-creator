@@ -7,9 +7,13 @@ them to later work ("Disc defects"). This plan comes from the outliers
 plan's Task 6.2 (gap G11; it also bears on P3, the BLER real discs show
 beyond the model's noise).
 
-Scope: NTSC, CAV and CLV, video, analogue audio and EFM. CVBS-domain
-dropouts stay in videosynth and are never used by the round trip (HLD §1.1,
-non-goals).
+Scope: NTSC and PAL, CAV and CLV, video, analogue audio and EFM. The
+defects are properties of the disc in space, so the stages take them on
+both standards through the run's standard timing, and the round trip runs
+on both ([PAL plan](pal-parity-plan.md), scope). The sources and
+measurements below are NTSC's; on PAL the limits are IEC 60856's §12.
+CVBS-domain dropouts stay in videosynth and are never used by the round
+trip (HLD §1.1, non-goals).
 
 What the sources give
 ([secondary sources](disc-model/secondary-sources.md), S9 rows;

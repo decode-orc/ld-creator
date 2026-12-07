@@ -6,8 +6,8 @@ work is planned in
 architecture is in
 [../../design/high-level-design.md](../../design/high-level-design.md) §3.
 
-PAL (IEC 60856) is planned in the
-[PAL plan](../pal-parity-plan.md): each note ends with a "PAL (IEC 60856)"
+PAL (IEC 60856) is implemented for every stage
+([PAL plan](../pal-parity-plan.md)): each note ends with a "PAL (IEC 60856)"
 section, and the constants both standards use are under
 [Standards](#standards). PAL video (S1–S5, S7–S14), PAL analogue audio
 (A1–A4, and S6 with the subcarriers) and PAL EFM (E1, E2, and S6's EFM level
@@ -25,7 +25,7 @@ implemented.
 | [a01-audio-input.md](a01-audio-input.md) … [a04-audio-subcarrier-modulator.md](a04-audio-subcarrier-modulator.md), [e01-efm-input.md](e01-efm-input.md), [e02-efm-signal-shaper.md](e02-efm-signal-shaper.md) | The audio (A) and EFM (E) source branches that feed S6 ([plan](../ntsc-audio-and-efm-plan.md)); implemented, A2 (CX) included |
 | [parameter-register.md](parameter-register.md) | Every parameter, its value, tolerance, source, status and project key |
 | [project-file-schema.md](project-file-schema.md) | How the project YAML relates to the model; keys reserved for later phases. The key-by-key reference is [docs/reference/project-file.md](../../../docs/reference/project-file.md) |
-| [examples/](examples/) | Example projects: the ideal CAV disc, and a project with every key set |
+| [examples/](examples/) | Example projects: the ideal CAV disc on each standard, and a project with every key set |
 | [rf-occupancy.md](rf-occupancy.md) | Instantaneous-frequency range, occupied bandwidth and residual above the capture Nyquist frequency for each test pattern (plan Task 6.3) |
 | [secondary-sources.md](secondary-sources.md) | Sources beyond the IEC standard, what each establishes, and what is still unsourced |
 | [source-acquisition.md](source-acquisition.md) | Sources still to acquire, in order of importance, with links |
@@ -95,7 +95,7 @@ budget of S7. Arc length on a full CLV side (≈ 41 km) is resolved to about
 Every frequency and clock below is an exact rational multiple of the line
 frequency fH; none is a rounded constant. The PAL column
 ([PAL plan](../pal-parity-plan.md) Task 1.2) was checked with exact
-rational arithmetic; the stages use its video values on PAL runs.
+rational arithmetic; the stages use it on PAL runs.
 
 | Quantity | NTSC (IEC 60857) | PAL (IEC 60856) |
 |----------|------------------|-----------------|

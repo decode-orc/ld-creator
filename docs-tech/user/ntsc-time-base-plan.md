@@ -22,8 +22,12 @@ register rows `S10.eccentricity_captured` and `S10.time_base_error`):
 - on CLV (Bambi, one player) a once-around error that rises with radius,
   which no fixed eccentricity gives (R9).
 
-Scope: NTSC, CAV and CLV. A player's servo dynamics stay a non-goal (HLD
-§1.1): the model reproduces the residual time-base error, not the servo.
+Scope: NTSC and PAL, CAV and CLV, through the run's standard timing
+([PAL plan](pal-parity-plan.md), scope). The captures below are NTSC's; on
+PAL the limits are IEC 60856's §4.19.1, and GGV1011's time base is
+outliers row [PAL-R5](ntsc-model-outliers-plan.md#pal). A player's servo
+dynamics stay a non-goal (HLD §1.1): the model reproduces the residual
+time-base error, not the servo.
 
 ---
 

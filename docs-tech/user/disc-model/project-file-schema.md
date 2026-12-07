@@ -241,10 +241,11 @@ the published reference.
 
 ## Examples
 
-- [examples/ideal-ntsc-cav.yaml](examples/ideal-ntsc-cav.yaml): the ideal CAV
-  disc with only the required blocks.
+- [examples/ideal-ntsc-cav.yaml](examples/ideal-ntsc-cav.yaml) and
+  [examples/ideal-pal-cav.yaml](examples/ideal-pal-cav.yaml): the ideal CAV
+  disc on each standard, with only the required blocks.
 - [examples/all-keys.yaml](examples/all-keys.yaml): every key, at its default
   where it has one.
 
-Both are validated by the functional test
+All three are validated by the functional test
 `tests/functional/test_example_projects.cpp`.

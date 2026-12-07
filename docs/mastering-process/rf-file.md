@@ -8,14 +8,14 @@ The capture application writes the converter's samples to a file, which ld-decod
 
 ## What ld-creator does
 
-The samples are written to `output.rf_path`, which must end in `.s16`, as signed 16-bit little-endian words with no header, at 40 MHz: the `.s16` format ld-decode reads by default (ld-decode's command-line interface; `-f` sets another rate). The format and rate are the same for PAL and NTSC. The file does not record the standard, so ld-decode is told it on its command line (`--pal` or `--NTSC`).
+The samples are written to `output.rf_path`, which must end in `.s16`, as signed 16-bit little-endian words with no header, at 40 MHz: the `.s16` format ld-decode reads by default (ld-decode's command-line interface; `-f` sets another rate). The format and rate are the same for PAL and NTSC. The file does not record the standard (the resolved project does), so ld-decode is told it on its command line (`--PAL` or `--NTSC`).
 
 | Capture profile | Stored word |
 |-----------------|-------------|
 | `domesday_duplicator` | \(64\,(c - 512)\) for code \(c\): byte for byte an uncompressed Domesday Duplicator capture (`.ddd.s16`) |
 | `ideal` | the signed 16-bit code |
 
-Beside the RF, ld-creator writes the **resolved project** (the RF path with `.s16` replaced by `.resolved.yaml`): every key with its effective value, the hashes of the input and the RF, and the measured capture level. Running the resolved project reproduces the RF byte for byte, whatever the thread count.
+Beside the RF, ld-creator writes the **resolved project** (the RF path with `.s16` replaced by `.resolved.yaml`): every key with its effective value, the video standard read from the input (`resolved.video_standard`), the hashes of the input and the RF, and the measured capture level. Running the resolved project reproduces the RF byte for byte, whatever the thread count.
 
 ### The equations
 

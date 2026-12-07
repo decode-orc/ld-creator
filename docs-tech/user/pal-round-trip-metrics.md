@@ -176,10 +176,11 @@ From the pinned ld-decode (`8.0.0pre1`, flake pin
   4fsc lattice, and the CVBS spec notes that it starts at the midpoint of
   frame 1 of the EBU sequence. The comparator does not read it.
 
-`scripts/cvbs_compare.py` today reads NTSC only: it reshapes each frame into
-525 rows of 910 samples, maps µs to samples with the 57/90 origin, and pairs
-frames by picture number. For PAL, no fixed row length exists, so those
-three steps change as below.
+`scripts/cvbs_compare.py`'s own reader is NTSC's: it reshapes each frame
+into 525 rows of 910 samples, maps µs to samples with the 57/90 origin, and
+pairs frames by picture number. For PAL, no fixed row length exists, so
+`scripts/cvbs_compare_pal.py`, to which `cvbs_compare.py` hands a PAL truth,
+does those three steps as below.
 
 ### Frames
 
@@ -441,9 +442,32 @@ and with one t-value in 10³ changed, BLER above zero.
 PAL has CX (§8.4, Appendix B; Amendment 2 replaces Figure B.3, the
 bilingual encoder). The method is NTSC's
 ([CX](ntsc-round-trip-metrics.md#cx)): the truth of a CX run is A2's
-output, CX0 reads the status code (`8DC…` on, `8BA…` off) from line 16 or
-329, CX1 checks that ld-decode applies no expansion (±0.1 dB, AU1's), and
-AV1 compares the video with A2 on and off. The runs follow plan Task 4.3.
+output, read from its `audio_compressor` tap; CX0 reads the programme
+status code (`8DC…` on, `8BA…` off; Amendment 2 C.1) from line 16 of
+frame 100; CX1 checks that ld-decode applies no expansion (±0.1 dB,
+AU1's); and AV1 compares the video with A2 on and off.
+
+**Test material.** `tests/functional/projects/pal_cx_round_trip_videosynth.yaml`
+(330 frames) is the analogue programme's disc, frame for frame, with the
+status code saying CX on (`8DC000`) on every programme-area frame and the
+NTSC CX programme's levels: the tones at −30 dBFS, the sweep at −40 dBFS,
+and the multitone 20 dB down (`audio_cx_multitone.wav`). It has no EFM: a
+PAL disc with analogue audio carries none (§13.4).
+
+**Runs.** As NTSC's: `cx_carrier` and `cx_cav_inner` record it with A2
+on, at −26 dB; `cx_off_carrier` and `cx_off_cav_inner` record the same
+programme with A2 off, where the status code disagrees with the audio by
+design. Each is decoded once, with ld-decode's defaults
+(`--audio cx_off_carrier cx_carrier cx_off_cav_inner cx_cav_inner`).
+
+**Predictions.** CX0: CX on, agreeing with `audio_compressor.enabled` on
+the A2-on runs. CX1: 0 dB, ld-decode's output following the recorded
+programme, within ±0.1 dB. AU2 and AU3 as the analogue disc reads them
+(PAL-A1, PAL-A2), AU3 with A2 on being the recorded programme's own (the
+tones still settling on A2's 2 s integrator). AV1: the analogue disc's
+pattern, noise at the comparator's floor on the carrier diagnostic and
+the disc effect at 55 mm, because A2 changes the subcarriers' frequencies
+and not their amplitude.
 
 ## Impairments and tolerances
 
@@ -1349,6 +1373,69 @@ only the baseline's subcode section.
 | AU1 | §8.1 edge | Disc effect | Predicted +1.55 dB, read +1.547 dB by both decoders: the RF carries more deviation for the same programme, which §8.1 allows, and both decoders read full scale at a fixed deviation |
 | AU2 | §8.1 edge | Unattributed ([PAL-A3](ld-decode-findings.md#pal-a3-channel-ii-low-frequency-response-at-the-81-deviation)) | Channel II only, at 20 and 100 Hz, in ld-decode only; the reference demodulator reads the same RF flat |
 | AU2 (absolute) | every analogue run | Decoder characteristic (PAL-A1) | As the baselines: AU2 is judged by its change here, and every change but §8.1's is within 0.1 dB |
+
+### CX results
+
+```bash
+nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py \
+    --standard pal --baselines --audio cx_off_carrier cx_carrier cx_off_cav_inner cx_cav_inner
+```
+
+ld-creator `4454db0` with the working tree (the binary is Phase 6's),
+videosynth `a7c0467`, ld-decode `8.0.0pre1+git.d6055b3`. The four runs
+took 20 min.
+
+| Run | RF SHA-256 |
+|-----|------------|
+| `cx_off_carrier` | `e39cf80b63072c885b7c02d8cc731c72e6126aa1ec9005e08316a253aa0098fb` |
+| `cx_carrier` | `4a1ee48abe71197d95c32306f60a7b866fe364bec8d59f11de3a2d44ef0c8257` |
+| `cx_off_cav_inner` | `0a1ec819614c1f966a8abd2c66f8ffe9c0d315fbed44ee139b6cf11ab91a791d` |
+| `cx_cav_inner` | `5d78a7401cfb4fa4e122e35e16073fe20f80150aedc2d92c5ccba9ade86507b4` |
+
+**A2's effect on the programme**, from the taps: at the end of the tones
+it adds +16.29 dB (channel I) and +15.30 dB (channel II). NTSC's taps read
++16.42 and +15.43 dB: PAL's 30-frame tones last 1.2 s against NTSC's
+1.001 s, so they settle further towards the +15 dB of the steady state.
+ld-creator's §8.1 scan accepted the compressed programme on both discs.
+
+| # | Carrier, A2 off | Carrier, A2 on | CAV 55 mm, A2 off | CAV 55 mm, A2 on |
+|---|-----------------|----------------|-------------------|------------------|
+| CX0 | CX on; disagrees (control) | CX on; agrees | CX on; disagrees (control) | CX on; agrees |
+| AU1 | −0.005 dB, confirmed | −0.005 dB, confirmed | −0.003 dB, confirmed | −0.003 dB, confirmed |
+| CX1 | — | +16.288 / +15.296 dB against A2's +16.293 / +15.301: **confirmed** | — | +16.290 / +15.298 dB: **confirmed** |
+| AU2 at 10 / 15 / 20 kHz | −0.18 / −0.50 / −1.62 dB | −0.19 / −0.58 / −1.80 dB | −0.18 / −0.51 / −1.62 dB | −0.19 / −0.58 / −1.80 dB |
+| AU2 at 20 / 50 Hz | within 0.02 dB | within 0.02 dB | within 0.02 dB | within 0.02 dB |
+| AU2 verdict | refuted | refuted | refuted | refuted |
+| AU3 (recorded programme's own) | −46.2, −56.2 dB (−116 dB) | −25.6, −38.1 dB (−25.6, −38.1 dB) | −40.4, −51.4 dB (−116 dB) | −25.6, −38.1 dB (−25.6, −38.1 dB) |
+| AU4 | −77.5, −87.7 dB | −77.5, −87.7 dB | −71.8, −81.3 dB | −71.8, −81.3 dB |
+| AU7 | +173.5 µs | +173.5 µs | +173.6 µs | +173.6 µs |
+| AV1 (A2 on against off) | — | **refuted**: C3a +0.66 %, C3p +0.28° | — | **refuted**: C3a −4.1 %, C3p +0.74°, F2k −0.26 % |
+
+The reference demodulator gives AU1 within 0.001 dB and AU2 confirmed on
+all four discs, and the same AU3 as the recorded programme with A2 on.
+
+**Triage.**
+
+- **CX0 and CX1, confirmed.** The comparator reads PAL's CX status code,
+  and ld-decode `--PAL` applies no CX expansion: its output follows the
+  recorded programme to 0.005 dB, and its level against the uncompressed
+  programme is A2's own gain. That is the prediction, so there is no
+  finding.
+- **AU2 at 10–20 kHz.** ld-decode's audio filters
+  ([PAL-A1](ld-decode-findings.md#pal-a1-analogue-audio-response-above-10-khz)),
+  as on the analogue disc. With A2 on, the response at 15 kHz is 0.08 dB
+  lower on both discs (NTSC: 0.01 dB). The reference demodulator is flat
+  on the same RF, so the difference is ld-decode's; it is reported within
+  PAL-A1. NTSC's low-frequency error on the quiet sweep with A2 off
+  (−1.4 dB at 20 Hz) does not appear on PAL.
+- **AU3.** With A2 on it is the method, as on NTSC: the recorded
+  programme's own value. With A2 off, ld-decode's −40.4 to −56.2 dB on
+  −30 dBFS tones is PAL-A2.
+- **AV1.** The analogue disc's pattern (Audio and EFM results): on the
+  carrier diagnostic noise at the comparator's floor (the analogue disc's
+  A/B read C3a +0.65 %, C3p +0.53°), and at 55 mm the disc effect (there
+  C3a −3.7 %, C3p −0.9°, F2k). NTSC's carrier diagnostic held here; PAL's
+  analogue carrier diagnostic did not either.
 
 ### GGV1011 (plan Task 9.3)
 

@@ -1526,3 +1526,71 @@ output is unchanged.
 - Run the full unit and functional suites, the NTSC hash check, and both
   standards' round-trip baselines.
 - **Acceptance:** all pass, and the NTSC baselines are unchanged.
+
+### Phase 10 result
+
+Done 2026-12-06, on top of `4454db0`. Phase 10 changed only `scripts/`,
+test projects and documents, so the ld-creator binary is Phase 6's.
+
+| Check | Result |
+|---|---|
+| Developer documents (Task 10.1) | HLD §2.2 gives the PAL audio alignment and §4 marks every module implemented on both standards. The S1, S11 and S12 notes, the disc-model README and the project schema drop the PAL text that was out of date. The dropout and time-base plans' scope covers both standards; the real-disc plan stays NTSC and points to Phase 9. `README.md`, `TESTING.md` and `scripts/README.md` say which tools are NTSC only, and why |
+| Published site (Task 10.2) | Every page read against the code and the stage notes on both standards; every mismatch found is fixed (below). `mkdocs build --strict` and `doc_diagrams.py --check` (29 figures) pass |
+| Unit tests | 571 of 571 pass |
+| Functional tests | 60 of 60 pass (12.5 min) |
+| Script self-tests | 188 of 188 pass, with the two new CX tests in `test_round_trip.py` |
+| NTSC hashes | 34 of 34 projects match the `71505ef` record, 994 files (RF, taps, resolved projects) |
+| NTSC baselines | `results.md` and `results.json` identical to the run before Phase 10, apart from the timestamp and commit line |
+| PAL baselines | As NTSC: identical apart from the timestamp and commit line |
+| PAL CX | Run (below); the NTSC CX discs rerun with the changed runner score as recorded |
+
+**Site mismatches fixed (Task 10.2).**
+
+- The home page said the PAL RF had not been compared with a real disc;
+  Phase 9 compared it with GGV1011.
+- The replication and optical readout pages said no PAL noise or
+  one-sideband chroma had been measured; GGV1011 and Task 6.2 measured
+  them, and the readout page gains GGV1011's player fit.
+- The troubleshooting page listed "PAL with EFM" as an input error that
+  ends with the `.meta` path; it is a project validation error. Two EFM
+  index messages were missing.
+- The round-trip page omitted PAL's servos-off decode file and said each
+  PAL audio impairment runs on one disc; it runs on both.
+- Smaller corrections: the PAL slice-rate figure on the recording limiter
+  page (1.3 × 10⁷ s⁻¹), the pit packing on the disc cutting page, PAL's
+  0.35 ns group-delay residual, the resolved project's standard, where CX
+  and the aperture corrector are limited on PAL, the EFM origin
+  (28.19 ns), and two change-history phrases.
+
+**The PAL CX round trip.** The scope includes analogue audio with CX, but
+no earlier task built a PAL CX programme (Phase 7 departures). Phase 10
+adds it: `tests/functional/projects/pal_cx_round_trip_videosynth.yaml`,
+the analogue programme with the NTSC CX levels and the status code `8DC000`
+(Amendment 2 C.1), and the runner's `cx` programme on PAL. The CX helpers
+now take the standard, so that the tone windows use PAL's 1920 samples per
+frame. CX0 reads CX on, and CX1 is confirmed on both discs: `ld-decode
+--PAL` applies no expansion, following the recorded programme within
+0.005 dB ([PAL metrics, CX results](pal-round-trip-metrics.md#cx-results)).
+The four NTSC CX discs, rerun with the changed runner, give their recorded
+CX1, A2 gain and AV1 verdicts; their RF hashes differ from the recorded
+ones because the videosynth pin has changed.
+
+**Departures from the task list.**
+
+- **The NTSC hash check skipped 21 projects.** `ntsc_hashes.py` treated
+  every ld-creator project that reads `round_trip.cvbs` or
+  `efm_data_round_trip.cvbs` as PAL, since Phase 7's PAL programmes write
+  the same names. It now treats such a project as NTSC unless it is named
+  `pal_*`. The 21 skipped projects were then checked and match.
+- **The hash check's inputs are the recorded videosynth's.** It reuses the
+  inputs it made at record time, so it isolates the binary from the
+  videosynth pin change.
+- **The baselines were rerun at the new pin (`a7c0467`), not against the
+  Phase 7 record.** "Unchanged" compares them with the runs made just
+  before Phase 10 at the same pin.
+- **Left as they are:**
+  - `chroma_prediction.py` and `end_to_end.py` stay NTSC only, with the
+    reasons in `scripts/README.md`.
+  - PAL programme-EFM slice levels stay unmeasured (S6, S7).
+  - The variants, sweep, audio and EFM runs and the GGV1011 model RF were
+    made at videosynth `657aff5`. The PAL metrics state this.

@@ -1512,8 +1512,8 @@ carrier, IEC 60856 Figure 8 multiburst frequencies, and 4.43 MHz):
 
 (NTSC: +2.7 dB at 3.58 MHz on 8.1 MHz at 55 mm.) At 55 mm the 4.43 MHz
 gain is +8.24 dB on white and +4.73 dB on the sync tip. The estimate is
-for small modulation index; with one sideband it is not checked against a
-measurement (open items).
+for small modulation index; with one sideband it holds within 0.07 dB on
+the ideal disc's multiburst at 55 mm (Verification; open items).
 
 **Aberrations** at the IEC limits, CAV 55 mm, the 7.1 MHz carrier, chroma
 at 4.43 MHz (computed as on NTSC; the chroma–luma delay is the group delay
@@ -1585,7 +1585,8 @@ has no PAL value (open items).
 
 As NTSC. The narrow-band demodulation estimate is for small modulation
 index and two sidebands; with one sideband (PAL inner radii) it is an
-estimate only.
+estimate, checked within 0.07 dB on the ideal disc's multiburst at 55 mm
+(Verification).
 
 ### Input/output contract
 

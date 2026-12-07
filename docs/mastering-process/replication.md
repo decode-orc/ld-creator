@@ -37,7 +37,7 @@ With pit geometry, the depth of modulation follows from the cross-section, so `o
 
 A pressed disc's surfaces are not perfectly smooth. The fine roughness of the substrate and its reflective layer gives the reflected light a small random phase, so the photodiode signal carries noise everywhere, on pits and on land alike. In a real player this is the main source of noise. Set `noise_cnr_db` to give the disc this noise.
 
-ld-creator treats the roughness as a fine random pattern fixed to the disc, the same in every direction, and reads it through the spot's linear response, with either readout model (**Model choice**, after the noise mechanism of Isailović 1985 §6.3 and §6.5; captures of GGV1069 show an extra phase-only noise that is not modelled). So the noise falls with the readout response towards the optical cut-off, as the BBC measured on a blank silvered disc (RD 1986/01 Fig. 9f):
+ld-creator treats the roughness as a fine random pattern fixed to the disc, the same in every direction, and reads it through the spot's linear response, with either readout model (**Model choice**, after the noise mechanism of Isailović 1985 §6.3 and §6.5; captures of GGV1069 and of the PAL disc GGV1011 show an extra phase-only noise that is not modelled). So the noise falls with the readout response towards the optical cut-off, as the BBC measured on a blank silvered disc (RD 1986/01 Fig. 9f):
 
 ![The surface noise's spectrum at the inner and outer radius, and white detector noise](images/surface-noise.svg)
 
@@ -61,7 +61,7 @@ Replication, the pit geometry and the surface noise are properties of the disc i
 | CLV, 8.4 m/s | 8.400 m/s | 845.2 pits/mm | 26.5 dB | 63.5 dB |
 | CLV, 9.5 m/s | 9.500 m/s | 747.4 pits/mm | 30.0 dB | 60.0 dB |
 
-So a PAL inner-radius run needs a key of about 63 dB, the top of the range Badger & Allen give for typical discs. No PAL disc's noise level has been measured for ld-creator: the 58–63 dB range is for discs of unstated standard, and the captures behind it are NTSC.
+So a PAL inner-radius run needs a key of about 63 dB, the top of the range Badger & Allen give for typical discs. One PAL disc has been measured: captures of the test disc GGV1011 give a key of about 60.5 dB at 55.5 mm and 63 dB at 94.2 mm, with a phase-only part 2–6 dB above it. Its video signal-to-noise ratio at 55.5 mm is 30.9 dB, 3–6 dB better than this page's equations predict at its key, so the prediction at PAL's slower speeds is in question (S9 developer note, PAL).
 
 ### The equations
 
@@ -206,4 +206,4 @@ There is no separate tap: the pit edges are those of the `disc_cutter` tap. The 
 
 ## Technical detail
 
-[S9 developer note](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/s09-disc-replicator.md){target="_blank"}: the pit contrast, the cross-track integration, the HFMI prediction, and the surface noise's model, calibration and video signal-to-noise ratio.
+[S9 developer note](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/s09-disc-replicator.md){target="_blank"}: the pit contrast, the cross-track integration, the HFMI prediction, and the surface noise's model, calibration and video signal-to-noise ratio, with a PAL (IEC 60856) section.

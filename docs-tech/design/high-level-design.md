@@ -149,10 +149,13 @@ All inputs follow the CVBS file format specification
   Without either key the RF is unchanged.
 - **Alignment with `input.first_frame`** (implemented in A1 and E1). The
   run's t = 0 is 0H of frame F = `first_frame`.
-  - WAV sample m is at (57/90)/4fsc + (m − 8008F/5)/48 kHz. A frame starts
-    between audio samples unless F is a multiple of 5, and the exact time is
-    kept. The run's samples are [⌈8008F/5⌉, ⌈8008(F + N)/5⌉)
+  - NTSC: WAV sample m is at (57/90)/4fsc + (m − 8008F/5)/48 kHz. A frame
+    starts between audio samples unless F is a multiple of 5, and the exact
+    time is kept. The run's samples are [⌈8008F/5⌉, ⌈8008(F + N)/5⌉)
     ([A1](../user/disc-model/a01-audio-input.md)).
+  - PAL: WAV sample m is at (½)/4fsc + (m − 1920F)/48 kHz. Every frame
+    starts on a sample, and the run's samples are [1920F, 1920(F + N))
+    ([A1, PAL](../user/disc-model/a01-audio-input.md#pal-iec-60856)).
   - EFM channel bit 0 is at frame 0's first stored sample. Bits run at
     f_bit from there, and each stretch after a gap restarts at the F1 frame
     ⌊S_k/6⌋ of the first frame k with EFM
@@ -539,7 +542,7 @@ The stages after the cut, from the S9–S14 notes:
 
 ## 4. Module layout
 
-Every module is implemented (✔) for NTSC. PAL adds no module: `standards`
+Every module is implemented (✔) for NTSC and PAL. PAL adds no module: `standards`
 holds a run-time timing object for both standards
 ([PAL plan](../user/pal-parity-plan.md) Phase 2).
 
@@ -548,13 +551,13 @@ holds a run-time timing object for both standards
 | ✔ cli | `src/cli/`, `include/ld_creator/cli/` | Command-line parsing and usage text |
 | ✔ project | `src/project/` | Project YAML loading, validation, ideal defaults, resolved-project writing |
 | ✔ standards | `src/standards/`, `include/ld_creator/standards/` | `VideoStandard`, read from the `.meta` preset; `StandardTiming` (`TimingFor`), each standard's exact rationals (fH, fsc, 4fsc, frame rate, stored origin, Fm, samples per frame, audio and EFM sequences, subcarrier quarter-lines, level codes and unit) with checked int64 rational arithmetic and the `kMaximumRunFrames` headroom bound; `LaserVisionValues` (`LaserVisionValuesFor`), the IEC 60857 (`iec_60857.h`) and IEC 60856 (`iec_60856.h`) nominal values. The stages take the timing at construction |
-| ✔ cvbs_input | `src/cvbs_input/` | S1: read `.cvbs` and `.meta`, convert to IRE |
+| ✔ cvbs_input | `src/cvbs_input/` | S1: read `.cvbs` and `.meta`, convert to IRE (NTSC) or mV (PAL) |
 | ✔ audio_input | `src/audio_input/` | A1: WAV channel-pair layout (RIFF, RF64), sample-count check, sample times, DA1 reader |
 | ✔ audio_compressor | `src/audio_compressor/` | A2: the CX control path, its calibration and the feedback compressor on DA1 |
 | ✔ audio_pre_emphasis | `src/audio_pre_emphasis/` | A3: the tabulated interpolation kernel, the exact Fm-to-audio position, and the pre-emphasised pair (X + t₁x, y) |
 | ✔ audio_subcarrier_modulator | `src/audio_subcarrier_modulator/` | A4: subcarrier phases and frequencies, the run-time §8.1 check, and the validator's §8.1 scan |
 | ✔ efm_input | `src/efm_input/` | E1: `.efm.meta` frame index and its rules (`efm_index`), run placement on the channel-bit clock, stream checks and DE1 reader (`efm_input`) |
-| ✔ efm_signal_shaper | `src/efm_signal_shaper/` | E2: the Figure 23 low-pass (`efm_low_pass`: front pencil, all-pass sections, unit frequency, poles), H_E's partial fractions and the exact modal propagation (`efm_signal_shaper`) |
+| ✔ efm_signal_shaper | `src/efm_signal_shaper/` | E2: the Amendment 2 low-pass (NTSC Figure 23, PAL Figure 24, the same values; `efm_low_pass`: front pencil, all-pass sections, unit frequency, poles), H_E's partial fractions and the exact modal propagation (`efm_signal_shaper`) |
 | ✔ dsp | `src/dsp/` | Host-independent transcendental functions and complex arithmetic, FFT, Gauss–Legendre rules, edge-response tables, Kaiser window, Cholesky solver, monotone cubic, FIR response, FIR design from a response and streaming FIR, Hermite phase interpolation, counter-based Gaussian noise, Hermitian eigen-decomposition and pivoted Cholesky factors, a deterministic parallel-for |
 | ✔ video_rate_converter | `src/video_rate_converter/` | S2 |
 | ✔ group_delay_predistorter | `src/group_delay_predistorter/` | S3 |
@@ -753,7 +756,10 @@ notes' models.
 Results and their triage are in the PAL metrics document;
 PAL-U1 to PAL-U5 and PAL-A1 to PAL-A3 are in
 [../user/ld-decode-findings.md](../user/ld-decode-findings.md#pal).
-The PAL CX round trip is not run.
+The PAL CX programme (`pal_cx_round_trip_videosynth.yaml`: the analogue
+programme, quieter, with the programme status code saying CX on) runs as
+NTSC's, on the carrier diagnostic and the inner CAV disc with A2 on and
+off, with analogue audio alone (§3.4).
 
 ---
 

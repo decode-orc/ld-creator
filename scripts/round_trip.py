@@ -42,7 +42,8 @@ PAL analogue audio, EFM audio and EFM data programmes, each on its own disc
 tolerance edges, each decoded both ways and judged against the same decode
 of its reference; `--audio-impairments` and `--audio-tolerance` run the
 impairments and tolerance edges on the analogue disc and, separately, the
-EFM audio disc (PAL plan Phase 8). PAL CX is not run.
+EFM audio disc (PAL plan Phase 8). The PAL CX programme runs as NTSC's, on
+its own disc with analogue audio alone, A2 on against A2 off.
 
 Exit status: 0 when every judged prediction is confirmed, 1 when one is
 refuted, 2 when a tool fails or the comparator's own check fails.
@@ -671,8 +672,8 @@ AUDIO_RUNS = _audio_runs()
 # §13.4), so each programme is its own disc, with the NTSC programmes'
 # sections frame for frame.
 PAL_PROGRAMMES = {"analogue": "analogue_round_trip", "efm_audio": "efm_audio_round_trip",
-                  "data": "efm_data_round_trip"}
-PAL_PROGRAMME_FRAMES = {"analogue": 330, "efm_audio": 330, "data": 235}
+                  "data": "efm_data_round_trip", "cx": "cx_round_trip"}
+PAL_PROGRAMME_FRAMES = {"analogue": 330, "efm_audio": 330, "data": 235, "cx": 330}
 PAL_VIDEOSYNTH_PROJECTS = {
     p: PROJECTS / f"pal_{name}_videosynth.yaml" for p, name in PAL_PROGRAMMES.items()}
 PAL_COMMITTED_AUDIO_RUNS = {"analogue_cav_inner": "pal_analogue_round_trip.yaml",
@@ -700,6 +701,16 @@ def _pal_audio_runs() -> dict:
             AudioRun(f"data_video_{g}", f"{disc('data')}, data programme, video only", g, "data"),
             AudioRun(f"efm_data_{g}", f"{disc('data')}, EFM data (−27 dB)", g, "data", efm=True,
                      reference=f"data_video_{g}"),
+        ]
+    # The CX programme with A2 on, against the same disc with A2 off, as on
+    # NTSC (audio and EFM plan Task 7.2); analogue audio alone (§13.4).
+    for g in CX_GEOMETRIES:
+        title = PAL_BASELINES[g].title
+        runs += [
+            AudioRun(f"cx_off_{g}", f"{title}, CX programme, A2 off (−26 dB)", g, "cx",
+                     analogue=True),
+            AudioRun(f"cx_{g}", f"{title}, CX programme, A2 on (−26 dB)", g, "cx",
+                     analogue=True, compressor=True, reference=f"cx_off_{g}"),
         ]
     runs += _pal_impairment_runs()
     return {r.name: r for r in runs}
@@ -830,7 +841,7 @@ def audio_run_project(run: AudioRun, rf_path: str, setup: Setup = NTSC) -> dict:
         project["audio_compressor"] = {"enabled": run.compressor}
         project["diagnostics"] = {"taps": [{
             "stage": "audio_compressor", "path": cx_tap_path(rf_path),
-            "frame_count": PROGRAMME_FRAMES["cx"]}]}
+            "frame_count": setup.programme_frames["cx"]}]}
     if run.efm:
         project["input"]["efm_path"] = f"{{output}}/{truth}.efm"
     if run.geometry == "carrier":
@@ -846,8 +857,9 @@ def cx_tap_path(rf_path: str) -> str:
     return rf_path.removesuffix(".s16") + "_audio_compressor"
 
 
-# IEC 60857 Appendix C (Amendment 2 C.1): programme status code 8DC… with CX
-# on, 8BA… with it off; written on line 16 of every CAV frame.
+# IEC 60857 and IEC 60856 Appendix C (Amendment 2 C.1): programme status
+# code 8DC… with CX on, 8BA… with it off; written on line 16 of every CAV
+# frame.
 STATUS_LINE = 16
 CX_ON_FIELD, CX_OFF_FIELD = 0xDC, 0xBA
 STATUS_FRAME = 100  # in the programme area (Silence)
@@ -875,11 +887,11 @@ def compressed_truth(wav: np.ndarray, tap_base: str) -> np.ndarray:
     return truth
 
 
-def tone_levels_db(reference: np.ndarray, other: np.ndarray) -> list:
+def tone_levels_db(reference: np.ndarray, other: np.ndarray, standard: str = "NTSC") -> list:
     """Per channel, the 1 kHz tone of `other` against `reference` (ToneI/II)."""
     levels = []
     for section, c in (("ToneI", 0), ("ToneII", 1)):
-        lo, hi = ac.section_window(section)
+        lo, hi = ac.section_window(section, standard=standard)
         t = np.arange(lo, hi) / ac.AUDIO_RATE_HZ
         ratio = ac.fit_tone(t, other[lo:hi, c], ac.TONE_HZ) / ac.fit_tone(
             t, reference[lo:hi, c], ac.TONE_HZ)
@@ -887,11 +899,11 @@ def tone_levels_db(reference: np.ndarray, other: np.ndarray) -> list:
     return levels
 
 
-def thd_n_db(x: np.ndarray) -> list:
+def thd_n_db(x: np.ndarray, standard: str = "NTSC") -> list:
     """AU3's THD+N of each channel's ToneI/II tone, as audio_compare measures it."""
     out = []
     for section, c in (("ToneI", 0), ("ToneII", 1)):
-        lo, hi = ac.section_window(section)
+        lo, hi = ac.section_window(section, standard=standard)
         t = np.arange(lo, hi) / ac.AUDIO_RATE_HZ
         fit = ac.fit_tone(t, x[lo:hi, c], ac.TONE_HZ)
         w = 2 * np.pi * ac.TONE_HZ * t
@@ -903,15 +915,15 @@ def thd_n_db(x: np.ndarray) -> list:
 
 
 def cx_checks(run, truth_wav: np.ndarray, recorded: np.ndarray, audio: dict,
-              decoded: np.ndarray, status: bool | None) -> dict:
+              decoded: np.ndarray, status: bool | None, standard: str = "NTSC") -> dict:
     """Task 7.2: the decode against the recorded and the uncompressed truth.
 
     CX1: ld-decode applies no CX expansion, so its output follows the
     recorded (A2-compressed) programme: AU1 against it holds, and its level
     against the uncompressed programme is A2's own gain (±AU1).
     """
-    a2_gain = tone_levels_db(truth_wav, recorded)
-    plain = ac.compare(truth_wav, decoded)
+    a2_gain = tone_levels_db(truth_wav, recorded, standard)
+    plain = ac.compare(truth_wav, decoded, standard=standard)
     against_plain = [r["db"] for r in plain["level"]]
     # AU3 fits a tone of constant amplitude; a compressed tone still
     # settling on the 2 s integrator leaves its envelope in the residual.
@@ -919,7 +931,7 @@ def cx_checks(run, truth_wav: np.ndarray, recorded: np.ndarray, audio: dict,
     result = {"status_cx": status, "a2_enabled": run.compressor,
               "status_agrees": status is run.compressor,
               "a2_gain_db": a2_gain, "level_vs_uncompressed_db": against_plain,
-              "recorded_thd_n_db": thd_n_db(recorded)}
+              "recorded_thd_n_db": thd_n_db(recorded, standard)}
     if run.compressor:
         follows = all(abs(x - g) <= ac.AU1_TOLERANCE_DB
                       for x, g in zip(against_plain, a2_gain))
@@ -1017,7 +1029,7 @@ def run_audio(run: AudioRun, out: Path, ld_creator: Path, args, log, truths: dic
         judged += [audio["verdicts"]["AU1"], audio["verdicts"]["AU2"]]
         if run.programme == "cx":
             result["cx"] = cx_checks(run, plain_wav, truth_wav, audio, decoded_wav,
-                                     programme_status_cx(truths[truth_name]))
+                                     programme_status_cx(truths[truth_name]), setup.name)
             if "cx1" in result["cx"]:
                 judged.append(result["cx"]["cx1"])
         if not args.no_reference:

@@ -20,9 +20,12 @@ audio and EFM round-trip programme (ntsc_audio_efm_round_trip_videosynth),
 linked under that name, so all-keys.yaml has its audio pair and EFM.
 
 PAL projects are not NTSC and are skipped: a videosynth project whose
-`video_standard_preset` is PAL, and every ld-creator project that reads its
-output or an input named pal_* (ideal-pal-cav.yaml's pal_cav.cvbs, which no
-videosynth project writes).
+`video_standard_preset` is PAL, and every ld-creator project that is named
+pal_*, reads an input named pal_* (ideal-pal-cav.yaml's pal_cav.cvbs, which
+no videosynth project writes), or reads a file that only a PAL project
+writes. The PAL round-trip programmes write the same file names as NTSC's
+(round_trip.cvbs, efm_data_round_trip.cvbs); a project reading one of those
+is NTSC unless it is named pal_*.
 
 Each project is run twice:
 
@@ -148,9 +151,17 @@ def find_projects():
             else:
                 creator.append(path)
     # Only NTSC: drop the projects that read a PAL input (module docstring).
-    creator = [path for path in creator
-               if not ((stem := input_stem(path.read_text())) is not None
-                       and (stem in pal_inputs or stem.startswith("pal_")))]
+    # PAL and NTSC programmes may write the same file name (round_trip.cvbs),
+    # so a name that an NTSC project writes is NTSC unless the ld-creator
+    # project is itself named pal_*.
+    def reads_pal(path: Path) -> bool:
+        stem = input_stem(path.read_text())
+        if path.name.startswith("pal_"):
+            return True
+        if stem is None:
+            return False
+        return stem.startswith("pal_") or (stem in pal_inputs and stem not in videosynth)
+    creator = [path for path in creator if not reads_pal(path)]
     return videosynth, creator
 
 

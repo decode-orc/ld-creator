@@ -316,7 +316,8 @@ them. `--variants`, `--sweep`, `--audio-impairments` and
 `--audio-tolerance` run the PAL A/B projects, sweep points, impairments
 and tolerance edges at the IEC 60856 limits, each decode against the same
 decode of its reference; the functional test validates the committed PAL
-A/B projects but does not run them. The CX runs are NTSC only.
+A/B projects but does not run them. The CX runs record
+`pal_cx_round_trip_videosynth.yaml` with analogue audio alone, as on NTSC.
 
 `scripts/end_to_end.py` runs the same loop for viewing rather than
 measuring: a programme of stills and moving clips from `scripts/projects/end_to_end/` on five

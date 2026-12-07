@@ -98,9 +98,9 @@ By default every process runs at its **ideal setting**: a disc nominal in every 
 
 | Effect | Process |
 |--------|---------|
-| CX noise reduction of the analogue audio (a programme maker's option, IEC 60857 §8.4, IEC 60856 §8.4) | [CX compression](cx-compression.md) |
+| CX noise reduction of the analogue audio (a programme maker's option, IEC 60857 §8.4, IEC 60856 §8.4; on PAL only on a disc with analogue audio, which carries no EFM) | [CX compression](cx-compression.md) |
 | Cutting-spot exposure and resist threshold | [Disc cutting](disc-cutting.md#cutting-exposure) |
-| The recorder's aperture corrector (video only) | [Disc cutting](disc-cutting.md#aperture-corrector) |
+| The recorder's aperture corrector (video only; on PAL CLV below 8.48 m/s it needs a smaller spot than the default) | [Disc cutting](disc-cutting.md#aperture-corrector) |
 | Pit width, depth and wall slope | [Replication](replication.md#pit-geometry), read as [phase pits](optical-readout.md#phase-pits) |
 | Disc surface noise | [Replication](replication.md#surface-noise) |
 | Eccentricity and a sinusoidal time-base error | [Playback mechanics](playback-mechanics.md#eccentricity-and-time-base-error) |

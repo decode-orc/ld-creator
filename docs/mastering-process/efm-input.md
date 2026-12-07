@@ -44,7 +44,7 @@ f_{bit} = 98\,F_s = \tfrac{172\,872}{625}\,f_H = 4\,321\,800\ \text{bit/s}, \qqu
 | \(f_{bit}\) | Channel bit rate | 98 \(F_s\) = 4 321 800 bit/s, the same as NTSC's | Derived, as above |
 | \(f_H\) | PAL line rate | 15 625 Hz | CVBS spec, `PAL` preset |
 | 1/25 s | PAL frame period | 40 ms | CVBS spec, `PAL` preset |
-| \(\frac{1/2}{4f_{sc}}\) | The first stored video sample's time | 28.2 ns | CVBS spec, `PAL` stored-origin rule ([Programme input](programme-input.md)) |
+| \(\frac{1/2}{4f_{sc}}\) | The first stored video sample's time | 28.19 ns | CVBS spec, `PAL` stored-origin rule ([Programme input](programme-input.md)) |
 
 The `.efm` timing contract and the gap rules are the same as on NTSC.
 

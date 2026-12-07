@@ -72,7 +72,7 @@ Each channel is pre-emphasised (75 µs, §8.3), frequency-modulates its subcarri
 
 - **EFM.** With `input.efm_path`, the EFM t-values are recorded by pulse-width modulation too, at −27 dB during digital silence (IEC 60857 Amendment 2 §13.1.5; IEC 60856 Amendment 2 §13.1.5), through the same filters on both standards. On NTSC the analogue subcarriers drop to −30 dB (IEC 60857 Amendment 2 §13.4); on PAL they are not recorded (IEC 60856 Amendment 2 §13.4), so a PAL project names `input.audio_pair` or `input.efm_path`, not both. EFM digital audio and EFM data are recorded the same way. The `efm_input` and `efm_signal_shaper` taps write the runs and the filtered EFM signal. `tests/functional/projects/pal_efm_disc.yaml` is an ideal PAL CAV disc with EFM.
 
-On NTSC the audio and EFM, with and without CX, are round-tripped through ld-decode; see [Round-trip testing](round-trip-testing.md#audio-and-efm). On PAL the analogue audio, EFM digital audio and EFM data are round-tripped, each on its own disc and without CX; see [Round-trip testing](round-trip-testing.md#pal).
+On NTSC the audio and EFM, with and without CX, are round-tripped through ld-decode; see [Round-trip testing](round-trip-testing.md#audio-and-efm). On PAL the analogue audio, EFM digital audio and EFM data are round-tripped, each on its own disc, and the analogue audio with and without CX; see [Round-trip testing](round-trip-testing.md#pal).
 
 ## Disc impairments
 

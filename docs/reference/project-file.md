@@ -125,7 +125,7 @@ None of these affects the output.
 
 The recording must be NTSC or PAL composite video at 4fsc; see [Input files](input-files.md). `first_frame` and `frame_count` count the standard's frames.
 
-`audio_pair` names the channel pair recorded on the two analogue subcarriers: the WAV `<base>_audio_<audio_pair>.wav` beside the `.cvbs`, whose first channel (left) is channel I and second (right) channel II (IEC 60857 §8; IEC 60856 §8). `efm_path` names the EFM t-value stream, digital audio or data. Nothing is recorded because it happens to be beside the `.cvbs`: without these keys the run is video only, and its RF and resolved project are the same as before they existed.
+`audio_pair` names the channel pair recorded on the two analogue subcarriers: the WAV `<base>_audio_<audio_pair>.wav` beside the `.cvbs`, whose first channel (left) is channel I and second (right) channel II (IEC 60857 §8; IEC 60856 §8). `efm_path` names the EFM t-value stream, digital audio or data. Nothing is recorded because it happens to be beside the `.cvbs`: without these keys the run is video only, and its RF and resolved project depend on the video alone.
 
 ## `group_delay_predistorter`
 
@@ -390,7 +390,7 @@ Key paths whose values may lie outside their IEC tolerance, but still inside the
 
 `group_delay_predistorter.enabled`, `group_delay_predistorter.delay_ns`, `video_pre_emphasis.t1_ns`, `video_pre_emphasis.t2_ns`, `fm_phase_modulator.blanking_hz`, `fm_phase_modulator.deviation_hz`, `audio_pre_emphasis.t1_us`, `audio_subcarrier_modulator.deviation_khz_at_full_scale`, `audio_subcarrier_modulator.polarity`, `efm_signal_shaper.high_pass_t1_us`, `efm_signal_shaper.pre_emphasis_t2_us`, `efm_signal_shaper.pre_emphasis_t3_ns`, `efm_signal_shaper.low_pass_cutoff_mhz`, `recording_signal_combiner.analogue_level_db`, `recording_signal_combiner.efm_level_db`, `disc_cutter.start_radius_mm`, `disc_cutter.track_pitch_um`, `disc_cutter.linear_velocity_m_s`, `disc_replicator.pit_width_um`, `playback_mechanics.eccentricity_um`, `playback_mechanics.time_base_error_us_pp`, `playback_mechanics.focus_error_um`, `playback_mechanics.radial_tilt_mrad`, `playback_mechanics.tangential_tilt_mrad`, `disc_replicator.noise_cnr_db`, `optical_readout.numerical_aperture`, `optical_readout.rim_intensity`, `optical_readout.hfmi`.
 
-Listing any other path, or a path twice, is an error. Listing a key whose value is within tolerance is a warning, so a stale entry is noticed.
+Listing any other path, or a path twice, is an error. Listing a key whose value is within tolerance is a warning, so a stale entry is noticed. A key the run does not check gives no warning: `audio_subcarrier_modulator.polarity` on PAL (IEC 60856 §8.2 allows either polarity), and `recording_signal_combiner.analogue_level_db` without `input.audio_pair`.
 
 ## The resolved project
 

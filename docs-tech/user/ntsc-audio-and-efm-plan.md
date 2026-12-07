@@ -14,8 +14,10 @@ just another edge pattern to them, so they need no structural change.
 
 Scope:
 
-- **NTSC only.** The PAL rule for sharing the low band between analogue
-  audio and EFM (HLD §7) stays open.
+- **NTSC only.** PAL's audio and EFM are the
+  [PAL plan](pal-parity-plan.md)'s Phases 4 and 5. On PAL the low band
+  carries analogue audio or EFM, never both (IEC 60856 Amendment 2 §13.4;
+  HLD §3.4).
 - **Analogue and EFM together.** On NTSC both can be recorded on one disc.
   The analogue subcarriers sit at 2.3 and 2.8 MHz, and EFM sits below
   1.75 MHz (IEC 60857 Amendment 2, Figure 25).

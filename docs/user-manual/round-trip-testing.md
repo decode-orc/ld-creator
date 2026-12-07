@@ -15,7 +15,7 @@ videosynth ──CVBS──► ld-creator ──RF──► ld-decode ──CVBS
 
 The same RF is also decoded by a reference demodulator written from the LaserVision standard alone (IEC 60857 for NTSC, IEC 60856 for PAL). If it recovers the original, the RF itself is right by the standard.
 
-The round trip covers NTSC by default: the video and, with `--audio`, the two analogue audio channels and the EFM channel, carrying digital audio or data (see [Audio and EFM](#audio-and-efm)). `--standard pal` runs the PAL round trip: the video and, with `--audio`, the analogue audio or the EFM, each on its own disc, and the impairment, sweep and tolerance runs (see [PAL](#pal)). The CX round trip is NTSC only.
+The round trip covers NTSC by default: the video and, with `--audio`, the two analogue audio channels and the EFM channel, carrying digital audio or data (see [Audio and EFM](#audio-and-efm)). `--standard pal` runs the PAL round trip: the video and, with `--audio`, the analogue audio or the EFM, each on its own disc, and the impairment, sweep and tolerance runs (see [PAL](#pal)). The CX round trip runs on both standards (see [CX](#cx)).
 
 ## Running it
 
@@ -30,10 +30,10 @@ It writes everything into `build/round_trip/` (with `--standard pal`, `build/rou
 
 | File | Contents |
 |------|----------|
-| `results.md` | The tool versions and, for each baseline, a table for ld-decode and one for the reference demodulator: each measurement's minimum, mean and maximum, the frames outside its threshold, and the verdict |
+| `results.md` | The tool versions and, for each baseline, a table for ld-decode (on PAL, one per decode: defaults and servos off) and one for the reference demodulator: each measurement's minimum, mean and maximum, the frames outside its threshold, and the verdict |
 | `results.json` | The same, with every individual value |
 | `runs.log` | Every command run, its output and its run time |
-| `round_trip.cvbs`, `<baseline>.s16`, `<baseline>_decoded.cvbs`, `<baseline>_reference.cvbs` | The truth, the RF, and the video decoded by ld-decode and by the reference demodulator |
+| `round_trip.cvbs`, `<baseline>.s16`, `<baseline>_decoded.cvbs`, `<baseline>_reference.cvbs` | The truth, the RF, and the video decoded by ld-decode and by the reference demodulator; on PAL also `<baseline>_servos_off_decoded.cvbs`, ld-decode's decode with its VITS servos off |
 
 The exit status is 0 when every measurement ld-decode is judged on is confirmed, 1 when one is refuted, and 2 when a tool fails or the comparator's own check fails (before any disc, the truth is compared with itself, which must be confirmed, and with itself plus 2 IRE on NTSC or 14 mV on PAL, which must be refuted). The verdicts follow ld-decode's measurements only; the reference demodulator's are reported.
 
@@ -202,7 +202,7 @@ On each of the four geometries (the carrier diagnostic and the three ideal discs
 - without its audio or EFM (`analogue_video_<geometry>`, `efm_audio_video_<geometry>`, `data_video_<geometry>`);
 - with it (`analogue_<geometry>` at −26 dB, `efm_audio_<geometry>` and `efm_data_<geometry>` at −27 dB).
 
-That makes 24 discs. The projects are written into `build/round_trip_pal/audio/`, except the inner CAV disc's three, which are the committed `pal_analogue_round_trip.yaml`, `pal_efm_audio_round_trip.yaml` and `pal_efm_data_round_trip.yaml`. The audio, EFM, decode-orc and video A/B comparisons are those of [Audio and EFM](#audio-and-efm), at 1920 audio samples per PAL frame, with the block error rate judged against IEC 60856 Amendment 2 §13.1.6 (the same 8 × 10⁻² limit and 3 × 10⁻² recommendation) and the audio's expected level, −11.39 dB, from the same ±100 kHz at full scale (IEC 60856 §8.1). Decode-orc reads the EFM through its PAL source. For example, `--standard pal --baselines --audio efm_audio_cav_inner` runs one disc and its video-only reference. Expect the video A/B with EFM to change on every PAL disc, the carrier diagnostic included: PAL's EFM band meets the video carrier's lower sideband, so the EFM's products with the carrier fall inside the 5.5 MHz video band, and any FM decoder sees them (ld-decode's video SNR on the carrier diagnostic falls from about 64 dB to 40 dB). The CX round trip is NTSC only.
+That makes 24 discs, and the CX programme adds four more. The projects are written into `build/round_trip_pal/audio/`, except the inner CAV disc's three, which are the committed `pal_analogue_round_trip.yaml`, `pal_efm_audio_round_trip.yaml` and `pal_efm_data_round_trip.yaml`. The audio, EFM, decode-orc and video A/B comparisons are those of [Audio and EFM](#audio-and-efm), at 1920 audio samples per PAL frame, with the block error rate judged against IEC 60856 Amendment 2 §13.1.6 (the same 8 × 10⁻² limit and 3 × 10⁻² recommendation) and the audio's expected level, −11.39 dB, from the same ±100 kHz at full scale (IEC 60856 §8.1). Decode-orc reads the EFM through its PAL source. For example, `--standard pal --baselines --audio efm_audio_cav_inner` runs one disc and its video-only reference. Expect the video A/B with EFM to change on every PAL disc, the carrier diagnostic included: PAL's EFM band meets the video carrier's lower sideband, so the EFM's products with the carrier fall inside the 5.5 MHz video band, and any FM decoder sees them (ld-decode's video SNR on the carrier diagnostic falls from about 64 dB to 40 dB). The [CX](#cx) runs work on PAL too: `pal_cx_round_trip_videosynth.yaml` is the analogue programme, quieter, with its programme status code saying CX on (IEC 60856 Amendment 2 C.1), recorded with analogue audio alone, and `--standard pal --baselines --audio cx_carrier cx_cav_inner` runs its four discs.
 
 ### PAL impairments and tolerances
 
@@ -226,7 +226,7 @@ What differs from NTSC:
     - the video tolerance edges of §9.2.2 (7.05 and 7.15 MHz), §9.2.3 (780 and 820 kHz), Figure 11's group delay and Figure 12's pre-emphasis (t₁ 392 and 408 ns, t₂ 98 and 102 ns).
 - **Noise.** The surface-noise variant uses 63 dB, not NTSC's 60 dB. On PAL the same key gives about 8 dB less video SNR at 55 mm, so 60 dB is outside §12.2.2 there (see [Replication](../mastering-process/replication.md#surface-noise)). The run with every noise effect uses 66 dB, because its 0.8 µm pits lower the carrier.
 - **The aperture corrector.** The sweep's thresholds are 0.49 and 0.51: on PAL's slower track the corrector is stronger, and only thresholds from 0.482 to 0.518 are valid at 55 mm.
-- **Audio and EFM separately.** Each audio impairment and tolerance edge runs on the analogue disc (−26 dB) or the EFM audio disc (−27 dB), never both (Amendment 2 §13.4). The tolerance edges are the analogue level (§7.2.2), the audio pre-emphasis (§8.3), the EFM level (Amendment 2 §13.1.5) and the EFM filters. §8.1 has one edge: the deviation at which the test programme peaks at ±150 kHz, 119.5 kHz at full scale. ld-decode reads full scale at a fixed deviation, so that edge is expected to raise the decoded level by 1.55 dB.
+- **Audio and EFM separately.** Each audio impairment runs twice, once on the analogue disc (−26 dB) and once on the EFM audio disc (−27 dB), because no PAL disc carries both (Amendment 2 §13.4); each tolerance edge runs on the disc that carries its key. The tolerance edges are the analogue level (§7.2.2), the audio pre-emphasis (§8.3), the EFM level (Amendment 2 §13.1.5) and the EFM filters. §8.1 has one edge: the deviation at which the test programme peaks at ±150 kHz, 119.5 kHz at full scale. ld-decode reads full scale at a fixed deviation, so that edge is expected to raise the decoded level by 1.55 dB.
 
 The sweep points are written into `build/round_trip_pal/sweep/` (or the `--output-dir` given), and the audio runs into its `audio/` directory.
 

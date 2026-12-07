@@ -23,16 +23,17 @@ whose every sample is known; ld-creator turns it into RF;
 difference between what went in and what came out is a measured error in the
 decode chain.
 
-> **Status:** in development. ld-creator writes the RF of a modelled NTSC
-> disc (stages S1–S14) with video and, optionally, the two analogue audio
-> channels (A1–A4) and EFM digital audio or data (E1–E2), as a
-> DomesdayDuplicator capture would record it, and runs the NTSC round trip
-> of all three through ld-decode (with decode-orc for the EFM's PCM and
-> sectors). The disc is ideal by default; cutting, pit geometry (read as
-> phase pits), playback mechanics, noise and crosstalk can be impaired, and
-> the analogue audio can be CX-compressed. PAL, dropouts from disc defects
-> and a time-base error with real players' full spectrum are not yet
-> implemented.
+> **Status:** in development. ld-creator writes the RF of a modelled PAL or
+> NTSC disc (stages S1–S14) with video and, optionally, the two analogue
+> audio channels (A1–A4) or EFM digital audio or data (E1–E2), as a
+> DomesdayDuplicator capture would record it. NTSC records the analogue
+> audio and the EFM together; PAL records one or the other (IEC 60856
+> Amendment 2 §13.4). It runs the round trip of all three through ld-decode
+> on both standards (with decode-orc for the EFM's PCM and sectors). The
+> disc is ideal by default; cutting, pit geometry (read as phase pits),
+> playback mechanics, noise and crosstalk can be impaired, and the analogue
+> audio can be CX-compressed. Dropouts from disc defects and a time-base
+> error with real players' full spectrum are not yet implemented.
 
 ---
 

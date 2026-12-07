@@ -1,0 +1,153 @@
+# videosynth project for the PAL CX round trip
+# (docs-tech/user/pal-round-trip-metrics.md, "CX"): the PAL analogue round
+# trip's disc and sections, frame for frame
+# (pal_analogue_round_trip_videosynth.yaml), with the programme status code
+# saying CX noise reduction is on (IEC 60856 Amendment 2 C.1, "8DC" for CX
+# on; mode 0, stereo), and analogue test audio at the levels of the NTSC CX
+# programme (ntsc_cx_round_trip_videosynth.yaml). No EFM: a PAL disc with
+# analogue audio carries none (Amendment 2 §13.4). No laserdisc.channel
+# impairments.
+#
+# Pair 0 (analogue, channels I and II): the analogue round trip's material
+# 10 to 30 dB lower, so that the compressed programme stays inside the
+# IEC 60856 §8.1 deviation. A2 raises a level L below the 0 dB reference to
+# about L/2, and by up to 21.94 dB from rest (Appendix B, Figure B1).
+#   Silence      both channels digital zero
+#   ToneI        1 kHz at -30 dBFS on channel I (about -15 dB compressed)
+#   ToneII       the same with the channels swapped
+#   Sweep        20 Hz - 20 kHz at -40 dBFS on both channels (about -20 dB
+#                compressed: 10 kHz · |1 + jωt1| at 20 kHz = 95 kHz)
+#   Multitone    scripts/audio_efm_test_media.py's multitone 20 dB down
+#                (audio_cx_multitone.wav)
+#
+# Needs `scripts/audio_efm_test_media.py <output root> --standard pal` first.
+# Generated into the build tree, never committed.
+
+project:
+  name: LdCreatorPalCxRoundTrip
+  version: "1.0"
+  description: PAL CAV disc with CX-compressed analogue test audio
+
+cvbs_presets:
+  video_standard_preset: PAL
+  # Signed: the §9.1.2 pilot burst's trough (-600 mV) lies below code 4.
+  sample_encoding_preset: CVBS_S16_4FSC
+  signal_state_preset: STANDARD_STABLE_LOCKED
+
+laserdisc:
+  disc_type: CAV
+  pilot_burst: true
+
+line_injections:
+  placement: laserdisc
+  vits:
+    - vits_type: vits17
+      target_lines: [19]
+    - vits_type: laserdisc-multiburst
+      target_lines: [20]
+    - vits_type: itu-composite
+      target_lines: [332]
+    - vits_type: itu-combination
+      target_lines: [333]
+
+output:
+  video_path: "{output}/cx_round_trip.cvbs"
+
+sections:
+  - name: LeadIn
+    type: progressive
+    source: "{bundled}/exr/720x576/BLACK.exr"
+    duration_frames: 60
+    laserdisc:
+      area: lead_in
+      codes:
+        - code_type: lead_in
+
+  - name: Silence
+    type: progressive
+    source: "{bundled}/exr/720x576/BLACK.exr"
+    duration_frames: 60
+    laserdisc:
+      area: programme_area
+      codes:
+        - code_type: picture_number
+          start_value: 1
+        - code_type: programme_status
+          programme_status: "0x8DC000"
+
+  - name: ToneI
+    type: progressive
+    source: "{bundled}/exr/720x576/75_BARS.exr"
+    duration_frames: 30
+    laserdisc:
+      area: programme_area
+      codes:
+        - code_type: picture_number
+        - code_type: programme_status
+          programme_status: "0x8DC000"
+    audio:
+      channel_pairs:
+        - pair: 0
+          description: Analogue channels I and II, CX on
+          left: { waveform: sine, frequency: 1000.0, amplitude: 0.031622776601683794 }
+
+  - name: ToneII
+    type: progressive
+    source: "{bundled}/exr/720x576/LUMA_RAMP.exr"
+    duration_frames: 30
+    laserdisc:
+      area: programme_area
+      codes:
+        - code_type: picture_number
+        - code_type: programme_status
+          programme_status: "0x8DC000"
+    audio:
+      channel_pairs:
+        - pair: 0
+          right: { waveform: sine, frequency: 1000.0, amplitude: 0.031622776601683794 }
+
+  - name: Sweep
+    type: progressive
+    source: "{bundled}/exr/720x576/MULTIBURST.exr"
+    duration_frames: 90
+    laserdisc:
+      area: programme_area
+      codes:
+        - code_type: picture_number
+        - code_type: programme_status
+          programme_status: "0x8DC000"
+    audio:
+      channel_pairs:
+        - pair: 0
+          left:
+            waveform: sine
+            amplitude: 0.01
+            ramp: { start: 20.0, end: 20000.0, mode: up }
+          right:
+            waveform: sine
+            amplitude: 0.01
+            ramp: { start: 20.0, end: 20000.0, mode: up }
+
+  - name: Multitone
+    type: progressive
+    source: "{bundled}/exr/720x576/BLACK.exr"
+    duration_frames: 30
+    laserdisc:
+      area: programme_area
+      codes:
+        - code_type: picture_number
+        - code_type: programme_status
+          programme_status: "0x8DC000"
+    audio:
+      channel_pairs:
+        - pair: 0
+          file: { path: "{output}/audio_cx_multitone.wav", repeat: true }
+
+  - name: LeadOut
+    type: progressive
+    source: "{bundled}/exr/720x576/BLACK.exr"
+    duration_frames: 30
+    laserdisc:
+      area: lead_out
+      codes:
+        - code_type: lead_out

@@ -126,8 +126,9 @@ None.
 Implemented ([PAL plan](../pal-parity-plan.md) Tasks 2.3, 2.5 and 3.1).
 The decoding table is the same; the preset, the levels, the unit, the
 origin, the frame and the block contract change. PAL is accepted in
-`CVBS_U10_4FSC` and `CVBS_S16_4FSC` only, and only for video: a PAL run with
-`input.audio_pair` or `input.efm_path` is refused until Phases 4 and 5.
+`CVBS_U10_4FSC` and `CVBS_S16_4FSC` only. A PAL run takes video only,
+video with `input.audio_pair` (A1, Phase 4) or video with `input.efm_path`
+(E1, Phase 5), never both (Amendment 2 §13.4; S6).
 Unit tests decode codes 4, 256, 844, 1019 and −248 in both encodings, place
 sample 0 half a sample after 0H, and give the same samples for blocks of 1,
 1135, 1136, 709 379 and 709 380 samples.

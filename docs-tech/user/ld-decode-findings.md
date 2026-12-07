@@ -843,6 +843,9 @@ decoding player expands it. The plan asked whether ld-decode applies any
 expansion: it does not. On the CX discs its audio follows the recorded
 (compressed) programme within 0.004 dB. Its level against the uncompressed
 programme is the compressor's own gain (CX1, metrics document "CX").
+`ld-decode --PAL` is the same: on the PAL CX discs its audio follows the
+recorded programme within 0.005 dB
+([PAL metrics, CX results](pal-round-trip-metrics.md#cx-results)).
 
 ld-decode does ship an expander: `lddecode/cx.py` at the pinned
 revision, applied by its `scripts/pcm_to_wav.py --cx` to the `.pcm` it

@@ -443,9 +443,10 @@ speed.
 The NTSC table's principle holds: nothing compensated twice. ld-decode's
 PAL path adapts its MTF compensation from the 2T pulse unless
 `--no_mtf_servo` is given (Sources), so for `inverse` and the carrier
-diagnostic on PAL, `-m 0` alone may not give a flat channel. Whether it
-does, or `--no_mtf_servo` is also needed, is checked by the PAL
-carrier-diagnostic baseline (plan Phase 7; open items).
+diagnostic on PAL `--no_mtf_servo` might seem needed as well. It is not:
+the pinned ld-decode stands the servo down whenever `-m` is not 1
+(`lddecode/decoder.py`), so `-m 0` alone gives a flat channel, as on NTSC.
+The PAL carrier-diagnostic baseline decodes both ways (plan Phase 7).
 
 ### Parameters
 
@@ -484,9 +485,9 @@ As NTSC.
 
 ### Open items
 
-- The ld-decode flags that make a PAL diagnostic run uncompensated
-  (`-m 0`, and possibly `--no_mtf_servo`); settled by the PAL
-  carrier-diagnostic baseline.
+- Closed (PAL plan Phase 7): `-m 0` alone makes a PAL diagnostic run
+  uncompensated; the pinned ld-decode stands the MTF servo down when `-m`
+  is not 1.
 - The GGV1011 player is not recorded, so no PAL capture can be tied to a
   front-end response. `bbc_vlp830` as its front end leaves its readout's
   1.16 dB rms, as the flat front end does ([PAL metrics](../pal-round-trip-metrics.md#ggv1011-plan-task-93)).

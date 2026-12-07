@@ -135,6 +135,38 @@ class PalAudioRuns(unittest.TestCase):
         self.assertEqual(len(groups["tolerance"]),
                          sum(len(edges) for _, _, edges, _ in rt.PAL_TOLERANCES))
 
+    def test_cx_pairs(self):
+        # The CX programme as NTSC's: A2 on against A2 off on the same disc,
+        # analogue audio alone, the same geometries and the same project.
+        cx = {n: r for n, r in rt.PAL_AUDIO_RUNS.items() if r.programme == "cx"}
+        self.assertEqual(sorted(cx), sorted(n for n, r in rt.AUDIO_RUNS.items()
+                                            if r.programme == "cx"))
+        for name, run in cx.items():
+            with self.subTest(run=name):
+                self.assertTrue(run.analogue)
+                self.assertFalse(run.efm)
+                if run.compressor:
+                    off = cx[run.reference]
+                    self.assertFalse(off.compressor)
+                    self.assertEqual(off.geometry, run.geometry)
+                project = rt.audio_run_project(run, "x.s16", rt.PAL)
+                self.assertEqual(project["audio_compressor"], {"enabled": run.compressor})
+                self.assertEqual(project["input"]["video_path"], "{output}/cx_round_trip.cvbs")
+                self.assertEqual(project["diagnostics"]["taps"][0]["frame_count"],
+                                 rt.PAL_PROGRAMME_FRAMES["cx"])
+
+    def test_cx_programme_is_the_analogue_programme(self):
+        # Same sections and frames as the analogue disc; only the status code
+        # and the audio levels differ.
+        def sections(name):
+            text = rt.PAL_VIDEOSYNTH_PROJECTS[name].read_text()
+            return [(line.strip()) for line in text.splitlines()
+                    if line.strip().startswith(("- name:", "duration_frames:"))]
+        self.assertEqual(sections("cx"), sections("analogue"))
+        cx = rt.PAL_VIDEOSYNTH_PROJECTS["cx"].read_text()
+        self.assertIn('programme_status: "0x8DC000"', cx)
+        self.assertNotIn('programme_status: "0x8BA000"', cx)
+
 
 if __name__ == "__main__":
     unittest.main()

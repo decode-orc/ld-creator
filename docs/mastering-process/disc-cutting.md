@@ -21,7 +21,7 @@ Each laser switching time from the [recording limiter](recording-limiter.md) bec
 
 Everything else about the spiral (the 55–145 mm programme area, the 1.4–2.0 µm pitch, the CLV angular-acceleration limit) is the same clause for clause in IEC 60857 §4 and IEC 60856 §4.
 
-The track speed matters later. The [optical readout](optical-readout.md) loses more of the signal where the pits are packed closer together, which in CAV is the inner radius. PAL's slower speeds and lower carrier pack the pits slightly closer than NTSC's: the 7.1 MHz PAL blanking carrier (IEC 60856 §9.2.2) at CAV 55 mm is 821.8 pits per mm, against 782 for NTSC's 8.1 MHz.
+The track speed matters later. The [optical readout](optical-readout.md) loses more of the signal where the pits are packed closer together, which in CAV is the inner radius. PAL's slower track outweighs its lower carrier, so its pits are packed slightly closer than NTSC's: the 7.1 MHz PAL blanking carrier (IEC 60856 §9.2.2) at CAV 55 mm is 821.8 pits per mm, against 782 for NTSC's 8.1 MHz.
 
 At the ideal setting each switching time becomes a perfectly sharp pit edge, with no change in length: the cut edges mark the zero crossings of the limited signal (Isailović, *Videodisc and Optical Memory Systems* (1985) §2.3.1.4), and production recorders held the duty cycle at 50/50 with a biasing servo (US 4,456,914). The spiral itself is perfect, with a constant pitch and an exact turntable speed (**Model choice**: the disc's eccentricity and time-base error are added at [playback](playback-mechanics.md), referred to the spindle, so they include any cutting error).
 

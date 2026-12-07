@@ -318,7 +318,7 @@ Input errors start with `Input error:`. The first one found stops the checks.
 
 ### Video
 
-The input errors from the `.meta`'s declarations (standard, signal type, signal state, encoding, and PAL with EFM) end with the `.meta`'s path in parentheses, shown below as `(….meta)` where it is quoted.
+The input errors from the `.meta`'s declarations (standard, signal type, signal state and encoding) end with the `.meta`'s path in parentheses, shown below as `(….meta)` where it is quoted.
 
 #### `Input error: cannot open metadata …` / `metadata … has no readable cvbs_file table` / `has no cvbs_file row` / `has more than one cvbs_file row`
 
@@ -372,7 +372,7 @@ The WAV does not cover the run, or its length does not match the video's frame c
 
 `input.efm_path` names a `.efm` that is missing, or whose `.efm.meta` (the same path with `.meta` added) is missing or is not an SQLite database with an `efm_frame` table.
 
-#### `Input error: EFM frame index … has cvbs_file_id …` / `has rows for … frames; the video has …` / `has t_value_offset …` / `counts … t-values, but the .efm holds … bytes`
+#### `Input error: EFM frame index … has user_version …` / `row for frame … has cvbs_file_id …` / `has no row for frame …` / `has rows for … frames; the video has …` / `has t_value_offset …` / `counts … t-values, but the .efm holds … bytes`
 
 The EFM stream does not belong to this video, or its index and data disagree. Use the `.efm` written with the `.cvbs`, and keep each `.efm` with its own `.efm.meta`.
 

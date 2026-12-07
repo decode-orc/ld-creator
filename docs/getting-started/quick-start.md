@@ -79,11 +79,13 @@ ld-decode --PAL ideal_pal_cav.s16 ideal_pal_cav
 
 For fault-finding, `mode: carrier_diagnostic` in the `output` block writes the bare FM carrier instead; see [Carrier diagnostic](../user-manual/carrier-diagnostic.md).
 
-## What the walkthrough will cover
+## The round trip
+
+The round-trip runner, `scripts/round_trip.py`, does this on either standard:
 
 1. Generate a short NTSC or PAL test signal with videosynth.
 2. Modulate it to RF with ld-creator.
 3. Decode the RF with ld-decode.
 4. Compare the decoded output with the original.
 
-See [Round-trip testing](../user-manual/round-trip-testing.md) for the design of this workflow.
+See [Round-trip testing](../user-manual/round-trip-testing.md) for how to run it and what it measures.
