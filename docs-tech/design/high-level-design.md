@@ -565,9 +565,9 @@ The stages after the cut, from the S9–S14 notes:
   anti-alias filter (topology from the board's netlist, effective component
   values fitted to the measured board) as a 757-tap FIR designed by inverse
   FFT of the circuit's response; or the `ideal` profile's Kaiser low-pass.
-  The level is measured in a first pass over the run: the captured RF's
-  peak-to-peak is scaled to 75 % of the converter's range, as the DdD
-  guide sets a capture up. The converter takes every second 80 MHz
+  The level is measured in a first pass over the run, without the disc's
+  defects: the captured RF's peak-to-peak is scaled to 75 % of the
+  converter's range, as the DdD guide sets a capture up. The converter takes every second 80 MHz
   sample.
 
 ---
@@ -797,6 +797,16 @@ The PAL CX programme (`pal_cx_round_trip_videosynth.yaml`: the analogue
 programme, quieter, with the programme status code saying CX on) runs as
 NTSC's, on the carrier diagnostic and the inner CAV disc with A2 on and
 off, with analogue audio alone (§3.4).
+
+Disc defects (HLD open-points plan Phase 3) run on both standards: the
+committed `*_round_trip_cav_inner_dropouts.yaml` pairs, the
+`sweep_dropouts_*` points (depth, size up to and beyond §12.2.1, density,
+scratches, radius) and, with `--audio-dropouts`, the audio and EFM discs at
+real captures' densities. `scripts/dropout_compare.py` scores ld-decode's
+dropout list against the truth beside the RF, and the decode away from the
+defects against the same disc without them. Results are in the metrics
+documents, "Dropouts"; the decoder's handling is in the findings,
+"Dropouts".
 
 ---
 

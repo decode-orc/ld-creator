@@ -327,6 +327,15 @@ decode of its reference; the functional test validates the committed PAL
 A/B projects but does not run them. The CX runs record
 `pal_cx_round_trip_videosynth.yaml` with analogue audio alone, as on NTSC.
 
+Disc defects are tested the same way, on both standards: the committed
+`*_round_trip_cav_inner_dropouts.yaml` pairs and the `sweep_dropouts_*`
+points add defects to the inner CAV disc, and `--audio-dropouts` records
+the audio programme with them. ld-decode's dropout list is scored against
+the truth ld-creator writes beside the RF by `scripts/dropout_compare.py`
+(its self-tests are `scripts/test_dropout_compare.py`), and frames with no
+defect must not change from the baseline. The metrics are the Dropouts
+sections of the two metrics documents.
+
 `scripts/end_to_end.py` (NTSC only) runs the same loop for viewing rather than
 measuring: a programme of stills and moving clips from `scripts/projects/end_to_end/` on five
 discs, with the original and decoded CVBS side by side for decode-orc.

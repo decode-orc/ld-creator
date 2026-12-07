@@ -39,7 +39,7 @@ With `output.mode: disc` (the default), *u* is the capture device's input: the p
 
 The disc impairments change the RF but not its length or format. Eccentricity and a time-base error move where on the track each sample is read. The first sample is still at playback time 0, and the file still ends at the end of the last frame's playback time, so the last few microseconds may read beyond the recorded track (the readout treats it as the pattern's mean, a **Model choice**). Pit geometry lowers the mean level of the photocurrent, \( 1 - m G_0 / 2 \), where \( m \) is the pit contrast and \( G_0 \) the fraction of the spot's light that falls on a long pit (**Derived**, see [optical readout](../mastering-process/optical-readout.md)). The capture level is measured from the RF itself, so it follows.
 
-Disc defects (`disc_replicator.defects`) dim or remove the carrier where the track crosses them. They are placed on the disc, so eccentricity and a time-base error move the dropouts in the RF with the pits. A deep defect steps the photocurrent's mean, so the capture level of a run with defects is lower than that of the same run without them.
+Disc defects (`disc_replicator.defects`) dim or remove the carrier where the track crosses them. They are placed on the disc, so eccentricity and a time-base error move the dropouts in the RF with the pits. The capture level is measured on the disc without its defects, as an operator sets it on the programme's RF, so away from the defects the RF is that of the same disc without them. A deep defect steps the photocurrent's mean, and its transient can reach the converter's range and clip (the run log counts the clipped samples).
 
 ## Dropout truth
 

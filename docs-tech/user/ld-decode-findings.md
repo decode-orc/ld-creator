@@ -858,6 +858,120 @@ would measure its tracking against A2. Both are readings of the same
 sources, so a difference would need a real CX disc to settle which is
 right (Task 8.3).
 
+## Dropouts
+
+HLD open-points plan Task 3.2: ld-decode's dropout list and decode of discs
+with defects, against the truth ld-creator writes beside the RF (metrics
+document, "Dropouts"; results in its Results, "Dropouts"). A run's RF
+differs from the ideal disc's only at its defects, so whatever changes away
+from them is the decoder's. The triage takes four facts from ld-decode's
+source at the pinned revision (`lddecode/field.py`), cited where used:
+`build_errlist`'s margins and its 12 µs cap, `get_linelens`, and
+`dropout_errlist_to_tbc`.
+
+**What is confirmed.** Every carrier lost whole for 0.5 µs or more is
+detected (DO2), on both runs where every defect removes the carrier. Away
+from its defects, a disc with defects decodes as the ideal disc does
+(the A/B over untouched frames), and ld-decode marks no dropout on any
+ideal disc. Spots of depth 0.75 or more at 55 mm and on CLV are all
+detected, with their ends where `build_errlist`'s margins put them. The
+added EFM block errors are within the bound of the blocks the defects
+touch.
+
+### D1: The lines either side of a defect on sync or burst
+
+**Class: decoder behaviour.** At 1 400 and 4 600 per cm², and on the
+audio disc at 3 800 per cm², 2, 3 and 9 lines that no dropout touches
+change by 1.0–1.5 IRE rms against the ideal disc's decode (DO4's
+threshold is 1 IRE). Each is two or three lines from a defect on a sync
+pulse or the burst: on line 199 at 8.9 µs, for example, lines 197–200 all
+move, with chroma's line-to-line sign. ld-decode takes a line's length as
+half the distance between its neighbours' positions (`get_linelens`), and
+a line's output runs to the next line's position. A defect that moves one
+line's position (by its sync or its burst phase) therefore re-times the
+lines either side. The model's RF on those lines equals the ideal disc's.
+DO4's margin of one line is narrower than this. PAL shows no such line at
+1 400 or 4 600 per cm² (worst 2.6 mV, against 7 mV).
+
+### D2: No dropout on the last line of each field
+
+**Class: decoder discrepancy (dropout list).** ld-decode lists no dropout
+on frame lines 263 and 525. At 4 600 per cm² the truth has 10 and 12
+there, and the lines either side are listed as often as the truth has
+them. The decode is disturbed at those defects (by 130–155 IRE), so the
+loss is detected, but not reported. Where in the conversion it is lost is
+not established; the per-field conversion covers 263 and 262 lines
+(`dropout_errlist_to_tbc`).
+
+### D3: Long losses marked for their first 12 µs
+
+**Class: decoder behaviour.** `build_errlist` extends each run by 0.7 of
+its length, up to 12 µs from its start. A loss longer than that is marked
+for its first part only: a median 15 % of each 85 µs spot, and 7 % of each
+136 µs defocused defect. The picture moves under the unmarked rest
+(median worst 40 and 29 IRE). Ends of shorter losses are late by that
+margin: a median 0.35–1.5 µs under 2 µs, 11.2 µs on the 85 µs spots.
+On PAL the ends of the 97 µs spots are late by a median 11.5 µs.
+
+### D4: Short partial losses at 145 mm not marked
+
+**Class: decoder behaviour.** At 145 mm the track moves 2.6 times faster,
+and 127 of 279 spots are missed: the shortest (median 0.14 µs) and
+shallower ones (depth 0.7–0.89). The decode moves at each by a median
+worst of 33 IRE, which stays inside ld-decode's −50 to 160 IRE range.
+At 55 mm, spots of depth 0.75 or more are all detected, and of depth 0.5,
+37 of 95. On PAL, 28 of 272 are missed at 145 mm, and 79 of 86 of depth
+0.5 are detected at 55 mm.
+
+### D5: Marks after long defects
+
+**Class: decoder behaviour.** With spots of 200 and 950 µm, ld-decode
+marks 19 and 7 runs that no truth dropout explains. Each starts 1–6 µs
+after the end of a defect 12–20 µs long, beyond the 0.9 µs tolerance.
+On the ideal disc it marks none. On PAL it marks 9, 3 and 2 such runs with
+spots of 200 and 800 µm and scratches along the track; they have not been
+examined further.
+
+### D6: The EFM at 160 dropouts per cm²
+
+**Class: unattributed.** At 1.76 dropouts a frame, BLER is 7.1 × 10⁻³,
+within the bound, but decode-orc's PCM differs in 4 785 of 267 872 samples
+(EF3). ld-decode's EFM inserts 2 448 and deletes 2 272 t-values (EF1),
+so its bit clock slips at defects, and a slip errs a burst of blocks that
+C2 cannot correct. At the median density (0.12 a frame) the PCM is exact.
+No real disc's PCM at this density has been compared. On PAL's EFM disc
+the PCM is exact at 160 per cm² (BLER 5.3 × 10⁻³), but 9–12 of 893
+subcode sections fail their CRC from the median density up, where the
+defect-free disc has none (EF5).
+
+### D7: Channel II at 160 dropouts per cm²
+
+**Class: unattributed.** At 1.76 dropouts a frame, ld-decode's channel II
+loses 0.93 dB of level and its noise on silence rises from −63.5 to
+−56.0 dB. Channel I changes by 0.001 dB and 0.2 dB. No defect gives a
+click of 20 dB over the residual's floor, on either channel, at any
+density. PAL's analogue disc differs: at 160 per cm² both channels keep
+their level, their noise on silence rises by about 14 dB (to −42.7 and
+−45.9 dB), and 23 and 13 defects give clicks of up to +24.4 dB, where the
+reference's decode has none.
+
+### D8: PAL misses defocused losses of depth 0.80–0.89
+
+**Class: decoder behaviour.** Of PAL's 380 defocused defects beyond
+§12.2.1's bound (1.5–1.6 mm), 160 are missed: every one of depth
+0.80–0.89. NTSC detects all 388. The hits are marked from about their
+start and, as in D3, for part of their length. On Bambi's 30–120 µm
+defocused defects, ld-decode misses 30 of 82 on PAL's analogue disc and
+61 of 82 on its EFM disc, with the same defects.
+
+### D9: A 6.4 MHz component on one field of the PAL rot disc
+
+**Class: unattributed.** On PAL's analogue disc at 3 800 per cm², 38 lines
+no dropout touches, most of one field (frames 268–269), change by
+16–18 mV rms against the ideal disc's decode (DO4's threshold is 7 mV).
+Their mean does not change; the difference is a component at 6.4 MHz,
+above the video band. The EFM disc with the same defects does not show it.
+
 ## PAL
 
 The PAL round trip's discrepancies (PAL plan Task 7.5). The measurements,
@@ -1109,6 +1223,10 @@ nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py --ba
 # the audio and EFM impairments and tolerance edges (A2, Phase 8)
 nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py --baselines \
     --audio-impairments --audio-tolerance
+# the discs with defects (Dropouts); --standard pal for PAL
+nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py --no-reference \
+    --baselines cav_inner --variants cav_inner_dropouts --sweep <the sweep_dropouts_ points> \
+    --audio-dropouts
 # PAL: the four baselines, each decoded twice, then the audio and EFM discs
 nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py --standard pal
 nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py --standard pal \

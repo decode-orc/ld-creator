@@ -601,25 +601,31 @@ eccentricity and 1 µs p-p of time-base error at 7 Hz, are read with and
 without a dense defect block (spots 10 000 per cm² with b = 0.05 per µm
 and `modulation_share` 0.2; 3 000 scratches; defocused defects 10 per cm²,
 300–600 µm, 0.2–0.4 mm). The ratio of the two RF carrier envelopes is the
-signal the defects leave. It is taken relative to its median, because the
-capture's gain follows each run's extremes. Result (2026-12-07):
+signal the defects leave. Both runs are captured at a quarter of the
+converter's range (`rf_capture.level_fraction` 0.25). The capture's level
+is measured without the defects (S13 note, "Level"), and the block's deep
+defects step the mean level past the default 75 %'s headroom. At a
+quarter no sample clips, which the check asserts. The ratio is taken
+relative to its median, which is then 1. Result (2026-12-07):
 
 - The truth file has the extension's schema, and its 1 238 rows are those
   rebuilt from the tap's crossing times.
 - 571 isolated dropouts (504 spots, 52 scratches, 15 defocused): the
   50 % points of each are at the truth rows' ends, carried to playback
   time by the S10 model, within 0.105 µs (one 4fsc sample is 0.070 µs).
-  Against the exact crossing times the worst is 0.073 µs. Without the
+  Against the exact crossing times the worst is 0.074 µs. Without the
   time-base model the ends would be off by up to 3.9 µs. The capture
   chain's delay, common to all, is 0.060 µs.
-- The 50 % durations equal the chords over the speed within 0.10 µs. The
+- The 50 % durations equal the chords over the speed within 0.101 µs. The
   plateaus of the 100 dropouts of 2.5 µs or more equal 1 − δ, and 0 for
   the 19 modulation losses among them, within 0.011. Shorter plateaus
   are filled by the band filter's response to the mean level's steps.
 - The 15 defocused edges take 2·u₉₀·ρ_f/v from 10 % to 90 % within
-  0.71 % (u₉₀ = 0.6870), and the distances recovered from them lie in
+  1.73 % (u₉₀ = 0.6870), and the distances recovered from them lie in
   the keys' range.
-- Outside every crossing's reach the ratio stays within 0.0074 of 1.
+- Outside every crossing's reach the ratio stays within 0.0129 of 1, the
+  10-bit capture's quantisation at a quarter of the range. No sample
+  clips.
 - The map, over 1.005 m of track: 1 135 spot crossings against ρ·E[w]·L =
   1 069.5 (z = +1.42, the variance at most 2μ, each defect being crossed on
   up to two turns); 113 scratch crossings against 81.5 (+2.47; eight
@@ -898,7 +904,8 @@ the standard. PAL cases (plan Task 3.4):
   dropouts' ends are at the truth's within 0.095 µs. Durations are within
   0.135 µs, and the plateaus of 178 dropouts of 2.5 µs or more (36
   modulation losses) within 0.020 of 1 − δ. The 15 defocused edges are
-  within 0.79 %, and the ratio outside every reach within 0.0068 of 1.
+  within 1.49 %, and the ratio outside every reach within 0.0126 of 1.
+  No sample clips.
 
 ### Diagnostic tap
 

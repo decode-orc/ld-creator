@@ -1396,7 +1396,7 @@ Disc defects (`tests/unit/test_defect_readout.cpp`):
 envelope of a run with defects over that of the same run without them,
 against the truth and the keys (S9 note, "Verification", with the
 results on both standards). Within 0.011 (NTSC) and 0.020 (PAL) the
-plateaus are 1 − δ. The defocused edges are within 0.8 % of 2·u₉₀·ρ_f/v,
+plateaus are 1 − δ. The defocused edges are within 1.8 % of 2·u₉₀·ρ_f/v,
 and the ratio stays at 1 outside every reach.
 
 ## Diagnostic tap

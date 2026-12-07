@@ -149,6 +149,31 @@ nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py --ba
 
 Each run is compared with the same programme on the disc without that one change, so ld-decode's own departures cancel. The audio's level and frequency response must not change beyond the thresholds above, 0.1 dB and 0.5 dB; the distortion, the noise on silence and the crosstalk are reported before and after, and for a noise run against the noise the disc model predicts. The EFM's block error rate must stay within IEC 60857 Amendment 2 §13.1.6's recommended 3 × 10⁻², and it is reported against the 8 × 10⁻² limit; decode-orc's PCM and the subcode must be intact. The video is compared too, but reported rather than judged, since the video round trip judges the impairments' effect on the video. Name runs after either option to run only those; each run's reference runs first. All of them take several hours.
 
+### Disc defects
+
+A disc with [defects](../mastering-process/replication.md#disc-defects) is judged in three ways: ld-decode's list of dropouts against the list ld-creator writes beside the RF (`<rf name>.dropouts.meta`), its picture away from the defects against the same disc without them, and its audio and EFM.
+
+```bash
+nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py --no-reference \
+    --baselines cav_inner --variants cav_inner_dropouts --sweep <sweep_dropouts_ points> --audio-dropouts
+```
+
+| Option | Runs |
+|--------|------|
+| `--variants cav_inner_dropouts` | The committed `ntsc_round_trip_cav_inner_dropouts.yaml`: the inner CAV disc with spots at 10 per cm², the density of the median real capture |
+| `--sweep sweep_dropouts_…` | Spots at about one a frame, with every one of depth 0.5, 0.75, 0.9 or 1, or every one a modulation loss; spots of 20, 200 and 950 µm (up to IEC 60857 §12.2.1's 100 µs at 55 mm) and defocused defects beyond it; densities from the cleanest real capture to 50 dropouts a frame; scratches across and along the track; and spots at 145 mm and on CLV |
+| `--audio-dropouts` | The audio programme with analogue audio and EFM, with the defects of real captures: the median (10 per cm²), a dense disc (160 per cm²), a rotted one (3 800 per cm²) and a CLV disc with defocused defects |
+
+`scripts/dropout_compare.py` matches ld-decode's dropouts to the truth, within a tolerance that allows for the spot's edge and the decode's time-base error, and counts hits, misses and false alarms by depth and length. A run is confirmed when every carrier lost whole for 0.5 µs or more is detected, when lines no defect touches (with one line either side) are within 1 IRE of the disc without defects, and when the frames no defect touches pass the A/B. Audio clicks, level and the EFM block errors are reported against what the defects could cause.
+
+What the runs show (results and triage in the round-trip metrics, "Dropouts", in the repository's `docs-tech/user/`):
+
+- **Away from its defects, a disc decodes as the ideal disc does.** ld-creator measures the capture's level on the disc without its defects, so the RF differs only at them, and a deep defect may clip a few samples.
+- **ld-decode detects every full loss,** and every spot of depth 0.75 or more at 55 mm. It marks a long loss for its first 12 µs only, and misses short shallow ones at 145 mm, where the picture still moves.
+- **Lines two or three away from a defect can change.** A defect on a sync pulse or burst re-times the lines either side in ld-decode, so at 15 dropouts a frame and more a few untouched lines change by 1–1.5 IRE.
+- **The EFM.** Each dropout adds about one errored block. decode-orc's PCM stays exact at the median density but not at 160 per cm², where ld-decode's EFM clock slips at the defects. The subcode has no error correction, so any errored block in a section fails it.
+- **PAL** (`--standard pal`, with `pal_round_trip_cav_inner_dropouts.yaml` and 800 µm spots for the size near the bound) runs the analogue audio and EFM discs separately. It differs from NTSC in a few ways: ld-decode detects most spots of depth 0.5, misses defocused defects of depth 0.80–0.89, does not re-time the lines next to a defect, and gives audio clicks at 160 per cm². The EFM's PCM stays exact at 160 per cm², but a few subcode sections fail from the median density up.
+
 ## PAL
 
 `--standard pal` runs the same round trip on PAL discs (IEC 60856), into `build/round_trip_pal/`:

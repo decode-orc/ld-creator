@@ -416,13 +416,16 @@ RfRunResult RunDisc(const PreparedRun& run,
 
   // The level rule (S13 note, "Level"): a first pass, without taps or
   // output, measures the run's filtered RF at the converter's samples; the
-  // second scales its peak-to-peak to level_fraction of the window.
+  // second scales its peak-to-peak to level_fraction of the window. The
+  // first pass leaves the disc's defects out, as an operator sets the gain
+  // on the disc's programme RF: away from its defects a run's RF is then
+  // the same disc's without them, and a deep defect's transient may clip.
   const std::unique_ptr<RunDefects> defects = MakeRunDefects(run);
   PreparedRun measuring = run;
   measuring.config.taps.clear();
   DiscardingRfSink discard;
   const ChainResult measured = RunDiscChain(
-      measuring, defects.get(), threads, services,
+      measuring, nullptr, threads, services,
       [](double mean) { return MeasuringCaptureLevel(mean); }, &discard);
 
   auto rf_bytes = std::make_unique<HashingByteSink>(

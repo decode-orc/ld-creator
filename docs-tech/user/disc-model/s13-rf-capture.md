@@ -208,6 +208,18 @@ peak-to-peak and scale (`resolved.capture_peak_to_peak`,
 The second pass doubles a disc run's time. Clipped samples are still
 counted and reported, as the DdD capture application does.
 
+The first pass leaves out the disc's defects (S9 note, "Disc defects";
+the user's decision, HLD open-points plan Task 3.2). An operator sets the
+gain on the disc's programme RF, and a dropout is a transient on the scope,
+not the level being set. One deep defect's step of the mean photocurrent
+would otherwise set the whole run's gain: at the median capture's density,
+5.3 dB lower than the same disc without defects. The 10-bit converter's
+quantisation would then change the decoded picture by 0.2 IRE rms
+on lines no defect touches. With the defects left out, a run's RF away from
+its defects is the same disc's without them, sample for sample. A deep
+defect's undershoot may reach the converter's range and clip, and the
+clipped samples are counted.
+
 The previous rule set the level from the blanking carrier alone, computed
 analytically, and lower carriers, which the readout attenuates less, then
 rose above 75 % and, with the fitted board response, clipped. That rule

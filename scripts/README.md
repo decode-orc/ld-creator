@@ -22,13 +22,15 @@ keeps Python's bytecode cache out of the source tree.
 | `audio_efm_checks.py` | The audio and EFM checks `verify_stages.py` runs (audio and EFM plan, Phase 5): the projects' validation, the S6 lines and the subcarrier frequencies from the D4 edges, the A4 deviation from its tap, the A3 pre-emphasis of the sweep from the RF, the reference demodulator's audio against the WAV, the EFM checks of `efm_measure.py`, and the audio and EFM occupancy. `run_pal_checks` is the PAL counterpart (PAL plan Task 6.4): analogue audio and EFM on separate discs, as IEC 60856 Amendment 2 §13.4 requires |
 | `audio_efm_test_media.py` | Seeded media the audio and EFM videosynth projects read (audio and EFM plan Tasks 5.1 and 7.2): a one-second stereo multitone WAV, the same 20 dB down for the CX programme, and an EFM data sector image whose every sector holds its own address. Writes into a given directory, which must be the projects' output root; `--standard pal` gives the sector image PAL's addresses (picture p at 3p + 150) |
 | `efm_measure.py` | The EFM recovered from the pit pattern (D4) or the captured RF with an ideal clock, against the `.efm` truth placed by the E1 timing contract; the Figure 25 EFM level; the recorded EFM spectrum against \|H_E\|² times the truth NRZ's (audio and EFM plan Task 5.4). The contract is the standard's (`EfmClock`, NTSC or PAL), from the run's CVBS `.meta` |
+| `dropout_compare.py` | The dropout comparator (HLD open-points plan Task 3.1): ld-decode's `.dropouts.meta` against the disc's dropout truth on the truth's axis, each event matched within a tolerance of the spot's edge and the time-base error (DO1–DO3, by depth and length), the line control of touched and untouched lines (DO4), clicks in the decoded audio at the defects (DO5) and the EFM blocks a defect can touch (DO6), and its self-check |
+| `test_dropout_compare.py` | Self-tests of the comparator: events across frames and lines, matching, the self-check, the judged class, the PAL line lattice, the line control, a click, the EFM bound and the command line |
 | `test_efm_measure.py` | Self-tests of its truth placement: the NTSC 44.1 kHz sequence, the PAL spans of 294 EFM frames and their datum, frame spans and a gap |
 | `cvbs_compare.py` | The round-trip comparator: CVBS reader, IEC 60857 §10 VBI decoders, frame alignment and the measurements of `docs-tech/user/ntsc-round-trip-metrics.md`; it hands a PAL truth to `cvbs_compare_pal.py` |
 | `test_cvbs_compare.py` | Self-tests of the comparator on synthetic lines |
 | `cvbs_compare_pal.py` | The PAL comparator (PAL plan Task 7.2), which `cvbs_compare.py` uses for a PAL truth: PAL's exact sample lattice (four 1136-sample lines a frame), the IEC 60856 §10 biphase codes, the measurements of `docs-tech/user/pal-round-trip-metrics.md` on the §9.1.3 test signals, the truth's conformance to IEC 60856 Figures 7–10, and the comparator's floor from requantising the truth |
 | `test_cvbs_compare_pal.py` | Self-tests of the PAL comparator on synthetic PAL frames: the lattice, the subcarrier phase and 4-frame sequence, the biphase codes, the levels and the PAL standard burst |
-| `round_trip.py` | The round-trip runner: videosynth, ld-creator, ld-decode, the reference demodulator and the comparator (plan Tasks 7.2 and 7.4), and the A/B runs and sweeps of the disc impairments, noise and crosstalk, the phase-pit readout and the IEC tolerance edges (plan Tasks 8.5, 9.4, 10.1 and 10.3); with `--audio`, the audio and EFM discs scored by `audio_compare.py`, `efm_compare.py` and decode-orc, and the CX discs (audio and EFM plan, Phases 6 and 7); with `--audio-impairments` and `--audio-tolerance`, the audio programme on impaired discs and at each new key's tolerance edges (audio and EFM plan, Tasks 8.1 and 8.2); with `--standard pal`, the PAL baselines decoded with ld-decode's defaults and with its servos off, and the PAL analogue audio, EFM audio and EFM data discs (PAL plan Task 7.3), and the PAL A/B projects, sweep points, audio and EFM impairments and tolerance edges at the IEC 60856 limits (PAL plan Phase 8) |
-| `test_round_trip.py` | Self-tests of the runner's tables: each committed A/B project is its baseline plus the effect's keys alone, on both standards; the PAL references resolve, the Figure 11 edges, and no PAL disc with both analogue audio and EFM |
+| `round_trip.py` | The round-trip runner: videosynth, ld-creator, ld-decode, the reference demodulator and the comparator (plan Tasks 7.2 and 7.4), and the A/B runs and sweeps of the disc impairments, noise and crosstalk, the phase-pit readout and the IEC tolerance edges (plan Tasks 8.5, 9.4, 10.1 and 10.3); with `--audio`, the audio and EFM discs scored by `audio_compare.py`, `efm_compare.py` and decode-orc, and the CX discs (audio and EFM plan, Phases 6 and 7); with `--audio-impairments` and `--audio-tolerance`, the audio programme on impaired discs and at each new key's tolerance edges (audio and EFM plan, Tasks 8.1 and 8.2); with `--standard pal`, the PAL baselines decoded with ld-decode's defaults and with its servos off, and the PAL analogue audio, EFM audio and EFM data discs (PAL plan Task 7.3), and the PAL A/B projects, sweep points, audio and EFM impairments and tolerance edges at the IEC 60856 limits (PAL plan Phase 8); and on both standards the disc defect pair, sweep and, with `--audio-dropouts`, the audio and EFM discs with defects, scored by `dropout_compare.py` (HLD open-points plan Task 3.2) |
+| `test_round_trip.py` | Self-tests of the runner's tables: each committed A/B project is its baseline plus the effect's keys alone, on both standards; the PAL references resolve, the Figure 11 edges, no PAL disc with both analogue audio and EFM, and the dropout runs: each pair and sweep point is its baseline plus the defect keys alone, sweep sizes within the §12.2.1 bound but the one beyond it, and the tolerance |
 | `impairment_predictions.py` | The PAL disc impairments' predicted effect before the runs (PAL plan Task 8.1): the S11 narrow-band estimate through pit geometry, focus, tilt, the player and the phase-pit readout; the S10 time base; the S9 and S12 video SNR; the S11 crosstalk |
 | `audio_compare.py` | The analogue audio comparator (audio and EFM plan Task 6.1): the decoded WAV aligned to the truth by cross-correlation and the multitone's phase slope, and measurements AU1–AU7 of the metrics document; `--standard pal` reads a PAL programme at 1920 samples a frame. `audio_efm_checks.py` scores the reference demodulator's audio with the same measurements |
 | `test_audio_compare.py` | Self-tests on synthetic audio: the truth against itself, +0.5 dB, ld-decode's scale, sign and delay, a lost treble and crosstalk |
@@ -358,6 +360,8 @@ Options:
   programme on the impaired discs, and at each new toleranced key's edges
   (below); all of them when none is named. Each run's reference, and its
   references in turn, are run first.
+- `--audio-dropouts [<name>…]`: the audio and EFM discs with disc defects
+  (Dropouts, below); all of them when none is named.
 
 A/B runs also run the baselines they compare with. A run whose effect needs
 a setting the baseline lacks (crosstalk and tracking offset need the pit
@@ -494,6 +498,28 @@ python3 -E -B scripts/audio_compare.py <truth_audio_0.wav> <decoded_audio_0.wav>
     [--gain-db G] [--polarity positive|negative] [--frame-offset F] [--json out.json]
 python3 -E -B scripts/efm_compare.py <truth.efm> <decoded.efm> [--json out.json]
 python3 -E -B scripts/efm_compare.py --bler <file.efm>
+```
+
+### Dropouts
+
+The committed pairs `ntsc_round_trip_cav_inner_dropouts.yaml` and
+`pal_round_trip_cav_inner_dropouts.yaml` add 10 spots per cm² to the inner
+CAV disc. The `sweep_dropouts_*` points vary the spots' depth (0.5 to full,
+and modulation loss), their size (up to the §12.2.1 bound, and one
+defocused defect beyond it), their density, scratches across and along the
+track, and the radius (145 mm and CLV). ld-creator writes the defects' truth
+beside the RF (`<rf>.dropouts.meta`), and ld-decode its own list beside the
+decode; `dropout_compare.py` matches the two and scores DO1–DO4 of the
+metrics documents' Dropouts section. On frames with no defect the run is an
+A/B against its baseline, as for the other variants. With
+`--audio-dropouts`, the audio programme is recorded with defects at three
+densities and on CLV with defocused defects, and the clicks in the decoded
+audio (DO5) and the EFM block errors against the bound of the blocks the
+defects touch (DO6) are added. The comparator also runs on its own:
+
+```bash
+python3 -E -B scripts/dropout_compare.py <truth.dropouts.meta> <decoded.dropouts.meta> \
+    --standard ntsc|pal [--frame-offset F] [--tolerance-us T] [--json out.json]
 ```
 
 ## End to end

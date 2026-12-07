@@ -440,6 +440,183 @@ the fit. The products and the background are recorded as data (the
 background on a real disc is its noise, which the model's ideal disc does
 not carry).
 
+## Dropouts
+
+How a round trip of a disc with defects ([S9 note, "Disc defects"](disc-model/s09-disc-replicator.md))
+is judged (HLD open-points plan Task 3.1). There are three parts:
+
+- the decoder's dropout list against the truth ld-creator writes;
+- the effect of the defects on the measurements above;
+- their effect on the audio and EFM.
+
+The comparator is
+[`scripts/dropout_compare.py`](../../scripts/README.md). `round_trip.py`
+runs it on every run whose RF has a truth file beside it.
+
+### Test material
+
+- **The committed pair** `ntsc_round_trip_cav_inner_dropouts.yaml`. This is
+  the CAV 55 mm baseline with the defects of the survey's median capture.
+  Spots are at 10 per cm²; every other key is the S9 default: a
+  reflectivity loss of depth 0.75–1, with sizes of 1–50 µm on the
+  exponential law with b = 0.25 per µm.
+- **The sweep** (`--sweep`, the `sweep_dropouts_*` points). Each point is
+  judged against the ideal disc at the same radius. Spots are at 100 per
+  cm², about one dropout a frame at 55 mm, unless a row says otherwise.
+
+  | Points | What changes |
+  |---|---|
+  | `depth_0p5`, `_0p75`, `_0p9`, `_1` | Every spot of depth 0.5, 0.75, 0.9 or 1 (a reflectivity loss) |
+  | `modulation` | Every spot a modulation loss (`modulation_share` 1) |
+  | `size_20`, `_200`, `_950` | Spots of 20–21, 200–210 and 950–998 µm, at 50, 5 and 1 per cm² (about one dropout a frame). 998 µm is 96 µs at 10.36 m/s, the run's slowest speed: just inside §12.2.1's 100 µs |
+  | `beyond_bound` | No spots. Defocused defects of 1.5–1.6 mm at 1 per cm², 0.2–0.3 mm from the layer: over 150 µs, with `allow_out_of_tolerance` |
+  | `density_1p3`, `_70`, `_1400`, `_4600` | Spots at the survey's cleanest capture with spots (1.3 per cm²), its 90th percentile (70), and the densities that give about 15 and 50 dropouts a frame at 55 mm, US 4,500,392's two figures |
+  | `scratches_across`, `_along` | No spots. 1 000 scratches 1–5 mm long at 80–90° and at 5–10° to the track |
+  | `145mm`, `clv` | Spots at 100 per cm² on the CAV 145 mm and CLV baselines |
+
+- **The audio and EFM disc** (`--audio-dropouts`). This is the audio
+  programme with analogue audio and EFM. Each run is judged against the
+  same disc without defects:
+
+  | Run | Defects | The capture it stands for |
+  |---|---|---|
+  | `audio_efm_cav_inner_dropouts` | Spots at 10 per cm² | The survey's median |
+  | `audio_efm_cav_inner_dropouts_dense` | Spots at 160 per cm² | Dragon's Lair 1983 disc A |
+  | `audio_efm_cav_inner_dropouts_rot` | Spots at 3 800 per cm² | MACH3 disc E (rot) |
+  | `audio_efm_clv_dropouts_defocused` | Spots at 7.4 per cm². Defocused defects of 30–120 µm, 0.05–0.15 mm from the layer, at 3.5 per cm² | Bambi side 1: its spots, and its 0.92 dropouts a frame |
+
+  Bambi's defocused defects are set from its rate of dropouts, not from
+  the survey's 200 per cm². The survey counts each defect once over the
+  band of tracks it scanned, about 50 µm (30 revolutions). For defects much
+  wider than that band, that count overstates the density on the disc.
+
+### Alignment
+
+- **The truth.** `<rf name>.dropouts.meta` holds rows of the input CVBS's
+  frames and 4fsc samples, in cutting time (S9 note, "The truth").
+- **The decode.** ld-decode writes `<decode>.dropouts.meta` in the same
+  schema, on its own frames. Its samples are on the same 4fsc grid after
+  its time-base correction. Each decoded frame is carried to the truth
+  frame the comparator paired it with ([Frames](#frames)).
+- **Merging.** Rows that touch are merged into one dropout. The truth
+  splits a dropout at frame boundaries, and ld-decode splits one at line
+  boundaries.
+- **What is scored.** Only truth dropouts in paired frames are scored.
+- **The tolerance on a dropout's ends** has three parts:
+  - **0.5 µs** covers the truth's rounding to whole samples, the response
+    of the FM demodulator and video filters (the 4.2 MHz low-pass alone
+    takes about 0.25 µs from 10 % to 90 %), and the decoder's line-locking.
+  - **The defects' edge** at the run's slowest speed. For spots and
+    scratches this is the §11 spot's first-zero diameter, 1.22·λ/NA =
+    1.9 µm (0.19 µs at 55 mm). For defocused defects it is 1.374 footprint
+    radii at the largest distance.
+  - **The decode's worst 0H error** against the truth (T1). This is what the
+    run's time-base error leaves after the decoder's line-locking. The truth
+    is in cutting time, and the decoder's time-base correction takes the
+    decode there too.
+
+### Measurements
+
+| # | Measurement | Method | Threshold | Reason for the threshold |
+|---|-------------|--------|-----------|--------------------------|
+| DO1 | Hits, misses and false alarms, by depth and by length | A truth dropout is hit when a decoded dropout overlaps it widened by the tolerance. A decoded dropout that overlaps no widened truth dropout is a false alarm. The rate is also given for the reference's decode, the same disc without defects | reported | The model sets no detection threshold for a loss that leaves part of the carrier. Whether a decoder should mark it is its own choice |
+| DO2 | A carrier lost whole is detected | DO1 on dropouts of 0.5 µs or more, on runs whose every defect removes the carrier: every one a modulation loss, or of depth 1 | every one hit | With no carrier, the FM demodulator has nothing to follow, so a decoder that marks dropouts must mark these. Below 0.5 µs the 1.9 µm spot leaves part of the carrier |
+| DO3 | Start and end error | The first matched decoded start minus the truth's start, and the last matched decoded end minus the truth's end, by depth and by length, with the share within the tolerance | reported | How far a decoder widens a dropout, for its concealment, is its own choice |
+| DO4 | The line control | The rms of the decode minus the reference's decode over each active line's picture (11–61.5 µs). Lines that a truth dropout touches, and one line either side, are kept apart from the rest | Untouched lines within ±1 IRE (L1's threshold); touched lines reported | Away from its defects, the RF is the reference's except for the capture's gain, which follows each run's extremes. An FM demodulator does not see gain |
+| AB | The measurements above (L1–T2) | The A/B of the other runs, over the frames no dropout touches (with DO4's margin). Touched frames are reported | As each metric | As DO4 |
+| DO5 | Analogue audio clicks | Each channel of the decode is scaled to the truth by least squares. The residual's peak within ±2 ms of each defect is compared with its rms more than 5 ms from every defect. A click is a peak 20 dB or more above that rms. Where no sample is 5 ms from every defect there is no floor: the peaks are given and no click is counted. The reference's decode is measured at the same times | reported | The model gives no level for the subcarriers' disturbance (below) |
+| DO6 | EFM against the defects | The errored blocks the defects add (EF2 of the run minus EF2 of its reference), against the bound Σ(1 + ⌈ℓ/T⌉). T = 136 µs is one C1 block, 588 channel bits at 4.3218 Mbit/s. BLER is judged against §13.1.6, and EF3 and EF5 as on every EFM run | As [Impairments and tolerances with audio and EFM](#impairments-and-tolerances-with-audio-and-efm) | — |
+
+A defect can flatten a decoded line where a measurement needs a signal,
+such as a burst clipped to one code. A paired frame whose measurements
+cannot be made is recorded as unmeasured, with the error, and adds no
+values. An unmeasured frame refutes a baseline and any A/B that compares
+it; touched frames are only reported.
+
+The comparator's own check (Task 3.1 acceptance) is a decode that marks
+exactly the truth's runs: it scores every dropout a hit, with no misses,
+no false alarms and zero errors. The truth moved by more than twice the
+tolerance, with each dropout clear of its neighbours, scores every dropout
+a miss.
+
+### Predictions
+
+Written 2026-12-07, before the runs.
+
+The RF is noise-free. A reflectivity loss scales the whole readout by g:
+the mean photocurrent and the carrier both. Its consequences:
+
+- **Within the defect, the carrier keeps 1 − δ of its amplitude.** An FM
+  demodulator does not see amplitude, so the picture there is recovered
+  whatever δ is below 1.
+- **At each edge, the mean photocurrent steps by δ of its level.** That is
+  larger than the carrier. At a spot's speed the edge takes about 0.19 µs,
+  so the step has energy in the carrier band and disturbs the demodulator
+  for about the edge's length.
+- **ld-decode marks a sample when its demodulator leaves the video range,
+  or its RF high-pass leaves ±3σ.** It widens each run it finds by
+  8 samples before and 4 after (0.2 and 0.1 µs at 40 MHz), and its end by
+  a further 0.7 of the run's length, up to 12 µs
+  (`field.py`, `build_errlist`).
+
+The predictions:
+
+1. **DO2 confirmed** on `sweep_dropouts_modulation` and
+   `sweep_dropouts_depth_1`. The carrier is gone, so the demodulator
+   leaves its range.
+2. **Spots and scratches of depth below 1:**
+   - each edge is detected, as a short run there;
+   - a spot short against the widening is detected whole;
+   - the middle of a long one is not detected;
+   - hits fall with depth across `depth_0p5` to `_0p9`, and with length
+     beyond a few µs;
+   - on touched lines, the picture changes only at the edges.
+3. **Defocused defects:** their edges take 10 µs or more, which puts no
+   energy in the carrier band. They are missed, and their lines' picture
+   is unchanged: DO4's touched lines are within ±1 IRE too.
+4. **DO3:**
+   - starts lie within the tolerance, early by up to 0.2 µs;
+   - ends are late by 0.1 µs plus up to 0.7 of the length detected, so
+     ends beyond the tolerance are ld-decode's widening, not an error of
+     place.
+5. **DO4 confirmed on every run,** with untouched lines' rms below
+   0.1 IRE.
+6. **False alarms per frame equal the reference's decode's.** ld-decode
+   marks none on the CAV 55 mm baseline.
+7. **The A/B over untouched frames is confirmed.** At 4 600 per cm² every
+   frame is touched, so it has no frames and is not judged; DO4 still is.
+8. **Audio (DO5):**
+   - the subcarriers are FM too, so a loss of depth below 1 leaves them
+     readable;
+   - each edge's step passes the 2.3 and 2.8 MHz band-passes as a burst;
+   - clicks are expected at some defects, more often the deeper the loss.
+     The model gives no figure, so the count is reported;
+   - the reference's decode has none at those times.
+9. **EFM (DO6):**
+   - each defect's step, δ of the mean level, lands in the EFM band (below
+     1.75 MHz) far above the EFM's −27 dB. The slicer errs for the step's
+     settling, so every defect met during the EFM errs one block or more,
+     and the added blocks are at most DO6's bound;
+   - the median density (about 0.11 dropouts a frame at 55 mm) adds a BLER
+     of about 10⁻³;
+   - 160 per cm² (about 1.8 a frame) adds about 1 × 10⁻²;
+   - 3 800 per cm² (about 42 a frame) adds 0.2–0.3. That is beyond
+     §13.1.6's 8 × 10⁻², and decode-orc's PCM differs (EF3 refuted);
+   - the Bambi run (0.9 a frame, defocused ones up to about 20 µs long)
+     adds about 5 × 10⁻³.
+10. **P3:**
+    - the captures' BLER is 3.1 × 10⁻⁴ to 7.0 × 10⁻² at 0.011–0.92
+      dropouts a frame
+      ([Levels, BLER and products on real discs](#results-outliers-plan-phase-3)).
+      At those rates the model adds 10⁻⁴ to 10⁻²;
+    - that covers Cinderella (2.5 × 10⁻³ at 0.011 a frame, its first
+      minute) only partly. It covers Bambi (1.0–14 × 10⁻³ at 0.92 a
+      frame);
+    - it does not cover Dolby's 1.1–1.8 × 10⁻² at 0.23 a frame, or the
+      Highlander opening's 7.0 × 10⁻² at 0.032 a frame. Their errors then
+      come from something else: the player, or defects the survey does not
+      see (shallower than its 0.2 threshold).
+
 ## Results
 
 For each baseline (carrier diagnostic; CAV at 55 mm; CAV at 145 mm; CLV), the
@@ -3069,6 +3246,156 @@ at 10 m/s) is not detected, and below 0.5 µs a length is good to about
 | Thayer's Quest arcade copy 2 (CAV), LD-V1000 | 60 | 1.30–2.33 | 0.259, 0.0, 0.152 | 26.0, 0.345 | 1.41, 5.4, 0.210 |
 
 Skipped: MIT Aspen map 4, player unknown (standard not locked, format CAV); NASA optics, player unknown (standard NTSC, format unknown).
+
+### Dropouts (HLD open-points plan Task 3.2)
+
+The runs of [Dropouts](#dropouts), against the predictions written before
+them. The commands are in `scripts/README.md` ("Dropouts"); the full tables
+are in `build/round_trip/results.md`. The comparator's self-check passes on
+both standards.
+
+**The capture's level, settled before the runs.** The first run of the pair
+refuted the A/B on frames no dropout touches (C3p 1.35°), with untouched
+lines changed by a median 0.245 IRE. The S13 first pass had measured the
+run's peak-to-peak with its defects in. One deep defect's undershoot set the
+gain of the whole run to 0.5409 (−5.3 dB), and the DdD converter's 10 bits
+then quantised every line more coarsely. The ideal RF scaled by the same
+gain and requantised to 10 bits reproduces it (0.202 IRE, C3p 1.25°);
+requantised to 16 bits it gives 0.021 IRE, since ld-decode hardly sees gain.
+The level is now measured without the defects (decided with the user; S13
+note). A run's RF then differs from the ideal disc's only at its defects, and
+a deep defect's transient may clip: 127 samples in the pair.
+
+**The video runs.** Each against the ideal disc at the same radius. *Truth*
+is the truth's dropouts a frame. *FA* is false alarms a frame (the
+reference's decode marks none on any baseline). *Ends* are those within the
+tolerance. *DO4* is the untouched lines' rms against the reference's decode:
+median and worst (IRE), and the number over ±1 IRE. *A/B* is over the frames
+no dropout touches; *no frames* where a dropout touches every frame, and the
+run is judged on DO2 and DO4.
+
+| Run | Truth | Hits | Misses | FA | Ends | DO2 | DO4 | A/B |
+|---|---|---|---|---|---|---|---|---|
+| The pair (10 per cm²) | 0.08 | 8 | 0 | 0 | 12 of 16 | — | 0.000 / 0.20 / 0 | confirmed |
+| `depth_0p5` | 0.98 | 37 | 58 | 0 | 71 of 74 | — | 0.000 / 0.41 / 0 | confirmed |
+| `depth_0p75` | 0.98 | 95 | 0 | 0 | 162 of 190 | — | 0.000 / 0.61 / 0 | confirmed |
+| `depth_0p9` | 0.98 | 95 | 0 | 0 | 153 of 190 | — | 0.000 / 0.67 / 0 | confirmed |
+| `depth_1` | 0.98 | 95 | 0 | 0 | 152 of 190 | **confirmed** | 0.000 / 0.65 / 0 | confirmed |
+| `modulation` | 0.98 | 95 | 0 | 0 | 148 of 190 | **confirmed** | 0.000 / 0.69 / 0 | confirmed |
+| `size_20` | 1.88 | 182 | 0 | 0 | 202 of 364 | — | 0.000 / 0.24 / 0 | confirmed |
+| `size_200` | 3.24 | 314 | 0 | 0.20 | 396 of 628 | — | 0.000 / 0.87 / 0 | no frames |
+| `size_950` | 2.00 | 194 | 0 | 0.07 | 194 of 388 | — | 0.000 / 0.42 / 0 | no frames |
+| `beyond_bound` | 4.00 | 388 | 0 | 0 | 485 of 776 | — | 0.000 / 0.62 / 0 | no frames |
+| `density_1p3` | 0 | — | — | 0 | — | — | 0.000 / 0.00 / 0 | confirmed |
+| `density_70` | 0.58 | 56 | 0 | 0 | 85 of 112 | — | 0.000 / 0.23 / 0 | confirmed |
+| `density_1400` | 15.2 | 1445 | 25 | 0 | 2515 of 2890 | — | 0.000 / 1.52 / **2** | no frames |
+| `density_4600` | 51.7 | 4922 | 91 | 0 | 8604 of 9844 | — | 0.019 / 1.52 / **3** | no frames |
+| `scratches_across` | 12.3 | 1133 | 0 | 0 | 1369 of 2266 | — | 0.000 / 0.32 / 0 | no frames |
+| `scratches_along` | 2.15 | 209 | 0 | 0 | 209 of 418 | — | 0.000 / 0.60 / 0 | no frames |
+| `145mm` | 2.88 | 152 | 127 | 0 | 287 of 304 | — | 0.007 / 0.35 / 0 | confirmed |
+| `clv` | 0.96 | 93 | 0 | 0 | 143 of 186 | — | 0.000 / 0.37 / 0 | confirmed |
+
+The cleanest capture's density, 1.3 per cm², put no defect on the 100
+frames at 55 mm (about 0.6 cm² of track), so that point measures nothing.
+
+**The audio and EFM disc.** Each against the same disc without defects
+(fresh references from the same build). DO5 is the worst residual peak at a
+defect over the floor more than 5 ms from every defect, per channel; a
+click is 20 dB or more.
+
+| Run | Truth | Hits / misses | DO4 | Video A/B | DO5 (I, II) | Added blocks (bound) | BLER | EF3 | EF5 |
+|---|---|---|---|---|---|---|---|---|---|
+| Median, 10 per cm² | 0.12 | 35 / 0 | confirmed | confirmed | +17.2, +19.4 dB; no click | 40 (78) | 5.7 × 10⁻⁴ | confirmed | confirmed |
+| Dragon's Lair, 160 per cm² | 1.76 | 481 / 44 | confirmed | confirmed | +13.8, +17.8 dB; no click | 520 (1 174) | 7.1 × 10⁻³ | **refuted** | **refuted** |
+| MACH3 rot, 3 800 per cm² | 43.1 | 11 607 / 1 244 | **refuted** (9 lines) | no frames | no floor | 11 804 (28 260) | 0.16 | **refuted** | **refuted** |
+| Bambi, CLV | 0.29 | 22 / 63 | confirmed | confirmed | +19.4, +18.3 dB; no click | 118 (198) | 1.6 × 10⁻³ | confirmed | **refuted** |
+
+At 3 800 per cm² no audio sample is 5 ms from every defect, so DO5 has no
+floor; the worst peaks are −7.4 and −4.8 dBFS. The reference's decode,
+measured at the same times, has peaks of up to +19 dB over its floor too.
+On the 160 per cm² disc channel II loses 0.93 dB of level and its noise on
+silence rises from −63.5 to −56.0 dB; channel I changes by 0.001 dB. On the
+rot disc both channels change (AU1 −0.03 and −0.95 dB, AU2 refuted).
+
+**The predictions:**
+
+1. **Confirmed.** DO2 holds on `depth_1` and `modulation`: every one of the
+   95 full losses is detected.
+2. **Partly refuted.**
+   - Hits fall with depth, in a step: every spot of depth 0.75 or more is
+     hit, 37 of 95 at 0.5.
+   - The middle of a long spot is not detected: ld-decode marks a median
+     15 % of each 85 µs spot (`size_950`), its first 12 µs, and 81 % of
+     each 16 µs one (`size_200`).
+   - The picture does change between the edges. On the unmarked samples
+     within a spot, each spot's worst change is a median 40 IRE at 950 µm
+     and 16 IRE at 200 µm, with 1–16 % of the carrier left.
+   - At 145 mm, 127 of 279 spots are missed. The misses are short
+     (median 0.14 µs, against 0.28 µs for the hits) and mostly of depth
+     0.7–0.89. ld-decode's picture moves at each (median worst 33 IRE) but
+     stays within its −50 to 160 IRE range, so it does not mark them.
+3. **Refuted for large defocused defects.** The 1.5–1.6 mm defects beyond
+   the bound are 136 µs long (median) at 83–96 % depth, and all 388 are
+   hit. ld-decode marks a median 7 % of each, at its start (end error
+   −83 µs), and the picture moves under the rest (median worst 29 IRE,
+   up to 124 IRE). Their lines' neighbours are unchanged (DO4 confirmed).
+   On the Bambi disc's 30–120 µm defocused defects, 63 of 85 dropouts are
+   missed, as predicted.
+4. **Partly refuted.**
+   - Starts are early by a median 0.35 µs on most runs (0.07–0.49 µs), not
+     0.2 µs.
+   - The worst start is beyond the tolerance at `size_20` (0.84 against
+     0.73 µs), and at 1 400 and 4 600 per cm² (2.03 against 0.92 µs), where
+     defects lie close together.
+   - Ends are late as predicted: by a median 0.35–1.5 µs on spots under
+     2 µs, up to 3.7 µs at 2–10 µs, and 11.2 µs on the 85 µs ones, the
+     12 µs cap.
+5. **Refuted at 1 400 and 4 600 per cm² and on the rot disc,** confirmed
+   on every other run (untouched median 0.000–0.007 IRE, worst
+   0.20–0.87 IRE).
+   Each line over ±1 IRE (1.0–1.5 IRE, 2, 3 and 9 of them) is two or three
+   lines from a defect on a sync pulse or burst. ld-decode takes a line's
+   length from its neighbours' positions, so a defect that moves one line's
+   position re-times the lines either side. DO4's one-line margin is
+   narrower than that.
+6. **Refuted at `size_200` and `size_950`:** 19 and 7 false alarms, the
+   reference's decode none. Each starts 1–6 µs after the end of a defect
+   12–20 µs long. On CAV a defect recurs at the same place in successive
+   frames, so they come from a few defects.
+7. **Confirmed.** The A/B over untouched frames holds on every run that has
+   such frames. A dropout touches every frame of `size_200`, `size_950`,
+   `beyond_bound`, `density_1400`, `density_4600`, both scratch runs and
+   the rot disc.
+8. **Refuted.** No defect gives a click at 20 dB, at any density. The worst
+   peaks at defects are 14–19 dB over the floor, and the reference's
+   decode reaches +19 dB at the same times. Instead, at 160 per cm²,
+   channel II loses 0.93 dB and gains 7.5 dB of noise.
+9. **Mostly confirmed.**
+   - The added blocks are within DO6's bound on every disc. Each defect
+     adds 0.84–1.2 blocks, so not every defect errs a block.
+   - BLER is 5.7 × 10⁻⁴ at the median density (predicted about 10⁻³), and
+     7.1 × 10⁻³ at 160 per cm² (about 10⁻²).
+   - At 3 800 per cm² it is 0.16 (predicted 0.2–0.3), beyond §13.1.6, and
+     EF3 is refuted, as predicted.
+   - Not predicted: EF3 is also refuted at 160 per cm², where ld-decode's
+     EFM inserts 2 448 and deletes 2 272 t-values (clock slips at defects),
+     and EF5 is refuted from Bambi up. Subcode Q has only a CRC, so any
+     errored block in a section's subcode fails it.
+   - The Bambi run has 0.29 dropouts a frame in its truth, not the 0.92 it
+     was set for: 1.6 × 10⁻³, against the predicted 5 × 10⁻³ at 0.92.
+10. **Confirmed; P3 narrowed.** Across the four discs each dropout adds
+    about one block, so the model's BLER is about 4 × 10⁻³ per dropout a
+    frame (245 blocks a frame). At the captures' rates that gives:
+    - Bambi (0.92 a frame): 4 × 10⁻³, inside its 1.0–14 × 10⁻³;
+    - Dolby (0.23): 1 × 10⁻³, against its 1.1–1.8 × 10⁻²;
+    - Cinderella (0.011): 4 × 10⁻⁵, against 2.5 × 10⁻³;
+    - the Highlander opening (0.032): 1.3 × 10⁻⁴, against 7.0 × 10⁻².
+
+    Defects at the survey's rates account for Bambi's BLER and not the
+    others'. Their errors come from something else: the player, or defects
+    shallower than the survey's 0.2 threshold.
+
+The discrepancies are in [ld-decode findings](ld-decode-findings.md#dropouts).
 
 ## Triage classes
 

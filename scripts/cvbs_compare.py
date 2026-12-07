@@ -519,7 +519,9 @@ def measure_pair(label, truth, decoded, metrics, score_signal: bool):
 
     def chroma(line, t):
         c, b = fsc_phasor(line, *t), fsc_phasor(line, *BURST)
-        return abs(c), math.degrees(np.angle(c / b))
+        # A decode clipped flat across the burst (a defect on the line) has
+        # no burst to refer the phase to.
+        return abs(c), (math.degrees(np.angle(c / b)) if b else math.nan)
 
     for ln in VIRS_LINES:
         (ta, tp), (da, dp) = chroma(truth[row(ln)], VIRS_CHROMA), chroma(decoded[row(ln)], VIRS_CHROMA)
@@ -527,7 +529,7 @@ def measure_pair(label, truth, decoded, metrics, score_signal: bool):
         each("C2", wrap_degrees(dp - tp))
         tb, db = abs(fsc_phasor(truth[row(ln)], *BURST)), abs(fsc_phasor(decoded[row(ln)], *BURST))
         each("B1", 100 * (db / tb - 1))
-        each("C1b", 100 * ((da / db) / (ta / tb) - 1))
+        each("C1b", 100 * ((da / db) / (ta / tb) - 1) if db else math.nan)
     for tread in STAIRCASE_TREADS:
         (ta, tp), (da, dp) = chroma(tl, tread), chroma(dl, tread)
         each("C3a", 100 * (da / ta - 1))
@@ -577,13 +579,16 @@ class Comparison:
     offset_ire: float = 0.0  # PAL: mV
     # PAL: the truth's IEC 60856 Figures 7-10 elements (truth conformance).
     conformance: list = field(default_factory=list)
+    # Paired frames the measurements could not be made on: [(label, error)].
+    unmeasured: list = field(default_factory=list)
 
     def summaries(self):
         return [m.summary() for m in self.metrics.values()]
 
     def verdict(self) -> str:
         judged = [s["verdict"] for s in self.summaries() if s["threshold"] is not None]
-        return "refuted" if "refuted" in judged or "no data" in judged else "confirmed"
+        bad = "refuted" in judged or "no data" in judged or self.unmeasured
+        return "refuted" if bad else "confirmed"
 
     def to_json(self) -> dict:
         out = {"verdict": self.verdict(), "truth_frames": self.truth_frames,
@@ -593,6 +598,8 @@ class Comparison:
                "values": {k: m.values for k, m in self.metrics.items()}}
         if self.conformance:
             out["conformance"] = self.conformance
+        if self.unmeasured:
+            out["unmeasured"] = self.unmeasured
         return out
 
 
@@ -642,6 +649,25 @@ def _pair_frames(truth_vbi, decoded_vbi):
     return pairs, notes
 
 
+def measure_frames(measure, pairs, frame_of, metrics, notes) -> list:
+    """Measures each pair into `metrics`. A frame whose measurements cannot
+    be made (a decode a defect has flattened where a measurement needs a
+    signal) adds nothing, and is returned as unmeasured with its error."""
+    unmeasured = []
+    for t, d, label, programme in pairs:
+        truth_frame, decoded_frame = frame_of(t, d, label)
+        one = {k: Metric(m.key, m.description, m.unit, m.threshold) for k, m in metrics.items()}
+        try:
+            measure(label, truth_frame, decoded_frame, one, programme)
+        except (ArithmeticError, IndexError, ValueError) as e:
+            unmeasured.append((label, f"{type(e).__name__}: {e}"))
+            notes.append(f"{label}: not measurable ({type(e).__name__}: {e})")
+            continue
+        for k, m in one.items():
+            metrics[k].values += m.values
+    return unmeasured
+
+
 def compare(truth: CvbsFile, decoded: CvbsFile, offset_ire: float = 0.0) -> Comparison:
     """Aligns and measures. `offset_ire` is added to every decoded sample (the
     comparator's own check, plan Task 7.2); for PAL it is in mV."""
@@ -654,10 +680,12 @@ def compare(truth: CvbsFile, decoded: CvbsFile, offset_ire: float = 0.0) -> Comp
         d_vbi.append(read_vbi(decoded.frame(i) + offset_ire))
     pairs, notes = _pair_frames([read_vbi(f) for f in t_frames], d_vbi)
     metrics = metric_table()
-    for t, d, label, programme in pairs:
-        measure_pair(label, t_frames[t], decoded.frame(d) + offset_ire, metrics, programme)
+    unmeasured = measure_frames(measure_pair, pairs,
+                                lambda t, d, _: (t_frames[t], decoded.frame(d) + offset_ire),
+                                metrics, notes)
     return Comparison(metrics, [(t, d, lab) for t, d, lab, _ in pairs], notes,
-                      truth.frame_count, decoded.frame_count, offset_ire)
+                      truth.frame_count, decoded.frame_count, offset_ire,
+                      unmeasured=unmeasured)
 
 
 def _fmt(x, unit):

@@ -1,0 +1,27 @@
+# ld-creator A/B project for the NTSC round trip (HLD open-points plan
+# Task 3.2; docs-tech/user/ntsc-round-trip-metrics.md, "Dropouts"): the
+# ntsc_round_trip_cav_inner.yaml baseline with the disc defects of the median
+# capture of the dropout survey (Task 1.1): spots at 10 per cm², the S9
+# defaults otherwise (a reflectivity loss of depth 0.75-1). Only the stage
+# blocks differ from the baseline.
+
+project:
+  name: NtscRoundTripCavInnerDropouts
+  version: "1.0"
+  description: CAV 55 mm with the dropouts of the median capture
+
+input:
+  video_path: "{output}/round_trip.cvbs"
+
+disc_cutter:
+  format: cav
+  start_radius_mm: 55.0
+  track_pitch_um: 1.6667
+
+disc_replicator:
+  defects:
+    spots:
+      density_per_cm2: 10
+
+output:
+  rf_path: "{output}/cav_inner_dropouts.s16"

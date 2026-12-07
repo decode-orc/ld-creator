@@ -126,6 +126,18 @@ class LevelTest(unittest.TestCase):
                                                                          *cp.BACK_PORCH)
         self.assertAlmostEqual(moved, 14.0, places=9)
 
+    def test_a_decode_flat_across_the_burst_is_no_phase(self):
+        line, t = frame_times()
+        n = np.arange(cp.FRAME_SAMPLES)
+        truth = synthetic_frame() + np.where(t > 12.0, 350.0 + 150 * np.cos(
+            np.pi / 2 * (n + 0.5)), 0.0)
+        decoded = truth.copy()
+        decoded[line == cp.LINE_333] = 0.0
+        metrics = cp.metric_table()
+        cp.measure_pair("p", truth, decoded, metrics, True)
+        self.assertTrue(math.isnan(metrics["C2e"].values[0][1]))
+        self.assertTrue(math.isnan(metrics["C1b"].values[0][1]))
+
 
 class StandardBurstTest(unittest.TestCase):
     def test_pal_burst_keeps_amplitude_and_phase(self):

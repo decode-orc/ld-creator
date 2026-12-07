@@ -525,12 +525,14 @@ def measure_pair(label, truth, decoded, metrics, score_signal: bool):
     # Chroma, each against its own line's burst.
     def chroma(frame, line, w):
         c, b = fsc_phasor(frame, line, *w), fsc_phasor(frame, line, *BURST)
-        return abs(c), math.degrees(np.angle(c / b)), abs(b)
+        # A decode clipped flat across the burst (a defect on the line) has
+        # no burst to refer the phase to.
+        return abs(c), (math.degrees(np.angle(c / b)) if b else math.nan), abs(b)
 
     (te, tp, tb), (de, dp, db) = chroma(truth, LINE_333, REFERENCE_E), \
         chroma(decoded, LINE_333, REFERENCE_E)
     each("C1", 100 * (de / te - 1))
-    each("C1b", 100 * ((de / db) / (te / tb) - 1))
+    each("C1b", 100 * ((de / db) / (te / tb) - 1) if db else math.nan)
     each("C2e", cc.wrap_degrees(dp - tp))
     ratios, phases = [], []
     for w in D2_TREADS:
@@ -547,7 +549,9 @@ def measure_pair(label, truth, decoded, metrics, score_signal: bool):
         da = abs(fsc_phasor(decoded, LINE_333, *w))
         g1[name] = da / ta
         each(f"C4 {name}", 100 * (da / ta - 1))
-    each("C4n", [100 * (g1["20 %"] / g1["60 %"] - 1), 100 * (g1["100 %"] / g1["60 %"] - 1)])
+    ref = g1["60 %"]
+    each("C4n", [100 * (g1["20 %"] / ref - 1) if ref else math.nan,
+                 100 * (g1["100 %"] / ref - 1) if ref else math.nan])
     bursts = []
     for ln in NORMAL_SYNC_LINES:
         tb, db = abs(fsc_phasor(truth, ln, *BURST)), abs(fsc_phasor(decoded, ln, *BURST))
@@ -728,14 +732,18 @@ def compare(truth: PalCvbsFile, decoded: PalCvbsFile, offset_mv: float = 0.0) ->
             notes.append(f"truth frame {i}: 4-frame sequence position {t_seq[i]} after "
                          f"{t_seq[i - 1]} (the truth's own sequence restarts)")
     metrics = metric_table()
-    for t, d, label, programme in pairs:
+
+    def frame_of(t, d, label):
         frame = decoded.frame(d) + offset_mv
         d_seq = sequence_position(u_phase_at_line_1(frame))
         if d_seq != t_seq[t]:
             notes.append(f"{label}: sequence position {d_seq} decoded, {t_seq[t]} in the truth")
-        measure_pair(label, t_frames[t], frame, metrics, programme)
+        return t_frames[t], frame
+
+    unmeasured = cc.measure_frames(measure_pair, pairs, frame_of, metrics, notes)
     result = cc.Comparison(metrics, [(t, d, lab) for t, d, lab, _ in pairs], notes,
-                           truth.frame_count, decoded.frame_count, offset_mv)
+                           truth.frame_count, decoded.frame_count, offset_mv,
+                           unmeasured=unmeasured)
     first = next((t for t, _, _, programme in pairs if programme), None)
     result.conformance = truth_conformance(t_frames[first]) if first is not None else []
     return result

@@ -606,6 +606,47 @@ Results):
 The figures for Figure 12 and Figure 5 were computed from the transfer
 functions at the corner values.
 
+## Dropouts
+
+The NTSC document's [Dropouts](ntsc-round-trip-metrics.md#dropouts)
+applies unchanged: the same comparator (`scripts/dropout_compare.py`),
+alignment, measurements DO1–DO6 and A/B over untouched frames (HLD
+open-points plan Task 3.1). Each decode of a PAL run, with ld-decode's
+defaults and with its servos off, is scored against the same decode of
+its reference. What PAL changes:
+
+- **Test material.**
+  - The committed pair is `pal_round_trip_cav_inner_dropouts.yaml`, with
+    spots at 10 per cm² and the S9 defaults otherwise.
+  - The sweep is NTSC's, with one exception. The size point near the
+    bound is `size_800` (800–840 µm, 97 µs at 8.64 m/s), since §12.2.1's
+    100 µs is 0.864 mm at PAL's slower track.
+  - IEC 60856 Amendment 2 §13.4 puts analogue audio and EFM on separate
+    discs, so the audio runs are those of the NTSC table on each disc in
+    turn: `analogue_<…>_dropouts*` and `efm_audio_<…>_dropouts*`. The CLV
+    run is at 8.4 m/s.
+- **The tolerance.** The spot's edge is 0.22 µs at 8.64 m/s.
+- **DO4.** The active line is 11–62 µs, and the threshold is L1's
+  ±7 mV.
+- **The frames.** Truth and decode index 709 379-sample frames. A sample's
+  line is the last line whose 0H (`cvbs_compare_pal.zero_h`) is at or
+  before it.
+
+### Predictions
+
+Written 2026-12-07, before the runs. NTSC's predictions 1–9 hold as
+written. The edges are 20 % slower at PAL's speeds, which changes nothing
+in them. In addition:
+
+- **False alarms at 145 mm.** ld-decode marks about 9 dropouts a frame
+  (2 715 rows over 294 frames) on the ideal EFM audio disc at 145 mm, a
+  disc without defects. So the reference's decode at 145 mm is expected
+  to show false alarms, and `sweep_dropouts_145mm` the same number per
+  frame.
+- **P3 on PAL.** No PAL capture with EFM is catalogued (PAL-G1), so the
+  model's BLER against the dropout rate is reported without a real disc to
+  compare.
+
 ## Results
 
 For each baseline and measurement, the comparator writes the minimum, mean
@@ -1764,6 +1805,132 @@ shape. The verdicts stay as they were; the finding is PAL-U3's.
 
 **Not rerun.** The bisection runs, including the reference decoder through
 the `ideal` capture at 145 mm, and every other run above.
+
+### Dropouts (HLD open-points plan Task 3.2)
+
+The runs of [Dropouts](#dropouts), against the predictions written before
+them, scored as on NTSC ([NTSC metrics](ntsc-round-trip-metrics.md#dropouts-hld-open-points-plan-task-32)).
+The commands are in `scripts/README.md` ("Dropouts"); the full tables are in
+`build/round_trip_pal/results.md`. The capture's level is measured without
+the defects, as on NTSC. ld-decode writes 95 frames of each video run and
+296 of each audio run, all paired.
+
+**The video runs.** Each against the ideal disc at the same radius. The
+columns are NTSC's. *DO4* is in mV, against ±7 mV. The reference's decode
+marks no dropouts on any baseline.
+
+| Run | Truth | Hits | Misses | FA | Ends | DO2 | DO4 | A/B |
+|---|---|---|---|---|---|---|---|---|
+| The pair (10 per cm²) | 0.07 | 7 | 0 | 0 | 10 of 14 | — | 0.000 / 1.58 / 0 | confirmed |
+| `depth_0p5` | 0.91 | 79 | 7 | 0 | 152 of 158 | — | 0.000 / 1.79 / 0 | confirmed |
+| `depth_0p75` | 0.91 | 86 | 0 | 0 | 110 of 172 | — | 0.000 / 1.73 / 0 | confirmed |
+| `depth_0p9` | 0.91 | 86 | 0 | 0 | 111 of 172 | — | 0.000 / 1.70 / 0 | confirmed |
+| `depth_1` | 0.91 | 86 | 0 | 0 | 112 of 172 | **confirmed** | 0.000 / 1.69 / 0 | confirmed |
+| `modulation` | 0.91 | 86 | 0 | 0 | 111 of 172 | **confirmed** | 0.000 / 1.76 / 0 | confirmed |
+| `size_20` | 1.87 | 178 | 0 | 0 | 183 of 356 | — | 0.000 / 1.72 / 0 | confirmed |
+| `size_200` | 3.18 | 302 | 0 | 0.09 | 343 of 604 | — | 0.040 / 3.55 / 0 | no frames |
+| `size_800` | 1.91 | 181 | 0 | 0.03 | 182 of 362 | — | 0.040 / 2.01 / 0 | no frames |
+| `beyond_bound` | 4.00 | 220 | 160 | 0 | 257 of 440 | — | 0.056 / 2.15 / 0 | no frames |
+| `density_1p3` | 0 | — | — | 0 | — | — | 0.000 / 0.00 / 0 | confirmed |
+| `density_70` | 0.53 | 50 | 0 | 0 | 66 of 100 | — | 0.000 / 1.75 / 0 | confirmed |
+| `density_1400` | 15.1 | 1 426 | 9 | 0 | 1 953 of 2 852 | — | 0.056 / 2.09 / 0 | no frames |
+| `density_4600` | 51.4 | 4 834 | 50 | 0 | 6 734 of 9 668 | — | 0.163 / 2.58 / 0 | no frames |
+| `scratches_across` | 12.4 | 1 176 | 0 | 0 | 1 203 of 2 352 | — | 0.056 / 2.00 / 0 | no frames |
+| `scratches_along` | 2.16 | 205 | 0 | 0.02 | 259 of 410 | — | 0.079 / 1.93 / 0 | no frames |
+| `145mm` | 2.86 | 244 | 28 | 0 | 296 of 488 | — | 0.000 / 0.92 / 0 | confirmed |
+| `clv` | 0.89 | 85 | 0 | 0 | 110 of 170 | — | 0.000 / 1.84 / 0 | confirmed |
+
+With ld-decode's servos off the figures are the same within a few ends,
+except at 145 mm (239 hits, 33 misses).
+
+**The analogue audio and EFM discs.** Each against the same disc without
+defects. DO5 is as on NTSC: the worst residual peak at a defect over the
+floor, per channel, and the number of clicks (20 dB or more). The
+reference's decode, measured at the same times, is in brackets.
+
+| Run | Truth | Hits / misses | DO4 | Video A/B | DO5 (I, II) | Clicks (I, II) |
+|---|---|---|---|---|---|---|
+| Analogue, median, 10 per cm² | 0.11 | 34 / 0 | confirmed | confirmed | +21.3, +16.3 dB (+3.7, +8.5) | 1, 0 (0, 0) |
+| Analogue, Dragon's Lair, 160 per cm² | 1.74 | 510 / 6 | confirmed | confirmed | +23.0, +24.4 dB (+18.9, —) | 23, 13 (0, 0) |
+| Analogue, MACH3 rot, 3 800 per cm² | 43.0 | 12 587 / 154 | **refuted** (38 lines) | no frames | no floor | — |
+| Analogue, Bambi, CLV | 0.28 | 52 / 30 | confirmed | confirmed | +23.5, +22.8 dB (+20.2, +18.4) | 3, 3 (1, 0) |
+
+| Run | Truth | Hits / misses | DO4 | Video A/B | Added blocks (bound) | BLER | EF3 | EF5 (sections failed) |
+|---|---|---|---|---|---|---|---|---|
+| EFM, median, 10 per cm² | 0.11 | 34 / 0 | confirmed | confirmed | 28 (78) | 6.2 × 10⁻⁴ | confirmed | **refuted** (9) |
+| EFM, Dragon's Lair, 160 per cm² | 1.74 | 510 / 6 | confirmed | confirmed | 442 (1 174) | 5.3 × 10⁻³ | confirmed | **refuted** (11) |
+| EFM, MACH3 rot, 3 800 per cm² | 43.0 | 12 588 / 153 | confirmed | no frames | 11 013 (28 258) | 0.13 | **refuted** | **refuted** (160) |
+| EFM, Bambi, CLV | 0.28 | 21 / 61 | confirmed | confirmed | 121 (196) | 1.7 × 10⁻³ | confirmed | **refuted** (12) |
+
+The references' BLER is 3.0 × 10⁻⁴, and no subcode section of theirs
+fails its CRC. On the analogue discs the defects raise the noise on
+silence (AU3): at 160 per cm² from −57.1 to −42.7 dB on channel I and from
+−59.8 to −45.9 dB on channel II, with AU1 and AU2 confirmed. On the rot
+disc AU2 is refuted (+13.9 and +17.7 dB at worst) and the noise rises to
+−30.2 and −32.1 dB.
+
+**The predictions.** NTSC's, then PAL's two:
+
+1. **Confirmed.** Every one of the 86 full losses is hit on `depth_1` and
+   `modulation`.
+2. **Partly refuted.**
+   - Unlike NTSC, PAL detects most spots of depth 0.5: 79 of 86, against
+     37 of 95.
+   - The middle of a long spot is not marked: on `size_800` ends are late
+     by a median 11.5 µs, the 12 µs cap (D3).
+   - At 145 mm, 28 of 272 spots are missed (NTSC 127 of 279).
+3. **Refuted for large defocused defects.** On `beyond_bound`, 160 of the
+   380 are missed. Every miss is a defocused defect of depth 0.80–0.89;
+   the 220 hits are marked from about their start (median 4.3 µs late,
+   within the defocused edge's 13.8 µs) and end a median 38 µs early.
+   On Bambi's 30–120 µm defocused defects, 30 of 82 are missed on the
+   analogue disc and 61 of 82 on the EFM disc, with the same defects.
+4. **Partly refuted.**
+   - Starts are early by a median 0.39–0.45 µs on every run but
+     `depth_0p5` (0.06 µs).
+   - The worst start is beyond the tolerance at `depth_0p5` (1.35 µs late,
+     against 0.74), at 1 400 and 4 600 per cm² (4.7 and 5.7 µs early,
+     against 0.99 and 1.05), and by one or two samples on `depth_1`,
+     `modulation` and `145mm`.
+   - Ends are late, by a median 0.7–2.1 µs on spots under 2 µs, 2.2–3.7 µs
+     at 2–10 µs, and 11.5 µs on `size_800`.
+5. **Confirmed on every video run,** with 1 400 and 4 600 per cm²
+   (worst 2.1 and 2.6 mV), where NTSC is refuted (D1), and on the EFM rot
+   disc (5.2 mV). **Refuted on the analogue rot disc:** 38 lines of frames
+   268–269, most of one field, change by 16–18 mV rms with no change of
+   mean. The change is a component at 6.4 MHz, above the video band, and
+   the EFM rot disc, with the same defects, does not show it. Not
+   attributed.
+6. **Refuted at `size_200`, `size_800` and `scratches_along`:** 9, 3 and
+   2 false alarms, the reference's decode none.
+7. **Confirmed.** The A/B over untouched frames holds on every run that has
+   such frames. A dropout touches every frame of `size_200`, `size_800`,
+   `beyond_bound`, `density_1400`, `density_4600`, both scratch runs and
+   the rot discs.
+8. **Partly confirmed,** unlike NTSC. At 160 per cm² there are 23 and 13
+   clicks, at up to +24.4 dB, where the reference's decode has none; the
+   median disc has one (+21.3 dB on channel I) and Bambi three a channel.
+   The noise on silence rises by about 14 dB at 160 per cm².
+9. **Mostly confirmed.**
+   - The added blocks are within DO6's bound on every disc. Each defect
+     adds 0.72–0.78 blocks on CAV and 1.2 on Bambi.
+   - BLER is 6.2 × 10⁻⁴ at the median density, 5.3 × 10⁻³ at 160 per cm²
+     and 0.13 at 3 800 per cm², beyond §13.1.6, with EF3 refuted there.
+   - EF3 holds at 160 per cm², unlike NTSC.
+   - EF5 is refuted on every EFM disc, from the median up (NTSC from
+     Bambi up): 9–12 sections fail their CRC, 160 on the rot disc.
+10. **Reported,** as on NTSC: each dropout adds under one block, so the
+    model's BLER is about 3 × 10⁻³ per dropout a frame on CAV (294 blocks
+    a frame) and 5 × 10⁻³ on Bambi's defocused defects.
+
+- **False alarms at 145 mm: refuted.** The reference's decode at 145 mm
+  marks none, and `sweep_dropouts_145mm` none. The 9 a frame were on the
+  EFM audio disc at 145 mm; the video disc at the same radius has none.
+- **P3 on PAL: as predicted.** With no PAL capture with EFM catalogued
+  (PAL-G1), the model's 3 × 10⁻³ per dropout a frame has no real disc to
+  compare against.
+
+The discrepancies are in [ld-decode findings](ld-decode-findings.md#dropouts).
 
 ## Open items
 

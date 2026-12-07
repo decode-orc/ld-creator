@@ -12,6 +12,8 @@ import round_trip as rt
 
 def _scalar(text: str):
     text = text.strip()
+    if text.startswith("[") and text.endswith("]"):
+        return [_scalar(x) for x in text[1:-1].split(",")]
     if text.startswith('"') and text.endswith('"'):
         return text[1:-1]
     for kind in (int, float):
@@ -25,21 +27,27 @@ def _scalar(text: str):
 def read_blocks(path) -> dict:
     """The stage blocks of a committed round-trip project.
 
-    Enough YAML for these projects: top-level blocks of scalar keys, in
-    block style, with comments. The project and output blocks are left out.
+    Enough YAML for these projects: nested blocks of scalar keys, in block
+    style, with comments. The project and output blocks are left out.
     """
-    blocks, current = {}, None
+    root = {}
+    stack = [(-1, root)]  # (indent, mapping)
     for line in path.read_text().splitlines():
         if not line.strip() or line.lstrip().startswith("#"):
             continue
+        indent = len(line) - len(line.lstrip())
         key, _, value = line.strip().partition(":")
-        if not line.startswith(" "):
-            current = blocks.setdefault(key, {})
+        while stack[-1][0] >= indent:
+            stack.pop()
+        parent = stack[-1][1]
+        if value.strip():
+            parent[key] = _scalar(value)
         else:
-            current[key] = _scalar(value)
-    blocks.pop("project", None)
-    blocks.pop("output", None)
-    return blocks
+            parent[key] = {}
+            stack.append((indent, parent[key]))
+    root.pop("project", None)
+    root.pop("output", None)
+    return root
 
 
 def expected_blocks(v: rt.Variant, setup: rt.Setup) -> dict:
@@ -170,3 +178,107 @@ class PalAudioRuns(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Dropouts(unittest.TestCase):
+    """HLD open-points plan Task 3.2."""
+
+    def test_committed_pairs_differ_only_in_the_defects(self):
+        for setup in (rt.NTSC, rt.PAL):
+            with self.subTest(setup=setup.name):
+                path = rt.PROJECTS / f"{setup.prefix}_round_trip_cav_inner_dropouts.yaml"
+                blocks = read_blocks(path)
+                baseline = read_blocks(rt.PROJECTS / f"{setup.prefix}_round_trip_cav_inner.yaml")
+                self.assertEqual(set(blocks) - set(baseline), {"disc_replicator"})
+                self.assertEqual(list(blocks["disc_replicator"]), ["defects"])
+                blocks.pop("disc_replicator")
+                self.assertEqual(blocks, baseline)
+
+    def test_sweeps_carry_only_defects(self):
+        for setup in (rt.NTSC, rt.PAL):
+            points = [v for v in setup.sweeps if v.name.startswith("sweep_dropouts_")]
+            self.assertEqual(len(points), 17)
+            for v in points:
+                with self.subTest(setup=setup.name, point=v.name):
+                    self.assertEqual(list(v.blocks), ["disc_replicator"])
+                    self.assertEqual(list(v.blocks["disc_replicator"]), ["defects"])
+                    self.assertFalse(v.reference)
+                    for key in v.allow:
+                        self.assertTrue(key.startswith("disc_replicator.defects."))
+
+    def test_size_points_within_the_bound(self):
+        # §12.2.1: 100 µs at the run's slowest speed, without the allowance.
+        for setup in (rt.NTSC, rt.PAL):
+            v_min = rt.slowest_speed_m_s(setup.cutters["cav_inner"], setup)
+            for size, _ in rt.DROPOUT_SIZES_UM[setup.name]:
+                with self.subTest(setup=setup.name, size=size):
+                    self.assertLess(size * 1.05e-6 / v_min, 100e-6)
+            # The largest point is near the bound.
+            self.assertGreater(size * 1.05e-6 / v_min, 90e-6)
+
+    def test_ntsc_dropout_sweeps_not_copied_to_pal(self):
+        titles = {v.name: v.title for v in rt.PAL.sweeps}
+        self.assertIn("8.4 m/s", titles["sweep_dropouts_clv"])
+        self.assertIn("sweep_dropouts_size_800", titles)
+        self.assertNotIn("sweep_dropouts_size_950", titles)
+
+    def test_audio_runs(self):
+        for setup, discs in ((rt.NTSC, ("audio_efm",)), (rt.PAL, ("analogue", "efm_audio"))):
+            runs = {n: r for n, r in setup.audio_runs.items() if r.group == "dropouts"}
+            self.assertEqual(len(runs), 4 * len(discs))
+            for name, run in runs.items():
+                with self.subTest(setup=setup.name, run=name):
+                    reference = setup.audio_runs[run.reference]
+                    self.assertEqual((reference.geometry, reference.programme, reference.analogue,
+                                      reference.efm, reference.blocks),
+                                     (run.geometry, run.programme, run.analogue, run.efm, {}))
+                    self.assertEqual(list(run.blocks), ["disc_replicator"])
+
+    def test_tolerance(self):
+        cutter = rt.CUTTERS["cav_inner"]
+        v = rt.slowest_speed_m_s(cutter, rt.NTSC)
+        self.assertAlmostEqual(v, 2 * 3.141592653589793 * 0.055 * 30000 / 1001)
+        spots = rt.dropout_tolerance_s({}, cutter, rt.NTSC, [-20.0, 5.0])
+        self.assertAlmostEqual(spots, 0.5e-6 + rt.SPOT_EDGE_M / v + 20e-9)
+        defocused = rt.dropout_tolerance_s(
+            {"disc_replicator": {"defects": {"defocused": {"density_per_cm2": 1,
+                                                           "distance_mm": [0.2, 0.3]}}}},
+            cutter, rt.NTSC, [])
+        self.assertAlmostEqual(defocused, 0.5e-6 + 1.374 * 0.271812 * 0.3e-3 / v)
+
+    def test_carrier_lost(self):
+        def blocks(**classes):
+            return {"disc_replicator": {"defects": classes}}
+        self.assertFalse(rt.carrier_lost(blocks(spots={"density_per_cm2": 10})))
+        self.assertTrue(rt.carrier_lost(blocks(spots={"density_per_cm2": 100,
+                                                      "modulation_share": 1})))
+        self.assertTrue(rt.carrier_lost(blocks(spots={"depth": [1.0, 1.0]})))
+        # Scratches at their default depth leave part of the carrier.
+        self.assertFalse(rt.carrier_lost(blocks(spots={"modulation_share": 1},
+                                                scratches={"count_per_side": 5})))
+        self.assertFalse(rt.carrier_lost(blocks(spots={"density_per_cm2": 0})))
+        names = {v.name for v in rt.NTSC.sweeps if rt.carrier_lost(v.blocks)}
+        self.assertEqual(names, {"sweep_dropouts_modulation", "sweep_dropouts_depth_1"})
+
+
+class AbCompare(unittest.TestCase):
+    BASE = {"metrics": [{"key": "L1", "unit": "IRE", "threshold": 1.0}],
+            "values": {"L1": [("a", 0.0), ("b", 0.0)]}}
+
+    def test_an_unmeasured_compared_frame_refutes(self):
+        variant = {"values": {"L1": [("a", 0.5)]}, "unmeasured": [("b", "IndexError: flat")]}
+        rows = rt.ab_compare(self.BASE, variant)
+        self.assertEqual({r["key"]: r["verdict"] for r in rows},
+                         {"L1": "confirmed", "unmeasured": "refuted"})
+        # Outside the compared frames, it is not judged.
+        rows = rt.ab_compare(self.BASE, variant, {"a"})
+        self.assertEqual([r["key"] for r in rows], ["L1"])
+
+    def test_with_every_frame_touched_the_verdict_is_do2_and_do4(self):
+        variant = {"values": {"L1": [("a", 5.0), ("b", 5.0)]}}
+        rows = rt.ab_compare(self.BASE, variant, set())
+        self.assertFalse(any(r["count"] for r in rows))
+        scores = {"do2": "reported", "control": {"verdict": "confirmed"}}
+        self.assertEqual(rt.dropout_verdict(rows, scores), "confirmed")
+        scores["control"]["verdict"] = "refuted"
+        self.assertEqual(rt.dropout_verdict(rows, scores), "refuted")

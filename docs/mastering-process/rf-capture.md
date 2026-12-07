@@ -17,7 +17,7 @@ flowchart LR
 
 The filter has the topology of the board's circuit (the board's netlist), with its component values fitted to a measured board's response (**Fitted** to the DomesdayDuplicator gain and filter spreadsheet, below). The capture adds no noise of its own and its clock is exact (**Model choice**: no board was available to measure ADC noise, amplifier noise or the clock's offset; the noise in the RF comes from the disc and the player).
 
-The level is set the way a Domesday Duplicator user sets the gain: the RF's peak-to-peak fills `level_fraction` (75 %) of the converter's range, and the rest is headroom (DomesdayDuplicator hardware guide, gain table, "Aim for (75%)", and "Measuring RF signal amplitude"; hardware testing guide). ld-creator measures the peak-to-peak in a first pass over the whole run, then writes the RF in a second, so a disc run takes about twice as long as one pass (**Model choice**: the measurement a user makes on an oscilloscope before capturing). The [resolved project](../reference/project-file.md#the-resolved-project) records the measured level.
+The level is set the way a Domesday Duplicator user sets the gain: the RF's peak-to-peak fills `level_fraction` (75 %) of the converter's range, and the rest is headroom (DomesdayDuplicator hardware guide, gain table, "Aim for (75%)", and "Measuring RF signal amplitude"; hardware testing guide). ld-creator measures the peak-to-peak in a first pass over the whole run, then writes the RF in a second, so a disc run takes about twice as long as one pass (**Model choice**: the measurement a user makes on an oscilloscope before capturing). The first pass leaves out the disc's defects (**Model choice**: the user sets the gain on the programme's RF, and a dropout is a passing transient), so a deep defect's step can clip. The [resolved project](../reference/project-file.md#the-resolved-project) records the measured level.
 
 | `profile` | Filters | Converter |
 |-----------|---------|-----------|
@@ -152,7 +152,7 @@ with \(K = 2F_r\). For the coupling \(b_s = a_s = \tau_c\), \(b_0 = 0\) and \(a_
 u[n] = g \cdot y[2n], \qquad F_s = \frac{F_r}{2} = 40 \text{ MHz}
 \]
 
-**Level.** A first pass runs the whole chain with \(g = 1\) and records the lowest and highest \(y\) at the converter's samples, leaving out the start and end of the run, where the filter still reads the padding (**Model choice**: the padding's start-up is not signal). For the Domesday Duplicator filter, whose taps reach 491 samples back and 265 forward at 80 MHz, that is the first 6.1 µs and the last 3.3 µs. The second pass scales their peak-to-peak to `level_fraction` of the converter's range, whose ends are \(u = \pm 1\):
+**Level.** A first pass runs the whole chain with \(g = 1\), without the disc's defects, and records the lowest and highest \(y\) at the converter's samples, leaving out the start and end of the run, where the filter still reads the padding (**Model choice**: the padding's start-up is not signal). For the Domesday Duplicator filter, whose taps reach 491 samples back and 265 forward at 80 MHz, that is the first 6.1 µs and the last 3.3 µs. The second pass scales their peak-to-peak to `level_fraction` of the converter's range, whose ends are \(u = \pm 1\):
 
 \[
 g = \frac{2\,\ell_f}{y_\text{max} - y_\text{min}}

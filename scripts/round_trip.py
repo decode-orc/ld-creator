@@ -66,6 +66,7 @@ import numpy as np
 import audio_compare as ac
 import audio_efm_test_media as media
 import cvbs_compare as cc
+import dropout_compare as dropc
 import efm_compare as ec
 import reference_demod as rd
 import rf_analysis as ra
@@ -230,9 +231,78 @@ VARIANTS.update({
 })
 
 
+# HLD open-points plan Task 3.2: the ideal disc with the defects of the
+# median capture (the S9 defaults: spots at 10 per cm², a reflectivity loss).
+VARIANTS["cav_inner_dropouts"] = Variant(
+    "cav_inner_dropouts", "CAV 55 mm, dropouts: spots at 10 per cm² (the median capture)",
+    "cav_inner", {"disc_replicator": {"defects": {"spots": {"density_per_cm2": 10}}}})
+
+
 def _tag(value: float) -> str:
     """A sweep value in a file name, without '.' (which would read as a suffix)."""
     return f"{value:g}".replace(".", "p").replace("-", "m")
+
+
+# HLD open-points plan Task 3.2: the dropout sweep. Spots at 100 per cm² give
+# about one dropout a frame at 55 mm, enough to score; the size points take a
+# density that keeps that rate. The §12.2.1 bound is 100 µs at the run's
+# slowest speed: 1.036 mm at NTSC's 10.36 m/s, 0.864 mm at PAL's 8.64 m/s.
+DROPOUT_DENSITY = 100
+DROPOUT_SIZES_UM = {"NTSC": ((20, 50), (200, 5), (950, 1)),
+                    "PAL": ((20, 50), (200, 5), (800, 1))}
+# Task 1.1's cleanest capture with spots (1.3 per cm²), the 90th percentile
+# (70) and the densities that give US 4,500,392's 15 and 50 dropouts a frame
+# at 55 mm (about 0.011 per frame per spot per cm²).
+DROPOUT_DENSITIES = (1.3, 70, 1400, 4600)
+NO_SPOTS = {"spots": {"density_per_cm2": 0}}
+
+
+def _defects(**classes) -> dict:
+    return {"disc_replicator": {"defects": classes}}
+
+
+def dropout_sweeps(standard: str) -> list:
+    spots = lambda **k: {"density_per_cm2": DROPOUT_DENSITY, **k}  # noqa: E731
+    out = [Variant(f"sweep_dropouts_depth_{_tag(d)}",
+                   f"Dropouts: spots at {DROPOUT_DENSITY} per cm², depth {d:g}, CAV 55 mm",
+                   "cav_inner", _defects(spots=spots(depth=[d, d])))
+           for d in (0.5, 0.75, 0.9, 1.0)]
+    out.append(Variant("sweep_dropouts_modulation",
+                       f"Dropouts: spots at {DROPOUT_DENSITY} per cm², every one a modulation "
+                       "loss, CAV 55 mm", "cav_inner",
+                       _defects(spots=spots(modulation_share=1))))
+    for size, density in DROPOUT_SIZES_UM[standard]:
+        out.append(Variant(
+            f"sweep_dropouts_size_{_tag(size)}",
+            f"Dropouts: spots {size:g}-{size * 1.05:g} µm at {density:g} per cm², CAV 55 mm",
+            "cav_inner", _defects(spots={"density_per_cm2": density, "size_min_um": size,
+                                         "size_max_um": size * 1.05,
+                                         "size_b_per_um": 0.001})))
+    out.append(Variant(
+        "sweep_dropouts_beyond_bound",
+        "Dropouts: defocused defects 1.5-1.6 mm at 1 per cm², 0.2-0.3 mm from the layer, "
+        "CAV 55 mm (beyond §12.2.1)", "cav_inner",
+        _defects(**NO_SPOTS, defocused={"density_per_cm2": 1, "diameter_um": [1500, 1600],
+                                        "distance_mm": [0.2, 0.3]}),
+        allow=("disc_replicator.defects.defocused.diameter_um",)))
+    out += [Variant(f"sweep_dropouts_density_{_tag(n)}",
+                    f"Dropouts: spots at {n:g} per cm², CAV 55 mm", "cav_inner",
+                    _defects(spots={"density_per_cm2": n}))
+            for n in DROPOUT_DENSITIES]
+    for tag, angle in (("across", [80, 90]), ("along", [5, 10])):
+        out.append(Variant(
+            f"sweep_dropouts_scratches_{tag}",
+            f"Dropouts: 1 000 scratches 1-5 mm long at {angle[0]}-{angle[1]}° to the track, "
+            "CAV 55 mm", "cav_inner",
+            _defects(**NO_SPOTS, scratches={"count_per_side": 1000, "length_mm": [1, 5],
+                                            "angle_deg": angle})))
+    clv = PAL_BASELINES["clv"].title if standard == "PAL" else BASELINES["clv"].title
+    out += [Variant("sweep_dropouts_145mm",
+                    f"Dropouts: spots at {DROPOUT_DENSITY} per cm², CAV 145 mm", "cav_outer",
+                    _defects(spots=spots())),
+            Variant("sweep_dropouts_clv", f"Dropouts: spots at {DROPOUT_DENSITY} per cm², {clv}",
+                    "clv", _defects(spots=spots()))]
+    return out
 
 
 # Plan Task 8.5: each effect swept to its IEC limit. Points are generated
@@ -367,6 +437,7 @@ SWEEPS += [
               f"§9.2.3 deviation {d / 1e6:g} MHz, CAV 55 mm", "cav_inner",
               {"fm_phase_modulator": {"deviation_hz": d}}) for d in (1.665e6, 1.735e6)),
 ]
+SWEEPS += dropout_sweeps("NTSC")
 
 
 CUTTERS = {
@@ -429,7 +500,7 @@ PAL_VARIANTS = {**VARIANTS, **{
 # limits, the §12.2.2 noise limits and the tolerance edges. PAL has its own.
 _NTSC_LIMIT_SWEEPS = ("sweep_eccentricity_", "sweep_time_base_", "sweep_surface_noise_",
                       "sweep_tolerance_", "sweep_corrector_threshold_0p45",
-                      "sweep_corrector_threshold_0p55")
+                      "sweep_corrector_threshold_0p55", "sweep_dropouts_")
 
 
 def _pal_title(title: str) -> str:
@@ -503,6 +574,7 @@ PAL_SWEEPS = [
     *(Variant(f"sweep_tolerance_deviation_{_tag(d / 1e6)}",
               f"§9.2.3 deviation {d / 1e3:g} kHz, CAV 55 mm", "cav_inner",
               {"fm_phase_modulator": {"deviation_hz": d}}) for d in (780e3, 820e3)),
+    *dropout_sweeps("PAL"),
 ]
 
 
@@ -638,6 +710,46 @@ def phase8_runs() -> list:
                 f"{block}.{key} = {value:g}", "cav_inner", "audio", analogue=True, efm=efm,
                 reference=f"{base}_cav_inner", blocks={block: {key: value}},
                 group="tolerance"))
+    runs += dropout_audio_runs({"audio_efm": ("analogue audio and EFM", True, True)}, BASELINES)
+    return runs
+
+
+# HLD open-points plan Task 3.2: the audio and EFM disc at the dropout
+# densities of Task 1.1's captures, each against the same disc without them,
+# for register row P3 (BLER on real discs beyond the model's noise). The
+# survey counts a defect once over the band of tracks it scanned (30
+# revolutions, 50 µm), so for defects much wider than that band its density
+# per cm² overstates the disc's: Bambi's defocused defects are set by its
+# 0.92 dropouts a frame and their measured size (60 µm along the track,
+# 0.1 mm from the layer, medians). (tag, geometry, what, defects, allowed keys)
+DROPOUT_AUDIO = (
+    ("dropouts", "cav_inner", "spots at 10 per cm² (the median capture)",
+     {"spots": {"density_per_cm2": 10}}, ()),
+    ("dropouts_dense", "cav_inner", "spots at 160 per cm² (Dragon's Lair 1983 disc A)",
+     {"spots": {"density_per_cm2": 160}}, ()),
+    ("dropouts_rot", "cav_inner", "spots at 3 800 per cm² (MACH3 disc E, rot)",
+     {"spots": {"density_per_cm2": 3800}}, ()),
+    ("dropouts_defocused", "clv", "spots at 7.4 per cm², defocused defects of 30-120 µm "
+     "at 3.5 per cm² (Bambi side 1)",
+     {"spots": {"density_per_cm2": 7.4},
+      "defocused": {"density_per_cm2": 3.5, "diameter_um": [30, 120],
+                    "distance_mm": [0.05, 0.15]}}, ()),
+)
+
+
+def dropout_audio_runs(discs: dict, baselines: dict) -> list:
+    """`discs`: run-name prefix → (title signal, analogue, efm)."""
+    runs = []
+    for prefix, (signal, analogue, efm) in discs.items():
+        for tag, g, what, defects, allow in DROPOUT_AUDIO:
+            # The NTSC disc carries the audio programme; a PAL disc is named
+            # by its programme.
+            programme = "audio" if prefix == "audio_efm" else prefix
+            runs.append(AudioRun(f"{prefix}_{g}_{tag}", f"{baselines[g].title}, {signal}, "
+                                 f"dropouts: {what}", g, programme, analogue=analogue, efm=efm,
+                                 reference=f"{prefix}_{g}",
+                                 blocks={"disc_replicator": {"defects": defects}},
+                                 allow=allow, group="dropouts"))
     return runs
 
 
@@ -779,6 +891,7 @@ def _pal_impairment_runs() -> list:
                 f"{PAL_BASELINES['cav_inner'].title}, {signal}, {block}.{key} = {value:g}",
                 "cav_inner", disc, analogue=analogue, efm=efm, reference=f"{disc}_cav_inner",
                 blocks={block: {key: value}}, group="tolerance"))
+    runs += dropout_audio_runs(PAL_DISC_SIGNALS, PAL_BASELINES)
     return runs
 
 
@@ -1016,6 +1129,8 @@ def run_audio(run: AudioRun, out: Path, ld_creator: Path, args, log, truths: dic
                                 if line.strip().startswith("rf_sha256")), "")
     offset = programme_frame_offset(video.pairs)
     result["frame_offset"] = offset
+    result["decoded_base"] = str(decoded)
+    result["rf"] = str(rf)
     judged = []
     if run.analogue:
         truth_wav = ac.read_wav(out / f"{truth_name}_audio_0.wav")
@@ -1153,6 +1268,58 @@ def audio_ab(run: AudioRun, r: dict, ref: dict, setup: Setup = NTSC) -> dict:
     return out
 
 
+def audio_dropouts(run: AudioRun, r: dict, ref: dict, out: Path, setup: Setup) -> dict:
+    """DO1-DO6 of an audio and EFM disc with defects, against its reference."""
+    rf = Path(r["rf"])
+    truth_rows = dropc.read_runs(truth_dropouts_path(rf))
+    cutter = audio_cutter(run.geometry, run.programme, setup)
+    result = {"video": dropout_scores(rf, Path(r["decoded_base"]), r["video"],
+                                      Path(ref["decoded_base"]).with_suffix(".cvbs"),
+                                      ref["video"], run.blocks, cutter, setup)}
+    if run.analogue:
+        truth_wav = ac.read_wav(out / f"{setup.programmes[run.programme]}_audio_0.wav")
+        for key, base in (("clicks", r), ("clicks_reference", ref)):
+            decoded_wav = ac.read_wav(Path(base["decoded_base"] + "_audio_0.wav"))
+            aligned, _ = ac.align(truth_wav, decoded_wav, setup.name)
+            result[key] = dropc.clicks(truth_wav, aligned, truth_rows, setup.name,
+                                       ac.AUDIO_RATE_HZ)
+    if run.efm:
+        bound = dropc.efm_bound(truth_rows, setup.name)
+        added = r["efm"]["ef2"]["erroneous"] - ref["efm"]["ef2"]["erroneous"]
+        result["efm"] = {**bound, "added_blocks": int(added),
+                         "blocks": r["efm"]["ef2"]["blocks"],
+                         "bler": r["efm"]["ef2"]["bler"],
+                         "reference_bler": ref["efm"]["ef2"]["bler"]}
+    return result
+
+
+def audio_dropouts_markdown(x: dict) -> list:
+    out = dropout_markdown(x["video"])
+    for key, label in (("clicks", "this decode"), ("clicks_reference", "the reference's decode")):
+        if key in x:
+            c = x[key]
+            def channel(name, ch):
+                if ch["floor_dbfs"] is None:
+                    head = (f"{name} no floor (no sample 5 ms from every defect), "
+                            f"{ch['measured']} measured")
+                    tail = "" if ch["worst_dbfs"] is None else f" {ch['worst_dbfs']:.1f} dBFS"
+                    return head + ", worst peak" + (tail or " —")
+                return (f"{name} {ch['clicks']} clicks of {ch['measured']} measured, residual "
+                        f"floor {ch['floor_dbfs']:.1f} dBFS, worst peak "
+                        + ("—" if ch["worst_dbfs"] is None else
+                           f"{ch['worst_dbfs']:.1f} dBFS ({ch['worst_above_floor_db']:+.1f} dB)"))
+
+            out.append(f"DO5, {label}: {c['defects']} defects; " + "; ".join(
+                channel(name, ch) for name, ch in zip(ac.CHANNELS, c["channels"])) + ".")
+    if "efm" in x:
+        e = x["efm"]
+        out.append(f"DO6: {e['added_blocks']} errored blocks added (BLER "
+                   f"{e['reference_bler']:.2e} → {e['bler']:.2e} over {e['blocks']} blocks), "
+                   f"against at most {e['bound_blocks']} from {e['defects']} defects "
+                   f"({e['dropout_time_s'] * 1e3:.2f} ms in dropout).")
+    return out + [""]
+
+
 def audio_ab_markdown(x: dict) -> list:
     def pair(rows):
         return ", ".join(f"{c} {p:.1f} → {q:.1f} dB" for c, (p, q) in zip(ac.CHANNELS, rows))
@@ -1214,12 +1381,21 @@ def audio_report(name: str, r: dict) -> list:
     if "audio_ab" in r:
         out += [f"### {r['title']}: audio and EFM against `{r['audio_ab']['against']}`", ""]
         out += audio_ab_markdown(r["audio_ab"]) + [""]
+    if "dropouts" in r:
+        out += [f"### {r['title']}: dropouts", ""] + audio_dropouts_markdown(r["dropouts"])
     if "ab" in r:
         label = "video" if "audio_ab" in r else "AV1"
         judged = "" if "audio_ab" not in r else " (reported; the run is judged on its audio and EFM)"
+        if r["ab"].get("frames") == "untouched":
+            judged = (" over the frames no dropout touches (with DO2 and DO4)"
+                      if any(x["count"] for x in r["ab"]["rows"])
+                      else " on DO2 and DO4 (a dropout touches every frame)")
         out += [f"### {r['title']}: video against `{r['ab']['against']}` ({label})", "",
                 f"A/B verdict: **{r['ab']['verdict']}**{judged}.", "",
                 ab_table(r["ab"]["rows"]), ""]
+        if "ab_touched" in r:
+            out += ["The frames a dropout touches (reported):", "",
+                    ab_table(r["ab_touched"]), ""]
     out += [f"### {r['title']}: video", "", r["video_table"], ""]
     return out
 
@@ -1248,11 +1424,123 @@ def has_time_base_error(resolved_text: str) -> bool:
     return False
 
 
-def ab_compare(base: dict, variant: dict) -> list:
+# --- Dropouts (HLD open-points plan Phase 3) ---------------------------------------------------
+
+# §11.1: the readout spot's first-zero diameter, 1.22·λ/NA (632.8 nm, NA
+# 0.40), bounds the in-focus edge of a spot or scratch dropout. A defocused
+# defect's edge is 1.374 footprint radii, the footprint 0.271812·z (S11
+# note, "Disc defects").
+SPOT_EDGE_M = 1.22 * 632.8e-9 / 0.40
+DEFOCUSED_EDGE_PER_M = 1.374 * 0.271812
+DEFOCUSED_DISTANCE_MM = (0.2, 1.2)  # the S9 default
+
+
+def carrier_lost(blocks: dict) -> bool:
+    """Whether every defect of a run removes the carrier whole: a modulation
+    loss, or a reflectivity loss of depth 1 (DO2 is judged on such runs).
+    The S9 defaults: spots at 10 per cm², no scratches or defocused defects,
+    depth 0.75-1, modulation_share 0."""
+    defects = blocks.get("disc_replicator", {}).get("defects", {})
+    enabled = {"spots": defects.get("spots", {}).get("density_per_cm2", 10) > 0,
+               "scratches": defects.get("scratches", {}).get("count_per_side", 0) > 0,
+               "defocused": defects.get("defocused", {}).get("density_per_cm2", 0) > 0}
+    for name, on in enabled.items():
+        if not on:
+            continue
+        keys = defects.get(name, {})
+        if not (keys.get("modulation_share", 0) == 1 or keys.get("depth") == [1, 1]
+                or keys.get("depth") == [1.0, 1.0]):
+            return False
+    return any(enabled.values())
+
+
+def truth_dropouts_path(rf: Path) -> Path:
+    """The truth ld-creator writes beside the RF (S9 note, "The truth")."""
+    return rf.parent / (rf.stem + ".dropouts.meta")
+
+
+def slowest_speed_m_s(cutter: dict, setup: Setup) -> float:
+    if cutter["format"] == "clv":
+        return cutter["linear_velocity_m_s"]
+    rate = 25.0 if setup.name == "PAL" else 30000 / 1001
+    return 2 * math.pi * cutter["start_radius_mm"] * 1e-3 * rate
+
+
+def dropout_tolerance_s(blocks: dict, cutter: dict, setup: Setup, t1_ns: list) -> float:
+    """Metrics, "Dropouts": the base tolerance, the defects' edge at the run's
+    slowest speed, and the decode's worst 0H error (T1) against the truth,
+    which is what the run's time-base error leaves after the decoder's
+    line-locking."""
+    defects = blocks.get("disc_replicator", {}).get("defects", {})
+    v = slowest_speed_m_s(cutter, setup)
+    edge = SPOT_EDGE_M / v
+    defocused = defects.get("defocused", {})
+    if defocused.get("density_per_cm2", 0) > 0:
+        z = defocused.get("distance_mm", DEFOCUSED_DISTANCE_MM)[1] * 1e-3
+        edge = max(edge, DEFOCUSED_EDGE_PER_M * z / v)
+    t1 = max((abs(x) for x in t1_ns), default=0.0) * 1e-9
+    return dropc.BASE_TOLERANCE_S + edge + t1
+
+
+def dropout_scores(truth_rf: Path, decoded: Path, data: dict, reference_cvbs: Path | None,
+                   reference_data: dict | None, blocks: dict, cutter: dict,
+                   setup: Setup) -> dict:
+    """DO1-DO4 for one decode of a run with defects."""
+    truth_rows = dropc.read_runs(truth_dropouts_path(truth_rf))
+    t1 = [x for _, x in data["values"].get("T1", [])]
+    tolerance = dropout_tolerance_s(blocks, cutter, setup, t1)
+    out = dropc.score_run(truth_rows, dropc.read_runs(Path(str(decoded) + ".dropouts.meta")),
+                          data["pairs"], setup.name, tolerance, carrier_lost(blocks))
+    if reference_cvbs is not None and reference_data is not None:
+        reference_rows = dropc.read_runs(Path(str(reference_cvbs.with_suffix("")) +
+                                              ".dropouts.meta"))
+        out["reference_decoded_events"] = len(dropc.events(
+            reference_rows, setup.name, dropc.frame_map_from_pairs(reference_data["pairs"]),
+            gap=2))
+        out["reference_per_frame"] = out["reference_decoded_events"] / max(
+            len(reference_data["pairs"]), 1)
+        out["control"] = dropc.line_control(
+            cc.read_cvbs(reference_cvbs), cc.read_cvbs(decoded.with_suffix(".cvbs")),
+            reference_data["pairs"], data["pairs"], truth_rows, setup.name)
+    touched = dropc.touched_frames(truth_rows, setup.name)
+    out["touched_labels"] = sorted({label for t, _, label, *_ in data["pairs"] if t in touched})
+    return out
+
+
+def dropout_verdict(ab_rows: list, scores: dict) -> str:
+    """A run with defects: the A/B over frames no dropout touches, DO2 and
+    DO4 judged; the A/B over touched frames reported."""
+    judged = [r["verdict"] for r in ab_rows if r["threshold"] is not None]
+    parts = []
+    if any(r["count"] for r in ab_rows):
+        parts.append("refuted" if "refuted" in judged else "confirmed")
+    if scores["do2"] in ("confirmed", "refuted"):
+        parts.append(scores["do2"])
+    if "control" in scores:
+        parts.append(scores["control"]["verdict"])
+    return ("refuted" if any(p != "confirmed" for p in parts) or not parts else "confirmed")
+
+
+def dropout_markdown(scores: dict, ab_touched: list | None = None) -> list:
+    out = dropc.markdown(scores)
+    if "reference_per_frame" in scores:
+        out += [f"The reference's decode marks {scores['reference_decoded_events']} dropouts "
+                f"({scores['reference_per_frame']:.2f} per frame) on the same disc without "
+                "defects.", ""]
+    if "control" in scores:
+        out += [dropc.control_markdown(scores["control"]), ""]
+    if ab_touched:
+        out += [f"Frames a dropout touches ({len(scores['touched_labels'])}), against the "
+                "reference (reported):", "", ab_table(ab_touched), ""]
+    return out
+
+
+def ab_compare(base: dict, variant: dict, labels=None) -> list:
     """Per metric, the variant's change from its baseline over paired frames.
 
     Confirmed when every paired frame changes by no more than the metric's
-    threshold; reported metrics give the mean change only.
+    threshold; reported metrics give the mean change only. With `labels`,
+    only the frames with those labels are compared.
     """
     rows = []
     thresholds = {m["key"]: m for m in base["metrics"]}
@@ -1269,7 +1557,7 @@ def ab_compare(base: dict, variant: dict) -> list:
         before = by_label(base["values"].get(key, []))
         diffs = []
         for label, after in by_label(values).items():
-            if label in before:
+            if label in before and (labels is None or label in labels):
                 diffs += [a - b for a, b in zip(after, before[label])]
         info = thresholds[key]
         row = {"key": key, "unit": info["unit"], "threshold": info["threshold"],
@@ -1285,6 +1573,12 @@ def ab_compare(base: dict, variant: dict) -> list:
         else:
             row["verdict"] = "no data"
         rows.append(row)
+    # A compared frame the comparator could not measure refutes the A/B.
+    lost = [lab for lab, _ in variant.get("unmeasured", [])
+            if labels is None or lab in labels]
+    if lost:
+        rows.append({"key": "unmeasured", "unit": "frames", "threshold": 0, "count": len(lost),
+                     "mean": float(len(lost)), "worst": float(len(lost)), "verdict": "refuted"})
     return rows
 
 
@@ -1415,8 +1709,15 @@ def report(versions, check, results, ab=None, audio=None, audio_check=None, setu
         out += [f"## A/B: {r['title']}", "",
                 f"Against `{r['baseline']}`. Project `{r['project']}`; RF SHA-256 "
                 f"`{r['rf_sha256']}`. Frames paired {r['pairs']}. A/B verdict: "
-                f"**{r['verdict']}** (absolute verdict {r['absolute_verdict']}).", "",
-                r["table"], ""]
+                f"**{r['verdict']}** (absolute verdict {r['absolute_verdict']})"
+                + ((", the A/B over the frames no dropout touches"
+                    if any(x["count"] for x in r["rows"])
+                    else "; a dropout touches every frame, so it is judged on DO2 and DO4")
+                   if "dropouts" in r else "")
+                + ".", "", r["table"], ""]
+        if "dropouts" in r:
+            out += [f"### A/B: {r['title']}: dropouts", ""]
+            out += dropout_markdown(r["dropouts"], r["touched_rows"])
         if "reference" in r:
             out += [f"### A/B: {r['title']}: reference demodulator", "",
                     "`scripts/reference_demod.py` with "
@@ -1469,12 +1770,17 @@ def main(argv=None) -> int:
                         help="the audio and EFM tolerance sweep (audio and EFM plan "
                              "Task 8.2; PAL plan Task 8.3; none named: all), each edge "
                              "against the nominal settings")
+    parser.add_argument("--audio-dropouts", nargs="*", choices=grouped("dropouts"),
+                        help="the audio and EFM discs with dropouts at the captures' densities "
+                             "(HLD open-points plan Task 3.2; none named: all), each against "
+                             "the same disc without them")
     args = parser.parse_args(argv)
     setup = PAL if args.standard == "pal" else NTSC
     runs_of_standard = setup.audio_runs
     sweeps = {v.name: v for v in setup.sweeps}
     unknown = [n for n in args.baselines if n not in setup.baselines]
-    unknown += [n for names in (args.audio, args.audio_impairments, args.audio_tolerance)
+    unknown += [n for names in (args.audio, args.audio_impairments, args.audio_tolerance,
+                                args.audio_dropouts)
                 for n in (names or []) if n not in runs_of_standard]
     unknown += [n for n in (args.variants or []) if n not in setup.variants]
     unknown += [n for n in (args.sweep or []) if n not in sweeps]
@@ -1510,7 +1816,7 @@ def main(argv=None) -> int:
         audio_runs.append(run)
 
     for names, group in ((args.audio, ""), (args.audio_impairments, "impairment"),
-                         (args.audio_tolerance, "tolerance")):
+                         (args.audio_tolerance, "tolerance"), (args.audio_dropouts, "dropouts")):
         if names is None:
             continue
         for name in names or [n for n, r in runs_of_standard.items() if r.group == group]:
@@ -1538,6 +1844,8 @@ def main(argv=None) -> int:
             print("The comparator's own check failed", file=sys.stderr)
             return 2
         results, titles, conformance = {}, {}, None
+        # Each run's decoded CVBS, for the dropout runs' line control.
+        decoded_cvbs = {}
         # The reference demodulator's decode of each run, for its A/B.
         reference_data = {}
         for name in baselines:
@@ -1557,6 +1865,7 @@ def main(argv=None) -> int:
                 if fresh or not decoded.with_suffix(".cvbs").exists():
                     log.run(ld_decode, cwd=out)
                 comparison = cc.compare(truth, cc.read_cvbs(decoded.with_suffix(".cvbs")))
+                decoded_cvbs[name + suffix] = decoded.with_suffix(".cvbs")
                 results[name + suffix] = {**comparison.to_json(),
                                           "ld_decode": " ".join(ld_decode),
                                           "table": cc.markdown_table(comparison)}
@@ -1617,13 +1926,32 @@ def main(argv=None) -> int:
                 comparison = cc.compare(truth, cc.read_cvbs(decoded.with_suffix(".cvbs")))
                 data = comparison.to_json()
                 against = judged_against + suffix
-                rows = ab_compare(results.get(against) or runs[against], data)
+                base_data = results.get(against) or runs[against]
+                rows = ab_compare(base_data, data)
                 runs[v.name + suffix] = data
+                decoded_cvbs[v.name + suffix] = decoded.with_suffix(".cvbs")
                 judged = [r["verdict"] for r in rows if r["threshold"] is not None]
                 verdict = ("refuted" if ("refuted" in judged or "no data" in judged)
                            else "confirmed")
+                extra_fields = {}
+                if truth_dropouts_path(rf).exists():
+                    # HLD open-points plan Task 3.2: the A/B is judged on the
+                    # frames no dropout touches; DO1-DO4 (metrics, "Dropouts").
+                    scores = dropout_scores(rf, decoded, data, decoded_cvbs.get(against),
+                                            base_data, v.blocks, setup.cutters[v.baseline],
+                                            setup)
+                    touched = set(scores["touched_labels"])
+                    untouched = {x[2] for x in data["pairs"]} - touched
+                    rows = ab_compare(base_data, data, untouched)
+                    touched_rows = ab_compare(base_data, data, touched)
+                    verdict = dropout_verdict(rows, scores)
+                    extra_fields = {"dropouts": scores, "touched_rows": touched_rows}
+                    print(f"  dropouts: {scores['hits']} hits, {scores['misses']} misses, "
+                          f"{scores['false_alarms']} false alarms; DO2 {scores['do2']}"
+                          + (f"; DO4 {scores['control']['verdict']}" if "control" in scores
+                             else ""))
                 title = v.title + (f", ld-decode {label}" if label else "")
-                ab[v.name + suffix] = {
+                ab[v.name + suffix] = {**extra_fields,
                     "title": title, "baseline": against,
                     "project": str(project.relative_to(REPO) if project.is_relative_to(REPO)
                                    else project.relative_to(out)),
@@ -1680,6 +2008,24 @@ def main(argv=None) -> int:
                         # impairments' effect on the video).
                         r["audio_ab"] = audio_ab(run, r, audio[run.reference], setup)
                         r["verdict"] = r["audio_ab"]["verdict"]
+                    if run.group == "dropouts":
+                        # HLD open-points plan Task 3.2: DO1-DO6, with DO2
+                        # and DO4 judged as on the video runs.
+                        r["dropouts"] = audio_dropouts(run, r, audio[run.reference], out,
+                                                       setup)
+                        d = r["dropouts"]["video"]
+                        # The video A/B as on the video runs: judged on the
+                        # frames no dropout touches, the rest reported.
+                        touched = set(d["touched_labels"])
+                        untouched = {x[2] for x in r["video"]["pairs"]} - touched
+                        rows = ab_compare(audio[run.reference]["video"], r["video"], untouched)
+                        r["ab_touched"] = ab_compare(audio[run.reference]["video"], r["video"],
+                                                     touched)
+                        video = dropout_verdict(rows, d)
+                        r["ab"] = {"against": run.reference, "rows": rows,
+                                   "frames": "untouched", "verdict": video}
+                        if video != "confirmed":
+                            r["verdict"] = "refuted"
                     elif r["ab"]["verdict"] != "confirmed":
                         r["verdict"] = "refuted"
                 audio[run.name] = r

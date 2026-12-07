@@ -51,6 +51,13 @@ import rf_analysis as ra
 
 RF_RATE_HZ = 40e6  # the domesday_duplicator profile
 FRAMES = 2
+# The capture level of both runs. It is measured without the defects (S13
+# note, "Level"), and this block's dense, deep defects step the mean level
+# far past the default 75 %'s headroom; a quarter of the range leaves room
+# for them, so that no sample clips and the envelope ratio is the model's.
+CHECK_LEVEL_FRACTION = 0.25
+# The converter's end codes: 10 bits in s16 (S13, S14).
+END_CODES = (-32768, 511 * 64)
 # Scratch cells start at 55 mm (the programme area), so at 80 mm a track
 # meets scratches from both sides.
 RADIUS_MM = 80.0
@@ -206,9 +213,9 @@ def envelope_ratio(defect_run, clean_run, band) -> np.ndarray:
     a = ra.carrier_envelope(ra.read_rf_s16(defect_run.rf_path), RF_RATE_HZ, band)
     b = ra.carrier_envelope(ra.read_rf_s16(clean_run.rf_path), RF_RATE_HZ, band)
     ratio = a / np.maximum(b, 1e-9)
-    # The capture's gain (rf_capture level_fraction) is set from each run's
-    # extremes, which the defects' steps of the mean level widen: the ratio
-    # is taken relative to its median, the level away from every defect.
+    # The capture's level is measured without the defects (S13 note,
+    # "Level"), so the ratio away from every defect is 1; it is taken
+    # relative to its median all the same, the level away from them.
     return ratio / np.median(ratio)
 
 
@@ -399,11 +406,13 @@ def run_checks(runner, profile, geometry, cvbs) -> tuple[dict, list]:
     std = profile.std
     mechanics = {"eccentricity_um": profile.eccentricity_um, **TIME_BASE_ERROR}
     print("ld-creator: disc defects", flush=True)
+    capture = {"profile": "domesday_duplicator", "level_fraction": CHECK_LEVEL_FRACTION}
     clean = runner.disc("cav_080_defects_clean", cvbs, 0, geometry, "domesday_duplicator", [],
-                        blocks={"playback_mechanics": mechanics}, frames=FRAMES)
+                        blocks={"playback_mechanics": mechanics, "rf_capture": capture},
+                        frames=FRAMES)
     defect = runner.disc("cav_080_defects", cvbs, 0, geometry, "domesday_duplicator",
                          ["disc_replicator"],
-                         blocks={"playback_mechanics": mechanics,
+                         blocks={"playback_mechanics": mechanics, "rf_capture": capture,
                                  "disc_replicator": {"defects": DEFECTS}},
                          frames=FRAMES)
     checks, results = [], {}
@@ -522,9 +531,12 @@ def run_checks(runner, profile, geometry, cvbs) -> tuple[dict, list]:
                    "the keys", edge_ok))
 
     worst = spurious(ratio, starts, ends, reach_s, offset + delay * RF_RATE_HZ)
-    results["spurious"] = {"worst": worst, "pass": worst <= SPURIOUS_TOLERANCE}
-    checks.append(("Disc defects: no loss outside the crossings' reach",
-                   worst <= SPURIOUS_TOLERANCE))
+    rf = np.fromfile(defect.rf_path, dtype="<i2")
+    clipped = int(np.count_nonzero((rf == END_CODES[0]) | (rf == END_CODES[1])))
+    results["spurious"] = {"worst": worst, "clipped": clipped,
+                           "pass": worst <= SPURIOUS_TOLERANCE and clipped == 0}
+    checks.append(("Disc defects: no loss outside the crossings' reach, and no sample clipped",
+                   results["spurious"]["pass"]))
 
     track_length = float(geometry.arc_length(duration))
     results["map"] = check_map(crossings, track_length, np.random.default_rng(1))
@@ -558,7 +570,8 @@ def report(results) -> list:
              f"chord {ld['longest_chord_um']:.1f} µm. Pass: {yes(ld['pass'])}.",
              f"- Defocused edge: {d['events']} dropouts, u₉₀ = {d['u90']:.4f}, worst "
              f"{d['worst_relative'] * 100:.2f} %. Pass: {yes(d['pass'])}.",
-             f"- Outside every reach: worst |ratio − 1| {results['spurious']['worst']:.4f}. "
+             f"- Outside every reach: worst |ratio − 1| {results['spurious']['worst']:.4f}; "
+             f"{results['spurious']['clipped']} samples at the converter's end codes. "
              f"Pass: {yes(results['spurious']['pass'])}.", "",
              f"The map over {m['track_length_m']:.3f} m of track:", "",
              "| Class | Crossings | Expected | z | Pass |", "|---|---|---|---|---|"]

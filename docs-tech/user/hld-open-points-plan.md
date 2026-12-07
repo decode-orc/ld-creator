@@ -373,10 +373,10 @@ Done 2026-12-07, on top of `453ac6e`.
   |---|---|---|---|
   | Truth rows equal those rebuilt from the tap | 1 238 of 1 238 | 1 237 of 1 237 | exact |
   | Isolated dropouts' ends against the truth | 571 dropouts, worst 0.105 µs | 656, 0.095 µs | 0.15 µs |
-  | Durations against the chords | 0.100 µs | 0.135 µs | 0.30 µs |
+  | Durations against the chords | 0.101 µs | 0.135 µs | 0.30 µs |
   | Plateaus of 2.5 µs or more against 1 − δ (or 0) | 100, worst 0.011 | 178, 0.020 | 0.03 |
-  | Defocused 10–90 % edge against 2·u₉₀·ρ_f/v | 15, 0.71 % | 15, 0.79 % | 5 % |
-  | Ratio outside every reach | 0.0074 | 0.0068 | 0.02 |
+  | Defocused 10–90 % edge against 2·u₉₀·ρ_f/v | 15, 1.73 % | 15, 1.49 % | 5 % |
+  | Ratio outside every reach; samples clipped | 0.0129; 0 | 0.0126; 0 | 0.02; 0 |
   | Spot, scratch, defocused crossings against the law (z) | +1.42, +2.47, +0.71 | the same map | 3 |
   | Spot chords, KS p; modulation share z | 0.76; +0.59 | the same map | ≥ 0.001; 3 |
 
@@ -390,10 +390,10 @@ Interpretations taken where the plan leaves a choice:
 - Between lines, the multi-track and phase-pit models scale the neighbour
   term by √(g₀·g_k), so both reduce to g₀·i when every line has the same
   g (S11 note, "Disc defects").
-- The capture's scale follows each run's peak-to-peak, which a deep
-  defect's step of the mean level widens. So the RF of a run with defects
-  is at a lower level than without, outside the defects too; the checks
-  normalise by the median, and the project-file and output pages say so.
+- The capture's level is measured on the disc without its defects (S13
+  note, "Level"; decided with the user in Task 3.2), so away from its
+  defects a run's RF is the same disc's without them. The checks take the
+  envelope ratio relative to its median, which is then 1.
 
 Checks run:
 
@@ -464,6 +464,74 @@ Write the metrics before the runs, in both metrics documents:
   - register rows G11 and P3 updated;
   - `scripts/test_round_trip.py` checks each new pair differs from its
     baseline only in the defect keys.
+
+### Results
+
+Done 2026-12-07, on top of `b45adcb`.
+
+- **Task 3.1.** The metrics DO1–DO6 and the A/B over untouched frames are
+  in both metrics documents ("Dropouts"), with the predictions written
+  before the runs. `scripts/dropout_compare.py` scores ld-decode's
+  `.dropouts.meta` against the truth's, with a command line of its own; its
+  self-check (a decode that marks exactly the truth's runs) passes on both
+  standards.
+- **Task 3.2.**
+  - `round_trip.py` scores the committed pairs and the `sweep_dropouts_*`
+    points, each decoded with ld-decode's defaults and with its servos off,
+    and `--audio-dropouts` the audio discs with the defects of the median,
+    dense, rotted and CLV captures: NTSC's audio and EFM disc, PAL's
+    analogue and EFM discs in turn. The size point near the bound is
+    950 µm on NTSC and 800 µm on PAL.
+  - The run that judges a disc with defects takes the A/B over the frames
+    no dropout touches, with DO2 and DO4; where a dropout touches every
+    frame the run is judged on DO2 and DO4, and the report says so.
+  - Results: [NTSC](ntsc-round-trip-metrics.md#dropouts-hld-open-points-plan-task-32)
+    and [PAL](pal-round-trip-metrics.md#dropouts-hld-open-points-plan-task-32)
+    metrics. Findings D1–D9 in
+    [ld-decode findings](ld-decode-findings.md#dropouts).
+  - P3 narrowed (outliers plan): each dropout adds about one EFM block, so
+    the model's BLER is about 4 × 10⁻³ per dropout a frame on NTSC. That
+    accounts for Bambi's BLER at its surveyed density, and not Dolby's,
+    Cinderella's or the Highlander opening's. On PAL it is about
+    3 × 10⁻³, with no PAL EFM capture to compare.
+  - Register rows G11 and P3 updated.
+  - `test_round_trip.py` checks that each committed pair differs from its
+    baseline only in `disc_replicator.defects`.
+
+Interpretations taken where the plan leaves a choice:
+
+- **The capture's level** is measured on the disc without its defects
+  (decided with the user). The first NTSC run had measured it with them,
+  and one deep defect's undershoot lowered the gain of the whole run by
+  5.3 dB, so the DdD's 10 bits requantised every line (C3p 1.35° on
+  untouched frames). A deep defect's transient may now clip: 127 samples
+  in the NTSC pair. `defect_checks.py` takes the envelope ratio relative
+  to its median.
+- **The A/B of the audio runs' video** is judged over untouched frames,
+  as on the video runs, and the touched frames are reported.
+- **A frame that cannot be measured** (a decode flat across the burst, on
+  `scratches_along`) is recorded as unmeasured with its error, and refutes
+  the A/B if it is among the compared frames; a burst of zero gives no
+  phase.
+- **DO5 without a floor:** where no audio sample is 5 ms from every defect
+  (the rot discs), the worst peak is reported and no click is counted.
+
+Checks run:
+
+- `ctest`: 672 of 672 pass. `python3 -m unittest discover -s scripts`:
+  258 pass. `mkdocs build --strict` passes.
+- The comparator self-check passes on both standards' runs.
+- Off is the ideal disc: `regression_hashes.py check` on Phase 2's subset.
+  NTSC: 13 of 13 match; PAL: 9 of 9 match. The other 21 projects of each
+  standard were not run.
+- The dropout runs: NTSC and PAL, every sweep point with both decodes, and
+  the audio discs with fresh references (`build/round_trip*/results.md`).
+
+Found on the way: `--reuse` keeps any RF already in the output directory,
+including an audio reference from an older build. The first audio runs met
+references from 2026-11-28 (NTSC) and 2026-12-05 (PAL), under which nearly
+every sample differed; they were set aside and regenerated before the
+results above.
 
 ---
 

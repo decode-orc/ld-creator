@@ -313,7 +313,7 @@ Each defect has a depth δ: the readout keeps 1 − δ of the signal across it (
 
 **The 100 µs bound** (IEC 60857 §12.2.1; IEC 60856 §12.2.1 on PAL). The validator takes the longest chord along the track that each class's keys allow: a spot's `size_max_um`; a scratch's largest width over the sine of its smallest angle; a defocused defect's largest diameter plus its footprint at the largest distance on each side. It divides it by the slowest track speed in the run. More than 100 µs is an error unless the key in the message is in `allow_out_of_tolerance`. The defocused defaults reach 128.6 µs at 55 mm on NTSC, as the longest dropouts on damaged discs do, so a project that turns them on lists `disc_replicator.defects.defocused.diameter_um`.
 
-A run with defects writes the [dropout truth](rf-output.md#dropout-truth) beside the RF, and logs the defects met, the number of dropouts, the longest and the share of the run in dropout. A deep defect steps the photocurrent's mean, which widens the captured RF's peak-to-peak, so the [capture's scale](#rf_capture) is smaller than without the defects: compare runs by their level relative to the rest of the run.
+A run with defects writes the [dropout truth](rf-output.md#dropout-truth) beside the RF, and logs the defects met, the number of dropouts, the longest and the share of the run in dropout. The [capture's scale](#rf_capture) is measured on the disc without its defects, so away from them the RF is the same disc's without defects, sample for sample. A deep defect's step of the photocurrent's mean can clip at the converter's range; the run log counts the clipped samples.
 
 ## `playback_mechanics`
 

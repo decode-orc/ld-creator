@@ -179,6 +179,36 @@ class MeasurementTest(unittest.TestCase):
         self.assertAlmostEqual(s["mean"], 2.0, places=9)
         self.assertEqual(s["verdict"], "refuted")
 
+    def test_a_decode_flat_across_the_burst_is_no_phase(self):
+        # A defect can clip a decoded line flat across its burst; its chroma
+        # phase and C1b are then undefined, not a division by zero.
+        t = sample_times_us()
+        truth = blank_frame() + np.where(t > 12.0, 50.0 + 20 * np.cos(
+            2 * np.pi * cc.FSC_HZ * t * 1e-6), 0.0)
+        decoded = truth.copy()
+        decoded[cc.row(cc.VIRS_LINES[0])] = -42.0
+        metrics = cc.metric_table()
+        cc.measure_pair("p", truth, decoded, metrics, True)
+        self.assertTrue(any(math.isnan(v) for _, v in metrics["C2"].values))
+        self.assertTrue(any(math.isnan(v) for _, v in metrics["C1b"].values))
+
+    def test_an_unmeasurable_frame_is_recorded_not_raised(self):
+        def measure(label, truth, decoded, metrics, programme):
+            metrics["L1"].add(label, 0.1)
+            if label == "b":
+                metrics["L2"].add(label, 0.2)
+                raise IndexError("flat")
+        metrics, notes = cc.metric_table(), []
+        pairs = [(0, 0, "a", True), (1, 1, "b", True)]
+        lost = cc.measure_frames(measure, pairs, lambda t, d, _: (None, None), metrics, notes)
+        self.assertEqual(lost, [("b", "IndexError: flat")])
+        # The frame adds nothing, not even the values before its error.
+        self.assertEqual(metrics["L1"].values, [("a", 0.1)])
+        self.assertEqual(metrics["L2"].values, [])
+        c = cc.Comparison(metrics, [], notes, 2, 2, unmeasured=lost)
+        self.assertEqual(c.verdict(), "refuted")
+        self.assertEqual(c.to_json()["unmeasured"], [("b", "IndexError: flat")])
+
 
 if __name__ == "__main__":
     unittest.main()
