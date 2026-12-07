@@ -89,7 +89,7 @@ A path without a root is relative to the project file's directory; an absolute p
 | [`efm_signal_shaper`](#efm_signal_shaper) | No; only with `input.efm_path` | E2 | IEC 60857 Amendment 2 §13.1 (IEC 60856 Amendment 2 §13.1) EFM filters |
 | [`recording_signal_combiner`](#recording_signal_combiner) | No | S6 | Audio and EFM levels |
 | [`disc_cutter`](#disc_cutter) | Yes | S8 | Disc format and geometry; cutting exposure |
-| [`disc_replicator`](#disc_replicator) | No | S9 | Pressed pit geometry; the disc's surface noise |
+| [`disc_replicator`](#disc_replicator) | No | S9 | Pressed pit geometry; the disc's surface noise; disc defects (dropouts) |
 | [`playback_mechanics`](#playback_mechanics) | No | S10 | Eccentricity, time-base error, focus, tilt and tracking offset |
 | [`optical_readout`](#optical_readout) | No | S11 | IEC 60857 §11 (IEC 60856 §11) readout optics; crosstalk |
 | [`player_front_end`](#player_front_end) | No | S12 | Player RF path: profile, diagnostic equaliser, detector noise |
@@ -247,7 +247,7 @@ The two spot keys and the corrector keys are used only with `gaussian_spot`. The
 
 ## `disc_replicator`
 
-The pressed pit's cross-section and the disc's surface noise. Without `pit_width_um` there is no pit geometry: the pressed disc is an exact copy and the readout treats each pit as a stripe across the track. The noise keys work with or without it.
+The pressed pit's cross-section, the disc's surface noise and its defects. Without `pit_width_um` there is no pit geometry: the pressed disc is an exact copy and the readout treats each pit as a stripe across the track. The noise keys work with or without it.
 
 | Key | Type | Required | Default | Range | IEC tolerance | Source |
 |-----|------|----------|---------|-------|---------------|--------|
@@ -268,6 +268,52 @@ The reference is the same on both standards, so a key describes the same disc su
 
 !!! warning
     With `optical_readout.model: linear`, pits narrower than about 0.69 µm predict an HFMI below the Figure 18 band at a 1.6667 µm track pitch (0.105 at 0.4 µm, 0.151 at 0.6 µm; **Derived**). To run them with that model, list `disc_replicator.pit_width_um` in `allow_out_of_tolerance`. The default phase-pit model has no such limit.
+
+### `disc_replicator.defects`
+
+```yaml
+disc_replicator:
+  defects:
+    seed: 3
+    spots: {density_per_cm2: 10}
+    scratches: {count_per_side: 2}
+    defocused: {density_per_cm2: 1}
+allow_out_of_tolerance:
+  - disc_replicator.defects.defocused.diameter_um
+```
+
+Physical dropouts: defects of the pressed disc that the player reads as a loss of signal. The block is absent by default, and then nothing changes. When it is present, each class has the defaults below; spots are on at the median density of the surveyed discs, and scratches and defocused defects are off until their count or density is set. The keys and their defaults are the same on both standards: defects are physical, in µm and per cm². See [replication](../mastering-process/replication.md#disc-defects) for the model.
+
+The defects belong to the disc, not to the run. They are drawn in fixed cells of the disc from `seed`, so two runs of the same disc share their defects where they overlap, a CAV still frame shows the same defects on every revolution, and the result does not depend on block size, thread count or host.
+
+| Key | Type | Default | Range | IEC tolerance | Source |
+|-----|------|---------|-------|---------------|--------|
+| `seed` | integer | 0 | 0 or more | — | Model choice |
+| `spots.density_per_cm2` | float | 10 | 0–10 000 | — | Median of 97 NTSC captures (quartiles 2 and 28) |
+| `spots.size_law` | string | `exponential` | `exponential` (a·e^(−bx)), `inverse_square` (a/x²), `exp_sqrt` (a·e^(−b√x)) | — | Isailović 1985 §6.6; best fit on most discs |
+| `spots.size_b_per_um` | float | 0.25 | 0.001–100 | — | Fitted to the captures |
+| `spots.size_min_um`, `spots.size_max_um` | float | 1, 50 | 0.5–1 000, min below max | `size_max_um`: the bound below | One pit length; above the captures' 99th percentile (26 µm) |
+| `spots.aspect_ratio` | [low, high] | [0.3, 1.0] | 0.05–1 | — | 70 % of the captures' spots on one track |
+| `spots.depth` | [low, high] | [0.75, 1.0] | 0–1 | — | Measured 0.73–1.0, censored below about 0.75 |
+| `spots.modulation_share` | float | 0 | 0–1 | — | Model choice, decided with the user: not measurable on captures |
+| `scratches.count_per_side` | float | 0 | 0–10 000 | — | None seen on the captures |
+| `scratches.length_mm` | [low, high] | [0.5, 5.0] | 0.01–20 | — | Model choice |
+| `scratches.width_um` | [low, high] | [2, 20] | 0.1–1 000 | the bound below | Model choice |
+| `scratches.angle_deg` | [low, high] | [10, 60] | 5–90 | the bound below | Model choice |
+| `scratches.depth` | [low, high] | [0.75, 1.0] | 0–1 | — | As spots |
+| `scratches.modulation_share` | float | 0 | 0–1 | — | As spots |
+| `defocused.density_per_cm2` | float | 0 | 0–10 000 | — | None on most captures, up to 1 200 on damaged discs |
+| `defocused.diameter_um` | [low, high] | [130, 680] | 10–5 000 | the bound below | 10th–90th percentile of the captures |
+| `defocused.distance_mm` | [low, high] | [0.2, 1.2] | 0–1.225 | — | From the captures' edges |
+| `defocused.depth` | [low, high] | [0.75, 1.0] | 0–1 | — | As spots |
+
+A range is a `[low, high]` pair, and each value is drawn uniformly from it. A spot's length comes from the size law, cut to `size_min_um`–`size_max_um`; its width across the track is the length times a ratio from `aspect_ratio`. `scratches.count_per_side` is the mean number of scratches on a disc side, spread over the 55–145 mm programme area. A defocused defect lies in the substrate, `distance_mm` from the information layer, and is read through the beam's footprint there, a disc of radius 0.2718 × the distance (**Derived** from the IEC §11 optics), so its edges are slow.
+
+Each defect has a depth δ: the readout keeps 1 − δ of the signal across it (a *reflectivity loss*). With probability `modulation_share` a spot or scratch is instead a *modulation loss*: its pits were never pressed, so the carrier is lost whatever δ. Defocused defects are reflectivity losses only.
+
+**The 100 µs bound** (IEC 60857 §12.2.1; IEC 60856 §12.2.1 on PAL). The validator takes the longest chord along the track that each class's keys allow: a spot's `size_max_um`; a scratch's largest width over the sine of its smallest angle; a defocused defect's largest diameter plus its footprint at the largest distance on each side. It divides it by the slowest track speed in the run. More than 100 µs is an error unless the key in the message is in `allow_out_of_tolerance`. The defocused defaults reach 128.6 µs at 55 mm on NTSC, as the longest dropouts on damaged discs do, so a project that turns them on lists `disc_replicator.defects.defocused.diameter_um`.
+
+A run with defects writes the [dropout truth](rf-output.md#dropout-truth) beside the RF, and logs the defects met, the number of dropouts, the longest and the share of the run in dropout. A deep defect steps the photocurrent's mean, which widens the captured RF's peak-to-peak, so the [capture's scale](#rf_capture) is smaller than without the defects: compare runs by their level relative to the rest of the run.
 
 ## `playback_mechanics`
 
@@ -388,7 +434,7 @@ allow_out_of_tolerance:
 
 Key paths whose values may lie outside their IEC tolerance, but still inside their range. Each must be one of the keys with a tolerance above:
 
-`group_delay_predistorter.enabled`, `group_delay_predistorter.delay_ns`, `video_pre_emphasis.t1_ns`, `video_pre_emphasis.t2_ns`, `fm_phase_modulator.blanking_hz`, `fm_phase_modulator.deviation_hz`, `audio_pre_emphasis.t1_us`, `audio_subcarrier_modulator.deviation_khz_at_full_scale`, `audio_subcarrier_modulator.polarity`, `efm_signal_shaper.high_pass_t1_us`, `efm_signal_shaper.pre_emphasis_t2_us`, `efm_signal_shaper.pre_emphasis_t3_ns`, `efm_signal_shaper.low_pass_cutoff_mhz`, `recording_signal_combiner.analogue_level_db`, `recording_signal_combiner.efm_level_db`, `disc_cutter.start_radius_mm`, `disc_cutter.track_pitch_um`, `disc_cutter.linear_velocity_m_s`, `disc_replicator.pit_width_um`, `playback_mechanics.eccentricity_um`, `playback_mechanics.time_base_error_us_pp`, `playback_mechanics.focus_error_um`, `playback_mechanics.radial_tilt_mrad`, `playback_mechanics.tangential_tilt_mrad`, `disc_replicator.noise_cnr_db`, `optical_readout.numerical_aperture`, `optical_readout.rim_intensity`, `optical_readout.hfmi`.
+`group_delay_predistorter.enabled`, `group_delay_predistorter.delay_ns`, `video_pre_emphasis.t1_ns`, `video_pre_emphasis.t2_ns`, `fm_phase_modulator.blanking_hz`, `fm_phase_modulator.deviation_hz`, `audio_pre_emphasis.t1_us`, `audio_subcarrier_modulator.deviation_khz_at_full_scale`, `audio_subcarrier_modulator.polarity`, `efm_signal_shaper.high_pass_t1_us`, `efm_signal_shaper.pre_emphasis_t2_us`, `efm_signal_shaper.pre_emphasis_t3_ns`, `efm_signal_shaper.low_pass_cutoff_mhz`, `recording_signal_combiner.analogue_level_db`, `recording_signal_combiner.efm_level_db`, `disc_cutter.start_radius_mm`, `disc_cutter.track_pitch_um`, `disc_cutter.linear_velocity_m_s`, `disc_replicator.pit_width_um`, `disc_replicator.defects.spots.size_max_um`, `disc_replicator.defects.scratches.width_um`, `disc_replicator.defects.defocused.diameter_um`, `playback_mechanics.eccentricity_um`, `playback_mechanics.time_base_error_us_pp`, `playback_mechanics.focus_error_um`, `playback_mechanics.radial_tilt_mrad`, `playback_mechanics.tangential_tilt_mrad`, `disc_replicator.noise_cnr_db`, `optical_readout.numerical_aperture`, `optical_readout.rim_intensity`, `optical_readout.hfmi`.
 
 Listing any other path, or a path twice, is an error. Listing a key whose value is within tolerance is a warning, so a stale entry is noticed. A key the run does not check gives no warning: `audio_subcarrier_modulator.polarity` on PAL (IEC 60856 §8.2 allows either polarity), and `recording_signal_combiner.analogue_level_db` without `input.audio_pair`.
 
@@ -400,6 +446,7 @@ Each run writes `<rf_path>` with `.s16` replaced by `.resolved.yaml`. It is a va
 - gives every path as an absolute path, `input.frame_count` as the number of frames read, and `optical_readout.hfmi` as its computed value (as a comment, when `disc_replicator` sets pit geometry);
 - writes the audio and EFM blocks, with `analogue_level_db` as its effective value, only when the run has their input;
 - leaves out the keys that have no default and are unset (`disc_replicator.pit_width_um`, the `noise_cnr_db` keys), with a comment, writes `disc_replicator.pit_depth_nm` as its effective value when there is pit geometry, and always writes the seeds;
+- writes `disc_replicator.defects` only when the project has it, with every class and key at its effective value;
 - writes numbers in their shortest exact form, so every value reads back bit for bit;
 - ends with a `resolved:` block.
 
@@ -413,6 +460,7 @@ Each run writes `<rf_path>` with `.s16` replaced by `.resolved.yaml`. It is a va
 | `resolved.efm_sha256` | With `input.efm_path` only: SHA-256 of the `.efm` |
 | `resolved.efm_meta_sha256` | With `input.efm_path` only: SHA-256 of the `.efm.meta` |
 | `resolved.rf_sha256` | SHA-256 of the RF file |
+| `resolved.dropouts_sha256` | With `disc_replicator.defects`, on a disc run: SHA-256 of the `.dropouts.meta` |
 | `resolved.capture_peak_to_peak` | Disc runs: the captured RF's peak-to-peak that the first pass measured, before scaling (see `rf_capture.level_fraction`) |
 | `resolved.capture_scale` | Disc runs: the scale applied, so that the peak-to-peak fills `level_fraction` of the converter's range |
 

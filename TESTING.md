@@ -204,9 +204,10 @@ ld-creator or ld-decode (`scripts/`, see `scripts/README.md`):
   committed `tests/functional/projects/ntsc_*_round_trip_videosynth.yaml`
   projects (with seeded media from `scripts/audio_efm_test_media.py`), into
   `build/verification/`. It checks each stage's tap against its note, and
-  the EFM recovered from the pit pattern against the `.efm` truth, and
-  exits non-zero on a failure. Its results are recorded in the stage
-  notes.
+  the EFM recovered from the pit pattern against the `.efm` truth, and the
+  disc defects' dropouts in the RF against the `.dropouts.meta` truth and
+  the keys (`scripts/defect_checks.py`, both standards), and exits
+  non-zero on a failure. Its results are recorded in the stage notes.
 - `scripts/verify_stages.py --standard pal` does the same for PAL from
   IEC 60856, into `build/verification/pal/`:
   - its own PAL projects in `scripts/projects/` (`pal_*`), and the PAL

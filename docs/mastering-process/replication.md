@@ -47,9 +47,24 @@ ld-creator treats the roughness as a fine random pattern fixed to the disc, the 
 
 The noise is off by default: the ideal disc is noiseless.
 
+### Disc defects
+
+A pressed disc has defects: inclusions in the plastic, pin-holes in the reflective layer, areas where pits were never pressed, and scratches. Where the track crosses one, the player reads less light or no pits, and the decoder sees a **dropout**. Set [`disc_replicator.defects`](../reference/project-file.md#disc_replicatordefects) to give the disc defects, so that a decoder's dropout detection can be measured against a known truth.
+
+- **Three kinds**, from a survey of 97 real NTSC captures and the PAL test disc GGV1011 (S9 developer note):
+  - *spots* at the information layer, elliptical, a few µm long (median 3.9 µm), with sharp edges; a median disc has 10 per cm²;
+  - *scratches*, long thin strips at an angle to the track, which cross many revolutions; none were seen in the captures, so they are off by default;
+  - *defocused* defects, discs 130–680 µm across inside the substrate, 0.2–1.2 mm from the layer. The beam is out of focus there, so they are read through its footprint, and their edges take several µs. They are the only dropouts on the captures longer than IEC 60857 §12.2.1's 100 µs, and only damaged discs have them, so they are off by default.
+- **Fixed to the disc.** The defects are drawn in fixed cells of the disc from `seed`, so a defect is in the same place whichever part of the disc a run reads. A CAV still frame shows the same defects on every revolution, a defect wider than the track pitch reappears on the next revolutions, and two runs that overlap share their defects.
+- **Two losses.** A *reflectivity loss* keeps 1 − δ of the signal across the defect, smoothed by the reading spot (or by the beam's footprint for a defocused defect). A *modulation loss* has no pits at all: the carrier is gone across it. Which one a real defect is cannot be measured on captures (the player's RF polarity is unknown), so the default is a reflectivity loss, the dropout IEC 60857 §12.2.1 defines; `modulation_share` makes a share of spots or scratches modulation losses (**Model choice**, decided with the user).
+- **The truth.** A run with defects writes the dropouts the followed track meets to `<name>.dropouts.meta`, in the input's frames and samples, so a decoder's dropout list can be scored against it (see [RF output](../reference/rf-output.md#dropout-truth)). The run's log gives the number met, the longest and the share of the run in dropout.
+- **The IEC limit.** IEC 60857 §12.2.1 (IEC 60856 §12.2.1 on PAL) allows dropouts of up to 100 µs. ld-creator checks the longest dropout the keys allow at the run's slowest track speed; the defocused defaults reach 128.6 µs at 55 mm on NTSC, like the worst real discs, so turning them on needs `allow_out_of_tolerance` or narrower ranges.
+
+The defects are off by default: the ideal disc has none.
+
 ### On PAL
 
-Replication, the pit geometry and the surface noise are properties of the disc in space, so they are the same on both standards: IEC 60856 repeats IEC 60857's substrate, reflectivity, dropout and HFMI clauses value for value, and the HFMI is defined at 802 pits/mm on both (IEC 60856 Figure 19, Amendment 2).
+Replication, the pit geometry, the surface noise and the defects are properties of the disc in space, so they are the same on both standards: IEC 60856 repeats IEC 60857's substrate, reflectivity, dropout and HFMI clauses value for value, and the HFMI is defined at 802 pits/mm on both (IEC 60856 Figure 19, Amendment 2).
 
 - **The key keeps its reference.** `noise_cnr_db` is measured on the same reference on both standards: the ideal disc's carrier at 802 pits/mm read at 10.1 m/s, in 30 kHz (**Model choice**). So one key is one disc surface whichever standard is recorded on it, and the NTSC captures' measured levels can set a PAL run. PAL has no reference of the same kind: its slowest CLV disc puts the 7.1 MHz blanking carrier at 845 pits/mm, outside Figure 19's 802 ± 26 pits/mm. At a fixed spatial frequency the carrier-to-noise ratio is proportional to the track speed, so a PAL blanking carrier at 802 pits/mm (CAV 56.4 mm, 8.853 m/s) reads 0.57 dB below the key.
 - **The video signal-to-noise ratio** is predicted with PAL's values: the 7.1 MHz blanking carrier (IEC 60856 §9.2.2), the 800 kHz deviation from blanking to white (§9.2.3), the Figure 12 de-emphasis (§9.2.4) and a 5.5 MHz video band. At the same key it is about 7.8 dB below NTSC's at the inner radius: PAL's smaller deviation (−3.6 dB), wider band (−4.6 dB) and slower track (−4.5 dB) outweigh its de-emphasis (+3.2 dB) and lower carrier (+1.7 dB). IEC 60856 §12.2.2 sets the same 30 dB limit as IEC 60857, applied in the same way at the run's slower end. Predicted on the ideal disc:
@@ -196,14 +211,14 @@ ld-creator evaluates it at the slower of the run's two ends, and the key is out 
 
 | Block | Keys |
 |-------|------|
-| [`disc_replicator`](../reference/project-file.md#disc_replicator) | `pit_width_um`, `pit_depth_nm`, `depth_transfer`, `wall_angle_deg`; `noise_cnr_db`, `seed`. Empty for the ideal disc |
+| [`disc_replicator`](../reference/project-file.md#disc_replicator) | `pit_width_um`, `pit_depth_nm`, `depth_transfer`, `wall_angle_deg`; `noise_cnr_db`, `seed`; [`defects`](../reference/project-file.md#disc_replicatordefects). Empty for the ideal disc |
 
 Pit geometry takes a few seconds at the start of each pass to compute the readout's response. Surface noise roughly doubles a run's time.
 
 ## Checking it
 
-There is no separate tap: the pit edges are those of the `disc_cutter` tap. The geometry's and the noise's effects appear in the `optical_readout` [tap](../reference/diagnostic-taps.md). Running the same project with and without `noise_cnr_db` and subtracting the two taps gives the noise alone.
+The `disc_replicator` [tap](../reference/diagnostic-taps.md) writes the pressed disc's pit edges: those of the `disc_cutter` tap, except inside a modulation loss. With defects it also writes a table of every defect the run meets and where the track crosses it. The geometry's, the noise's and the reflectivity loss's effects appear in the `optical_readout` tap. Running the same project with and without `noise_cnr_db` and subtracting the two taps gives the noise alone. Running it with and without `defects` and dividing the two RF envelopes gives the dropouts alone, which is how `scripts/verify_stages.py` checks them against the truth on both standards.
 
 ## Technical detail
 
-[S9 developer note](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/s09-disc-replicator.md){target="_blank"}: the pit contrast, the cross-track integration, the HFMI prediction, and the surface noise's model, calibration and video signal-to-noise ratio, with a PAL (IEC 60856) section.
+[S9 developer note](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/s09-disc-replicator.md){target="_blank"}: the pit contrast, the cross-track integration, the HFMI prediction, the surface noise's model, calibration and video signal-to-noise ratio, and the disc defects' survey, map and rendering, with a PAL (IEC 60856) section.

@@ -23,6 +23,7 @@ Each tap writes two files next to its base `path`: a data file and a YAML descri
 | `recording_signal_combiner` | D3 | sampled | The slice level *s* the limiter cuts at, relative to the carrier's amplitude (unit `carrier amplitude = 1`); 0 for video only. With analogue audio alone it is the two subcarriers' sum, \( \lvert s \rvert \le 2 \cdot 0.099367 \) at the default −26 dB on either standard |
 | `recording_limiter` | D4 | edges | Recorded transition times |
 | `disc_cutter` | D5 | edges | Pit edges on the disc |
+| `disc_replicator` | D6 | edges, and a defect table | Pit edges of the pressed disc: equal to D5 except inside a modulation loss of [`disc_replicator.defects`](project-file.md#disc_replicatordefects), which has none. With defects, also `<path>.defects.csv` (below) |
 | `playback_mechanics` | D7 | edges | The pit edges the spot reads, with the playback time at which it reaches each one |
 | `optical_readout` | D8 | sampled | Photocurrent at the readout rate, 80 MHz (**Derived**: above twice the readout's band limit, 35.7 MHz on NTSC and 29.79 MHz on PAL, see [optical readout](../mastering-process/optical-readout.md)), unpitted land = 1, with any crosstalk and surface noise |
 | `player_front_end` | D9 | sampled | Player RF at 80 MHz, land = 1, with any detector noise and player profile. With the `iec_reference` profile, no detector noise and `mtf_equaliser: none` it equals the `optical_readout` tap |
@@ -72,7 +73,7 @@ Data file `<path>.edges`: packed fixed-size records, no header and no padding.
 | Representation | Record | Bytes |
 |----------------|--------|-------|
 | D4 | `time_s` (float64), `polarity` (int8) | 9 |
-| D5 | `arc_length_m` (float64), `radius_m` (float64), `polarity` (int8) | 17 |
+| D5, D6 | `arc_length_m` (float64), `radius_m` (float64), `polarity` (int8) | 17 |
 | D7 | `playback_time_s` (float64), `arc_length_m` (float64), `polarity` (int8) | 17 |
 
 `polarity` is +1 at a pit start and −1 at a pit end. Times are seconds from the origin above; arc length is metres along the spiral from the cutting position at time 0.
@@ -83,10 +84,28 @@ The descriptor has the same identity keys as a sampled tap, with `kind: edges`, 
 
 | Descriptor key | Meaning |
 |----------------|---------|
-| `record_bytes` | 9 (D4) or 17 (D5, D7) |
+| `record_bytes` | 9 (D4) or 17 (D5, D6, D7) |
 | `fields` | The record's fields, in order, with their types |
 | `range_begin`, `range_end` | The span of the first field covered: records with `range_begin` ≤ value < `range_end` |
 | `record_count` | Number of records in the file |
+
+### The defect table
+
+A `disc_replicator` tap on a run with `disc_replicator.defects` also writes `<path>.defects.csv`: one row per dropout of the followed track that starts in the tapped frames, by start, with a header line. Values are in SI units, written in their shortest exact form.
+
+| Column | Meaning |
+|--------|---------|
+| `defect` | The defect's identity on the disc, `ring:sector:index` of its cell; the same defect has the same identity in every run |
+| `kind` | `spot`, `scratch` or `defocused` |
+| `loss` | `reflectivity` or `modulation` |
+| `radius_m`, `angle_turns` | The defect's centre: its radius, and its angle in turns, measured so that the spiral at radius r is at angle frac(r / track pitch) |
+| `length_m`, `width_m` | A spot's length along the track and width across it; a scratch's length and width; a defocused defect's diameter, twice |
+| `angle_deg` | A scratch's angle to the track, signed; 0 otherwise |
+| `distance_m`, `footprint_radius_m` | A defocused defect's distance from the information layer and the beam's footprint radius there; 0 otherwise |
+| `depth` | δ, the share of the signal lost at the centre |
+| `track_radius_m` | The radius of the turn of the spiral that crosses it |
+| `start_arc_m`, `end_arc_m` | The crossing, in arc length along the spiral (as D5) |
+| `start_time_s`, `end_time_s` | The crossing in recording time (as D4), cut to the run; the [dropout truth](rf-output.md#dropout-truth) is made from these |
 
 ## EFM run taps
 

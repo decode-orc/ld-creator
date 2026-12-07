@@ -333,6 +333,89 @@ the key paths under `disc_replicator.defects` (`spots`, `scratches`,
 - **Acceptance:** each check within its stated tolerance; the S9 note's
   Verification section and `scripts/README.md` updated.
 
+### Results
+
+Done 2026-12-07, on top of `453ac6e`.
+
+- **Task 2.1.** `disc_replicator.defects` with the keys of the S9 note's
+  table (the scratch ranges declared), parsed, range-checked with their
+  key paths, and written in full to the resolved project. The map
+  (`src/disc_replicator/defect_map.cpp`) draws 1 mm polar cells with
+  SplitMix64, and `CrossingsIn` answers the query. D4 is checked at the
+  run's slowest speed, with `allow_out_of_tolerance` on
+  `spots.size_max_um`, `scratches.width_um` and `defocused.diameter_um`.
+  The defocused defaults reach 128.6 µs at 55 mm on NTSC, so turning them
+  on needs the allowance, as the survey's damaged discs would.
+- **Task 2.2.** A crossing is a cutting-time interval; S10 reads it where
+  the impaired trajectory meets it (unit tests on both standards).
+- **Task 2.3.**
+  - `DefectReplicator` removes the edges of modulation losses.
+  - `DefectReflectivity` scales the linear, multi-track and phase-pit
+    readouts by g; surface noise is scaled by g, detector noise is not.
+    Without the block the stages are the unchanged ones (null factor,
+    `ExactCopyReplicator`).
+  - The `disc_replicator` tap writes D6 and `<path>.defects.csv`.
+  - The run logs the defects met, the dropouts, the longest and the
+    share of the run in dropout.
+  - Notes, register, HLD §1.1, §2.3, §3.1, §3.3, §4, §5 and §7, and the
+    user site's replication, disc-model, project-file, taps, output and
+    troubleshooting pages updated.
+- **Task 2.4.** `<name>.dropouts.meta`, built in memory and written
+  through the byte sinks, its SHA-256 in `resolved.dropouts_sha256`. The
+  truth of both standards' check runs reads back identically through
+  decode-orc's CVBS source and sink (1 238 NTSC and 1 237 PAL rows),
+  placed beside a copy of the input as `<cvbs name>.dropouts.meta`.
+- **Task 2.5.** `scripts/defect_checks.py`, run by `verify_stages.py`
+  (`--skip-defects` leaves it out), with self-tests. Every check passes on
+  both standards (S9 note, "Verification"):
+
+  | Check | NTSC | PAL | Tolerance |
+  |---|---|---|---|
+  | Truth rows equal those rebuilt from the tap | 1 238 of 1 238 | 1 237 of 1 237 | exact |
+  | Isolated dropouts' ends against the truth | 571 dropouts, worst 0.105 µs | 656, 0.095 µs | 0.15 µs |
+  | Durations against the chords | 0.100 µs | 0.135 µs | 0.30 µs |
+  | Plateaus of 2.5 µs or more against 1 − δ (or 0) | 100, worst 0.011 | 178, 0.020 | 0.03 |
+  | Defocused 10–90 % edge against 2·u₉₀·ρ_f/v | 15, 0.71 % | 15, 0.79 % | 5 % |
+  | Ratio outside every reach | 0.0074 | 0.0068 | 0.02 |
+  | Spot, scratch, defocused crossings against the law (z) | +1.42, +2.47, +0.71 | the same map | 3 |
+  | Spot chords, KS p; modulation share z | 0.76; +0.59 | the same map | ≥ 0.001; 3 |
+
+  The scratch count's +2.47 is chance: eight more seeds at 10 000
+  scratches give 1 121 scratches met against 1 086 expected (+1.05).
+
+Interpretations taken where the plan leaves a choice:
+
+- `modulation_share` is drawn per defect: a defect is either unpressed or
+  dimmed, and the truth gives a modulation loss severity 100.
+- Between lines, the multi-track and phase-pit models scale the neighbour
+  term by √(g₀·g_k), so both reduce to g₀·i when every line has the same
+  g (S11 note, "Disc defects").
+- The capture's scale follows each run's peak-to-peak, which a deep
+  defect's step of the mean level widens. So the RF of a run with defects
+  is at a lower level than without, outside the defects too; the checks
+  normalise by the median, and the project-file and output pages say so.
+
+Checks run:
+
+- `ctest`: 672 of 672 pass. `python3 -m unittest discover -s scripts`:
+  226 pass.
+- RF and truth byte-identical at 1, 3 and 8 threads, on both standards'
+  check projects.
+- Off is the ideal disc: `regression_hashes.py check` on a subset,
+  covering the linear, multi-track and phase-pit readouts, the carrier
+  diagnostic, audio and EFM. NTSC: 13 of 13 match (the examples,
+  `end_to_end`, `*_disc`, `*_carrier`, `*_inputs`). PAL: 9 of 9 match
+  (the same groups and `pal_round_trip_cav_inner_phase_pit_crosstalk`).
+  The other 21 projects of each standard, the long round-trip impairment
+  runs, were not run.
+
+Found on the way, not caused by this phase: `verify_stages.py --standard
+pal` fails its reference-demodulator check on C4 G1 at 100 %: −1.12 % on
+the carrier diagnostic and −1.93 % on the ideal 145 mm disc, against
+±1.00 %. The carrier diagnostic has no disc stage. The last passing run
+(2026-12-05) used videosynth `657aff5`, and this one used `a7c0467`, pinned
+by `4454db0`. So the new programme frame is the likely cause; it is open.
+
 ---
 
 ## Phase 3 — Dropouts in the round trip

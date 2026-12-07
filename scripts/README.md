@@ -16,8 +16,9 @@ keeps Python's bytecode cache out of the source tree.
 |------|----------|
 | `rf_analysis.py` | The tools: tap reader, `.s16` reader, analytic-signal instantaneous frequency, phase-slope frequency over a window, sinusoid and harmonic fits, sub-sample level and phase crossings, Welch spectra, transfer functions and group delay, occupied band, the spectral measurement library of the real-disc validation plan (Task 1.4: Welch PSD, cross-spectra, coherence, the H1 transfer function and the residual spectrum, each with its confidence interval; per-line carrier-band power; the dropout detector and its good-sample and good-line masks), the readout transfer H(ν), the aberrated readout transfer (focus and tilt), the pit transfer at a cross-track offset (crosstalk, tracking offset), the surface-noise spectrum and calibration, the detector-noise density, the predicted video signal-to-noise ratio and audio noise (AU4) of an FM subcarrier with additive noise, the `bbc_vlp830` response, the S8 disc geometry, the line amplitudes and cell averages of the recorded pulse train integrated exactly from D4 edges, and the phase-pit photocurrent of a pit train, by pupil integration (`phase_pit_train`) and by a brute-force field simulation of the exact pit (`phase_pit_train_brute`). The standard-dependent values (frame and line period, levels, carrier, pre-emphasis, video and carrier bands, subcarriers, the CAV spiral) are a `VideoStandard`, `NTSC` or `PAL` (IEC 60856), and `standard_of_cvbs` reads which one from a CVBS `.meta` (PAL plan Task 6.1) |
 | `test_rf_analysis.py` | Self-tests on synthetic signals (plan Task 6.1; PAL cases, PAL plan Task 6.1), including the exact pulse-train transforms of a D4 tap, the seeded Monte Carlo coverage of the spectral confidence intervals and the dropout detector on a synthetic FM carrier |
-| `verify_stages.py` | Stage-by-stage checks and the RF occupancy survey (plan Tasks 6.2 and 6.3), the disc-impairment checks (plan Phase 8), the phase-pit readout check (plan Task 10.1), the noise, crosstalk and player checks (plan Phase 9), and the audio and EFM checks of `audio_efm_checks.py`; `--standard pal` runs them on PAL from IEC 60856, with the pilot-burst and reference-demodulator checks (PAL plan Phase 6) |
+| `verify_stages.py` | Stage-by-stage checks and the RF occupancy survey (plan Tasks 6.2 and 6.3), the disc-impairment checks (plan Phase 8), the phase-pit readout check (plan Task 10.1), the noise, crosstalk and player checks (plan Phase 9), and the audio and EFM checks of `audio_efm_checks.py`, and the disc defect checks of `defect_checks.py`; `--standard pal` runs them on PAL from IEC 60856, with the pilot-burst and reference-demodulator checks (PAL plan Phase 6) |
 | `projects/` | The videosynth projects `verify_stages.py` runs (`pal_*` for `--standard pal`); `projects/end_to_end/` holds the programme and disc projects `end_to_end.py` runs |
+| `defect_checks.py` | The disc defect checks `verify_stages.py` runs (S9 and S11 notes, "Disc defects"): the dropout truth's schema and rows, each isolated dropout's ends against the truth through the S10 model, its length and depth against the keys, the defocused edge against the footprint, nothing outside the crossings, and the map's crossings in the `disc_replicator` tap against the density, size and share laws |
 | `audio_efm_checks.py` | The audio and EFM checks `verify_stages.py` runs (audio and EFM plan, Phase 5): the projects' validation, the S6 lines and the subcarrier frequencies from the D4 edges, the A4 deviation from its tap, the A3 pre-emphasis of the sweep from the RF, the reference demodulator's audio against the WAV, the EFM checks of `efm_measure.py`, and the audio and EFM occupancy. `run_pal_checks` is the PAL counterpart (PAL plan Task 6.4): analogue audio and EFM on separate discs, as IEC 60856 Amendment 2 §13.4 requires |
 | `audio_efm_test_media.py` | Seeded media the audio and EFM videosynth projects read (audio and EFM plan Tasks 5.1 and 7.2): a one-second stereo multitone WAV, the same 20 dB down for the CX programme, and an EFM data sector image whose every sector holds its own address. Writes into a given directory, which must be the projects' output root; `--standard pal` gives the sector image PAL's addresses (picture p at 3p + 150) |
 | `efm_measure.py` | The EFM recovered from the pit pattern (D4) or the captured RF with an ideal clock, against the `.efm` truth placed by the E1 timing contract; the Figure 25 EFM level; the recorded EFM spectrum against \|H_E\|² times the truth NRZ's (audio and EFM plan Task 5.4). The contract is the standard's (`EfmClock`, NTSC or PAL), from the run's CVBS `.meta` |
@@ -156,6 +157,7 @@ Options:
 - `--skip-noise`: leave out the noise, crosstalk and player checks
   (Phase 9).
 - `--skip-audio`: leave out the audio and EFM checks.
+- `--skip-defects`: leave out the disc defect checks.
 - `--only-audio`: run only the audio and EFM checks.
 
 The script does the following:
@@ -203,12 +205,39 @@ The script does the following:
      - S12 detector noise at 60 dB: its level and flatness; and the
        `bbc_vlp830` profile: the D8 → D9 transfer against the fitted
        response.
-4. It runs videosynth on `projects/patterns_videosynth.yaml`, and each
+4. The disc defect checks (`defect_checks.py`). Two CAV frames of
+   `projects/patterns_videosynth.yaml` at 80 mm, with 51.7 µm of
+   eccentricity and 1 µs p-p of time-base error at 7 Hz, are run with and
+   without a dense `disc_replicator.defects` block (spots at 10 000 per
+   cm², a fifth of them modulation losses; 3 000 scratches; defocused
+   defects at 10 per cm²), with the `disc_replicator` tap. 80 mm keeps the
+   track clear of the 55 mm edge of the scratches' area. The ratio of the
+   two RF carrier envelopes, relative to its median (the capture scale
+   differs between the runs), is the signal the defects leave. It checks:
+   - the `.dropouts.meta`: the extension's schema (`dropout_run`,
+     user_version 5), and its rows equal to those rebuilt from the tap's
+     crossing times on the input's 4fsc clock;
+   - each isolated dropout's 50 % points against the truth rows' ends,
+     carried to playback time by the eccentricity and the time-base
+     error, within ±0.15 µs after one common delay;
+   - its 50 % duration against the chord over the speed, and, for those
+     of 2.5 µs or more, its plateau against 1 − δ (0 for a modulation
+     loss) within 0.03, inside the keys and the D4 chords;
+   - the defocused edges' 10–90 % time against 2·u₉₀·ρ_f/v within 5 %,
+     and the distance recovered from it inside `distance_mm`;
+   - that the ratio stays within 0.02 of 1 outside every crossing's reach;
+   - the tap's crossings against the law: the spot, scratch and defocused
+     counts against ρ·E[w]·L, (N/A)·E[l]·E[|sin α|]·L and ρ·E[D]·L (3σ
+     with a variance of 2μ, each defect being crossed on up to two turns),
+     the spot chords against the law's length-biased chord distribution
+     (two-sample Kolmogorov–Smirnov, p ≥ 0.001), the modulation share,
+     and every defect's values inside its keys.
+5. It runs videosynth on `projects/patterns_videosynth.yaml`, and each
    legal-range pattern (100 % bars and the full-range ramp are left out)
    through ld-creator three times: at 55 mm and 144.99 mm with the
    DdD profile, and at 144.99 mm with the ideal profile. It records each
    pattern's frequency range, occupied band and residual above 20 MHz.
-5. The audio and EFM checks (audio and EFM plan, Phase 5;
+6. The audio and EFM checks (audio and EFM plan, Phase 5;
    `audio_efm_checks.py`). It writes the seeded media of
    `audio_efm_test_media.py`, then runs videosynth and ld-creator
    `--validate` and videosynth on the two committed projects,
@@ -241,7 +270,8 @@ any check fails. A full run takes about a quarter of an hour, the audio
 and EFM checks about half of it.
 
 The recorded results are in the stage notes' Verification sections
-(`docs-tech/user/disc-model/s03…s11`, `a03`, `a04`, `s06`, `e01`, `e02`)
+(`docs-tech/user/disc-model/s03…s11`, `a03`, `a04`, `s06`, `e01`, `e02`; the
+defect checks in `s09`)
 and in `docs-tech/user/disc-model/rf-occupancy.md`.
 
 ### PAL
@@ -268,7 +298,8 @@ The same checks from IEC 60856 (PAL plan Phase 6), written to
   against the truth CVBS on the levels, the line-20 multiburst (F1) and
   the chroma (C1, C4) of the metrics document; the DdD and 55 mm decodes
   are reported.
-- The survey runs `projects/pal_patterns_videosynth.yaml`.
+- The survey and the defect checks run `projects/pal_patterns_videosynth.yaml`.
+  The defects are the same as on NTSC: they belong to the disc.
 - `run_pal_checks` replaces the audio and EFM checks. A PAL disc carries
   analogue audio or EFM, never both, so:
   - the analogue checks run on `projects/pal_audio_round_trip_videosynth.yaml`:

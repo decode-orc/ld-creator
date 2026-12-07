@@ -242,6 +242,34 @@ The surface noise is stronger than the standard allows a disc: the video signal-
 
 Seeds are non-negative integers.
 
+### Disc defects
+
+#### `disc_replicator.defects.… must be a [low, high] pair of numbers`
+
+A range key, such as `spots.depth` or `defocused.diameter_um`, is two numbers in brackets: `depth: [0.8, 1.0]`. For a single value, give it twice.
+
+#### `disc_replicator.defects.… = [a, b] must not have its low end above its high end` / `….spots.size_min_um = … must be below ….spots.size_max_um = …`
+
+Swap the two ends. An end outside the key's range is reported with its index, for example `disc_replicator.defects.scratches.angle_deg[0] = 2 is outside the range 5–90`. The ranges are in the [project-file reference](../reference/project-file.md#disc_replicatordefects).
+
+#### `disc_replicator.defects.spots.size_law = '…' is not one of: exponential, inverse_square, exp_sqrt`
+
+The size law is one of Isailović's three; `exponential` is the default and the best fit on most surveyed discs.
+
+#### `disc_replicator.defects.…: the longest dropout a … can cause, … µs at … m/s, is outside the IEC 60857 §12.2.1 limit of 100 µs` (or `IEC 60856`)
+
+The largest defect the keys allow would hide the signal for longer than the standard allows a dropout, at the run's slowest track speed (its inner radius for CAV). The key named first is the one to change or to list in `allow_out_of_tolerance`:
+
+- spots: `size_max_um`;
+- scratches: `width_um` (the longest chord is the largest width over the sine of the smallest angle, so raising the low end of `angle_deg` also helps);
+- defocused defects: `diameter_um` (the longest chord is the largest diameter plus the beam's footprint at the largest distance on each side, so lowering `distance_mm` also helps).
+
+The defocused defaults reach 128.6 µs at 55 mm on NTSC, as the longest dropouts on damaged discs do (S9 note, "Disc defects"). So a project that turns them on either lists `disc_replicator.defects.defocused.diameter_um` in `allow_out_of_tolerance` or narrows their ranges.
+
+#### `resolved.dropouts_sha256 is required when disc_replicator.defects is set` / `resolved.dropouts_sha256 needs disc_replicator.defects`
+
+A resolved project from a disc run with defects records the hash of its dropout truth, and one without defects does not. The `resolved` block or the `defects` block was edited by hand; run the original project again.
+
 ### Analogue audio and EFM
 
 #### `… needs input.audio_pair: without analogue audio it has no effect` / `… needs input.efm_path: without EFM it has no effect`
@@ -399,6 +427,10 @@ In a disc run the level is measured from the run itself: its captured RF's peak-
 ### "Slice level past the carrier's peak: … pits and … lands vanished, merging … edges"
 
 Not an error. The slice level reached the carrier's peak at some points of the programme, so a few pits (or lands) were not cut and their neighbours merged, as a real recorder would cut them ([Recording limiter](../mastering-process/recording-limiter.md#past-the-carriers-peak)). With EFM at the IEC levels the round-trip programme comes close (0.988) without reaching it. A setting that raises the EFM's peaks can reach it even inside its IEC tolerance: on the round-trip programme `efm_level_db` −26, `analogue_level_db` −29 with EFM and `efm_signal_shaper.pre_emphasis_t2_us` 4.9 all do. The vanished pits and lands were already far shorter than a carrier period, and the round trip measures no change in the audio or the EFM. These figures are the round trip's results (S6 note, "Bound on |s|"). `--validate` checks the levels on digital silence only, so it does not report this. To avoid it, move the setting back towards its default, or lower `efm_level_db`.
+
+### "Disc defects: N met, M dropouts, the longest … us, … % of the run in dropout"
+
+Information, logged by every disc run with `disc_replicator.defects`, with the path of the [dropout truth](../reference/rf-output.md#dropout-truth). N counts the defects the followed track crosses, M their crossings (a defect wider than the track pitch is crossed on several revolutions). 0 met is not an error: at the default 10 spots per cm² a CAV run at 55 mm meets about one spot in ten frames (the density × the mean spot width, 3.3 µm, × the track's length; Derived), so a short run usually meets none. Raise `spots.density_per_cm2` to see dropouts in a short run.
 
 ### "Run failed: …"
 

@@ -103,6 +103,7 @@ By default every process runs at its **ideal setting**: a disc nominal in every 
 | The recorder's aperture corrector (video only; on PAL CLV below 8.48 m/s it needs a smaller spot than the default) | [Disc cutting](disc-cutting.md#aperture-corrector) |
 | Pit width, depth and wall slope | [Replication](replication.md#pit-geometry), read as [phase pits](optical-readout.md#phase-pits) |
 | Disc surface noise | [Replication](replication.md#surface-noise) |
+| Disc defects (dropouts) | [Replication](replication.md#disc-defects) |
 | Eccentricity and a sinusoidal time-base error | [Playback mechanics](playback-mechanics.md#eccentricity-and-time-base-error) |
 | Focus error and tilt | [Playback mechanics](playback-mechanics.md#focus-error-and-tilt) |
 | Tracking offset | [Playback mechanics](playback-mechanics.md#tracking-offset) |
@@ -113,7 +114,6 @@ By default every process runs at its **ideal setting**: a disc nominal in every 
 Every value is checked against its IEC 60857 (NTSC) or IEC 60856 (PAL) tolerance where the standard sets one. The noise is random but reproducible: each process with noise has a `seed` key, so the same project always gives the same RF. A summary of the effects and how to use them is in [Disc model](../user-manual/disc-model.md#disc-impairments).
 
 !!! note "Not yet modelled"
-    - **Dropouts** from disc defects, as an RF-domain impairment, are planned ([plan](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/hld-open-points-plan.md){target="_blank"}). To test a decoder against dropouts today, add them in videosynth, so that the reference you compare against already contains them.
     - **A time-base error with real players' spectrum**: harmonics of the rotation rate, the servo's wander and slow drift. Today [Playback mechanics](playback-mechanics.md#eccentricity-and-time-base-error) gives the eccentricity and one sinusoid; the rest is planned ([plan](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/hld-open-points-plan.md){target="_blank"}). A player's servo dynamics themselves are out of scope; only their effect on the RF is modelled.
     - **Capture-device imperfections**: the modelled Domesday Duplicator has no converter, amplifier or clock errors beyond its filter and quantisation.
 
