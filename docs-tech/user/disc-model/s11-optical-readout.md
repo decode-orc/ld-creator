@@ -1577,9 +1577,10 @@ The surface noise is S9's, with its reference unchanged.
 ### Parameters
 
 All S11 rows are the same on both standards, with the IEC 60856 clause
-and figure numbers above. `S11.player_readout_fit` is NTSC-only: its gain
+and figure numbers above, except `S11.player_readout_fit`: NTSC's gain
 term is centred on 8.1 MHz and scaled to 3.58 MHz from NTSC captures, and
-has no PAL value (open items).
+PAL has its own row, `S11.player_readout_fit (PAL)`, centred on 7.1 MHz and
+scaled to 4.43 MHz, fitted on GGV1011 (open items).
 
 ### Assumptions and approximations
 

@@ -193,7 +193,9 @@ ld-creator or ld-decode (`scripts/`, see `scripts/README.md`):
   `scripts/test_baseband_replica.py`, `scripts/test_crosstalk_noise.py`
   and `scripts/test_capture_catalogue.py` the real-capture tools on
   synthetic lines, RF and timing series, NTSC and PAL (the PAL cases cover
-  the PAL plan's Phase 9 measurements on GGV1011), and
+  the PAL plan's Phase 9 measurements on GGV1011; `capture_survey.py`,
+  which runs ld-decode and these tools, and `audio_efm_levels.py` have no
+  self-tests), and
   `scripts/test_chroma_prediction.py` the prediction's aperture corrector
   (`python3 -E -B -m unittest discover -s scripts -p 'test_*.py'`).
 - `scripts/verify_stages.py` runs the pinned videosynth and the built
@@ -215,7 +217,10 @@ ld-creator or ld-decode (`scripts/`, see `scripts/README.md`):
 
   The tools take the standard from the CVBS `.meta`, or from a
   `--standard` option where the input is bare RF, and the self-tests
-  cover both standards.
+  cover both standards. `chroma_prediction.py`, `end_to_end.py`,
+  `burst_noise_bias.py`, `level_decomposition.py` and
+  `audio_efm_derivations.py audio-floor` are NTSC only
+  (`scripts/README.md` gives each one's reason).
 
 These are developer checks, run in the dev shell. They are not ctest
 targets: the packaged build has no Python, and the stage checks take about
@@ -252,7 +257,8 @@ videosynth ──CVBS/WAV/EFM──► ld-creator ──RF──► ld-decode �
 
 `tests/functional/test_disc_output.cpp` runs the first half of the loop:
 videosynth, then an ld-creator disc run, checking the RF's length, its
-independence of thread count and its reproduction from the resolved project.
+independence of thread count and its reproduction from the resolved project,
+on NTSC and on PAL (`PalDiscOutputTest`).
 
 The whole loop is `scripts/round_trip.py` (see `scripts/README.md`). It runs
 the committed round-trip projects in `tests/functional/projects/`
@@ -319,7 +325,7 @@ decode of its reference; the functional test validates the committed PAL
 A/B projects but does not run them. The CX runs record
 `pal_cx_round_trip_videosynth.yaml` with analogue audio alone, as on NTSC.
 
-`scripts/end_to_end.py` runs the same loop for viewing rather than
+`scripts/end_to_end.py` (NTSC only) runs the same loop for viewing rather than
 measuring: a programme of stills and moving clips from `scripts/projects/end_to_end/` on five
 discs, with the original and decoded CVBS side by side for decode-orc.
 

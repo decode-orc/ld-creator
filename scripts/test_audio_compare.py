@@ -16,13 +16,13 @@ import audio_efm_test_media as media
 RATE = ac.AUDIO_RATE_HZ
 
 
-def synthetic_truth() -> np.ndarray:
+def synthetic_truth(standard: str = "NTSC") -> np.ndarray:
     """The project's sections: tones, a linear sweep and the multitone."""
-    x = np.zeros((ac.wav_index_of_frame(330), 2))
+    x = np.zeros((ac.wav_index_of_frame(330, standard), 2))
 
     def span(name):
         a, b = ac.SECTIONS[name]
-        return ac.wav_index_of_frame(a), ac.wav_index_of_frame(b)
+        return ac.wav_index_of_frame(a, standard), ac.wav_index_of_frame(b, standard)
 
     tone = 10 ** (-10 / 20)
     for name, c in (("ToneI", 0), ("ToneII", 1)):
@@ -78,6 +78,31 @@ class AudioCompareTest(unittest.TestCase):
         r = ac.compare(self.truth, decoded, gain_db=0.0, polarity="positive")
         from_i = next(x["db"] for x in r["crosstalk"] if x["from"] == "I")
         self.assertAlmostEqual(from_i, -60.0, delta=0.1)
+
+
+class PalAudioCompareTest(unittest.TestCase):
+    """The PAL programme: 1920 samples a frame (CVBS spec, audio data)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.truth = synthetic_truth("PAL")
+
+    def test_pal_frames_are_1920_samples(self):
+        self.assertEqual(ac.wav_index_of_frame(25, "PAL"), RATE)
+        self.assertEqual(ac.wav_index_of_frame(30, "NTSC"), 48_048)
+
+    def test_pal_truth_against_itself_and_at_plus_half_db(self):
+        check = ac.self_check(self.truth, standard="PAL")
+        self.assertEqual(check["truth_vs_truth"], "confirmed")
+        self.assertEqual(check["plus_half_db"], "refuted")
+
+    def test_pal_frame_offset_and_delay_are_recovered(self):
+        offset = ac.wav_index_of_frame(2, "PAL")
+        decoded = ac.fft_shift(self.truth, 0.37)[offset:] * 10 ** (ac.LD_DECODE_GAIN_DB / 20)
+        r = ac.compare(self.truth, decoded, frame_offset=2, standard="PAL")
+        self.assertEqual(r["verdict"], "confirmed")
+        self.assertTrue(all(abs(x["db"]) < 1e-3 for x in r["level"]))
+        self.assertAlmostEqual(r["delay"]["delay_beyond_frame_us"], 0.37 / RATE * 1e6, places=2)
 
 
 if __name__ == "__main__":

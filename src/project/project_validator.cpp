@@ -28,6 +28,7 @@
 #include "ld_creator/optical_readout/readout_transfer.h"
 #include "ld_creator/project/number_format.h"
 #include "ld_creator/recording_signal_combiner/recording_signal_combiner.h"
+#include "ld_creator/standards/iec_60856.h"
 #include "ld_creator/standards/iec_60857.h"
 #include "ld_creator/standards/standard_timing.h"
 
@@ -1046,6 +1047,17 @@ const std::vector<std::string>& ToleranceKeyPaths() {
       "optical_readout.hfmi"};
   return paths;
 }
+
+// The defaults that ProjectConfig takes from IEC 60857 and does not fill per
+// standard are IEC 60856's too (A3, A4 and S11 notes, PAL): these checks
+// keep the two headers equal.
+static_assert(iec60856::kAudioPreEmphasisT1Us ==
+              iec60857::kAudioPreEmphasisT1Us);
+static_assert(iec60856::kAudioDeviationAtFullScaleKhz ==
+              iec60857::kAudioDeviationAtFullScaleKhz);
+static_assert(iec60856::kReadoutNumericalAperture ==
+              iec60857::kReadoutNumericalAperture);
+static_assert(iec60856::kReadoutRimIntensity == iec60857::kReadoutRimIntensity);
 
 void ApplyStandardDefaults(VideoStandard standard, ProjectConfig* config) {
   const LaserVisionValues& values = LaserVisionValuesFor(standard);

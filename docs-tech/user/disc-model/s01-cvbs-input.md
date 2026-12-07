@@ -84,8 +84,9 @@ with `t = 0` at 0H of frame line 1 of the first frame read.
 
 ## Assumptions and approximations
 
-- The input is NTSC with orthogonal 4fsc sampling. Anything else is rejected
-  (the `.meta` video standard must be `NTSC`), so no approximation arises.
+- The input is NTSC with orthogonal 4fsc sampling, or PAL with its
+  non-orthogonal 4fsc ([PAL](#pal-iec-60856)). `PAL_M` and `SECAM` are
+  rejected, so no approximation arises.
 - Composite (`.cvbs`) only. Y/C input is rejected: a LaserVision disc records
   composite (HLD §2.1).
 - The conversion is exact in `double` precision: the error is below 10⁻¹² IRE.

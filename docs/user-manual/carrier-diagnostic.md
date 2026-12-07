@@ -61,7 +61,7 @@ output:
 Decode it with
 
 ```bash
-ld-decode --pal -m 0 pal_carrier.s16 pal_carrier
+ld-decode --PAL -m 0 pal_carrier.s16 pal_carrier
 ```
 
 !!! note "ld-decode's PAL MTF servo"

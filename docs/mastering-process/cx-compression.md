@@ -118,7 +118,7 @@ All of them are on the 48 kHz grid of the WAV, which is the same on NTSC and PAL
 |-------|------|
 | [`audio_compressor`](../reference/project-file.md#audio_compressor) | `enabled` (default false), `mode` (`stereo` or `bilingual`) |
 
-The disc's programme status code, written by videosynth, should say CX on when `enabled` is true ("8DC…", IEC 60857 Appendix C; "DC", IEC 60856 Amendment 2 C.1 on PAL); ld-creator does not check it.
+The disc's programme status code, written by videosynth, should say CX on ("8DC…") when `enabled` is true and off ("8BA…") otherwise, on both standards (IEC 60857 Appendix C; IEC 60856 Amendment 2 C.1); ld-creator does not check it.
 
 ## Checking it
 

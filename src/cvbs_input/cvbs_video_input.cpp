@@ -1,7 +1,7 @@
 /*
  * File:        cvbs_video_input.cpp
  * Module:      cvbs_input
- * Purpose:     S1: reads NTSC .cvbs samples as IRE (D1)
+ * Purpose:     S1: reads .cvbs samples as IRE (NTSC) or mV (PAL) (D1)
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  * SPDX-FileCopyrightText: 2026 Simon Inns

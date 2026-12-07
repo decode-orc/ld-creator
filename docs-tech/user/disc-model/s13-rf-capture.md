@@ -407,9 +407,12 @@ The upper chroma sideband is 1.7–2.0 dB below the lower one at the same
 carrier (NTSC, 3.58 MHz chroma on 7.614–9.314 MHz: lower 4.03–5.73 MHz at
 −1.59 to −1.85 dB, upper 11.19–12.89 MHz at −2.45 to −3.06 dB, 0.6–1.3 dB
 apart). PAL's lower sidebands lie below the response's dip at 5.4 MHz,
-NTSC's around it. What this does to the chroma of a decoder that does not
-compensate the capture filter is a prediction for plan Phase 6 (NTSC:
-15.2 % low at 145 mm).
+NTSC's around it. A decoder that does not compensate the capture filter
+reads the chroma low: at 145 mm the reference decoder reads C1 −12.0 %
+through the DdD capture and −0.33 % through `ideal` (NTSC: 15.2 % low), and
+ld-decode with its servos off −22.1 %, the carrier diagnostic's −11.3 %
+times the DdD's
+([PAL-U3](../ld-decode-findings.md#pal-u3-chroma-and-response-at-145-mm-through-the-ddd-capture)).
 
 **Sampling.** Unchanged: `D10[n] = Q(level·y(τ = n/40 MHz))`, every second
 Fr sample. A PAL frame is exactly 1 600 000 capture samples

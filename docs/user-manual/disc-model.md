@@ -39,7 +39,7 @@ output:
   rf_path: "{output}/ideal_pal_cav.s16"
 ```
 
-Decode it with `ld-decode --pal`.
+Decode it with `ld-decode --PAL`.
 
 !!! warning "Surface noise on PAL"
     The same `disc_replicator.noise_cnr_db` predicts a video signal-to-noise ratio 7.8 dB lower on PAL than on NTSC at 55 mm (CAV), so a PAL inner-radius run needs a key of about 62.6 dB to meet §12.2.2 (**Derived**; see [`disc_replicator`](../reference/project-file.md#disc_replicator)). No PAL disc's noise level is sourced.
@@ -107,7 +107,7 @@ The RF is captured by a modelled Domesday Duplicator by default, or by an `ideal
 | `player_front_end.mtf_equaliser: inverse` | `-m 0`: the RF is already compensated |
 | `output.mode: carrier_diagnostic` | `-m 0`: there is no readout |
 
-Add `--pal` for a PAL run. On PAL, ld-decode adapts its MTF compensation from the 2T pulse unless `--no_mtf_servo` is given; the pinned ld-decode also turns that servo off when `-m` is not 1, so `-m 0` alone leaves the `inverse` and carrier-diagnostic RF uncompensated on PAL too; see [Carrier diagnostic](carrier-diagnostic.md#pal).
+Add `--PAL` for a PAL run. On PAL, ld-decode adapts its MTF compensation from the 2T pulse unless `--no_mtf_servo` is given; the pinned ld-decode also turns that servo off when `-m` is not 1, so `-m 0` alone leaves the `inverse` and carrier-diagnostic RF uncompensated on PAL too; see [Carrier diagnostic](carrier-diagnostic.md#pal).
 
 The `inverse` equaliser is a diagnostic. It removes the readout's loss up to 84 % of the optical cut-off (Model choice: the window of its Kaiser kernel, S12 note), so comparing it with a default run shows whether a fault lies in the readout model or in the decoder's compensation of it. It cannot be combined with noise, pit geometry, focus error, tilt or tracking offset.
 

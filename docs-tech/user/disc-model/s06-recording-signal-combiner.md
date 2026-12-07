@@ -452,8 +452,8 @@ If the run has any EFM input, audio or data, the analogue default is
 ### Implementation
 
 `src/recording_signal_combiner/recording_signal_combiner.cpp`:
-`AnalogueSubcarrierLevelDb`, `AnalogueSubcarrierAmplitude` and
-`MaximumAnalogueSubcarrierLevelDb` (the level and its solve without EFM),
+`AnalogueSubcarrierLevelDb` and `AnalogueSubcarrierAmplitude` (the level
+and its solve without EFM),
 `ReferenceEfmStatisticsFor` (each standard's reference P_RBW and 64 bins),
 `LevelsWithEfmDb` and `RecordingAmplitudesFor` (the levels with EFM and the
 joint solve, on the run's reference), the video-only
@@ -925,6 +925,11 @@ As NTSC.
 - **The second-harmonic products on PAL.** 2f_c ± f_I and 2f_c ± f_II
   lie at 13.13–15.27 MHz, at −26.13 dB re the carrier on an audio disc;
   2f_c − f_II = 13.13 MHz is lower than NTSC's nearest, 13.90 MHz, so
-  deeper inside the readout's pass band. Their effect on the PAL video is
-  measured in Phase 6, as NTSC's open item on the pit pattern's effect.
+  deeper inside the readout's pass band. The PAL round trip measures their
+  effect as NTSC's (AV1, refuted on disc RF): at 145 mm with analogue audio
+  the video's N1 falls 10.1 dB and P1 rises 25.0 mV, against 2.2 dB and
+  0.6 mV on the carrier diagnostic
+  ([PAL metrics](../pal-round-trip-metrics.md#audio-and-efm-results-plan-task-75)).
+  As on NTSC, real discs would settle whether their pit pattern does the
+  same.
 - **Programme EFM's |s| on PAL** (above): measured on the PAL EFM discs.

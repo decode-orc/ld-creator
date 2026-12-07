@@ -297,7 +297,7 @@ counterpart, and does not arise: a PAL run with analogue audio has no EFM.
 | A3 kernel | as NTSC |
 | Phase rounding: ½ ulp ≤ 2.4 × 10⁻⁷ rad over a 3600 s side (one binade, 6 dB, more at most over the 4809 s side), white over Fm/2 = 53.2 MHz: 5.3 × 10⁻⁵ Hz rms in 20 kHz | −185 dB |
 | Carrier term | exact |
-| S7 edge-time error, at S7's NTSC rms of 0.006 ps (PAL to be measured): δs/a_A = 2π·7.1 MHz·0.006 ps/0.099367 = 2.7 × 10⁻⁶ rad per edge, white at 2f = 14.2 MHz: 1.7 × 10⁻³ Hz rms in 20 kHz | −156 dB |
+| S7 edge-time error, at S7's PAL rms of 0.007 ps ([S7](s07-recording-limiter.md#pal-iec-60856)): δs/a_A = 2π·7.1 MHz·0.007 ps/0.099367 = 3.1 × 10⁻⁶ rad per edge, white at 2f = 14.2 MHz: 2.0 × 10⁻³ Hz rms in 20 kHz | −154 dB |
 
 The S7 row uses a_A = 0.099367 (−26 dB), the PAL level ([S6](s06-recording-signal-combiner.md#pal-iec-60856)).
 

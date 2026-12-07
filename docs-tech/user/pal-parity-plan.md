@@ -1434,7 +1434,7 @@ output is unchanged.
 | Check | Result |
 |---|---|
 | Catalogue (Task 9.1) | Both GGV1011 captures confirmed from the RF as PAL, CAV, both analogue subcarriers, no EFM, VITS on lines 19 and 332 ([real-disc plan, PAL](real-disc-validation-plan.md#pal-ggv1011)). Neither carries both subcarriers and EFM, so there is no §13.4 finding |
-| Tools (Task 9.2) | `line_lock.py` frame-locks PAL. `capture_catalogue.py`, `capture_survey.py`, `vits_measure.py`, `timebase_spectrum.py`, `crosstalk_noise.py`, `baseband_replica.py`, `audio_efm_levels.py` and `readout_radius.py` take `--standard pal` (`--pal` for the readout). Each has PAL unit tests |
+| Tools (Task 9.2) | `line_lock.py` frame-locks PAL. `capture_survey.py`, `vits_measure.py`, `timebase_spectrum.py`, `crosstalk_noise.py`, `baseband_replica.py` and `audio_efm_levels.py` take `--standard pal`, `readout_radius.py` takes `--pal`, and `capture_catalogue.py` finds the standard from each capture. Each tool with self-tests has PAL cases; `capture_survey.py` (a wrapper that runs ld-decode and the other tools) and `audio_efm_levels.py` have no self-tests on either standard |
 | Script self-tests | 186 of 186 pass, with `test_capture_catalogue.py` new |
 | Single effects (Task 9.3) | 18 excerpts (9 radii, 55.5–94.2 mm, each side) against the model at each radius, with phase-pit and noise runs for the replica and noise ([PAL metrics, GGV1011](pal-round-trip-metrics.md#ggv1011-plan-task-93)) |
 | Register (Task 9.4) | A [PAL section](ntsc-model-outliers-plan.md#pal) of the outliers register: PAL-M1, M2; PAL-P1 to P6; PAL-R1 to R5; PAL-G1 |
@@ -1534,7 +1534,7 @@ test projects and documents, so the ld-creator binary is Phase 6's.
 
 | Check | Result |
 |---|---|
-| Developer documents (Task 10.1) | HLD §2.2 gives the PAL audio alignment and §4 marks every module implemented on both standards. The S1, S11 and S12 notes, the disc-model README and the project schema drop the PAL text that was out of date. The dropout and time-base plans' scope covers both standards; the real-disc plan stays NTSC and points to Phase 9. `README.md`, `TESTING.md` and `scripts/README.md` say which tools are NTSC only, and why |
+| Developer documents (Task 10.1) | HLD §2.2 gives the PAL audio alignment and §4 marks every module implemented on both standards. The S1, S11 and S12 notes, the disc-model README and the project schema drop the PAL text that was out of date. The dropout and time-base plans' scope covers both standards; the real-disc plan stays NTSC and points to Phase 9. `TESTING.md` and `scripts/README.md` say which tools are NTSC only, and `scripts/README.md` why |
 | Published site (Task 10.2) | Every page read against the code and the stage notes on both standards; every mismatch found is fixed (below). `mkdocs build --strict` and `doc_diagrams.py --check` (29 figures) pass |
 | Unit tests | 571 of 571 pass |
 | Functional tests | 60 of 60 pass (12.5 min) |

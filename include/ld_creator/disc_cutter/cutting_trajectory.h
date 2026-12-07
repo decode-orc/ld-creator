@@ -19,14 +19,16 @@ namespace ld_creator {
 // length x is in metres along the track from the cutting position at t = 0;
 // radius r is in metres.
 //
-//   CAV (IEC 60857-1986 4.7.1): one revolution per frame, ω = 2π·fr,
+//   CAV (IEC 60857-1986 4.7.1, IEC 60856-1986 4.7): one revolution per
+//     frame, ω = 2π·fr,
 //     r(t) = r₀ + p·fr·t,   x(t) = 2π·fr·(r₀·t + p·fr·t²/2)
-//   CLV (IEC 60857-1986 4.7.2): constant linear velocity v,
+//   CLV (IEC 60857-1986 4.7.2, IEC 60856-1986 4.7): constant linear
+//     velocity v,
 //     r(t) = √(r₀² + p·v·t/π),   x(t) = v·t
 //
-// with p the track pitch (4.15) and fr = 30000/1001 Hz (register
-// S8.cav_rotation). Pure functions of t: immutable and safe to share
-// between threads.
+// with p the track pitch (4.15) and fr the frame rate, 30000/1001 Hz on
+// NTSC and 25 Hz on PAL (register S8.cav_rotation). Pure functions of t:
+// immutable and safe to share between threads.
 class CuttingTrajectory {
  public:
   // CAV turns once per frame of `timing` (NTSC 30000/1001 rev/s, PAL 25).

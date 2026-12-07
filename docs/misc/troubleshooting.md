@@ -14,7 +14,7 @@ nix develop "git+file://$PWD" --command cmake -S . -B build -G Ninja
 
 ## Command line
 
-Each of these is printed as `ld-creator: <message>`, followed by the usage text, and ld-creator exits with a non-zero status. See [Command-line options](../reference/cli-options.md).
+Each of these is printed as `ld-creator: <message>`, followed by the usage text, and ld-creator exits with a non-zero status; the last two differ, as each says. See [Command-line options](../reference/cli-options.md).
 
 ### "unknown option '…'"
 
@@ -38,11 +38,11 @@ Every run needs a project file: `ld-creator --project disc.yaml`. Only `--help` 
 
 ### "cannot open log output: …"
 
-The path given to `--log-file` could not be created. Check that the directory exists and is writable.
+Printed as `ld-creator: cannot open log output: …`, without the usage text. The path given to `--log-file` could not be created. Check that the directory exists and is writable.
 
 ### "cannot resolve project path …"
 
-The `--project` path could not be turned into an absolute path, for example because the current directory no longer exists. Give an absolute path.
+Logged as an error, without the `ld-creator:` prefix or the usage text. The `--project` path could not be turned into an absolute path, for example because the current directory no longer exists. Give an absolute path.
 
 ## Project errors
 
@@ -252,11 +252,11 @@ Seeds are non-negative integers.
 
 The input is PAL and the project names both `input.audio_pair` and `input.efm_path`. On a PAL disc with EFM "the analogue audio subcarriers shall not be recorded" (IEC 60856 Amendment 2 §13.4), so a PAL disc carries the analogue audio or the EFM, never both. This is a rule, not a tolerance: `allow_out_of_tolerance` cannot waive it. Remove one of the two keys: record the programme either as analogue audio (`input.audio_pair`) or as EFM (`input.efm_path`). Remove with it the settings that only the removed input uses (`audio_compressor`, `audio_pre_emphasis`, `audio_subcarrier_modulator` and `recording_signal_combiner.analogue_level_db` for the analogue audio; `efm_signal_shaper` and `recording_signal_combiner.efm_level_db` for the EFM), or the project is refused with an error such as `efm_signal_shaper needs input.efm_path: without EFM it has no effect`. An NTSC disc records both, the subcarriers at −30 dB with EFM (IEC 60857 Amendment 2 §13.4).
 
-#### `recording_signal_combiner: the levels (analogue_level_db, efm_level_db) need a slice level of 0.999 or more on digital silence, beyond the level calibration (register S6.slice_limit)`
+#### `Input error: recording_signal_combiner: the levels (analogue_level_db, efm_level_db) need a slice level of 0.999 or more on digital silence, beyond the level calibration (register S6.slice_limit)`
 
-On a disc with EFM, the analogue and EFM levels together would drive the slice level to the carrier's peak on digital silence. The level equations assume no pit or land vanishes there, so ld-creator cannot set those levels. The 0.999 bound is ld-creator's own (Model choice: the margin below 1 at which the level equations still hold; S6 note, "Bound on |s|"). Lower `efm_level_db` or `analogue_level_db`. At the nominal levels digital silence reaches 0.78 on NTSC and 0.66 on PAL, where the disc has no subcarriers (Derived, S6 note); on PAL the bound allows at most −19.44 dB of EFM. The IEC tolerances (−26 dB EFM, −29 dB analogue at most) stay within the bound. A run can also stop with `recording_signal_combiner: analogue_level_db = … and efm_level_db = … need a slice level beyond the level calibration …`, which means the same.
+On a disc with EFM, the analogue and EFM levels together would drive the slice level to the carrier's peak on digital silence. The level equations assume no pit or land vanishes there, so ld-creator cannot set those levels. The 0.999 bound is ld-creator's own (Model choice: the margin below 1 at which the level equations still hold; S6 note, "Bound on |s|"). Lower `efm_level_db` or `analogue_level_db`. At the nominal levels digital silence reaches 0.78 on NTSC and 0.66 on PAL, where the disc has no subcarriers (Derived, S6 note); on PAL the bound allows at most −19.44 dB of EFM. The IEC tolerances (−26 dB EFM, −29 dB analogue at most) stay within the bound. A run can also stop with `Input error: recording_signal_combiner: analogue_level_db = … and efm_level_db = … need a slice level beyond the level calibration …`, which means the same.
 
-#### `efm_signal_shaper: a time constant coincides with another pole of the EFM filters …`
+#### `Input error: efm_signal_shaper: a time constant coincides with another pole of the EFM filters …`
 
 `efm_signal_shaper.high_pass_t1_us` or `pre_emphasis_t2_us` lies within 0.1 % of another time constant of the EFM filters, where their realisation would lose accuracy. The 0.1 % is a Model choice (E2 note). Move the value slightly; the IEC values are far from any other.
 

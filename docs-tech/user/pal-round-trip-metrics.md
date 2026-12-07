@@ -1,9 +1,11 @@
 # PAL round-trip metrics
 
 How a PAL round trip (videosynth → ld-creator → `ld-decode --PAL`) is
-aligned, measured and judged. Designed, not implemented: the comparator,
-runner and baselines are [PAL plan](pal-parity-plan.md) Phase 7
-(Tasks 7.2–7.5), and the comparator is written from this document alone.
+aligned, measured and judged, and what the runs found. The comparator
+(`scripts/cvbs_compare_pal.py`), the runner (`scripts/round_trip.py
+--standard pal`) and the baselines are implemented, written from this
+document alone ([PAL plan](pal-parity-plan.md) Phase 7); the results are
+under [Results](#results).
 It mirrors [ntsc-round-trip-metrics.md](ntsc-round-trip-metrics.md); where
 a method is the same, this document says so and gives only what differs.
 

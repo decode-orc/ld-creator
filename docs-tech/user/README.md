@@ -19,4 +19,4 @@ Nothing here is published to the user site; user documentation belongs in
 | [ntsc-disc-dropouts-plan.md](ntsc-disc-dropouts-plan.md) | Phased plan for physical dropouts (disc defects) as an RF-domain impairment |
 | [ntsc-time-base-plan.md](ntsc-time-base-plan.md) | Phased plan for a time-base error with real players' harmonics and servo wander |
 | [pal-parity-plan.md](pal-parity-plan.md) | Phased plan to bring PAL (IEC 60856) to parity with NTSC: a standard-neutral core, PAL video, analogue audio or EFM, verification, round trip, real discs and user documentation |
-| [pal-round-trip-metrics.md](pal-round-trip-metrics.md) | Design of the PAL round trip: alignment on the non-orthogonal frame, the VITS measurements and their IEC 60856 thresholds, audio and EFM, and the predictions, with results to come |
+| [pal-round-trip-metrics.md](pal-round-trip-metrics.md) | Design of the PAL round trip: alignment on the non-orthogonal frame, the VITS measurements and their IEC 60856 thresholds, audio and EFM, the predictions, and the results of the round trip, the impairments and GGV1011 |

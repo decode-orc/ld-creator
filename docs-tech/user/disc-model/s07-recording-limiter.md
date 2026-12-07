@@ -189,7 +189,7 @@ of s is `HermiteValue` in `dsp/hermite_phase.h`, shared with the carrier
 diagnostic. An interval that holds a `SliceBreak` (an EFM transition) is
 split there: `SliceInterpolant` holds one Hermite piece on [0, u_b] and one
 on [u_b, 1], each on its own end values and one-sided slopes, and
-`CheckSliceSlope` bounds each piece. Without a break the first piece is the
+the limiter bounds each piece (`bound_piece` in `recording_limiter.cpp`). Without a break the first piece is the
 whole interval, computed exactly as before, so audio-only edges are
 unchanged (checked against the previous build's RF). The carrier diagnostic
 interpolates s in the same two pieces.

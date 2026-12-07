@@ -19,7 +19,7 @@ IEC references are IEC 60857-1986 unless marked otherwise. "Amd" means an
 amendment to it.
 
 **PAL rows.** The rows without a suffix are NTSC's (IEC 60857), the values
-the stages use today. Where IEC 60856 (PAL) gives a different value,
+the stages use on NTSC runs. Where IEC 60856 (PAL) gives a different value,
 tolerance or source, a row with the same ID and the suffix `(PAL)` follows
 at the end of the stage's table; a quantity that exists only on PAL has a
 `(PAL)` row with no NTSC row. A row with no `(PAL)` row has the same value

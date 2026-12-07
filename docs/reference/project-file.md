@@ -166,7 +166,7 @@ With `enabled: true` the two channels are compressed by the CX system of IEC 608
 
 The compressor starts at rest at the start of the WAV and runs over everything before the run, so the recorded programme does not depend on the run's first frame (**Model choice**). The IEC 60857 §8.1 scan (below) judges the compressed programme: CX raises quiet passages by up to 21.94 dB (**Derived** from Appendix B: a gain of 1/0.08 below the knee; see [CX compression](../mastering-process/cx-compression.md)), and a sudden loud start overshoots before the compressor reacts, so a programme within ±150 kHz uncompressed can exceed it compressed.
 
-The disc's programme status code, written by videosynth (`code_type: programme_status`), should say CX on ("8DC…") when `enabled` is true and off ("8BA…") otherwise (IEC 60857 Appendix C; IEC 60856 Appendix C). ld-creator does not check it.
+The disc's programme status code, written by videosynth (`code_type: programme_status`), should say CX on ("8DC…") when `enabled` is true and off ("8BA…") otherwise, on both standards (IEC 60857 Appendix C; IEC 60856 Amendment 2 C.1). ld-creator does not check it.
 
 ## `audio_pre_emphasis`
 
@@ -349,7 +349,7 @@ IEC 60857 and IEC 60856 set no tolerance for the player. `mtf_equaliser: inverse
 | `rf_path` | string | Yes | — | A path ending in `.s16` | ld-decode's raw input format ([RF output](rf-output.md)) |
 | `mode` | string | No | `disc` | `disc`, `carrier_diagnostic` | Model choice: the full model |
 
-`carrier_diagnostic` writes the FM carrier directly, with no disc stages: the stages up to `recording_signal_combiner` run (with the audio stages when `input.audio_pair` is set), and the sum before the limiter, \( \cos\varphi - s \), is sampled at 40 MHz and quantised by the `rf_capture` profile, its peak-to-peak at most `level_fraction` of full scale. It is **not a disc**; the resolved project records the mode and says so in its header, so the file cannot be mistaken for one. See [Carrier diagnostic](../user-manual/carrier-diagnostic.md).
+`carrier_diagnostic` writes the FM carrier directly, with no disc stages: the stages up to `recording_signal_combiner` run (with the audio stages when `input.audio_pair` is set, and the EFM stages when `input.efm_path` is set), and the sum before the limiter, \( \cos\varphi - s \), is sampled at 40 MHz and quantised by the `rf_capture` profile, its peak-to-peak at most `level_fraction` of full scale. It is **not a disc**; the resolved project records the mode and says so in its header, so the file cannot be mistaken for one. See [Carrier diagnostic](../user-manual/carrier-diagnostic.md).
 
 `disc` runs every stage, from the input through the modelled disc, player and capture device; see [Disc model](../user-manual/disc-model.md).
 

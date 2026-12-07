@@ -597,9 +597,11 @@ As NTSC.
 
 ### Open items
 
-As NTSC (the two marginal departures, no component tolerances). The
-video sidebands' effect on the eye is to be measured on PAL, where the
-carrier is lower (6.757–7.9 MHz) and the video band wider (5.5 MHz): the
-first-order lower sidebands reach down to about 6.757 − 5.5 = 1.26 MHz,
-inside the EFM band, against about 7.6 − 4.2 = 3.4 MHz on NTSC. Phase 7
-judges it through BLER (§13.1.6).
+As NTSC (the two marginal departures, no component tolerances). On PAL
+the carrier is lower (6.757–7.9 MHz) and the video band wider (5.5 MHz):
+the first-order lower sidebands reach down to about 6.757 − 5.5 = 1.26 MHz,
+inside the EFM band, against about 7.6 − 4.2 = 3.4 MHz on NTSC. The round
+trip judges their effect on the eye through BLER (§13.1.6): 0 on the
+carrier diagnostic and 2.8–4.2 × 10⁻⁴ on the CAV and CLV discs, far inside
+the 3 × 10⁻² recommendation
+([PAL metrics](../pal-round-trip-metrics.md#audio-and-efm-results-plan-task-75)).

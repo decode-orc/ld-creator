@@ -14,6 +14,7 @@ from scipy import special
 import cvbs_compare as cc
 import reference_demod as rd
 import standard_burst as sb
+import test_cvbs_compare_pal as tp
 import vits_measure as vm
 
 T = (np.arange(cc.LINE_SAMPLES) + cc.ORIGIN_SAMPLES) * cc.SAMPLE_US
@@ -142,6 +143,33 @@ class RfTest(unittest.TestCase):
             self.assertAlmostEqual(20 * math.log10(abs(total / n)), want, delta=0.3)
         per_line = np.mean(res.values["Burst: second upper sideband re carrier (dB)"])
         self.assertGreater(per_line, second + 3)   # the noise power the coherent sum removes
+
+
+class PalTest(unittest.TestCase):
+    """The PAL paths (IEC 60856): video in mV, VITS at fixed lines."""
+
+    def test_pal_demodulation_reads_a_steady_carrier_in_mv(self):
+        n = 40_000
+        t = np.arange(n) / rd.RF_RATE_HZ
+        f = rd.PAL.blanking_hz + 350.0 * rd.PAL.hz_per_unit
+        video, envelope = vm.demodulate_block_pal(1000.0 * np.cos(2 * np.pi * f * t))
+        middle = slice(n // 4, 3 * n // 4)
+        self.assertAlmostEqual(float(np.mean(video[middle])), 350.0, delta=0.5)
+        self.assertAlmostEqual(float(np.mean(envelope[middle])), 1000.0, delta=5.0)
+
+    def test_a_frame_without_codes_or_white_bar_has_no_vits(self):
+        frame = tp.synthetic_frame()
+        self.assertFalse(vm.has_pal_vits(frame))
+        tp.put_biphase(frame, 16, 0x8BA000)
+        self.assertTrue(vm.has_pal_vits(frame))
+
+    def test_rows_table_reports_mean_range_and_frames_out(self):
+        def row(value):
+            return {"element": "Bar (mV)", "value": value, "nominal": 700.0, "tolerance": 7.0,
+                    "unit": "mV", "source": "Figure 7", "in": abs(value - 700.0) <= 7.0}
+        table = vm.pal_rows_table([[row(698.0)], [row(702.0)], [row(710.0)]])
+        self.assertIn("| Bar (mV) | 703.3333 mV | 698.0000 | 710.0000 | 700 | ±7 | 1 of 3 |",
+                      table)
 
 
 if __name__ == "__main__":

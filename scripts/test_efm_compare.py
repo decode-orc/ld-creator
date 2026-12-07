@@ -245,6 +245,18 @@ class RestartRunInTest(unittest.TestCase):
         self.assertTrue(mask[101:101 + ec.RESTART_RUN_IN_FRAMES].all())
         self.assertFalse(mask[:101].any())
 
+    def test_pal_run_in_is_one_pal_frame(self):
+        # 172 872 channel bits per PAL frame, 588 per EFM frame: 294 frames.
+        self.assertEqual(ec.run_in_frames("PAL"), 172_872 // 588)
+        self.assertEqual(ec.run_in_frames("NTSC"), ec.RESTART_RUN_IN_FRAMES)
+        frames = self.frames()
+        frames[1].symbols[260, 5] ^= 0x01  # past NTSC's 246, inside PAL's 294
+        ntsc = ec.bler(frames, run_in=True, run_in_frames=ec.run_in_frames("NTSC"))
+        pal = ec.bler(frames, run_in=True, run_in_frames=ec.run_in_frames("PAL"))
+        self.assertEqual((ntsc["erroneous"], ntsc["run_in_erroneous"]), (1, 0))
+        self.assertEqual((pal["erroneous"], pal["run_in_erroneous"]), (0, 1))
+        self.assertEqual(pal["run_in_blocks"], ec.RESTART_RUN_IN_FRAMES_PAL)
+
 
 class StopRunOutTest(unittest.TestCase):
     """The run-out before a stop: a decode's slots past the stream's last
@@ -323,6 +335,12 @@ class DecodeOrcComparisonTest(unittest.TestCase):
         self.assertIn("stage: NTSC_CVBS_Source", text)
         self.assertIn("stage: EFMSink", text)
         self.assertIn("value: audio", text)
+
+    def test_pal_project_names_the_pal_source(self):
+        text = ec.orc_project(Path("/x/disc.cvbs"), Path("/x/out.wav"), "audio", "PAL")
+        self.assertIn("video_format: PAL", text)
+        self.assertIn("stage: PAL_CVBS_Source", text)
+        self.assertNotIn("NTSC", text)
 
 
 if __name__ == "__main__":

@@ -29,7 +29,8 @@ implemented.
 | [rf-occupancy.md](rf-occupancy.md) | Instantaneous-frequency range, occupied bandwidth and residual above the capture Nyquist frequency for each test pattern (plan Task 6.3) |
 | [secondary-sources.md](secondary-sources.md) | Sources beyond the IEC standard, what each establishes, and what is still unsourced |
 | [source-acquisition.md](source-acquisition.md) | Sources still to acquire, in order of importance, with links |
-| [../ntsc-round-trip-metrics.md](../ntsc-round-trip-metrics.md) | How a round trip is aligned, measured and judged |
+| [../ntsc-round-trip-metrics.md](../ntsc-round-trip-metrics.md) | How an NTSC round trip is aligned, measured and judged, and its results |
+| [../pal-round-trip-metrics.md](../pal-round-trip-metrics.md) | How a PAL round trip is aligned, measured and judged, and its results |
 
 ## Stages
 

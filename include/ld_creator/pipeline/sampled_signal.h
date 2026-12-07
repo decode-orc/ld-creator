@@ -28,9 +28,10 @@ struct SampleClock {
   }
 };
 
-// D1 and D2: composite video in IRE (100 IRE = blanking to white, IEC 60857
-// §9.1.6 note), as double samples.
-//   D1 (S1 output): 4fsc, origin 57/90 sample (S1 note).
+// D1 and D2: composite video as double samples, in IRE on NTSC (100 IRE =
+// blanking to white, IEC 60857 §9.1.6 note) and in mV on PAL (blanking 0,
+// white 700; S1 note, PAL).
+//   D1 (S1 output): 4fsc, origin 57/90 sample on NTSC, ½ on PAL (S1 note).
 //   D2 (S2–S4): the modelling rate Fm, origin 0 (S2 note).
 // A block holds consecutive samples of the stream starting at stream index
 // `first_sample`. Blocks of one stream are contiguous and in order.

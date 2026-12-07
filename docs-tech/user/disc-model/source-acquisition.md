@@ -183,3 +183,20 @@ Phase 8.
   standards library, and Bögels 1976
   ([doi:10.1109/TCE.1976.266828](https://doi.org/10.1109/TCE.1976.266828),
   paywalled).
+
+### 13. PAL discs, players and recorders
+
+- **Now:** one PAL disc, GGV1011, on one unrecorded player
+  ([PAL metrics](../pal-round-trip-metrics.md#ggv1011-plan-task-93)). It
+  gives the PAL values of `S9.noise_cnr (PAL discs)`,
+  `S10.time_base_error (PAL)` and `S11.player_readout_fit (PAL)`. The PAL
+  aperture-corrector delay, `S8.corrector_delay (PAL)`, is NTSC's patent
+  value scaled to the 7.1 MHz blanking carrier.
+- **Missing:** a second PAL disc on the same player, or that player's
+  identity (separates the readout's gain from the player's RF path, G3);
+  the noise's shape against RF frequency on a PAL disc (settles the video
+  SNR prediction, outliers PAL-P4); and any PAL recorder's documentation
+  of its aperture corrector.
+- **Get:** DdD captures of further PAL discs on a recorded player, and a
+  PAL laser beam recorder's service documentation
+  ([register](parameter-register.md#unsourced-and-open-rows)).
