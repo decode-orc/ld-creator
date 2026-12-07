@@ -145,7 +145,7 @@ If one mocks a class, side effects are possible (ie if one forgets to override a
 - Functional tests may use the filesystem and run executables, but must remain deterministic and self-contained, and write only beneath the build directory.
 - RF output must be byte-identical for the same inputs and options, regardless of thread count. A functional test that compares RF output against a recorded hash relies on this.
 - Any pseudo-random process (e.g. dither, disc or detector noise) must take an explicit seed, and its values must be addressed by position (sample or grid index), not drawn in order, so that they do not depend on block size or thread count.
-- NTSC output must not move while PAL is added ([PAL plan](docs-tech/user/pal-parity-plan.md), ground rules). `scripts/ntsc_hashes.py record` hashes the RF, every tap and the resolved project of every committed NTSC project on an unchanged tree, into `build/ntsc_hashes/`; `scripts/ntsc_hashes.py check` reruns them and reports any difference, line by line for the resolved projects. It is a developer check, not a ctest target: it runs videosynth and takes hours.
+- A change that is not meant to move a standard's output must leave it byte-identical. `scripts/regression_hashes.py record` hashes the RF, every tap and the resolved project of every committed project of one standard on an unchanged tree, into `build/ntsc_hashes/` (the default, `--standard ntsc`) or `build/pal_hashes/` (`--standard pal`); `scripts/regression_hashes.py check` reruns them and reports any difference, line by line for the resolved projects. It is a developer check, not a ctest target: it runs videosynth and takes hours. `scripts/test_regression_hashes.py` tests which projects each standard takes.
 
 ## Repository layout
 

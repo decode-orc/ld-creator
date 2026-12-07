@@ -165,7 +165,7 @@ note named.
 | Is group-delay pre-distortion on by default? | Yes. §9.1.7 says it "shall" be applied. Disabling it is an out-of-tolerance setting | [S3](s03-group-delay-predistorter.md) |
 | What is the reference capture front end? | The DomesdayDuplicator, modelled from its schematics and test data. An `ideal` profile stays available for bisecting faults | [S13](s13-rf-capture.md) |
 | How does a sweep go outside an IEC tolerance? | A top-level `allow_out_of_tolerance` list of key paths | [project-file-schema.md](project-file-schema.md) |
-| Where do physical dropouts belong? | In ld-creator, as an RF-domain disc defect ([dropout plan](../ntsc-disc-dropouts-plan.md)), so that ld-decode's RF dropout detection can be measured. videosynth's CVBS dropouts are not used in round-trip inputs | HLD §1.1, [S9](s09-disc-replicator.md) |
+| Where do physical dropouts belong? | In ld-creator, as an RF-domain disc defect ([HLD open-points plan](../hld-open-points-plan.md), Phases 1–3), so that ld-decode's RF dropout detection can be measured. videosynth's CVBS dropouts are not used in round-trip inputs | HLD §1.1, [S9](s09-disc-replicator.md) |
 | Does the disc have a default format, radius and track pitch? | No. IEC 60857 gives ranges, not nominal values, so `disc_cutter` is a required block. The example projects document their choices | [S8](s08-disc-cutter.md) |
 
 Decisions taken in Phase 8, with the user:

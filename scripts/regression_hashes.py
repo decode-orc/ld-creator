@@ -1,31 +1,41 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 Simon Inns
-"""NTSC regression hashes: SHA-256 of every committed NTSC project's output.
+"""Regression hashes: SHA-256 of every committed project's output, per standard.
 
-PAL parity plan, Task 2.1. The standard-neutral refactor (Phase 2) and every
-later phase must leave NTSC byte-identical: the same RF, taps and resolved
-project for every committed NTSC project. This script records those hashes
-once, on the unchanged tree, and checks them after each change.
+A change that is meant to leave a standard's output alone must leave it
+byte-identical: the same RF, taps and resolved project for every committed
+project of that standard. This script records those hashes once, on the
+unchanged tree, and checks them after each change:
 
-    nix develop "git+file://$PWD" --command python3 -E -B scripts/ntsc_hashes.py record
-    nix develop "git+file://$PWD" --command python3 -E -B scripts/ntsc_hashes.py check
+    nix develop "git+file://$PWD" --command python3 -E -B scripts/regression_hashes.py record
+    nix develop "git+file://$PWD" --command python3 -E -B scripts/regression_hashes.py check
+    nix develop "git+file://$PWD" --command python3 -E -B scripts/regression_hashes.py --standard pal record
+    nix develop "git+file://$PWD" --command python3 -E -B scripts/regression_hashes.py --standard pal check
 
-Projects: every ld-creator project in tests/functional/projects/,
-scripts/projects/ (and its subdirectories) and
+`--standard` is `ntsc` (the default) or `pal`; each standard has its own
+work root and record, <build>/ntsc_hashes/ and <build>/pal_hashes/.
+
+Projects: every ld-creator project of the standard in
+tests/functional/projects/, scripts/projects/ (and its subdirectories) and
 docs-tech/user/disc-model/examples/. Each one's input is made by the
-committed videosynth project whose output.video_path has the same file name,
-run once into <build>/ntsc_hashes/<input>/. The example projects read
-{output}/ntsc_cav.cvbs, which no videosynth project writes: it is the
-audio and EFM round-trip programme (ntsc_audio_efm_round_trip_videosynth),
-linked under that name, so all-keys.yaml has its audio pair and EFM.
+committed videosynth project of the same standard whose output.video_path
+has the same file name, run once into <root>/inputs/<input>/.
 
-PAL projects are not NTSC and are skipped: a videosynth project whose
-`video_standard_preset` is PAL, and every ld-creator project that is named
-pal_*, reads an input named pal_* (ideal-pal-cav.yaml's pal_cav.cvbs, which
-no videosynth project writes), or reads a file that only a PAL project
-writes. The PAL round-trip programmes write the same file names as NTSC's
-(round_trip.cvbs, efm_data_round_trip.cvbs); a project reading one of those
-is NTSC unless it is named pal_*.
+Two inputs are written by no videosynth project, and a programme stands in
+for each, linked under the input's name:
+
+- the NTSC example projects read {output}/ntsc_cav.cvbs: the audio and EFM
+  round-trip programme (ntsc_audio_efm_round_trip_videosynth), so
+  all-keys.yaml has its audio pair and EFM;
+- ideal-pal-cav.yaml reads {output}/pal_cav.cvbs: the three frames of PAL
+  bars (pal_bars_videosynth), as it is video only.
+
+A videosynth project's standard is its `video_standard_preset`. An
+ld-creator project is PAL if it is named pal_*, reads an input named pal_*,
+or reads a file that only a PAL programme writes; otherwise it is NTSC. The
+PAL round-trip programmes write the same file names as NTSC's
+(round_trip.cvbs, efm_data_round_trip.cvbs, cx_round_trip.cvbs); a project
+reading one of those is NTSC unless it is named pal_*.
 
 Each project is run twice:
 
@@ -38,21 +48,21 @@ The resolved project's `ld_creator_version` line is the build's version
 string, which changes with every commit, so it is removed before hashing.
 The record also keeps each resolved project's text. `check` compares
 resolved projects as text, with the work root of their absolute paths
-normalised, and shows any difference line by line. Task 2.6 adds one line,
-`resolved.video_standard`; `check --ignore-video-standard` drops it before
-comparing, so that it is shown to be the only difference.
+normalised, and shows any difference line by line.
+`check --ignore-video-standard` drops the resolved project's
+`video_standard` line before comparing, for a record made before that line
+existed.
 
-The record lives in <build>/ntsc_hashes/hashes.json, never in the source
-tree. `check` exits 0 when every hash matches, 1 when one differs, 2 when a
-tool fails or no record exists. `--only` limits either mode to projects
-whose name contains a given string; `check --only` compares just those.
+`check` exits 0 when every hash matches, 1 when one differs, 2 when a tool
+fails or no record exists. `--only` limits either mode to projects whose
+name contains a given string; `check --only` compares just those.
 
 Each ld-creator run keeps only one or two cores busy, so `--jobs N` runs N
 projects at once (default 1). The inputs are made first, one at a time;
-each project then logs to <build>/ntsc_hashes/logs/<project>.log. No two
-projects write the same file: each has its own RF name and tap directory
-within its input's directory. Cap the memory of a parallel run (AGENTS.md
-§5), for example with `systemd-run --user --scope -p MemoryMax=16G`.
+each project then logs to <root>/logs/<project>.log. No two projects write
+the same file: each has its own RF name and tap directory within its
+input's directory. Cap the memory of a parallel run (AGENTS.md §5), for
+example with `systemd-run --user --scope -p MemoryMax=16G`.
 """
 
 from __future__ import annotations
@@ -75,9 +85,13 @@ PROJECT_DIRS = [
     REPO / "scripts" / "projects",
     REPO / "docs-tech" / "user" / "disc-model" / "examples",
 ]
-# Inputs that no videosynth project writes, and the programme that stands in
-# for them (see the module docstring).
-INPUT_ALIASES = {"ntsc_cav": "audio_efm_round_trip"}
+STANDARDS = ("ntsc", "pal")
+# Inputs that no videosynth project writes, and the programme of the same
+# standard that stands in for each (see the module docstring).
+INPUT_ALIASES = {
+    "ntsc": {"ntsc_cav": "audio_efm_round_trip"},
+    "pal": {"pal_cav": "pal_bars"},
+}
 # The tap run: frames read, and the frame tapped within them.
 TAP_RUN_FRAMES = 2
 TAP_FRAME = 1
@@ -93,7 +107,7 @@ TAP_STAGES = [
 VERSION_LINE = re.compile(r"^\s*ld_creator_version:.*\n", re.MULTILINE)
 STANDARD_LINE = re.compile(r"^\s*video_standard:.*\n", re.MULTILINE)
 # The work root inside an absolute path, wherever the build tree is.
-WORK_ROOT = re.compile(r'"[^"\n]*/ntsc_hashes/')
+WORK_ROOT = re.compile(r'"[^"\n]*/(?:ntsc|pal)_hashes/')
 
 
 class ToolError(Exception):
@@ -133,36 +147,36 @@ def input_stem(text: str) -> str | None:
     return None if video is None else Path(video).stem
 
 
-def find_projects():
-    videosynth = {}
-    pal_inputs = set()
+def find_projects(standard: str, project_dirs=PROJECT_DIRS):
+    """The videosynth programmes of `standard`, by the stem of the file each
+    writes, and the ld-creator projects of `standard` (module docstring)."""
+    programmes = {"ntsc": {}, "pal": {}}
     creator = []
-    for directory in PROJECT_DIRS:
+    for directory in project_dirs:
         for path in sorted(directory.rglob("*.yaml")):
             text = path.read_text()
             if is_videosynth(text):
                 video = output_file(block(text, "output"), "video_path")
                 if video is None:
                     raise ToolError(f"{path}: no output.video_path")
-                if is_pal_videosynth(text):
-                    pal_inputs.add(Path(video).stem)
-                else:
-                    videosynth[Path(video).stem] = path
+                kind = "pal" if is_pal_videosynth(text) else "ntsc"
+                programmes[kind][Path(video).stem] = path
             else:
                 creator.append(path)
-    # Only NTSC: drop the projects that read a PAL input (module docstring).
-    # PAL and NTSC programmes may write the same file name (round_trip.cvbs),
-    # so a name that an NTSC project writes is NTSC unless the ld-creator
-    # project is itself named pal_*.
+
+    # A name an NTSC programme writes is NTSC unless the ld-creator project
+    # is itself named pal_*: PAL and NTSC programmes share some file names.
     def reads_pal(path: Path) -> bool:
-        stem = input_stem(path.read_text())
         if path.name.startswith("pal_"):
             return True
+        stem = input_stem(path.read_text())
         if stem is None:
             return False
-        return stem.startswith("pal_") or (stem in pal_inputs and stem not in videosynth)
-    creator = [path for path in creator if not reads_pal(path)]
-    return videosynth, creator
+        return stem.startswith("pal_") or (stem in programmes["pal"]
+                                           and stem not in programmes["ntsc"])
+
+    creator = [path for path in creator if reads_pal(path) == (standard == "pal")]
+    return programmes[standard], creator
 
 
 def project_name(path: Path) -> str:
@@ -177,10 +191,10 @@ def run(command, log):
         raise ToolError(f"exit {result.returncode}: {' '.join(str(c) for c in command)}")
 
 
-def prepare_input(stem: str, videosynth, root: Path, log) -> Path:
+def prepare_input(stem: str, videosynth, aliases, root: Path, log) -> Path:
     """Runs the videosynth project that writes <stem>.cvbs, once, and returns
     the directory that holds it."""
-    source = INPUT_ALIASES.get(stem, stem)
+    source = aliases.get(stem, stem)
     if source not in videosynth:
         raise ToolError(f"no videosynth project writes {stem}.cvbs")
     out = root / "inputs" / source
@@ -300,8 +314,8 @@ def run_project(project: Path, out: Path, ld_creator: Path, threads: str, log):
 
 
 def compute(args, log):
-    videosynth, creator = find_projects()
-    root = args.build_dir / "ntsc_hashes"
+    videosynth, creator = find_projects(args.standard)
+    root = work_root(args)
     # The inputs first, one at a time: projects that share one wait for it.
     work = []
     for project in creator:
@@ -311,7 +325,8 @@ def compute(args, log):
         video = output_file(block(project.read_text(), "input"), "video_path")
         if video is None:
             raise ToolError(f"{project}: no input.video_path under {{output}}")
-        work.append((name, project, prepare_input(Path(video).stem, videosynth, root, log)))
+        work.append((name, project, prepare_input(Path(video).stem, videosynth,
+                                                      INPUT_ALIASES[args.standard], root, log)))
 
     logs = root / "logs"
     logs.mkdir(parents=True, exist_ok=True)
@@ -334,6 +349,10 @@ def compute(args, log):
             raise
     return {name: {"hashes": hashes, "resolved_text": texts}
             for (name, _, _), (hashes, texts) in zip(work, outcomes)}
+
+
+def work_root(args) -> Path:
+    return args.build_dir / f"{args.standard}_hashes"
 
 
 def tree_state() -> str:
@@ -388,6 +407,8 @@ def check(record, results, ignore_video_standard) -> int:
 def main(argv) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("mode", choices=("record", "check"))
+    parser.add_argument("--standard", choices=STANDARDS, default="ntsc",
+                        help="the projects to hash (default ntsc)")
     parser.add_argument("--build-dir", type=Path, default=REPO / "build")
     parser.add_argument("--only", action="append", default=[],
                         help="run only projects whose name contains this (repeatable)")
@@ -396,7 +417,7 @@ def main(argv) -> int:
                         help="projects run at once (default 1)")
     parser.add_argument("--ignore-video-standard", action="store_true",
                         help="check: drop the resolved project's video_standard line "
-                        "(PAL parity plan Task 2.6) before comparing")
+                        "before comparing, for a record made before it existed")
     parser.add_argument("--ld-creator", type=Path,
                         help="the binary to run (default: <build>/ld-creator)")
     args = parser.parse_args(argv[1:])
@@ -408,7 +429,7 @@ def main(argv) -> int:
     if shutil.which("videosynth") is None:
         print("videosynth is not on PATH (use the dev shell)", file=sys.stderr)
         return 2
-    root = args.build_dir / "ntsc_hashes"
+    root = work_root(args)
     root.mkdir(parents=True, exist_ok=True)
     record_path = root / "hashes.json"
     if args.mode == "check" and not record_path.exists():
@@ -427,7 +448,7 @@ def main(argv) -> int:
             record = json.loads(record_path.read_text())
         record["projects"].update(results)
         record_path.write_text(json.dumps(record, indent=1, sort_keys=True) + "\n")
-        print(f"recorded {len(results)} projects at {record['tree']} → {record_path}")
+        print(f"recorded {len(results)} {args.standard.upper()} projects at {record['tree']} → {record_path}")
         return 0
     record = json.loads(record_path.read_text())
     print(f"checking against the record of {record['tree']}")

@@ -2702,8 +2702,8 @@ Every VBI code is unchanged and 97 frames pair at both radii. The 55 mm
 refutation is one frame's C3p, U4's scatter, as at 25 and 40 µm. ld-decode
 decodes the largest measured eccentricity as it does the limit's. R10 is
 closed; what remains of the worst excerpt (15.51 µs weighted) is its
-harmonics and wander, which the [time-base plan](ntsc-time-base-plan.md)
-models (G9).
+harmonics and wander, which the [HLD open-points plan](hld-open-points-plan.md)
+models in Phase 4 (G9).
 
 **The reference demodulator on the tolerance edges.** Not recorded in the
 earlier run of "Tolerance sweep"; reported, not judged. Reading with the

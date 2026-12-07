@@ -51,8 +51,8 @@ Scope:
   Amendment 2 §13.4; programme status code mode 2, Appendix C). NTSC
   instead lowers them to −30 dB.
 - **Not in scope:** features NTSC does not yet have, namely
-  [dropouts](ntsc-disc-dropouts-plan.md) and the
-  [time-base spectrum](ntsc-time-base-plan.md). Each is built on the
+  dropouts and the time-base spectrum, now in the
+  [HLD open-points plan](hld-open-points-plan.md). Each is built on the
   standard-neutral core of Phase 2 and accepted on both standards when it
   lands.
 - **No new outputs.** The output stays `.s16`, the resolved project and the
@@ -470,7 +470,7 @@ byte-identical.
 Done 2026-12-04, on top of `c1304fe`. The NTSC output is unchanged: every
 hash matches, and run time is within 0.5 %.
 
-**NTSC hashes (Tasks 2.1, 2.3–2.6).** `scripts/ntsc_hashes.py` runs each
+**NTSC hashes (Tasks 2.1, 2.3–2.6).** `scripts/regression_hashes.py` runs each
 committed NTSC project twice:
 
 - as committed: the RF and the resolved project;
@@ -684,7 +684,7 @@ refused until Phases 4 and 5.
 - **Input refusals.** PAL is refused in `CVBS_U16_4FSC` and
   `CVBS_TPG21_4FSC` (they clip the §9.1.2 pilot), and a PAL run that names
   `input.audio_pair` or `input.efm_path` is refused, until Phases 4 and 5.
-- **`ntsc_hashes.py` skips PAL.** A videosynth project whose preset is PAL,
+- **The NTSC hash check skips PAL.** A videosynth project whose preset is PAL,
   and every ld-creator project that reads its output or a `pal_*` input,
   is not an NTSC project and is left out; the script still finds the same
   34 NTSC projects. It also gained `--jobs N`: each `ld-creator` run keeps
@@ -1577,7 +1577,7 @@ ones because the videosynth pin has changed.
 
 **Departures from the task list.**
 
-- **The NTSC hash check skipped 21 projects.** `ntsc_hashes.py` treated
+- **The NTSC hash check skipped 21 projects.** The script treated
   every ld-creator project that reads `round_trip.cvbs` or
   `efm_data_round_trip.cvbs` as PAL, since Phase 7's PAL programmes write
   the same names. It now treats such a project as NTSC unless it is named

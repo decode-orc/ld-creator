@@ -255,7 +255,7 @@ from the run's `StandardTiming`, and derives its exact ratios (S2's phases,
 A3's positions, A4's subcarrier ratios, E2's grid, the readout and capture
 ratios) from it when it is built. The NTSC runs are byte-identical to those
 of the compile-time constants the object replaced
-(`scripts/ntsc_hashes.py`). The PAL column is in each stage note's "PAL
+(`scripts/regression_hashes.py`). The PAL column is in each stage note's "PAL
 (IEC 60856)" section and the [PAL plan](../user/pal-parity-plan.md): the
 video stages are implemented (Phase 3), and so are the analogue audio
 (A1–A4 and S6 with the subcarriers; Phase 4) and the EFM (E1, E2, S6's
@@ -779,8 +779,7 @@ off, with analogue audio alone (§3.4).
   evidence and what would settle it; the items below that concern the NTSC
   model are rows there. Dropouts and a time-base error with real players'
   harmonics are planned
-  ([dropouts](../user/ntsc-disc-dropouts-plan.md),
-  [time base](../user/ntsc-time-base-plan.md)). The capture is a declared
+  ([HLD open-points plan](../user/hld-open-points-plan.md), Phases 1–4). The capture is a declared
   ideal (no ADC, amplifier or clock non-idealities).
 - The IEC reference demodulator, the round trip's judge, reads chroma
   26 % low at the 8.15 MHz edge of the §9.2.2 blanking-carrier tolerance,
