@@ -239,6 +239,108 @@ struct DiscCutterConfig {
   double aperture_corrector_delay_ns = kOdcCorrectorDelayNs;
 };
 
+// Defaults of the defect keys (S9 note, "Disc defects"; HLD open-points
+// plan Task 1.2). From the survey of the captures (HLD open-points plan
+// Task 1.1): the median disc's spot density; b of the exponential law on
+// the Dragon's Lair and Thayer's Quest copies; one pit length and the
+// largest spots measured (99th percentile 26 µm); the across/along ratio
+// that leaves 70 % of spots on one track; the depths measured, censored
+// below 0.75; the defocused defects' 10th–90th percentile diameters and
+// distances from the information layer.
+inline constexpr double kDefaultSpotDensityPerCm2 = 10.0;
+inline constexpr double kDefaultSpotSizeBPerUm = 0.25;
+inline constexpr double kDefaultSpotSizeMinUm = 1.0;
+inline constexpr double kDefaultSpotSizeMaxUm = 50.0;
+inline constexpr double kDefaultSpotAspectLow = 0.3;
+inline constexpr double kDefaultDefectDepthLow = 0.75;
+inline constexpr double kDefaultDefocusedDiameterLowUm = 130.0;
+inline constexpr double kDefaultDefocusedDiameterHighUm = 680.0;
+inline constexpr double kDefaultDefocusedDistanceLowMm = 0.2;
+inline constexpr double kDefaultDefocusedDistanceHighMm = 1.2;
+// Scratches: none in the captures, so the ranges are declared: strips
+// 0.5–5 mm long and 2–20 µm wide, 10–60° to the track.
+inline constexpr double kDefaultScratchLengthLowMm = 0.5;
+inline constexpr double kDefaultScratchLengthHighMm = 5.0;
+inline constexpr double kDefaultScratchWidthLowUm = 2.0;
+inline constexpr double kDefaultScratchWidthHighUm = 20.0;
+inline constexpr double kDefaultScratchAngleLowDeg = 10.0;
+inline constexpr double kDefaultScratchAngleHighDeg = 60.0;
+
+// A closed range [low, high] of a defect key, drawn uniformly per defect.
+struct DefectRange {
+  double low = 0.0;
+  double high = 0.0;
+
+  bool operator==(const DefectRange&) const = default;
+};
+
+// The size law of the spots' length along the track (S9 note, "Disc
+// defects"; Isailović's three laws, register S9.defect_spot_size_law).
+enum class DefectSizeLaw {
+  // a·e^(−b·x).
+  kExponential,
+  // a/x².
+  kInverseSquare,
+  // a·e^(−b·√x).
+  kExpSqrt,
+};
+
+// `disc_replicator.defects.spots` (register S9.defect_spot_*): in-focus
+// defects at the information layer, ellipses with the long axis along the
+// track. Defaults from the survey of the captures (S9 note).
+struct SpotDefectsConfig {
+  double density_per_cm2 = kDefaultSpotDensityPerCm2;
+  DefectSizeLaw size_law = DefectSizeLaw::kExponential;
+  // b of the law, per µm (exponential) or per √µm (exp_sqrt); unused by
+  // inverse_square.
+  double size_b_per_um = kDefaultSpotSizeBPerUm;
+  double size_min_um = kDefaultSpotSizeMinUm;
+  double size_max_um = kDefaultSpotSizeMaxUm;
+  // Width across the track over length along it.
+  DefectRange aspect_ratio{.low = kDefaultSpotAspectLow, .high = 1.0};
+  DefectRange depth{.low = kDefaultDefectDepthLow, .high = 1.0};
+  // The probability that a defect is a modulation loss (its pits not
+  // replicated) rather than a reflectivity loss (register
+  // S9.defect_modulation_share).
+  double modulation_share = 0.0;
+};
+
+// `disc_replicator.defects.scratches` (register S9.defect_scratches):
+// strips at an angle to the track.
+struct ScratchDefectsConfig {
+  // The mean count over the side's programme area, 55–145 mm.
+  double count_per_side = 0.0;
+  DefectRange length_mm{.low = kDefaultScratchLengthLowMm,
+                        .high = kDefaultScratchLengthHighMm};
+  DefectRange width_um{.low = kDefaultScratchWidthLowUm,
+                       .high = kDefaultScratchWidthHighUm};
+  DefectRange angle_deg{.low = kDefaultScratchAngleLowDeg,
+                        .high = kDefaultScratchAngleHighDeg};
+  DefectRange depth{.low = kDefaultDefectDepthLow, .high = 1.0};
+  double modulation_share = 0.0;
+};
+
+// `disc_replicator.defects.defocused` (register S9.defect_defocused):
+// discs at a distance from the information layer, read out of focus.
+struct DefocusedDefectsConfig {
+  double density_per_cm2 = 0.0;
+  DefectRange diameter_um{.low = kDefaultDefocusedDiameterLowUm,
+                          .high = kDefaultDefocusedDiameterHighUm};
+  DefectRange distance_mm{.low = kDefaultDefocusedDistanceLowMm,
+                          .high = kDefaultDefocusedDistanceHighMm};
+  DefectRange depth{.low = kDefaultDefectDepthLow, .high = 1.0};
+};
+
+// `disc_replicator.defects` (S9 note, "Disc defects"). Absent: no defects,
+// the ideal disc.
+struct DefectsConfig {
+  // Register S9.defect_seed.
+  std::int64_t seed = 0;
+  SpotDefectsConfig spots;
+  ScratchDefectsConfig scratches;
+  DefocusedDefectsConfig defocused;
+};
+
 // `disc_replicator` block (S9). Without `pit_width_um` the pressed disc is
 // an exact copy and the pits are read as stripes across the track (the
 // ideal setting); with it, the pressed pit's cross-section is modelled
@@ -260,6 +362,8 @@ struct DiscReplicatorConfig {
   std::optional<double> noise_cnr_db;
   // Register S9.seed: the seed of the surface noise.
   std::int64_t seed = 0;
+  // Disc defects (S9 note, "Disc defects"). Unset means none.
+  std::optional<DefectsConfig> defects;
 
   [[nodiscard]] bool HasGeometry() const { return pit_width_um.has_value(); }
 };
@@ -413,6 +517,9 @@ struct ResolvedRecord {
   std::optional<std::string> efm_sha256;
   std::optional<std::string> efm_meta_sha256;
   std::string rf_sha256;
+  // The dropout truth, <name>.dropouts.meta: set exactly when the run has
+  // disc_replicator.defects.
+  std::optional<std::string> dropouts_sha256;
   // The capture level a disc run measured and applied (S13 note, "Level"):
   // the filtered RF's peak-to-peak in D9 units and the resulting scale.
   // Recorded for information; a rerun measures them again. 0 when absent
@@ -471,6 +578,7 @@ const char* ToString(AudioCompressorMode value);
 const char* ToString(AudioPolarity value);
 const char* ToString(DiscFormat value);
 const char* ToString(ExposureModel value);
+const char* ToString(DefectSizeLaw value);
 const char* ToString(ApertureCorrector value);
 const char* ToString(AdjacentTracks value);
 const char* ToString(ReadoutModel value);

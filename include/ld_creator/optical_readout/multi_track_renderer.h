@@ -18,6 +18,7 @@
 #include "ld_creator/disc_cutter/cutting_trajectory.h"
 #include "ld_creator/dsp/counter_noise.h"
 #include "ld_creator/dsp/edge_response_table.h"
+#include "ld_creator/optical_readout/defect_reflectivity.h"
 #include "ld_creator/optical_readout/edge_sum_renderer.h"
 #include "ld_creator/pipeline/pit_edges.h"
 #include "ld_creator/pipeline/sampled_signal.h"
@@ -63,14 +64,26 @@ struct SurfaceNoise {
 // steps and the noise's (seed, grid index), never on when it is produced.
 // O(Σ_k edges within ±W_k + grid points within the noise window) per sample.
 //
-// Ownership: borrows the tables, `cutting` and `trajectory`, which must
-// outlive the renderer. Thread safety: one thread at a time.
+// With the disc's defects (S11 note, "Disc defects"), each track keeps the
+// reflectivity g_k = g(X_k) (DefectReflectivity). The land's field is
+// attenuated in amplitude by √g₀, as at the followed track, and track k's
+// pit field by √g_k, so
+//
+//   i(τ) = g₀ − m·Σ_k √(g₀·g_k)·[½·G_k + M_k·d_left,k + Σ_j Δ_j·E_k(X_k − x_j)]
+//          + g₀·n(x_s(τ)),
+//
+// which is g₀ times the defect-free sample when every g_k = g₀.
+//
+// Ownership: borrows the tables, `cutting`, `trajectory` and
+// `reflectivity` (may be null: no defects), which must outlive the
+// renderer. Thread safety: one thread at a time.
 class MultiTrackRenderer {
  public:
   MultiTrackRenderer(std::vector<ReadTrack> tracks,
                      const CuttingTrajectory* cutting,
                      const ISpotTrajectory* trajectory, double contrast,
-                     ReadoutExtent extent, std::optional<SurfaceNoise> noise);
+                     ReadoutExtent extent, std::optional<SurfaceNoise> noise,
+                     const DefectReflectivity* reflectivity = nullptr);
 
   void Process(const ScanBlock& scan, PhotocurrentBlock* output);
   void Finish(PhotocurrentBlock* output);
@@ -97,6 +110,7 @@ class MultiTrackRenderer {
   std::vector<TrackState> tracks_;
   const CuttingTrajectory* cutting_;
   const ISpotTrajectory* trajectory_;
+  const DefectReflectivity* reflectivity_;
   double contrast_;
   ReadoutExtent extent_;
   double mean_term_ = 0.0;

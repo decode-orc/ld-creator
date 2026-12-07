@@ -244,5 +244,55 @@ TEST(ResolvedProjectTest, RecordsTheVideoStandardInTheResolvedBlock) {
   EXPECT_EQ(text, again);
 }
 
+TEST(ResolvedProjectTest, RoundTripsTheDefectKeysAndTheTruthHash) {
+  const std::string text =
+      "input: {video_path: /m/in.cvbs}\n"
+      "disc_cutter: {format: cav, start_radius_mm: 55, track_pitch_um: "
+      "1.6667}\n"
+      "disc_replicator:\n"
+      "  defects:\n"
+      "    seed: 12\n"
+      "    spots: {density_per_cm2: 30, size_law: exp_sqrt, size_b_per_um: "
+      "1.3, size_max_um: 40, aspect_ratio: [0.5, 0.9], modulation_share: "
+      "0.25}\n"
+      "    scratches: {count_per_side: 3, angle_deg: [20, 35]}\n"
+      "    defocused: {density_per_cm2: 0.5, distance_mm: [0.3, 0.9]}\n"
+      "output: {rf_path: /m/out.s16}\n";
+  ResolvedRecord record = Record();
+  record.dropouts_sha256 = std::string(64, '4');
+  const std::string emitted = EmitResolvedProject(Load(text), 9, record);
+  EXPECT_NE(emitted.find("  defects:\n    seed: 12\n    spots:\n"),
+            std::string::npos);
+  EXPECT_NE(emitted.find("      size_law: exp_sqrt\n"), std::string::npos);
+  EXPECT_NE(emitted.find("      aspect_ratio: [0.5, 0.9]\n"),
+            std::string::npos);
+  EXPECT_NE(emitted.find("  dropouts_sha256: \"4444"), std::string::npos);
+  const ProjectConfig reloaded = Load(emitted);
+  ASSERT_TRUE(reloaded.disc_replicator.defects.has_value());
+  const DefectsConfig defects =
+      reloaded.disc_replicator.defects.value_or(DefectsConfig{});
+  EXPECT_EQ(defects.seed, 12);
+  EXPECT_EQ(defects.spots.density_per_cm2, 30.0);
+  EXPECT_EQ(defects.spots.size_law, DefectSizeLaw::kExpSqrt);
+  EXPECT_EQ(defects.spots.size_b_per_um, 1.3);
+  EXPECT_EQ(defects.spots.size_max_um, 40.0);
+  EXPECT_EQ(defects.spots.aspect_ratio, (DefectRange{.low = 0.5, .high = 0.9}));
+  EXPECT_EQ(defects.spots.modulation_share, 0.25);
+  EXPECT_EQ(defects.scratches.count_per_side, 3.0);
+  EXPECT_EQ(defects.scratches.angle_deg, (DefectRange{.low = 20, .high = 35}));
+  EXPECT_EQ(defects.defocused.density_per_cm2, 0.5);
+  EXPECT_EQ(defects.defocused.distance_mm,
+            (DefectRange{.low = 0.3, .high = 0.9}));
+  EXPECT_EQ(EmitResolvedProject(reloaded, 9, record), emitted);
+}
+
+// Off is the ideal disc: without the block the resolved project names no
+// defect key.
+TEST(ResolvedProjectTest, IdealDiscHasNoDefectKeys) {
+  const std::string ideal = EmitResolvedProject(Load(kMinimal), 1, Record());
+  EXPECT_EQ(ideal.find("defects"), std::string::npos);
+  EXPECT_EQ(ideal.find("dropouts_sha256"), std::string::npos);
+}
+
 }  // namespace
 }  // namespace ld_creator

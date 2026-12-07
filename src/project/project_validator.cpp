@@ -21,6 +21,7 @@
 
 #include "ld_creator/disc_cutter/cutting_trajectory.h"
 #include "ld_creator/disc_cutter/disc_cutter.h"
+#include "ld_creator/disc_replicator/defect_map.h"
 #include "ld_creator/dsp/portable_math.h"
 #include "ld_creator/optical_readout/phase_pit_optics.h"
 #include "ld_creator/optical_readout/readout_noise.h"
@@ -82,6 +83,25 @@ constexpr Interval kFocusErrorRangeUm{-10.0, 10.0};
 constexpr Interval kTiltRangeMrad{-50.0, 50.0};
 constexpr Interval kTrackingOffsetRangeUm{-0.5, 0.5};
 constexpr Interval kNoiseCnrRangeDb{20.0, 100.0};
+// Disc defects (S9 note, "Disc defects"): the ranges of its keys table.
+// Scratches 0.01–20 mm long (a longer strip could cross the track twice),
+// at 5–90° to it (the chord w/sin α stays finite).
+constexpr Interval kDefectDensityRangePerCm2{0.0, 10000.0};
+constexpr Interval kDefectSizeBRangePerUm{0.001, 100.0};
+constexpr Interval kDefectSpotSizeRangeUm{0.5, 1000.0};
+constexpr Interval kDefectAspectRange{0.05, 1.0};
+constexpr Interval kDefectFractionRange{0.0, 1.0};
+constexpr Interval kDefectScratchCountRange{0.0, 10000.0};
+constexpr Interval kDefectScratchLengthRangeMm{0.01, 20.0};
+constexpr Interval kDefectScratchWidthRangeUm{0.1, 1000.0};
+constexpr Interval kDefectScratchAngleRangeDeg{5.0, 90.0};
+constexpr Interval kDefectDiameterRangeUm{10.0, 5000.0};
+// IEC 60857-1986 Figure 1a: the substrate is 1.225 mm thick.
+constexpr Interval kDefectDistanceRangeMm{0.0, 1.225};
+// IEC 60857-1986 12.2.1 and IEC 60856-1986 12.2.1: a dropout lasts at most
+// 100 µs.
+constexpr double kMaximumDropoutS = 100.0e-6;
+constexpr double kUsPerSecond = 1.0e6;
 // CVBS spec, audio data: channel pairs 0–7.
 constexpr std::int64_t kMaximumAudioPair = 7;
 constexpr Interval kAudioPreEmphasisT1RangeUs{1.0, 1000.0};
@@ -141,6 +161,8 @@ constexpr double kFrequencyMatchMhz = 1e-9;
 constexpr double kUmPerMetre = 1e6;
 constexpr double kSnrMessageStepsPerDb = 10.0;
 constexpr double kSpeedMessageStepsPerMS = 100.0;
+// A dropout's duration to 0.1 µs.
+constexpr double kDurationMessageStepsPerUs = 10.0;
 
 // IEC 60857-1986 Amendment 2 Figure 18: HFMI band, read from the figure
 // (register S11.hfmi_limits): 0.16–0.40 at 1.4 µm to 0.18–0.42 at 2.0 µm,
@@ -780,6 +802,117 @@ void ValidateNoiseKeys(const std::string& block,
   }
 }
 
+// A [low, high] defect range: both ends in `range`, low ≤ high.
+void ValidateDefectRange(const std::string& path, DefectRange value,
+                         Interval range, Checker* checker) {
+  const bool low = checker->Range(path + "[0]", value.low, range);
+  const bool high = checker->Range(path + "[1]", value.high, range);
+  if (low && high && value.low > value.high) {
+    checker->Error(path + " = [" + FormatDouble(value.low) + ", " +
+                   FormatDouble(value.high) +
+                   "] must not have its low end above its high end");
+  }
+}
+
+// disc_replicator.defects: every key in its range (S9 note, "Disc
+// defects"). The §12.2.1 bound depends on the run's speed and is checked
+// by ValidateAgainstInput().
+void ValidateDefects(const DefectsConfig& config, Checker* checker) {
+  const std::string path = "disc_replicator.defects";
+  if (config.seed < 0) {
+    checker->Error(path + ".seed = " + std::to_string(config.seed) +
+                   " must be 0 or more");
+  }
+  const std::string spots = path + ".spots";
+  checker->Range(spots + ".density_per_cm2", config.spots.density_per_cm2,
+                 kDefectDensityRangePerCm2);
+  if (config.spots.size_law != DefectSizeLaw::kInverseSquare) {
+    checker->Range(spots + ".size_b_per_um", config.spots.size_b_per_um,
+                   kDefectSizeBRangePerUm);
+  }
+  const bool min_ok = checker->Range(
+      spots + ".size_min_um", config.spots.size_min_um, kDefectSpotSizeRangeUm);
+  const bool max_ok = checker->Range(
+      spots + ".size_max_um", config.spots.size_max_um, kDefectSpotSizeRangeUm);
+  if (min_ok && max_ok &&
+      config.spots.size_min_um >= config.spots.size_max_um) {
+    checker->Error(spots +
+                   ".size_min_um = " + FormatDouble(config.spots.size_min_um) +
+                   " must be below " + spots +
+                   ".size_max_um = " + FormatDouble(config.spots.size_max_um));
+  }
+  ValidateDefectRange(spots + ".aspect_ratio", config.spots.aspect_ratio,
+                      kDefectAspectRange, checker);
+  ValidateDefectRange(spots + ".depth", config.spots.depth,
+                      kDefectFractionRange, checker);
+  checker->Range(spots + ".modulation_share", config.spots.modulation_share,
+                 kDefectFractionRange);
+
+  const std::string scratches = path + ".scratches";
+  checker->Range(scratches + ".count_per_side", config.scratches.count_per_side,
+                 kDefectScratchCountRange);
+  ValidateDefectRange(scratches + ".length_mm", config.scratches.length_mm,
+                      kDefectScratchLengthRangeMm, checker);
+  ValidateDefectRange(scratches + ".width_um", config.scratches.width_um,
+                      kDefectScratchWidthRangeUm, checker);
+  ValidateDefectRange(scratches + ".angle_deg", config.scratches.angle_deg,
+                      kDefectScratchAngleRangeDeg, checker);
+  ValidateDefectRange(scratches + ".depth", config.scratches.depth,
+                      kDefectFractionRange, checker);
+  checker->Range(scratches + ".modulation_share",
+                 config.scratches.modulation_share, kDefectFractionRange);
+
+  const std::string defocused = path + ".defocused";
+  checker->Range(defocused + ".density_per_cm2",
+                 config.defocused.density_per_cm2, kDefectDensityRangePerCm2);
+  ValidateDefectRange(defocused + ".diameter_um", config.defocused.diameter_um,
+                      kDefectDiameterRangeUm, checker);
+  ValidateDefectRange(defocused + ".distance_mm", config.defocused.distance_mm,
+                      kDefectDistanceRangeMm, checker);
+  ValidateDefectRange(defocused + ".depth", config.defocused.depth,
+                      kDefectFractionRange, checker);
+}
+
+// D4: each class's longest chord along the track, over the run's slowest
+// track speed, within §12.2.1's 100 µs (S9 note, "The bound").
+void ValidateDefectsAgainstRun(const ProjectConfig& config,
+                               std::int64_t frame_count, Checker* checker) {
+  if (!config.disc_replicator.defects) {
+    return;
+  }
+  const CuttingTrajectory cutting(config.disc_cutter, checker->Timing());
+  const double duration_s =
+      static_cast<double>(frame_count) / checker->Timing().frame_rate_hz_value;
+  const double speed =
+      std::min(cutting.SpeedAt(0.0), cutting.SpeedAt(duration_s));
+  const LongestDefectChords chords =
+      LongestDefectChordsFor(*config.disc_replicator.defects,
+                             config.optical_readout.numerical_aperture);
+  const auto check = [&](const std::string& path, double chord_m,
+                         const std::string& what) {
+    if (chord_m <= 0.0) {
+      return;
+    }
+    const double duration = chord_m / speed;
+    checker->Tolerance(
+        path, duration <= kMaximumDropoutS,
+        path + ": the longest dropout " + what + " can cause, " +
+            FormatDouble(std::round(duration * kUsPerSecond *
+                                    kDurationMessageStepsPerUs) /
+                         kDurationMessageStepsPerUs) +
+            " µs at " +
+            FormatDouble(std::round(speed * kSpeedMessageStepsPerMS) /
+                         kSpeedMessageStepsPerMS) +
+            " m/s,",
+        checker->Iec() + " §12.2.1 limit of 100 µs");
+  };
+  check("disc_replicator.defects.spots.size_max_um", chords.spot_m, "a spot");
+  check("disc_replicator.defects.scratches.width_um", chords.scratch_m,
+        "a scratch");
+  check("disc_replicator.defects.defocused.diameter_um", chords.defocused_m,
+        "a defocused defect");
+}
+
 void ValidatePlaybackMechanics(const ProjectConfig& project, Checker* checker) {
   const PlaybackMechanicsConfig& config = project.playback_mechanics;
   // The §4.18.1, §4.19.1 and §11.3.2 tolerances depend on the run's radii
@@ -1000,7 +1133,11 @@ void ValidateResolved(const ProjectConfig& config, const ResolvedRecord& record,
       {"resolved.efm_sha256", &record.efm_sha256, config.HasEfm(),
        "input.efm_path"},
       {"resolved.efm_meta_sha256", &record.efm_meta_sha256, config.HasEfm(),
-       "input.efm_path"}};
+       "input.efm_path"},
+      {"resolved.dropouts_sha256", &record.dropouts_sha256,
+       config.disc_replicator.defects.has_value() &&
+           config.output.mode == OutputMode::kDisc,
+       "disc_replicator.defects"}};
   for (const InputHash& hash : input_hashes) {
     if (hash.value->has_value() != hash.expected) {
       checker->Error(std::string(hash.path) +
@@ -1044,7 +1181,10 @@ const std::vector<std::string>& ToleranceKeyPaths() {
       "disc_replicator.noise_cnr_db",
       "optical_readout.numerical_aperture",
       "optical_readout.rim_intensity",
-      "optical_readout.hfmi"};
+      "optical_readout.hfmi",
+      "disc_replicator.defects.spots.size_max_um",
+      "disc_replicator.defects.scratches.width_um",
+      "disc_replicator.defects.defocused.diameter_um"};
   return paths;
 }
 
@@ -1121,6 +1261,9 @@ void ValidateProject(ProjectConfig* config, VideoStandard standard,
                          config->disc_cutter.track_pitch_um, &checker);
   ValidateNoiseKeys("disc_replicator", config->disc_replicator.noise_cnr_db,
                     config->disc_replicator.seed, &checker);
+  if (config->disc_replicator.defects) {
+    ValidateDefects(*config->disc_replicator.defects, &checker);
+  }
   ValidatePlaybackMechanics(*config, &checker);
   ValidateAdjacentTracks(*config, &checker);
   ValidateNoiseKeys("player_front_end", config->player_front_end.noise_cnr_db,
@@ -1387,6 +1530,7 @@ void ValidateAgainstInput(const ProjectConfig& config, VideoStandard standard,
   ValidateMechanicsAgainstRun(config, config.disc_cutter.start_radius_mm,
                               end_radius, &checker);
   ValidateNoiseAgainstRun(config, frames, &checker);
+  ValidateDefectsAgainstRun(config, frames, &checker);
 }
 
 }  // namespace ld_creator

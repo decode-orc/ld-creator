@@ -13,6 +13,7 @@
 #include <deque>
 
 #include "ld_creator/dsp/edge_response_table.h"
+#include "ld_creator/optical_readout/defect_reflectivity.h"
 #include "ld_creator/pipeline/pit_edges.h"
 #include "ld_creator/pipeline/sampled_signal.h"
 #include "ld_creator/playback_mechanics/spot_trajectory.h"
@@ -49,13 +50,18 @@ struct ReadoutExtent {
 // independent: a sample's value depends only on the steps, never on when it
 // is produced. O(edges within ±W) per sample.
 //
-// Ownership: borrows `response` and `trajectory`, which must outlive the
-// renderer. Thread safety: one thread at a time.
+// With the disc's defects (S11 note, "Disc defects") the sample is scaled
+// by the reflectivity g(x_s(τ)) the track keeps there (DefectReflectivity).
+//
+// Ownership: borrows `response`, `trajectory` and `reflectivity` (may be
+// null: no defects), which must outlive the renderer. Thread safety: one
+// thread at a time.
 class EdgeSumRenderer {
  public:
   EdgeSumRenderer(const EdgeResponseTable* response,
                   const ISpotTrajectory* trajectory, double contrast,
-                  ReadoutExtent extent, double dc_gain = 1.0);
+                  ReadoutExtent extent, double dc_gain = 1.0,
+                  const DefectReflectivity* reflectivity = nullptr);
 
   void Process(const ScanBlock& scan, PhotocurrentBlock* output);
   void Finish(PhotocurrentBlock* output);
@@ -73,6 +79,7 @@ class EdgeSumRenderer {
 
   const EdgeResponseTable* response_;
   const ISpotTrajectory* trajectory_;
+  const DefectReflectivity* reflectivity_;
   double contrast_;
   ReadoutExtent extent_;
   double mean_term_;

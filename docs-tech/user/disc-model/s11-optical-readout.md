@@ -578,6 +578,49 @@ to i(τ).
 
 A disc run builds the kernel once per pass.
 
+### Disc defects
+
+The S9 note ("Disc defects") draws the defects and finds where each line
+of the spiral crosses them. A modulation loss is already in D6, so every
+model below reads it as land. A reflectivity loss is rendered here as a
+factor on the light each line returns, at the spot's arc length x on that
+line:
+
+```
+g(x) = Π_j (1 − δ_j·w_j(x))
+```
+
+over the reflectivity-loss crossings [a_j, b_j] of the line, with:
+
+- spot or scratch: `w(x) = (E(x − a) − E(x − b)) / E(∞)`, E the in-focus
+  readout edge response of "Rendering" (the defect's indicator along the
+  line, smoothed by the spot's line-spread). Its reach is the edge
+  response's half-width;
+- defocused defect: `w(x) = F((x − a)/ρ_f) − F((x − b)/ρ_f)`, with
+  `F(ũ) = ½ + (ũ√(1 − ũ²) + asin ũ)/π` the cumulative of the footprint
+  disc of radius `ρ_f = z·tan(asin(NA/n))` projected on the track. The
+  spot's own spread, under 1 µm, is neglected beside ρ_f (54 µm at
+  0.2 mm). Its reach is ρ_f.
+
+Overlapping defects multiply. g is 1 outside every reach, so the readout
+there is the same bit for bit.
+
+- **Linear model:** `i = g₀·i_ideal`, g₀ on the followed track: the
+  whole photocurrent, mean and modulation, scales with the light returned.
+- **Multi-track (linear model with `adjacent_tracks: recorded`):**
+  `i = g₀ − m·Σ_k √(g₀·g_k)·(½·G_k + S_k)`, k = −1, 0, +1, with g_k on
+  track k at its own arc length.
+- **Phase-pit model:** the field of track k is scaled by √g_k, so
+  `i = g₀ + 2·Re[c·Σ_k √(g₀·g_k)·u_{k,0}] + |c|²·Σ_j |Σ_k √g_k·u_{k,j}|²`.
+
+The √(g₀·g_k) rule makes both multi-line forms g₀·i when every line has
+the same g: a defect wider than the spot dims the pits it covers as the
+linear model does. Where the lines differ, the field picture weights the
+neighbour's term by the geometric mean of the two returns.
+
+Surface noise is read through the defect, so it is scaled by g₀ too. S12's
+detector noise is added after the readout and is not.
+
 ### Phase-pit readout
 
 Plan Task 10.1. The default with S9 pit geometry; `model: linear` keeps the
@@ -1094,6 +1137,17 @@ the ideal disc carried 0.5–0.8 dB more chroma
 - The edge-response table's interpolation error is below 10⁻¹⁰ per edge,
   so below 10⁻⁸ in `i` (Rendering).
 - **The record's ends** are padded with the pattern's mean (Rendering).
+- **Disc defects** ("Disc defects"). Across the track the spot sees a
+  defect only through the lines the model reads: the followed track, and
+  the neighbours with `adjacent_tracks: recorded`. A defect that passes
+  within the spot's reach of a line without crossing its centre line
+  dims nothing, and one that crosses it dims the whole line-spread
+  across the track. The error is largest for spots narrower than the
+  spot itself (under 1 µm across); the captures' spots are 2–7 µm long
+  and 70 % of them on one track (S9). The edge response is the in-focus
+  one, whatever S10's focus and tilt, and a defocused edge neglects the
+  spot's spread beside the footprint. Between lines, the √(g₀·g_k) rule
+  is declared.
 
 ## Input/output contract
 
@@ -1326,10 +1380,29 @@ bilinear form at all, bounds the walls' approximation ("Phase-pit
 readout"). The round trips through ld-decode are in the
 [metrics document](../ntsc-round-trip-metrics.md), "Phase-pit readout".
 
+Disc defects (`tests/unit/test_defect_readout.cpp`):
+
+- A spot keeps 1 − δ over its chord and 1 − δ/2 at its ends; a defocused
+  edge takes 1.374·ρ_f from 10 % to 90 %; overlapping defects multiply;
+  a modulation loss has no reflectivity loss.
+- A placed defect is read at the playback time where the impaired spot
+  trajectory meets it, under eccentricity and time-base error, on both
+  standards.
+- The multi-track sample is g times the clean one where every line is
+  covered; the phase-pit sample likewise, and the same on one thread and
+  four. Without a defect map every renderer is unchanged (a null factor).
+
+**Independent check** (`scripts/defect_checks.py`): the RF carrier
+envelope of a run with defects over that of the same run without them,
+against the truth and the keys (S9 note, "Verification", with the
+results on both standards). Within 0.011 (NTSC) and 0.020 (PAL) the
+plateaus are 1 − δ. The defocused edges are within 0.8 % of 2·u₉₀·ρ_f/v,
+and the ratio stays at 1 outside every reach.
+
 ## Diagnostic tap
 
-`optical_readout`: D8 as `float64` at Fr with a descriptor. With crosstalk
-or surface noise it carries them.
+`optical_readout`: D8 as `float64` at Fr with a descriptor. With crosstalk,
+surface noise or disc defects it carries them.
 
 ## Open items
 

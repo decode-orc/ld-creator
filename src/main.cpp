@@ -176,6 +176,17 @@ int RunProject(const ld_creator::CommandLineOptions& options) {
         result.vanished_pits, result.vanished_lands,
         2 * (result.vanished_pits + result.vanished_lands));
   }
+  if (result.defects) {
+    constexpr double kUsPerSecond = 1e6;
+    constexpr double kPercent = 100.0;
+    spdlog::info(
+        "Disc defects: {} met, {} dropouts, the longest {:.2f} us, {:.4f} % "
+        "of the run in dropout",
+        result.defects->defects_met, result.defects->dropouts,
+        result.defects->longest_dropout_s * kUsPerSecond,
+        result.defects->dropout_share * kPercent);
+    spdlog::info("Dropout truth: {}", result.dropouts_path);
+  }
   spdlog::debug("RF SHA-256: {}", result.rf_sha256);
   spdlog::info("Resolved project: {}", result.resolved_path);
   return EXIT_SUCCESS;

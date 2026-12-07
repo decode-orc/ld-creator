@@ -305,7 +305,7 @@ TEST(ProjectValidatorTest, ChecksOutputAndInputFileNames) {
 
 TEST(ProjectValidatorTest, ChecksTapStagesPathsAndFrames) {
   ProjectConfig config = IdealCav();
-  config.taps = {{.stage = "disc_replicator", .path = "/t/a"},
+  config.taps = {{.stage = "rf_sample_writer", .path = "/t/a"},
                  {.stage = "cvbs_input", .path = "/t/a"},
                  {.stage = "cvbs_input",
                   .path = "/t/b",
@@ -313,9 +313,10 @@ TEST(ProjectValidatorTest, ChecksTapStagesPathsAndFrames) {
                   .frame_count = 0}};
   const ProjectDiagnostics diagnostics = Validate(config);
 
-  EXPECT_TRUE(Contains(diagnostics.errors,
-                       "diagnostics.taps[0].stage = 'disc_replicator' is not a "
-                       "stage with a tap"));
+  EXPECT_TRUE(
+      Contains(diagnostics.errors,
+               "diagnostics.taps[0].stage = 'rf_sample_writer' is not a "
+               "stage with a tap"));
   EXPECT_TRUE(Contains(diagnostics.errors,
                        "diagnostics.taps[1].path = '/t/a' is used by another "
                        "tap"));
@@ -1397,6 +1398,91 @@ TEST(PalToleranceTest, AppliesSection1222AtThePalInnerRadius) {
   EXPECT_TRUE(ValidatePalRun(config, 1).errors.empty());
   config.disc_replicator.noise_cnr_db = 62.5;
   EXPECT_FALSE(ValidatePalRun(config, 1).errors.empty());
+}
+
+ProjectConfig WithDefects() {
+  ProjectConfig config = IdealCav();
+  config.disc_replicator.defects.emplace();
+  return config;
+}
+
+TEST(ProjectValidatorTest, AcceptsTheDefaultDefects) {
+  const ProjectDiagnostics diagnostics = Validate(WithDefects());
+  EXPECT_TRUE(diagnostics.errors.empty())
+      << (diagnostics.errors.empty() ? "" : diagnostics.errors[0]);
+}
+
+TEST(ProjectValidatorTest, ChecksEveryDefectKeyWithItsPath) {
+  ProjectConfig config = IdealCav();
+  DefectsConfig& defects = config.disc_replicator.defects.emplace();
+  defects.seed = -1;
+  defects.spots.density_per_cm2 = -2.0;
+  defects.spots.size_min_um = 60.0;
+  defects.spots.aspect_ratio = {.low = 0.9, .high = 0.3};
+  defects.spots.depth = {.low = 0.5, .high = 1.5};
+  defects.spots.modulation_share = 2.0;
+  defects.scratches.angle_deg = {.low = 1.0, .high = 30.0};
+  defects.defocused.distance_mm = {.low = 0.2, .high = 2.0};
+  const ProjectDiagnostics diagnostics = Validate(config);
+  for (const char* fragment :
+       {"disc_replicator.defects.seed = -1 must be 0 or more",
+        "disc_replicator.defects.spots.density_per_cm2 = -2 is outside the "
+        "range 0–10000",
+        "disc_replicator.defects.spots.size_min_um = 60 must be below "
+        "disc_replicator.defects.spots.size_max_um = 50",
+        "disc_replicator.defects.spots.aspect_ratio = [0.9, 0.3] must not "
+        "have its low end above its high end",
+        "disc_replicator.defects.spots.depth[1] = 1.5 is outside the range "
+        "0–1",
+        "disc_replicator.defects.spots.modulation_share = 2 is outside",
+        "disc_replicator.defects.scratches.angle_deg[0] = 1 is outside the "
+        "range 5–90",
+        "disc_replicator.defects.defocused.distance_mm[1] = 2 is outside the "
+        "range 0–1.225"}) {
+    EXPECT_TRUE(Contains(diagnostics.errors, fragment)) << fragment;
+  }
+}
+
+// D4: the largest defect's chord over the slowest track speed, against
+// §12.2.1's 100 µs, unless the key is allowed.
+TEST(ProjectValidatorTest, BoundsTheLongestDropoutBySection1221) {
+  ProjectConfig config = IdealCav();
+  DefectsConfig& defects = config.disc_replicator.defects.emplace();
+  defects.defocused.density_per_cm2 = 1.0;
+  defects.defocused.diameter_um = {.low = 130.0, .high = 2000.0};
+  ProjectDiagnostics diagnostics;
+  ValidateAgainstInput(config, VideoStandard::kNtsc, 10, &diagnostics);
+  // (2000 µm + 2 × 326.2 µm footprint) / 10.358 m/s = 256.1 µs.
+  EXPECT_TRUE(Contains(diagnostics.errors,
+                       "disc_replicator.defects.defocused.diameter_um: the "
+                       "longest dropout a defocused defect can cause, 256.1 "
+                       "µs at 10.36 m/s, is outside the IEC 60857 §12.2.1 "
+                       "limit of 100 µs"))
+      << (diagnostics.errors.empty() ? "" : diagnostics.errors[0]);
+
+  config.allow_out_of_tolerance = {
+      "disc_replicator.defects.defocused.diameter_um"};
+  diagnostics = {};
+  ValidateAgainstInput(config, VideoStandard::kNtsc, 10, &diagnostics);
+  EXPECT_TRUE(diagnostics.errors.empty());
+
+  // The defaults stay within the bound: 50 µm spots at 10.36 m/s.
+  diagnostics = {};
+  ValidateAgainstInput(WithDefects(), VideoStandard::kNtsc, 10, &diagnostics);
+  EXPECT_TRUE(diagnostics.errors.empty());
+}
+
+TEST(ProjectValidatorTest, ResolvedDropoutHashGoesWithTheDefects) {
+  ProjectConfig config = WithDefects();
+  config.resolved = ResolvedRecord{.ld_creator_version = "1",
+                                   .cvbs_sha256 = std::string(64, 'a'),
+                                   .meta_sha256 = std::string(64, 'b'),
+                                   .rf_sha256 = std::string(64, 'c')};
+  EXPECT_TRUE(Contains(Validate(config).errors,
+                       "resolved.dropouts_sha256 is required when "
+                       "disc_replicator.defects is set"));
+  config.resolved->dropouts_sha256 = std::string(64, 'd');
+  EXPECT_TRUE(Validate(config).errors.empty());
 }
 
 }  // namespace

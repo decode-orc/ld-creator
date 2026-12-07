@@ -208,7 +208,8 @@ PhasePitRenderer::PhasePitRenderer(
     std::vector<PhasePitTrack> tracks, std::size_t mode_count,
     ComplexValue contrast, const CuttingTrajectory* cutting,
     const ISpotTrajectory* trajectory, ReadoutExtent extent,
-    std::optional<SurfaceNoise> noise, unsigned int threads)
+    std::optional<SurfaceNoise> noise, unsigned int threads,
+    const DefectReflectivity* reflectivity)
     : tracks_(std::move(tracks)),
       mode_count_(mode_count),
       contrast_(contrast),
@@ -216,6 +217,7 @@ PhasePitRenderer::PhasePitRenderer(
                       (contrast.im * contrast.im)),
       cutting_(cutting),
       trajectory_(trajectory),
+      reflectivity_(reflectivity),
       extent_(extent),
       half_width_(0.0),
       has_noise_(noise.has_value()),
@@ -310,6 +312,11 @@ double PhasePitRenderer::SampleAt(const double* positions, double spot_m,
     mode_im[j] = 0.0;
   }
   const auto end = first_step_ + static_cast<std::int64_t>(steps_.size());
+  // The reflectivity the followed track keeps (1 without defects), and the
+  // amplitude of the land's field, √g₀.
+  const double kept =
+      reflectivity_ == nullptr ? 1.0 : reflectivity_->At(spot_m);
+  const double land_amplitude = std::sqrt(kept);
   for (std::size_t t = 0; t < tracks_.size(); ++t) {
     const PhasePitTrack& track = tracks_[t];
     const ComplexEdgeResponseBank& bank = *track.bank;
@@ -333,11 +340,26 @@ double PhasePitRenderer::SampleAt(const double* positions, double spot_m,
       }
       bank.Accumulate(offset, step.delta, re, im);
     }
-    linear = linear + track.mean[0] + ComplexValue{.re = re[0], .im = im[0]};
+    if (reflectivity_ == nullptr) {
+      linear = linear + track.mean[0] + ComplexValue{.re = re[0], .im = im[0]};
+      for (std::size_t q = 1; q < kernels; ++q) {
+        const std::size_t j = track.mode_of[q];
+        mode_re[j] += track.mean[q].re + re[q];
+        mode_im[j] += track.mean[q].im + im[q];
+      }
+      continue;
+    }
+    // Track t's pit field, attenuated by √g_t.
+    const double amplitude = track.turns == 0
+                                 ? land_amplitude
+                                 : std::sqrt(reflectivity_->At(position));
+    const double cross = land_amplitude * amplitude;
+    linear.re += cross * (track.mean[0].re + re[0]);
+    linear.im += cross * (track.mean[0].im + im[0]);
     for (std::size_t q = 1; q < kernels; ++q) {
       const std::size_t j = track.mode_of[q];
-      mode_re[j] += track.mean[q].re + re[q];
-      mode_im[j] += track.mean[q].im + im[q];
+      mode_re[j] += amplitude * (track.mean[q].re + re[q]);
+      mode_im[j] += amplitude * (track.mean[q].im + im[q]);
     }
   }
   double bilinear = 0.0;
@@ -345,7 +367,7 @@ double PhasePitRenderer::SampleAt(const double* positions, double spot_m,
     bilinear += (mode_re[j] * mode_re[j]) + (mode_im[j] * mode_im[j]);
   }
   double level =
-      1.0 + (2.0 * (contrast_ * linear).re) + (contrast_power_ * bilinear);
+      kept + (2.0 * (contrast_ * linear).re) + (contrast_power_ * bilinear);
   if (has_noise_) {
     // As MultiTrackRenderer::NoiseAt.
     const EdgeResponseTable& kernel = *noise_.kernel;
@@ -360,7 +382,7 @@ double PhasePitRenderer::SampleAt(const double* positions, double spot_m,
           noise_values[static_cast<std::size_t>(j - first_grid)] *
           kernel.Slope(spot_m - (static_cast<double>(j) * kNoiseGridSpacingM));
     }
-    level += noise_.scale * sum;
+    level += kept * (noise_.scale * sum);
   }
   return level;
 }

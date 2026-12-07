@@ -49,6 +49,8 @@ struct PreparedRun {
   VideoStandard standard = VideoStandard::kNtsc;
   SampleEncoding encoding = SampleEncoding::kU10;
   std::int64_t file_frame_count = 0;
+  // The input's cvbs_file.cvbs_file_id, which the dropout truth references.
+  std::int64_t cvbs_file_id = 1;
   // Frames the run reads (EffectiveFrameCount).
   std::int64_t frame_count = 0;
   // Analogue audio (A1), with input.audio_pair: the channel pair's WAV and

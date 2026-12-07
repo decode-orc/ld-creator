@@ -45,8 +45,8 @@ In scope:
   effects (noise) are reproducible: they are seeded from the project.
   This includes **physical dropouts** (disc defects), which belong to
   ld-creator as an RF-domain impairment so that a decoder's RF dropout
-  detection can be measured; they are designed but not yet implemented
-  (§7).
+  detection can be measured. S9 draws them in disc space, S9 and S11
+  render them, and the run writes their truth (§2.3, §3.1).
 
 Non-goals:
 
@@ -170,6 +170,7 @@ All inputs follow the CVBS file format specification
 |--------|-------------|
 | `<name>.s16` | Signed 16-bit little-endian mono RF at 40 MHz, ld-decode's default rate. With the default DomesdayDuplicator capture profile, each word is a 10-bit ADC code *c* stored as (c − 512) × 64, exactly as an uncompressed DomesdayDuplicator capture |
 | `<name>.resolved.yaml` | The **resolved project**: every key with its effective value, the ld-creator version, and SHA-256 hashes of the input media and the RF. Running it reproduces the RF byte for byte |
+| `<name>.dropouts.meta` | With `disc_replicator.defects`: the dropout truth, in the CVBS dropout extension's schema (`dropout_run`, user_version 5), in the input's frames and 4fsc samples ([S9](../user/disc-model/s09-disc-replicator.md), Disc defects). Its SHA-256 is in the resolved project |
 | Diagnostic taps | Optional per-stage data declared in the project's `diagnostics:` block. They never change the RF |
 
 `.lds` and `.ldf` output may be added later; ld-decode reads `.s16` directly.
@@ -241,9 +242,9 @@ parameter.
 | S6 | `recording_signal_combiner` | §7.2.1 / Amd 2 §13.1.5 PWM of audio and EFM (video only: pass-through) | implemented | implemented: pass-through, the subcarriers at −26 dB, or the EFM alone at −27 dB; never both (Amd 2 §13.4) |
 | S7 | `recording_limiter` | Binary cut: pit-edge times at cos φ = s | implemented | implemented |
 | S8 | `disc_cutter` | Laser beam recorder: time → track position (§4.7, §4.15); cutting exposure; aperture corrector | implemented (perfect step; Gaussian-spot exposure; US 4,616,356 aperture corrector) | implemented |
-| S9 | `disc_replicator` | Master → stamper → pressed disc | implemented (exact copy; optional pit cross-section and surface noise) | implemented |
+| S9 | `disc_replicator` | Master → stamper → pressed disc | implemented (exact copy; optional pit cross-section, surface noise and disc defects) | implemented |
 | S10 | `playback_mechanics` | Spindle and tracking: playback time → track position; focus and tilt | implemented (locked; eccentricity, time-base error, static focus error, tilt and tracking offset) | implemented |
-| S11 | `optical_readout` | §11.1 reference optics: pits → photocurrent | implemented (linear model; phase-pit model with pit geometry; aberrated pupil; pit cross-section; crosstalk; surface noise) | implemented |
+| S11 | `optical_readout` | §11.1 reference optics: pits → photocurrent | implemented (linear model; phase-pit model with pit geometry; aberrated pupil; pit cross-section; crosstalk; surface noise; disc defects' reflectivity loss) | implemented |
 | S12 | `player_front_end` | Photodiode, preamplifier (§11.2); diagnostic MTF equaliser | implemented (with detector noise and the `bbc_vlp830` profile) | implemented |
 | S13 | `rf_capture` | Capture device (DomesdayDuplicator by default) | implemented | implemented |
 | S14 | `rf_sample_writer` | `.s16` and resolved project | implemented | implemented |
@@ -302,6 +303,25 @@ The noise and crosstalk (plan Phase 9) follow the same rule:
 - S10: a static tracking offset, read by S11;
 - S11: the neighbouring tracks (crosstalk), read through the spot's tails;
 - S12: detector noise and the `bbc_vlp830` player profile.
+
+Disc defects (`disc_replicator.defects`, [S9](../user/disc-model/s09-disc-replicator.md)
+and [S11](../user/disc-model/s11-optical-readout.md) notes, "Disc defects")
+follow it too:
+
+- S9: the defect map, drawn in fixed polar cells of the disc from the
+  `seed` by a counter-based generator, so it belongs to the disc and not
+  to the run, and the crossings of each line of the spiral; a modulation
+  loss removes the edges in its crossing (`DefectReplicator`);
+- S10: reads each crossing at the playback time its trajectory gives, so
+  eccentricity and time-base error move the dropout as they move the pits;
+- S11: a reflectivity loss scales each line read by g = Π(1 − δ·w), in
+  every readout model; surface noise is scaled with it, S12's detector
+  noise is not.
+
+The disc run writes the dropout truth from the crossings' cutting times
+(`src/pipeline/dropout_truth.cpp`) and logs the defects met, the longest
+dropout and the share of the run in dropout. The validator bounds the
+longest dropout the keys allow at §12.2.1's 100 µs.
 
 Random values come from a counter-based generator addressed by the noise
 grid index (S11) or the readout sample index (S12), seeded from each
@@ -387,6 +407,10 @@ chain is implemented (`src/audio_input/`, `src/audio_compressor/`,
 `src/audio_pre_emphasis/`, `src/audio_subcarrier_modulator/`, assembled
 by `src/pipeline/audio_chain.cpp`). It runs inside S6, which pulls the
 subcarrier phases for each D3 block.
+
+The subcarriers are in the same pits as the video carrier, so a disc
+defect (§3.1) removes or dims them with it: a dropout's effect on the
+audio follows from the RF, with nothing added to this chain.
 
 | Parameter | PAL (IEC 60856 §8) | NTSC (IEC 60857 §8) |
 |-----------|--------------------|---------------------|
@@ -575,14 +599,14 @@ holds a run-time timing object for both standards
 | ✔ recording_signal_combiner | `src/recording_signal_combiner/` | S6: video-only pass-through, the analogue audio and EFM slice level, and the exact a_A and a_E solve |
 | ✔ recording_limiter | `src/recording_limiter/` | S7, with the slice level, including vanished pits and lands past the carrier's peak |
 | ✔ disc_cutter | `src/disc_cutter/` | S8: cutting trajectory and cutter, Gaussian-spot exposure, aperture corrector (default delay NTSC 33 ns, PAL 37.65 ns) |
-| ✔ disc_replicator | `src/disc_replicator/` | S9: exact copy, pit cross-section, surface noise |
+| ✔ disc_replicator | `src/disc_replicator/` | S9: exact copy, pit cross-section, surface noise; the defect map and its crossings (`defect_map`), the modulation loss (`DefectReplicator`) |
 | ✔ playback_mechanics | `src/playback_mechanics/` | S10: spot trajectories (locked; eccentricity, time-base error, focus error, tilt and tracking offset) |
-| ✔ optical_readout | `src/optical_readout/` | S11: transfer function, aberrated pupil, pit cross-section and cross-track offset (`readout_optics`), line-spread kernel, edge-sum renderer, multi-track renderer with neighbours and noise, noise spectra and calibration (`readout_noise`), phase-pit field, periodic response and modes (`phase_pit_optics`), phase-pit kernel banks and renderer (`phase_pit_renderer`) |
+| ✔ optical_readout | `src/optical_readout/` | S11: transfer function, aberrated pupil, pit cross-section and cross-track offset (`readout_optics`), line-spread kernel, edge-sum renderer, multi-track renderer with neighbours and noise, noise spectra and calibration (`readout_noise`), phase-pit field, periodic response and modes (`phase_pit_optics`), phase-pit kernel banks and renderer (`phase_pit_renderer`), the defects' reflectivity loss (`defect_reflectivity`) |
 | ✔ player_front_end | `src/player_front_end/` | S12: reference front end, inverse MTF equaliser, profiled front end (detector noise, `bbc_vlp830`) |
 | ✔ rf_capture | `src/rf_capture/` | S13: capture filters, level, decimation, quantisers |
 | ✔ rf_sample_writer | `src/rf_sample_writer/` | S14 |
 | ✔ diagnostics | `src/diagnostics/` | Byte sinks and diagnostic tap writers (single- and multi-channel sampled taps, edge taps) |
-| ✔ pipeline | `src/pipeline/`, `include/ld_creator/pipeline/` | D1–D10 types, stage interfaces, block chain and threading (✔); run setup against the input (✔); the carrier-diagnostic and disc runs with taps and resolved project (✔); the analogue audio and EFM chains behind S6 (✔) |
+| ✔ pipeline | `src/pipeline/`, `include/ld_creator/pipeline/` | D1–D10 types, stage interfaces, block chain and threading (✔); run setup against the input (✔); the carrier-diagnostic and disc runs with taps and resolved project (✔); the analogue audio and EFM chains behind S6 (✔); the dropout truth, the defect tap and the run's defect summary (`dropout_truth`, ✔) |
 
 All modules are built into the `ld_creator_core` library; `src/main.cpp` is
 the only source outside it. Modules depend on interfaces (`I`-prefixed) and
@@ -614,7 +638,12 @@ the projects in `scripts/projects/` into `build/verification/`. It checks:
 - noise and crosstalk: the surface noise's density and the demodulated
   video SNR at blanking against independent predictions, the crosstalk's
   transfer against the followed track one frame either side, the tracking
-  offset, the detector noise's level, and the `bbc_vlp830` response.
+  offset, the detector noise's level, and the `bbc_vlp830` response;
+- disc defects (`defect_checks.py`): from the RF envelope of a run with
+  defects over that of the same run without, each dropout's ends against
+  the truth file through the S10 model, its length and depth against the
+  keys, the defocused edge against the footprint, and the map's crossings
+  in the `disc_replicator` tap against the density and size laws.
 
 It then surveys each test pattern's instantaneous-frequency range, occupied
 bandwidth and residual above the capture Nyquist frequency. The results are
@@ -777,9 +806,10 @@ off, with analogue audio alone (§3.4).
   prediction, the standard, a source or a real disc is in the
   [outliers register](../user/ntsc-model-outliers-plan.md#register), with its
   evidence and what would settle it; the items below that concern the NTSC
-  model are rows there. Dropouts and a time-base error with real players'
-  harmonics are planned
-  ([HLD open-points plan](../user/hld-open-points-plan.md), Phases 1–4). The capture is a declared
+  model are rows there. Disc defects are implemented, with their truth
+  ([HLD open-points plan](../user/hld-open-points-plan.md), Phase 2); their
+  round trip and a time-base error with real players' harmonics are
+  planned (Phases 3–4). The capture is a declared
   ideal (no ADC, amplifier or clock non-idealities).
 - The IEC reference demodulator, the round trip's judge, reads chroma
   26 % low at the 8.15 MHz edge of the §9.2.2 blanking-carrier tolerance,

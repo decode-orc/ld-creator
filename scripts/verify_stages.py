@@ -12,7 +12,8 @@ status 1 if any check fails.
 
 Options: --build-dir (default build), --skip-patterns (no Task 6.3 survey),
 --skip-impairments (no Phase 8 checks), --skip-noise (no Phase 9 checks),
---skip-audio (no audio and EFM checks), --only-audio (only those).
+--skip-audio (no audio and EFM checks), --only-audio (only those),
+--skip-defects (no disc defect checks, defect_checks.py).
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ from pathlib import Path
 import numpy as np
 
 import audio_efm_checks
+import defect_checks
 import rf_analysis as ra
 from scipy import special
 
@@ -1263,6 +1265,8 @@ def report(results) -> str:
             for r in noise["vlp830"]:
                 lines.append(f"| {r['mhz']:g} | {r['expected_db']:+.3f} dB | {r['error_db']:+.4f} dB "
                              f"| {r['group_delay_ns']:.1f} ns | {'yes' if r['pass'] else 'NO'} |")
+    if "defects" in results:
+        lines += defect_checks.report(results["defects"])
     if "audio_efm" in results:
         lines += (audio_efm_checks.report_pal if P is PAL
                   else audio_efm_checks.report)(results["audio_efm"])
@@ -1279,6 +1283,7 @@ def main() -> int:
     parser.add_argument("--skip-impairments", action="store_true")
     parser.add_argument("--skip-noise", action="store_true")
     parser.add_argument("--skip-audio", action="store_true")
+    parser.add_argument("--skip-defects", action="store_true")
     parser.add_argument("--only-audio", action="store_true",
                         help="run only the audio and EFM checks (audio and EFM plan, Phase 5)")
     parser.add_argument("--standard", choices=sorted(PROFILES), default="ntsc",
@@ -1486,6 +1491,15 @@ def main() -> int:
                               blocks={"player_front_end": {"profile": "bbc_vlp830"}})
             noise["vlp830"], ok = check_vlp830(vlp)
             results["checks"].append(("S12 bbc_vlp830: D8 → D9 against the fitted response", ok))
+
+        if not args.skip_defects:
+            patterns = runner.out / P.patterns_cvbs
+            if not patterns.exists():
+                print("videosynth: test patterns (defect frames)", flush=True)
+                runner.videosynth(PROJECTS / P.patterns_project)
+            results["defects"], defect_results = defect_checks.run_checks(
+                runner, P, cav(defect_checks.RADIUS_MM), patterns)
+            results["checks"] += defect_results
 
         if not args.skip_patterns:
             print("videosynth: test patterns", flush=True)

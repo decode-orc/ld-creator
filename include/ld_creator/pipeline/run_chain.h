@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -21,6 +22,7 @@
 #include "ld_creator/diagnostics/byte_sink.h"
 #include "ld_creator/diagnostics/tap_writer.h"
 #include "ld_creator/pipeline/block_chain.h"
+#include "ld_creator/pipeline/dropout_truth.h"
 #include "ld_creator/pipeline/run_setup.h"
 #include "ld_creator/playback_mechanics/spot_trajectory.h"
 #include "ld_creator/project/sha256.h"
@@ -42,6 +44,9 @@ struct RfRunResult {
   std::int64_t vanished_lands = 0;
   std::string rf_sha256;
   std::string resolved_path;
+  // With disc_replicator.defects: the dropout truth and the summary.
+  std::string dropouts_path;
+  std::optional<DefectRunSummary> defects;
 };
 
 // Blocks queued at each thread handoff; affects memory and speed only.

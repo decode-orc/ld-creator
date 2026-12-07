@@ -50,6 +50,12 @@ class CuttingTrajectory {
   [[nodiscard]] double RadialSpeedAt(double time_s) const;
 
   [[nodiscard]] double StartRadius() const { return start_radius_m_; }
+  [[nodiscard]] double TrackPitch() const { return track_pitch_m_; }
+
+  // The arc length at `turns` revolutions from t = 0 (negative: before
+  // it), where the radius is r₀ + turns·p: CAV x(turns/fr); CLV
+  // π·turns·(2r₀ + p·turns), from v·t with r² − r₀² = p·v·t/π. O(1).
+  [[nodiscard]] double ArcLengthAtTurns(double turns) const;
 
   // The inverse of ArcLengthAt for x ≥ 0: the time at which the spot reaches
   // arc length `arc_length_m`. CAV solves the quadratic in the form that

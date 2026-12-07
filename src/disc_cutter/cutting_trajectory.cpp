@@ -91,6 +91,14 @@ double CuttingTrajectory::TimeAtArcLength(double arc_length_m) const {
   return arc_length_m / linear_velocity_m_s_;
 }
 
+double CuttingTrajectory::ArcLengthAtTurns(double turns) const {
+  if (format_ == DiscFormat::kCav) {
+    return ArcLengthAt(turns / frame_rate_hz_);
+  }
+  return std::numbers::pi * turns *
+         ((2.0 * start_radius_m_) + (track_pitch_m_ * turns));
+}
+
 double CuttingTrajectory::NeighbourArcLength(double arc_length_m,
                                              int turns) const {
   const double time_s = TimeAtArcLength(arc_length_m);

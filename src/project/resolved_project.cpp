@@ -78,6 +78,45 @@ class YamlText {
 
 std::string Bool(bool value) { return value ? "true" : "false"; }
 
+std::string Range(DefectRange range) {
+  return "[" + FormatDouble(range.low) + ", " + FormatDouble(range.high) + "]";
+}
+
+// disc_replicator.defects, every key with its effective value.
+void EmitDefects(const DefectsConfig& defects, YamlText* yaml) {
+  const auto key = [yaml](const char* indent, const char* name,
+                          const std::string& value) {
+    yaml->Line(std::string(indent) + name + ": " + value);
+  };
+  constexpr const char* kBlock = "    ";
+  constexpr const char* kClass = "      ";
+  yaml->Line("  defects:");
+  key(kBlock, "seed", std::to_string(defects.seed));
+  yaml->Line("    spots:");
+  key(kClass, "density_per_cm2", FormatDouble(defects.spots.density_per_cm2));
+  key(kClass, "size_law", ToString(defects.spots.size_law));
+  key(kClass, "size_b_per_um", FormatDouble(defects.spots.size_b_per_um));
+  key(kClass, "size_min_um", FormatDouble(defects.spots.size_min_um));
+  key(kClass, "size_max_um", FormatDouble(defects.spots.size_max_um));
+  key(kClass, "aspect_ratio", Range(defects.spots.aspect_ratio));
+  key(kClass, "depth", Range(defects.spots.depth));
+  key(kClass, "modulation_share", FormatDouble(defects.spots.modulation_share));
+  yaml->Line("    scratches:");
+  key(kClass, "count_per_side", FormatDouble(defects.scratches.count_per_side));
+  key(kClass, "length_mm", Range(defects.scratches.length_mm));
+  key(kClass, "width_um", Range(defects.scratches.width_um));
+  key(kClass, "angle_deg", Range(defects.scratches.angle_deg));
+  key(kClass, "depth", Range(defects.scratches.depth));
+  key(kClass, "modulation_share",
+      FormatDouble(defects.scratches.modulation_share));
+  yaml->Line("    defocused:");
+  key(kClass, "density_per_cm2",
+      FormatDouble(defects.defocused.density_per_cm2));
+  key(kClass, "diameter_um", Range(defects.defocused.diameter_um));
+  key(kClass, "distance_mm", Range(defects.defocused.distance_mm));
+  key(kClass, "depth", Range(defects.defocused.depth));
+}
+
 }  // namespace
 
 std::string EmitResolvedProject(const ProjectConfig& config,
@@ -224,6 +263,11 @@ std::string EmitResolvedProject(const ProjectConfig& config,
     yaml.Line("  # No surface noise (noise_cnr_db unset).");
   }
   yaml.Key("seed", std::to_string(replicator.seed));
+  // Absent defects write nothing, so an ideal disc's resolved project is
+  // unchanged.
+  if (replicator.defects) {
+    EmitDefects(*replicator.defects, &yaml);
+  }
   yaml.Line("");
 
   const PlaybackMechanicsConfig& mechanics = config.playback_mechanics;
@@ -332,6 +376,9 @@ std::string EmitResolvedProject(const ProjectConfig& config,
     yaml.Key("efm_meta_sha256", Quote(*record.efm_meta_sha256));
   }
   yaml.Key("rf_sha256", Quote(record.rf_sha256));
+  if (record.dropouts_sha256) {
+    yaml.Key("dropouts_sha256", Quote(*record.dropouts_sha256));
+  }
   if (record.capture_scale > 0.0) {
     yaml.Key("capture_peak_to_peak", FormatDouble(record.capture_peak_to_peak));
     yaml.Key("capture_scale", FormatDouble(record.capture_scale));

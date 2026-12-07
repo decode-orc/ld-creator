@@ -35,9 +35,11 @@ MultiTrackRenderer::MultiTrackRenderer(std::vector<ReadTrack> tracks,
                                        const CuttingTrajectory* cutting,
                                        const ISpotTrajectory* trajectory,
                                        double contrast, ReadoutExtent extent,
-                                       std::optional<SurfaceNoise> noise)
+                                       std::optional<SurfaceNoise> noise,
+                                       const DefectReflectivity* reflectivity)
     : cutting_(cutting),
       trajectory_(trajectory),
+      reflectivity_(reflectivity),
       contrast_(contrast),
       extent_(extent),
       has_noise_(noise.has_value()),
@@ -120,13 +122,32 @@ void MultiTrackRenderer::Render(double limit_m, PhotocurrentBlock* output) {
         break;
       }
     }
-    double sum = 0.0;
-    for (TrackState& state : tracks_) {
-      sum += TrackSum(&state, PositionOf(state, spot));
-    }
-    double level = 1.0 - (contrast_ * (mean_term_ + sum));
-    if (has_noise_) {
-      level += NoiseAt(spot);
+    double level = 0.0;
+    if (reflectivity_ == nullptr) {
+      double sum = 0.0;
+      for (TrackState& state : tracks_) {
+        sum += TrackSum(&state, PositionOf(state, spot));
+      }
+      level = 1.0 - (contrast_ * (mean_term_ + sum));
+      if (has_noise_) {
+        level += NoiseAt(spot);
+      }
+    } else {
+      const double kept = reflectivity_->At(spot);
+      double sum = 0.0;
+      for (TrackState& state : tracks_) {
+        const double position = PositionOf(state, spot);
+        const double amplitude =
+            state.track.turns == 0
+                ? kept
+                : std::sqrt(kept * reflectivity_->At(position));
+        sum += amplitude * ((kPatternMean * state.track.dc_gain) +
+                            TrackSum(&state, position));
+      }
+      level = kept - (contrast_ * sum);
+      if (has_noise_) {
+        level += kept * NoiseAt(spot);
+      }
     }
     output->level.push_back(level);
     ++next_sample_;

@@ -12,17 +12,21 @@
 #include <cassert>
 #include <functional>
 #include <memory>
+#include <optional>
+#include <span>
 #include <utility>
 #include <vector>
 
 #include "ld_creator/cvbs_input/cvbs_video_input.h"
 #include "ld_creator/disc_cutter/disc_cutter.h"
+#include "ld_creator/disc_replicator/defect_map.h"
 #include "ld_creator/disc_replicator/disc_replicator.h"
 #include "ld_creator/fm_phase_modulator/fm_phase_modulator.h"
 #include "ld_creator/group_delay_predistorter/group_delay_predistorter.h"
 #include "ld_creator/optical_readout/optical_readout.h"
 #include "ld_creator/optical_readout/readout_kernel.h"
 #include "ld_creator/pipeline/audio_chain.h"
+#include "ld_creator/pipeline/dropout_truth.h"
 #include "ld_creator/playback_mechanics/playback_mechanics.h"
 #include "ld_creator/player_front_end/player_front_end.h"
 #include "ld_creator/recording_limiter/recording_limiter.h"
@@ -84,6 +88,53 @@ Rational ReadoutSamplesPerFrame(const StandardTiming& timing) {
                 timing.frame_rate_hz);
 }
 
+// The map is drawn this far beyond the arc lengths the run's tracks read
+// (one revolution in and out for the neighbours): it covers the spot's
+// excursion under the largest eccentricity (200 µm) and time-base error
+// (50 µs at 11.4 m/s) the validator allows, and the reflectivity's reach.
+constexpr double kDefectMapMarginM = 2.0e-3;
+
+// The run's disc defects, built once and shared by both passes.
+struct RunDefects {
+  DefectMap map;
+  std::vector<ArcInterval> modulation;
+  std::optional<DefectReflectivity> reflectivity;
+  std::vector<RunDropout> dropouts;
+};
+
+std::unique_ptr<RunDefects> MakeRunDefects(const PreparedRun& run) {
+  const ProjectConfig& config = run.config;
+  if (!config.disc_replicator.defects) {
+    return nullptr;
+  }
+  const StandardTiming& timing = TimingFor(run.standard);
+  const CuttingTrajectory cutting(config.disc_cutter, timing);
+  const double duration_s = FrameTime(timing, run.frame_count);
+  const double end_m = cutting.ArcLengthAt(duration_s);
+  const double from_m =
+      std::min(0.0, cutting.NeighbourArcLength(0.0, -1)) - kDefectMapMarginM;
+  const double to_m = cutting.NeighbourArcLength(end_m, 1) + kDefectMapMarginM;
+  const OpticalReadoutConfig& optics = config.optical_readout;
+  auto defects = std::make_unique<RunDefects>(RunDefects{
+      .map = DefectMap(*config.disc_replicator.defects,
+                       optics.numerical_aperture, cutting, from_m, to_m)});
+  // The modulation loss on the record only: S9 sees no edges outside it.
+  for (const ArcInterval& interval : ModulationLossIntervals(defects->map)) {
+    if (interval.end_m <= 0.0 || interval.start_m >= end_m) {
+      continue;
+    }
+    defects->modulation.push_back({.start_m = std::max(0.0, interval.start_m),
+                                   .end_m = std::min(end_m, interval.end_m)});
+  }
+  defects->reflectivity.emplace(defects->map, optics.numerical_aperture,
+                                optics.rim_intensity);
+  if (defects->reflectivity->Empty()) {
+    defects->reflectivity.reset();
+  }
+  defects->dropouts = RunDropouts(defects->map, cutting, duration_s);
+  return defects;
+}
+
 // What one pass of the chain leaves behind.
 struct ChainResult {
   std::int64_t clipped = 0;
@@ -104,7 +155,7 @@ class DiscardingRfSink final : public IRfSampleSink {
 // level comes from `level_for_mean`, given the photocurrent's declared mean
 // (register S13.capture_mean).
 ChainResult RunDiscChain(
-    const PreparedRun& run, unsigned int threads,
+    const PreparedRun& run, const RunDefects* defects, unsigned int threads,
     const RunOutputServices& services,
     const std::function<CaptureLevel(double)>& level_for_mean,
     IRfSampleSink* sink) {
@@ -131,7 +182,17 @@ ChainResult RunDiscChain(
   RecordingLimiter limiter(timing);
   DiscCutter cutter(config.disc_cutter, timing);
   const CuttingTrajectory& cutting = cutter.Trajectory();
-  ExactCopyReplicator replicator;
+  std::unique_ptr<IDiscReplicator> replicator;
+  const DefectReflectivity* reflectivity = nullptr;
+  if (defects != nullptr) {
+    replicator =
+        std::make_unique<DefectReplicator>(defects->modulation, &cutting);
+    if (defects->reflectivity) {
+      reflectivity = &*defects->reflectivity;
+    }
+  } else {
+    replicator = std::make_unique<ExactCopyReplicator>();
+  }
   PlaybackMechanics mechanics(cutting, config.playback_mechanics);
   const ISpotTrajectory& spot = mechanics.Trajectory();
   // S11–S13.
@@ -143,18 +204,19 @@ ChainResult RunDiscChain(
   double capture_mean = 0.0;
   if (EffectiveReadoutModel(config) == ReadoutModel::kPhasePit) {
     auto phase_pit = std::make_unique<PhasePitOpticalReadout>(
-        config, &cutting, &spot, extent, threads);
+        config, &cutting, &spot, extent, threads, reflectivity);
     capture_mean = phase_pit->MeanLevel();
     readout = std::move(phase_pit);
   } else if (NeedsMultiTrackReadout(config)) {
     auto multi_track = std::make_unique<MultiTrackOpticalReadout>(
-        config, &cutting, &spot, extent);
+        config, &cutting, &spot, extent, reflectivity);
     contrast = multi_track->Contrast();
     capture_mean = CaptureMean(contrast * multi_track->DcGain());
     readout = std::move(multi_track);
   } else {
     auto linear = std::make_unique<LinearOpticalReadout>(
-        ReadoutModelFor(config), ReadoutContrastFor(config), &spot, extent);
+        ReadoutModelFor(config), ReadoutContrastFor(config), &spot, extent,
+        reflectivity);
     contrast = linear->Contrast();
     capture_mean = CaptureMean(contrast * linear->DcGain());
     readout = std::move(linear);
@@ -234,10 +296,11 @@ ChainResult RunDiscChain(
                                 &spot, time_range, kAfterPlaybackMechanics);
     auto* s10 =
         nodes.Add<StageNode<PitEdgeBlock, ScanBlock>>(&mechanics, to_s11);
-    auto* to_s10 = chain.Handoff(
-        static_cast<IBlockConsumer<PitEdgeBlock>*>(s10), kAfterDiscReplicator);
-    auto* s9 =
-        nodes.Add<StageNode<PitEdgeBlock, PitEdgeBlock>>(&replicator, to_s10);
+    auto* to_s10 = chain.UpstreamEdges(
+        static_cast<IBlockConsumer<PitEdgeBlock>*>(s10), "disc_replicator",
+        "D6", "m", EdgeRecordLayout::kPitEdge, arc_range, kAfterDiscReplicator);
+    auto* s9 = nodes.Add<StageNode<PitEdgeBlock, PitEdgeBlock>>(
+        replicator.get(), to_s10);
     auto* to_s9 = chain.UpstreamEdges(
         static_cast<IBlockConsumer<PitEdgeBlock>*>(s9), "disc_cutter", "D5",
         "m", EdgeRecordLayout::kPitEdge, arc_range, kAfterDiscCutter);
@@ -296,6 +359,37 @@ ChainResult RunDiscChain(
           .vanished_lands = limiter.VanishedLands()};
 }
 
+// The dropout truth, the defect taps and the summary of a run with defects.
+void WriteDefectOutputs(const PreparedRun& run, const RunDefects& defects,
+                        IByteSinkFactory* sinks, ResolvedRecord* record,
+                        RfRunResult* result) {
+  const StandardTiming& timing = TimingFor(run.standard);
+  const ProjectConfig& config = run.config;
+  const std::vector<DropoutRunRow> rows =
+      DropoutTruthRows(defects.dropouts, timing, config.input.first_frame);
+  const std::vector<std::byte> truth =
+      SerializeDropoutTruth(run.cvbs_file_id, rows);
+  result->dropouts_path = DropoutTruthPath(config.output.rf_path);
+  HashingByteSink truth_sink(sinks->Create(result->dropouts_path));
+  truth_sink.Write(truth);
+  truth_sink.Close();
+  record->dropouts_sha256 = truth_sink.HexDigest();
+  for (const TapConfig& tap : config.taps) {
+    if (tap.stage != "disc_replicator") {
+      continue;
+    }
+    const std::string text = DefectTapCsv(
+        defects.map, defects.dropouts, FrameTime(timing, tap.first_frame),
+        FrameTime(timing, tap.first_frame + tap.frame_count));
+    const std::unique_ptr<IByteSink> sink =
+        sinks->Create(DefectTapPath(tap.path));
+    sink->Write(std::as_bytes(std::span(text.data(), text.size())));
+    sink->Close();
+  }
+  result->defects =
+      SummariseDefects(defects.dropouts, FrameTime(timing, run.frame_count));
+}
+
 }  // namespace
 
 std::int64_t ReadoutSampleCount(const StandardTiming& timing,
@@ -323,11 +417,12 @@ RfRunResult RunDisc(const PreparedRun& run,
   // The level rule (S13 note, "Level"): a first pass, without taps or
   // output, measures the run's filtered RF at the converter's samples; the
   // second scales its peak-to-peak to level_fraction of the window.
+  const std::unique_ptr<RunDefects> defects = MakeRunDefects(run);
   PreparedRun measuring = run;
   measuring.config.taps.clear();
   DiscardingRfSink discard;
   const ChainResult measured = RunDiscChain(
-      measuring, threads, services,
+      measuring, defects.get(), threads, services,
       [](double mean) { return MeasuringCaptureLevel(mean); }, &discard);
 
   auto rf_bytes = std::make_unique<HashingByteSink>(
@@ -336,7 +431,7 @@ RfRunResult RunDisc(const PreparedRun& run,
   RfSampleWriter writer(config.rf_capture.profile, rf_bytes.get());
   CaptureLevel level;
   const ChainResult written = RunDiscChain(
-      run, threads, services,
+      run, defects.get(), threads, services,
       [&](double mean) {
         level = LevelFromExtremes(config.rf_capture, mean, measured.lowest,
                                   measured.highest);
@@ -353,6 +448,9 @@ RfRunResult RunDisc(const PreparedRun& run,
   record.capture_scale = level.scale;
   result.rf_sha256 = rf_hash->HexDigest();
   record.rf_sha256 = result.rf_sha256;
+  if (defects != nullptr) {
+    WriteDefectOutputs(run, *defects, services.byte_sinks, &record, &result);
+  }
   result.resolved_path =
       WriteResolvedProjectFile(run, record, services.byte_sinks);
   return result;

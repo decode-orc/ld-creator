@@ -16,6 +16,7 @@
 
 #include "ld_creator/disc_cutter/cutting_trajectory.h"
 #include "ld_creator/dsp/complex_value.h"
+#include "ld_creator/optical_readout/defect_reflectivity.h"
 #include "ld_creator/optical_readout/edge_sum_renderer.h"
 #include "ld_creator/optical_readout/multi_track_renderer.h"
 #include "ld_creator/optical_readout/phase_pit_optics.h"
@@ -122,15 +123,26 @@ PhasePitTrackKernels MakePhasePitTrackKernels(
 // depends on neither the block size nor the thread count. O(Σ_k edges in
 // ±W × kernels of k) per sample.
 //
-// Ownership: borrows the banks, `cutting`, `trajectory` and the noise
-// kernel, which must outlive the renderer. Thread safety: one thread calls
-// Process and Finish; they use the worker threads internally.
+// With the disc's defects (S11 note, "Disc defects"), track k keeps the
+// reflectivity g_k = g(X_k) (DefectReflectivity): the land's field is
+// attenuated in amplitude by √g₀ and track k's pit field by √g_k, so
+//
+//   i(τ) = g₀ + 2·Re[c·Σ_k √(g₀·g_k)·u_k,0]
+//          + |c|²·Σ_j |Σ_k √g_k·u_k,j|² + g₀·n(x_s(τ)),
+//
+// which is g₀ times the defect-free sample when every g_k = g₀.
+//
+// Ownership: borrows the banks, `cutting`, `trajectory`, the noise kernel
+// and `reflectivity` (may be null: no defects), which must outlive the
+// renderer. Thread safety: one thread calls Process and Finish; they use
+// the worker threads internally.
 class PhasePitRenderer {
  public:
   PhasePitRenderer(std::vector<PhasePitTrack> tracks, std::size_t mode_count,
                    ComplexValue contrast, const CuttingTrajectory* cutting,
                    const ISpotTrajectory* trajectory, ReadoutExtent extent,
-                   std::optional<SurfaceNoise> noise, unsigned int threads);
+                   std::optional<SurfaceNoise> noise, unsigned int threads,
+                   const DefectReflectivity* reflectivity = nullptr);
 
   void Process(const ScanBlock& scan, PhotocurrentBlock* output);
   void Finish(PhotocurrentBlock* output);
@@ -161,6 +173,7 @@ class PhasePitRenderer {
   double contrast_power_;
   const CuttingTrajectory* cutting_;
   const ISpotTrajectory* trajectory_;
+  const DefectReflectivity* reflectivity_;
   ReadoutExtent extent_;
   double half_width_;
   std::size_t widest_bank_ = 0;

@@ -14,6 +14,7 @@
 
 #include "ld_creator/disc_cutter/cutting_trajectory.h"
 #include "ld_creator/dsp/edge_response_table.h"
+#include "ld_creator/optical_readout/defect_reflectivity.h"
 #include "ld_creator/optical_readout/edge_sum_renderer.h"
 #include "ld_creator/optical_readout/multi_track_renderer.h"
 #include "ld_creator/optical_readout/phase_pit_optics.h"
@@ -57,9 +58,11 @@ class LinearOpticalReadout final : public IOpticalReadout {
   LinearOpticalReadout(const OpticalReadoutConfig& config,
                        const ISpotTrajectory* trajectory, ReadoutExtent extent);
 
-  // Any transfer model, with contrast m.
+  // Any transfer model, with contrast m, and the disc's defects'
+  // reflectivity (null: none; borrowed).
   LinearOpticalReadout(const ReadoutTransferModel& model, double contrast,
-                       const ISpotTrajectory* trajectory, ReadoutExtent extent);
+                       const ISpotTrajectory* trajectory, ReadoutExtent extent,
+                       const DefectReflectivity* reflectivity = nullptr);
 
   void Process(const ScanBlock& input, ReadoutBlock* output) override;
   void Finish(ReadoutBlock* output) override;
@@ -87,10 +90,12 @@ class LinearOpticalReadout final : public IOpticalReadout {
 class MultiTrackOpticalReadout final : public IOpticalReadout {
  public:
   // `config` must be valid, with NeedsMultiTrackReadout() true.
+  // `reflectivity`: the disc's defects (null: none; borrowed).
   MultiTrackOpticalReadout(const ProjectConfig& config,
                            const CuttingTrajectory* cutting,
                            const ISpotTrajectory* trajectory,
-                           ReadoutExtent extent);
+                           ReadoutExtent extent,
+                           const DefectReflectivity* reflectivity = nullptr);
 
   void Process(const ScanBlock& input, ReadoutBlock* output) override;
   void Finish(ReadoutBlock* output) override;
@@ -127,11 +132,13 @@ PhasePitPupilField PhasePitFieldFor(const ProjectConfig& config);
 // `cutting` and `trajectory`. Thread safety: one thread at a time.
 class PhasePitOpticalReadout final : public IOpticalReadout {
  public:
-  // `config` must be valid, with the phase-pit model.
+  // `config` must be valid, with the phase-pit model. `reflectivity`: the
+  // disc's defects (null: none; borrowed).
   PhasePitOpticalReadout(const ProjectConfig& config,
                          const CuttingTrajectory* cutting,
                          const ISpotTrajectory* trajectory,
-                         ReadoutExtent extent, unsigned int threads);
+                         ReadoutExtent extent, unsigned int threads,
+                         const DefectReflectivity* reflectivity = nullptr);
 
   void Process(const ScanBlock& input, ReadoutBlock* output) override;
   void Finish(ReadoutBlock* output) override;

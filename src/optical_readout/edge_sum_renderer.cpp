@@ -32,9 +32,11 @@ constexpr double kPatternMean = 0.5;
 EdgeSumRenderer::EdgeSumRenderer(const EdgeResponseTable* response,
                                  const ISpotTrajectory* trajectory,
                                  double contrast, ReadoutExtent extent,
-                                 double dc_gain)
+                                 double dc_gain,
+                                 const DefectReflectivity* reflectivity)
     : response_(response),
       trajectory_(trajectory),
+      reflectivity_(reflectivity),
       contrast_(contrast),
       extent_(extent),
       mean_term_(kPatternMean * dc_gain) {
@@ -118,7 +120,8 @@ double EdgeSumRenderer::SampleAt(double spot_m) {
     }
     sum += step.delta * response(offset);
   }
-  return 1.0 - (contrast_ * (mean_term_ + sum));
+  const double level = 1.0 - (contrast_ * (mean_term_ + sum));
+  return reflectivity_ == nullptr ? level : reflectivity_->At(spot_m) * level;
 }
 
 }  // namespace ld_creator

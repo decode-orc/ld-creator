@@ -42,6 +42,18 @@ const char* ToString(ExposureModel value) {
                                               : "gaussian_spot";
 }
 
+const char* ToString(DefectSizeLaw value) {
+  switch (value) {
+    case DefectSizeLaw::kExponential:
+      return "exponential";
+    case DefectSizeLaw::kInverseSquare:
+      return "inverse_square";
+    case DefectSizeLaw::kExpSqrt:
+      return "exp_sqrt";
+  }
+  return "exponential";
+}
+
 const char* ToString(ApertureCorrector value) {
   return value == ApertureCorrector::kNone ? "none" : "cosine";
 }
@@ -85,6 +97,7 @@ const std::vector<std::string>& TapStageNames() {
                                                  "recording_signal_combiner",
                                                  "recording_limiter",
                                                  "disc_cutter",
+                                                 "disc_replicator",
                                                  "playback_mechanics",
                                                  "optical_readout",
                                                  "player_front_end",
@@ -546,12 +559,109 @@ void ParseDiscCutter(const YAML::Node& node, NodeReader* reader,
                      &config->aperture_corrector_delay_ns);
 }
 
+// A [low, high] pair of numbers.
+void ReadDefectRange(const YAML::Node& block, const std::string& path,
+                     const char* key, NodeReader* reader, DefectRange* target) {
+  const YAML::Node node = block[key];
+  if (!node) {
+    return;
+  }
+  const std::string key_path = NodeReader::Join(path, key);
+  if (!node.IsSequence() || node.size() != 2) {
+    reader->Error(key_path + " must be a [low, high] pair of numbers");
+    return;
+  }
+  const auto low = reader->Double(node[0], key_path + "[0]");
+  const auto high = reader->Double(node[1], key_path + "[1]");
+  if (low && high) {
+    *target = {.low = *low, .high = *high};
+  }
+}
+
+void ParseSpotDefects(const YAML::Node& node, NodeReader* reader,
+                      SpotDefectsConfig* config) {
+  const std::string path = "disc_replicator.defects.spots";
+  if (!reader->CheckMap(
+          node, path,
+          {"density_per_cm2", "size_law", "size_b_per_um", "size_min_um",
+           "size_max_um", "aspect_ratio", "depth", "modulation_share"}) ||
+      node.IsNull()) {
+    return;
+  }
+  reader->ReadDouble(node, path, "density_per_cm2", &config->density_per_cm2);
+  reader->ReadChoice<DefectSizeLaw>(
+      node, path, "size_law",
+      {{"exponential", DefectSizeLaw::kExponential},
+       {"inverse_square", DefectSizeLaw::kInverseSquare},
+       {"exp_sqrt", DefectSizeLaw::kExpSqrt}},
+      &config->size_law);
+  reader->ReadDouble(node, path, "size_b_per_um", &config->size_b_per_um);
+  reader->ReadDouble(node, path, "size_min_um", &config->size_min_um);
+  reader->ReadDouble(node, path, "size_max_um", &config->size_max_um);
+  ReadDefectRange(node, path, "aspect_ratio", reader, &config->aspect_ratio);
+  ReadDefectRange(node, path, "depth", reader, &config->depth);
+  reader->ReadDouble(node, path, "modulation_share", &config->modulation_share);
+}
+
+void ParseScratchDefects(const YAML::Node& node, NodeReader* reader,
+                         ScratchDefectsConfig* config) {
+  const std::string path = "disc_replicator.defects.scratches";
+  if (!reader->CheckMap(node, path,
+                        {"count_per_side", "length_mm", "width_um", "angle_deg",
+                         "depth", "modulation_share"}) ||
+      node.IsNull()) {
+    return;
+  }
+  reader->ReadDouble(node, path, "count_per_side", &config->count_per_side);
+  ReadDefectRange(node, path, "length_mm", reader, &config->length_mm);
+  ReadDefectRange(node, path, "width_um", reader, &config->width_um);
+  ReadDefectRange(node, path, "angle_deg", reader, &config->angle_deg);
+  ReadDefectRange(node, path, "depth", reader, &config->depth);
+  reader->ReadDouble(node, path, "modulation_share", &config->modulation_share);
+}
+
+void ParseDefocusedDefects(const YAML::Node& node, NodeReader* reader,
+                           DefocusedDefectsConfig* config) {
+  const std::string path = "disc_replicator.defects.defocused";
+  if (!reader->CheckMap(
+          node, path,
+          {"density_per_cm2", "diameter_um", "distance_mm", "depth"}) ||
+      node.IsNull()) {
+    return;
+  }
+  reader->ReadDouble(node, path, "density_per_cm2", &config->density_per_cm2);
+  ReadDefectRange(node, path, "diameter_um", reader, &config->diameter_um);
+  ReadDefectRange(node, path, "distance_mm", reader, &config->distance_mm);
+  ReadDefectRange(node, path, "depth", reader, &config->depth);
+}
+
+void ParseDefects(const YAML::Node& node, NodeReader* reader,
+                  DefectsConfig* config) {
+  const std::string path = "disc_replicator.defects";
+  if (!reader->CheckMap(node, path,
+                        {"seed", "spots", "scratches", "defocused"}) ||
+      node.IsNull()) {
+    return;
+  }
+  reader->ReadInteger(node, path, "seed", &config->seed);
+  if (const YAML::Node spots = node["spots"]) {
+    ParseSpotDefects(spots, reader, &config->spots);
+  }
+  if (const YAML::Node scratches = node["scratches"]) {
+    ParseScratchDefects(scratches, reader, &config->scratches);
+  }
+  if (const YAML::Node defocused = node["defocused"]) {
+    ParseDefocusedDefects(defocused, reader, &config->defocused);
+  }
+}
+
 void ParseDiscReplicator(const YAML::Node& node, NodeReader* reader,
                          DiscReplicatorConfig* config) {
   const std::string path = "disc_replicator";
-  if (!reader->CheckMap(node, path,
-                        {"pit_width_um", "pit_depth_nm", "depth_transfer",
-                         "wall_angle_deg", "noise_cnr_db", "seed"}) ||
+  if (!reader->CheckMap(
+          node, path,
+          {"pit_width_um", "pit_depth_nm", "depth_transfer", "wall_angle_deg",
+           "noise_cnr_db", "seed", "defects"}) ||
       node.IsNull()) {
     return;
   }
@@ -573,6 +683,9 @@ void ParseDiscReplicator(const YAML::Node& node, NodeReader* reader,
     config->noise_cnr_db = cnr;
   }
   reader->ReadInteger(node, path, "seed", &config->seed);
+  if (const YAML::Node defects = node["defects"]) {
+    ParseDefects(defects, reader, &config->defects.emplace());
+  }
 }
 
 void ParsePlaybackMechanics(const YAML::Node& node, NodeReader* reader,
@@ -756,7 +869,7 @@ void ParseResolved(const YAML::Node& node, NodeReader* reader,
           node, path,
           {"ld_creator_version", "video_standard", "cvbs_sha256", "meta_sha256",
            "audio_sha256", "efm_sha256", "efm_meta_sha256", "rf_sha256",
-           "capture_peak_to_peak", "capture_scale"})) {
+           "dropouts_sha256", "capture_peak_to_peak", "capture_scale"})) {
     return;
   }
   for (const char* key :
@@ -794,6 +907,11 @@ void ParseResolved(const YAML::Node& node, NodeReader* reader,
     }
   }
   reader->ReadString(node, path, "rf_sha256", &record.rf_sha256);
+  if (node["dropouts_sha256"]) {
+    std::string hash;
+    reader->ReadString(node, path, "dropouts_sha256", &hash);
+    record.dropouts_sha256 = hash;
+  }
   reader->ReadDouble(node, path, "capture_peak_to_peak",
                      &record.capture_peak_to_peak);
   reader->ReadDouble(node, path, "capture_scale", &record.capture_scale);

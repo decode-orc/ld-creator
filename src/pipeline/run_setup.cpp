@@ -218,6 +218,7 @@ RunSetupResult PrepareRun(const std::string& project_path,
     return fail(frames.error + " (" + video_path + ")");
   }
   run.file_frame_count = *frames.frames;
+  run.cvbs_file_id = metadata.metadata->cvbs_file_id;
 
   ValidateAgainstInput(run.config, run.standard, run.file_frame_count,
                        &result.diagnostics);

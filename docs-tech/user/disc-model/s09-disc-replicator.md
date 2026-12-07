@@ -319,62 +319,116 @@ and resolved project are unchanged.
 - GGV1011 (PAL) shows no dropout in 186 revolutions. Defects are
   physical, in µm and per cm², so the same keys and defaults serve PAL.
 
-**The map** (Task 2.1). The recorded area is divided into fixed polar
-cells. Each cell's defects are drawn by a counter-based generator
-addressed by `seed` and the cell index, so the map depends neither on the
-run's frames nor on block size or threads. Only the cells the run's radii
-reach are drawn. A spot has:
+**The map.** The recorded area is divided into fixed polar cells: rings
+1 mm wide, each cut into ⌈2π·r_mid / 1 mm⌉ sectors (4 in ring 0, 349 at
+55 mm). Every draw is addressed by `seed`, the class, the ring, the sector
+and the draw's index, through SplitMix64. So the map depends neither on the
+run's frames nor on block size or threads, and two runs that overlap share
+their defects. Only the rings within reach of the run's radii are drawn,
+including the neighbour tracks before and after the record. In each cell
+the count of each class is Poisson: spots and defocused defects with mean
+density × the cell's area; scratches with mean `count_per_side` × the
+cell's area over that of the 55–145 mm programme area (§4.12 of both
+standards). A spot has:
 
 - a centre uniform in its cell;
 - a length along the track from the size law, between `size_min_um` and
-  `size_max_um`;
+  `size_max_um` (inverted exactly for `exponential` and `inverse_square`,
+  by bisection for `exp_sqrt`);
 - a width across the track of length × an aspect ratio drawn from
   `aspect_ratio`;
 - a depth δ drawn uniformly from `depth`.
 
-The number of spots in a cell is Poisson, with mean density × the cell's
-area. A scratch is a strip of a given length, width and angle to the track,
-held by the cell of its centre and found from every cell it crosses. A
-defocused defect is a disc of a given diameter at a distance z from the
-layer.
+A scratch is a strip with a length, width, angle to the track (either
+sign) and depth, each uniform in its range, held by the cell of its centre
+and found from every ring it reaches. A defocused defect is a disc with a
+diameter, a distance z from the layer and a depth, each uniform in its
+range. A spot or scratch is a modulation loss with probability
+`modulation_share`, otherwise a reflectivity loss. Every transcendental
+function is the portable one, so the map is the same on every host.
 
-**Crossings.** Within one defect the track is a straight line at the
-track's radius, so a track crosses an ellipse or a strip along a chord in
-closed form. Neighbour tracks query the same map at their own radius, so
-recurrence on consecutive revolutions and the defect in the neighbours'
-crosstalk follow from the geometry (D3).
+**Crossings.** The spiral advances one pitch p per turn, so its point at
+radius r lies at disc angle frac(r/p) turns. The tracks that pass a defect
+at angle a are those at r_k = p·(k + a), and each meets it at arc length
+x_k, the cutting trajectory's arc length at turn (r_k − r₀)/p. Over one
+defect the track is the circle of radius r_k: its radial drift across 5 mm
+is under 0.03 µm. With v = r_k − r_c, the offset from the defect's centre:
 
-**Rendering** (Task 2.3, D2). A share `modulation_share` (0 by default)
-of each spot's or scratch's loss is a *modulation loss*: S9 removes the edges in the defect,
-leaving land. The rest is a *reflectivity loss*: S11 scales each track's
-contribution by 1 − δ·(m ⊛ h), with m the defect's indicator along that
-track and h the spot's line-spread. A defocused defect is a reflectivity
-loss only. Its indicator is convolved with the beam's footprint at z, a
-disc of radius z·tan(asin(NA/n)) (0.27·z with the §11 optics). Its edge
-is then 1.37 footprint radii from 10 % to 90 %, as the survey measured.
+- spot (ellipse, semi-axes A along and B across): the straight chord
+  |s| ≤ A·√(1 − (v/B)²). The curvature error is A²/(2r), 6 nm at
+  A = 25 µm and 55 mm;
+- defocused defect (disc of radius R): exact on the circle,
+  |s| ≤ r_k·2·asin(√((R² − v²)/(4·r_k·r_c)));
+- scratch: the roots of the signed distance from the strip's centre line
+  along the circle, bracketed on 64 intervals and bisected, each with the
+  strip's straight chord through it, clipped at the strip's ends.
+
+The crossing is [x_k + s_a, x_k + s_b]. Neighbour tracks query the same
+map at their own arc length, so recurrence on consecutive revolutions and
+the defect in the neighbours' crosstalk follow from the geometry (D3). A
+crossing becomes a cutting-time interval through the trajectory's inverse.
+S10 reads it at the playback time its trajectory gives, so eccentricity
+and time-base error move the dropout as they move the pits.
+
+**Rendering** (D2). A *modulation loss* removes the pits: S9
+(`DefectReplicator`) drops every edge on the spiral inside the union of
+the modulation crossings. A pit open at a crossing's start is closed there
+and reopened at its end, so D6 is land over the crossing. Neighbours read
+the same spiral, so every S11 model sees the loss on every track it
+crosses. A *reflectivity loss* scales the readout in S11 by
+g = Π(1 − δ·w) over the defects within reach (S11 note, "Disc defects").
+For a spot or scratch, w is the crossing's indicator convolved with the
+readout spot's line-spread. For a defocused defect it is convolved with
+the beam's footprint at z, a disc of radius z·tan(asin(NA/n)) (0.2718·z
+with the §11 optics), projected on the track. That projection's cumulative
+profile, ½ + (ũ√(1 − ũ²) + asin ũ)/π, takes 1.374 footprint radii from
+10 % to 90 %, as the survey measured. A defocused defect is a reflectivity
+loss only.
+
+The split is drawn per defect, since one defect is either a pit-free area
+or an opaque one: `modulation_share` is the expected share of spots (or
+scratches) that are modulation losses. A modulation loss removes the
+carrier whatever δ, so the truth gives it a depth of 1.
 
 **The bound** (D4). The validator takes the largest defect's longest chord
 along the track, over the slowest track speed in the run. More than
 100 µs is an error unless the key is in `allow_out_of_tolerance`. A
 defocused defect's chord includes its footprint.
 
-**The truth** (Task 2.4): `<name>.dropouts.meta`, as the HLD open-points
-plan describes.
+**The truth.** A run with defects writes `<name>.dropouts.meta` beside
+the RF, in the CVBS dropout extension's schema (`dropout_run`,
+user_version 5). Each row is a run of samples of the input CVBS:
 
-**Keys** (decided with the user, HLD open-points plan Task 1.2; implemented in Task 2.1):
+- its frame and its 4fsc samples (NTSC origin 57/90, PAL ½), those whose
+  time lies in the crossing's cutting-time interval, with no time-base
+  error. A crossing shorter than a sample takes the nearest one;
+- `severity` the depth in % (100 for a modulation loss);
+- overlapping dropouts merged, keeping the larger severity; rows split at
+  frame boundaries.
+
+A crossing of a neighbour track only is not a row: the followed track
+never meets it. The resolved project records the file's SHA-256
+(`resolved.dropouts_sha256`). The run's log gives the defects met, the
+dropouts, the longest and the share of the run in dropout.
+
+**Keys** (decided with the user):
 
 | Key | Default when the block is present | Range | From |
 |-----|-----------------------------------|-------|------|
 | `defects.seed` | 0 | 0 or more | — |
 | `defects.spots.density_per_cm2` | 10 | 0–10 000 | median capture |
 | `defects.spots.size_law` | `exponential` | `exponential`, `inverse_square`, `exp_sqrt` | per-disc fits |
-| `defects.spots.size_b_per_um` | 0.25 | > 0 | Dragon's Lair and Thayer's Quest copies |
+| `defects.spots.size_b_per_um` | 0.25 | 0.001–100 | Dragon's Lair and Thayer's Quest copies |
 | `defects.spots.size_min_um`, `size_max_um` | 1.0, 50 | 0.5–1 000 | one pit length; 99th percentile 26 µm |
 | `defects.spots.aspect_ratio` | [0.3, 1.0] | 0.05–1 | 70 % on one track |
 | `defects.spots.depth` | [0.75, 1.0] | 0–1 | censored measurement |
 | `defects.spots.modulation_share` | 0 (a reflectivity loss) | 0–1 | decided with the user: not measurable on captures |
-| `defects.scratches.count_per_side` | 0 | 0 or more | none seen |
-| `defects.scratches.length_mm`, `width_um`, `angle_deg`, `depth` | ranges | — | — |
+| `defects.scratches.count_per_side` | 0 (a mean over 55–145 mm) | 0–10 000 | none seen |
+| `defects.scratches.length_mm` | [0.5, 5.0] | 0.01–20 | declared |
+| `defects.scratches.width_um` | [2, 20] | 0.1–1 000 | declared |
+| `defects.scratches.angle_deg` | [10, 60] | 5–90 | declared |
+| `defects.scratches.depth` | [0.75, 1.0] | 0–1 | as spots |
+| `defects.scratches.modulation_share` | 0 | 0–1 | as spots |
 | `defects.defocused.density_per_cm2` | 0 | 0–10 000 | most discs have none |
 | `defects.defocused.diameter_um` | [130, 680] | 10–5 000 | 10th–90th percentile |
 | `defects.defocused.distance_mm` | [0.2, 1.2] | 0–1.225 | edges |
@@ -417,6 +471,15 @@ so the substrate itself stays fixed (S11 note, "Aberrations").
   frequency and radius has not been measured on a LaserVision disc (open
   items); the shape follows from the readout model and BBC Fig. 9(f)'s
   trend, and the level from Badger & Allen's range.
+- Disc defects, when set: a spot is an ellipse aligned with the track, a
+  scratch a straight strip, a defocused defect a disc. Positions are
+  uniform in their cells, and sizes (other than a spot's length), angles
+  and depths uniform in their ranges and independent: the captures give
+  their ranges, not their joint law. The readout sees a defect only where
+  it crosses a line the model reads (the followed track, and the
+  neighbours in the multi-track and phase-pit models; S11 note). The
+  scratch defaults are declared: the captures have no scratch long enough
+  to cross many tracks.
 
 ## Input/output contract
 
@@ -502,9 +565,85 @@ round trips through ld-decode are in the
 [metrics document](../ntsc-round-trip-metrics.md), "Noise, crosstalk and the
 player".
 
+Disc defect unit tests:
+
+- The map (`tests/unit/test_defect_map.cpp`): the spot count against the
+  density; the lengths against each size law (Kolmogorov–Smirnov); the
+  share of modulation losses; the same defects for any interval of the
+  spiral; another seed, other defects; two runs that overlap, on CAV and
+  CLV and both standards, share their defects. The crossings of a placed
+  spot, defocused disc and scratch on CAV and CLV equal the closed forms
+  above (the disc's by the law of cosines), and `CrossingsIn` finds every
+  crossing that overlaps an interval.
+- S9 (`tests/unit/test_disc_replicator.cpp`): no edge inside a modulation
+  loss; land across it whether a pit is open or not; the same edges for
+  any block size; an exact copy with no crossings; overlapping crossings
+  as their union.
+- The readout (`tests/unit/test_defect_readout.cpp`): a spot keeps 1 − δ
+  and half its depth at its edge; a defocused edge takes 1.374 footprint
+  radii from 10 % to 90 %; overlapping defects multiply; a modulation
+  loss has no reflectivity loss. A placed defect is read where the
+  impaired spot trajectory meets it, under eccentricity and time-base
+  error, on both standards. The multi-track and phase-pit samples scale by
+  g where every track is covered, and the phase-pit readout gives the same
+  samples on one thread and four.
+- The truth (`tests/unit/test_dropout_truth.cpp`): rows against known
+  crossings on both standards, split at frames, merged, and the nearest
+  sample for a short one; the database's bytes read back by SQLite; a
+  neighbour's crossing before the record is not a row; the summary.
+- The keys: the parser, the validator (every range, the D4 bound with its
+  message and `allow_out_of_tolerance`) and the resolved project
+  (`tests/unit/test_project_*.cpp`, `test_resolved_project.cpp`).
+
+**Independent check** (`scripts/defect_checks.py`, run by
+`scripts/verify_stages.py`). Two CAV frames at 80 mm, with 51.7 µm of
+eccentricity and 1 µs p-p of time-base error at 7 Hz, are read with and
+without a dense defect block (spots 10 000 per cm² with b = 0.05 per µm
+and `modulation_share` 0.2; 3 000 scratches; defocused defects 10 per cm²,
+300–600 µm, 0.2–0.4 mm). The ratio of the two RF carrier envelopes is the
+signal the defects leave. It is taken relative to its median, because the
+capture's gain follows each run's extremes. Result (2026-12-07):
+
+- The truth file has the extension's schema, and its 1 238 rows are those
+  rebuilt from the tap's crossing times.
+- 571 isolated dropouts (504 spots, 52 scratches, 15 defocused): the
+  50 % points of each are at the truth rows' ends, carried to playback
+  time by the S10 model, within 0.105 µs (one 4fsc sample is 0.070 µs).
+  Against the exact crossing times the worst is 0.073 µs. Without the
+  time-base model the ends would be off by up to 3.9 µs. The capture
+  chain's delay, common to all, is 0.060 µs.
+- The 50 % durations equal the chords over the speed within 0.10 µs. The
+  plateaus of the 100 dropouts of 2.5 µs or more equal 1 − δ, and 0 for
+  the 19 modulation losses among them, within 0.011. Shorter plateaus
+  are filled by the band filter's response to the mean level's steps.
+- The 15 defocused edges take 2·u₉₀·ρ_f/v from 10 % to 90 % within
+  0.71 % (u₉₀ = 0.6870), and the distances recovered from them lie in
+  the keys' range.
+- Outside every crossing's reach the ratio stays within 0.0074 of 1.
+- The map, over 1.005 m of track: 1 135 spot crossings against ρ·E[w]·L =
+  1 069.5 (z = +1.42, the variance at most 2μ, each defect being crossed on
+  up to two turns); 113 scratch crossings against 81.5 (+2.47; eight
+  more seeds at 10 000 scratches give +1.05); 52 defocused against 45.2
+  (+0.71). The spot chords follow the law's length-biased chord
+  distribution (KS p = 0.76), and 136 of 650 spots are modulation losses
+  (z = +0.59 at 0.2).
+
 ## Diagnostic tap
 
-None: D6 equals D5. The geometry's and the noise's effects are in the
+`disc_replicator`. Without defects D6 equals D5 and the tap is the same as
+`disc_cutter`'s. With them, D6 has no edges inside a modulation loss, and
+the tap also writes `<path>.defects.csv`, one row per dropout of the
+followed track in the tapped frames:
+
+- the defect (`ring:sector:index`), its class (`spot`, `scratch`,
+  `defocused`) and loss (`modulation`, `reflectivity`);
+- its centre (`radius_m`, `angle_turns`), `length_m`, `width_m`,
+  `angle_deg` (scratches), `distance_m` and `footprint_radius_m`
+  (defocused), and `depth`;
+- the crossing: `track_radius_m`, `start_arc_m`, `end_arc_m`, and its
+  cutting times `start_time_s`, `end_time_s`.
+
+The geometry's, the noise's and the reflectivity loss's effects are in the
 `optical_readout` tap.
 
 ## Open items
@@ -581,7 +720,7 @@ None: D6 equals D5. The geometry's and the noise's effects are in the
   inclusions; count against duration fitted by `a·e^(−bx)`, `a/x²` or
   `a·e^(−b√x)`; rate ∝ radius in CAV for a uniform defect density. They give
   no rate that applies to a typical disc ("several orders" of variation), so
-  the rate is a project choice when dropouts are added. §12.2.1 bounds the
+  the rate is a project choice (`disc_replicator.defects`). §12.2.1 bounds the
   length at 100 µs. A reference point for that choice: about 15 dropouts per
   frame as a background rate and about 50 per frame as "borderline" for a
   repaired poor stamper (US 4,500,392). The captures (Disc defects, above)
@@ -753,6 +892,13 @@ the standard. PAL cases (plan Task 3.4):
   videosynth's frame, which leaves lines 22 and 335 to its test signals.
   The pit geometry (0.8 µm, 45° walls) reads within 1.7 × 10⁻⁸ of
   `readout_transfer_pit`.
+- Disc defects: the same independent check
+  (`verify_stages.py --standard pal`, 2026-12-07). The map is the same
+  as NTSC's, since the defects belong to the disc. 656 isolated
+  dropouts' ends are at the truth's within 0.095 µs. Durations are within
+  0.135 µs, and the plateaus of 178 dropouts of 2.5 µs or more (36
+  modulation losses) within 0.020 of 1 − δ. The 15 defocused edges are
+  within 0.79 %, and the ratio outside every reach within 0.0068 of 1.
 
 ### Diagnostic tap
 

@@ -527,5 +527,48 @@ TEST(ProjectParserTest, ReadsTheResolvedVideoStandard) {
                        "PAL"));
 }
 
+TEST(ProjectParserTest, ReadsTheDefectBlockWithItsDefaults) {
+  const ProjectConfig config =
+      ParseValid(kRequired +
+                 "disc_replicator:\n"
+                 "  defects:\n"
+                 "    spots: {density_per_cm2: 25, depth: [0.8, 0.95]}\n");
+  ASSERT_TRUE(config.disc_replicator.defects.has_value());
+  const DefectsConfig defects =
+      config.disc_replicator.defects.value_or(DefectsConfig{});
+  EXPECT_EQ(defects.seed, 0);
+  EXPECT_EQ(defects.spots.density_per_cm2, 25.0);
+  EXPECT_EQ(defects.spots.depth, (DefectRange{.low = 0.8, .high = 0.95}));
+  EXPECT_EQ(defects.spots.size_law, DefectSizeLaw::kExponential);
+  EXPECT_EQ(defects.spots.size_b_per_um, 0.25);
+  EXPECT_EQ(defects.spots.modulation_share, 0.0);
+  EXPECT_EQ(defects.scratches.count_per_side, 0.0);
+  EXPECT_EQ(defects.defocused.density_per_cm2, 0.0);
+  EXPECT_EQ(defects.defocused.diameter_um,
+            (DefectRange{.low = 130.0, .high = 680.0}));
+  EXPECT_FALSE(ParseValid(kRequired).disc_replicator.defects.has_value());
+}
+
+TEST(ProjectParserTest, ReportsDefectKeyErrorsWithTheirPaths) {
+  const ProjectParseResult result =
+      ParseProjectText(kRequired +
+                       "disc_replicator:\n"
+                       "  defects:\n"
+                       "    spots: {density: 3, depth: 0.9, size_law: linear}\n"
+                       "    stains: {}\n");
+  EXPECT_TRUE(HasError(result,
+                       "disc_replicator.defects.spots contains unsupported "
+                       "key 'density'"));
+  EXPECT_TRUE(HasError(result,
+                       "disc_replicator.defects.spots.depth must be a [low, "
+                       "high] pair of numbers"));
+  EXPECT_TRUE(HasError(result,
+                       "disc_replicator.defects.spots.size_law = 'linear' is "
+                       "not one of: exponential, inverse_square, exp_sqrt"));
+  EXPECT_TRUE(HasError(result,
+                       "disc_replicator.defects contains unsupported key "
+                       "'stains'"));
+}
+
 }  // namespace
 }  // namespace ld_creator

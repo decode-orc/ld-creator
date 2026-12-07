@@ -75,14 +75,15 @@ LinearOpticalReadout::LinearOpticalReadout(const OpticalReadoutConfig& config,
   assert(config.hfmi.has_value());
 }
 
-LinearOpticalReadout::LinearOpticalReadout(const ReadoutTransferModel& model,
-                                           double contrast,
-                                           const ISpotTrajectory* trajectory,
-                                           ReadoutExtent extent)
+LinearOpticalReadout::LinearOpticalReadout(
+    const ReadoutTransferModel& model, double contrast,
+    const ISpotTrajectory* trajectory, ReadoutExtent extent,
+    const DefectReflectivity* reflectivity)
     : contrast_(contrast),
       dc_gain_(DcGainOf(model)),
       response_(MakeReadoutEdgeResponse(model)),
-      renderer_(&response_, trajectory, contrast_, extent, dc_gain_) {}
+      renderer_(&response_, trajectory, contrast_, extent, dc_gain_,
+                reflectivity) {}
 
 void LinearOpticalReadout::Process(const ScanBlock& input,
                                    ReadoutBlock* output) {
@@ -97,10 +98,11 @@ void LinearOpticalReadout::Finish(ReadoutBlock* output) {
 
 MultiTrackOpticalReadout::MultiTrackOpticalReadout(
     const ProjectConfig& config, const CuttingTrajectory* cutting,
-    const ISpotTrajectory* trajectory, ReadoutExtent extent)
+    const ISpotTrajectory* trajectory, ReadoutExtent extent,
+    const DefectReflectivity* reflectivity)
     : contrast_(ReadoutContrastFor(config)),
       renderer_(BuildTracks(config), cutting, trajectory, contrast_, extent,
-                BuildNoise(config)) {}
+                BuildNoise(config), reflectivity) {}
 
 std::vector<ReadTrack> MultiTrackOpticalReadout::BuildTracks(
     const ProjectConfig& config) {
@@ -175,13 +177,14 @@ PhasePitPupilField PhasePitFieldFor(const ProjectConfig& config) {
 PhasePitOpticalReadout::PhasePitOpticalReadout(
     const ProjectConfig& config, const CuttingTrajectory* cutting,
     const ISpotTrajectory* trajectory, ReadoutExtent extent,
-    unsigned int threads)
+    unsigned int threads, const DefectReflectivity* reflectivity)
     : field_(PhasePitFieldFor(config)),
       spectra_(BuildPhasePitSpectra(field_, threads)),
       mean_level_(
           PhasePitPeriodicResponse(field_, kHfmiReferenceFrequencyPerM).mean),
       renderer_(BuildTracks(config), spectra_.modes.size(), spectra_.contrast,
-                cutting, trajectory, extent, BuildNoise(config), threads) {}
+                cutting, trajectory, extent, BuildNoise(config), threads,
+                reflectivity) {}
 
 std::vector<PhasePitTrack> PhasePitOpticalReadout::BuildTracks(
     const ProjectConfig& config) {

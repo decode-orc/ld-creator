@@ -123,6 +123,7 @@ add_library(ld_creator_core
     src/diagnostics/tap_writer.cpp
     src/disc_cutter/cutting_trajectory.cpp
     src/disc_cutter/disc_cutter.cpp
+    src/disc_replicator/defect_map.cpp
     src/disc_replicator/disc_replicator.cpp
     src/dsp/counter_noise.cpp
     src/dsp/edge_response_table.cpp
@@ -141,6 +142,7 @@ add_library(ld_creator_core
     src/efm_signal_shaper/efm_signal_shaper.cpp
     src/fm_phase_modulator/fm_phase_modulator.cpp
     src/group_delay_predistorter/group_delay_predistorter.cpp
+    src/optical_readout/defect_reflectivity.cpp
     src/optical_readout/edge_sum_renderer.cpp
     src/optical_readout/multi_track_renderer.cpp
     src/optical_readout/optical_readout.cpp
@@ -153,6 +155,7 @@ add_library(ld_creator_core
     src/pipeline/audio_chain.cpp
     src/pipeline/carrier_diagnostic_run.cpp
     src/pipeline/disc_run.cpp
+    src/pipeline/dropout_truth.cpp
     src/pipeline/run_chain.cpp
     src/pipeline/run_setup.cpp
     src/playback_mechanics/playback_mechanics.cpp
