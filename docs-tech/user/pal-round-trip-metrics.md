@@ -1668,6 +1668,24 @@ leaving 26 and 29 ns rms.
 | `S10.eccentricity_captured` | **Holds**: 15.4 and 22.8 µm, one 2.2 µm below the NTSC range |
 
 
+### Dropouts on GGV1011 (HLD open-points plan Task 1.1)
+
+`scripts/dropout_survey.py`, as on NTSC ([NTSC metrics](ntsc-round-trip-metrics.md#dropouts-on-real-discs-hld-open-points-plan-task-11)),
+with PAL's carrier band (3.5–10.5 MHz) and line timing. Neither side of
+GGV1011 shows an event in 93 revolutions at 55, 75 and 95 mm, so the PAL
+captures give no dropout statistics. A full PAL loss shorter than
+0.10 µs is not detected.
+
+| Capture | Format | Radii (mm) | Revolutions | Quiet | Events per frame | Spots per cm² | Scratches | Defocused per cm² | Longest (µs) | §12.2.1 100 µs |
+|---|---|---|---|---|---|---|---|---|---|---|
+| GGV1011 side 1 (PAL test disc), player not recorded | CAV | 55 / 75 / 95 | 93 | 99% | 0 | 0 | 0 | 0 | 0.0 | met |
+| GGV1011 side 2 (PAL test disc), player not recorded | CAV | 55 / 75 / 95 | 93 | 99% | 0 | 0 | 0 | 0 | 0.0 | met |
+
+| Capture | Spot along (µm) median / p90 / max | Spot across (µm) median / max | Depth δ p10 / median | Edge (µs) median / p90 | Defocused along (µm) / from layer (mm), medians | Split k p25 / median / p75 (n) | Best law (n) |
+|---|---|---|---|---|---|---|---|
+| GGV1011 side 1 (PAL test disc), player not recorded | — / — / — | — / — | — / — | — / — | — / — | — / — / — (0) | too few spots |
+| GGV1011 side 2 (PAL test disc), player not recorded | — / — / — | — / — | — / — | — / — | — / — | — / — / — (0) | too few spots |
+
 ### Baselines at videosynth `a7c0467`
 
 **Tools.** ld-creator `1586d23` with the working tree (the binary is

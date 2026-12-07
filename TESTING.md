@@ -190,9 +190,10 @@ ld-creator or ld-decode (`scripts/`, see `scripts/README.md`):
   audio and EFM comparators (the latter on a stream from its own small EFM
   encoder), and `scripts/test_vits_measure.py`, `scripts/test_line_lock.py`,
   `scripts/test_readout_radius.py`, `scripts/test_timebase_spectrum.py`,
-  `scripts/test_baseband_replica.py`, `scripts/test_crosstalk_noise.py`
-  and `scripts/test_capture_catalogue.py` the real-capture tools on
-  synthetic lines, RF and timing series, NTSC and PAL (the PAL cases cover
+  `scripts/test_baseband_replica.py`, `scripts/test_crosstalk_noise.py`,
+  `scripts/test_capture_catalogue.py` and `scripts/test_dropout_survey.py`
+  the real-capture tools on synthetic lines, RF, carriers with known
+  dropouts and timing series, NTSC and PAL (the PAL cases cover
   the PAL plan's Phase 9 measurements on GGV1011; `capture_survey.py`,
   which runs ld-decode and these tools, and `audio_efm_levels.py` have no
   self-tests), and

@@ -2776,6 +2776,300 @@ chroma phase and 0.65 ns in F3d.
 
 **Not rerun.** Every other run above.
 
+### Dropouts on real discs (HLD open-points plan Task 1.1)
+
+**Method.** `scripts/dropout_survey.py` ([scripts README](../../scripts/README.md#dropout-survey))
+on every catalogued capture: 30 frames at the catalogue's start, middle and
+end. An event is a dip of the carrier envelope below 0.2 of its 256 µs
+median, with a filled core and quiet guards; densities are over the quiet
+part of the track. Each event's length and depth come from inverting the
+envelope's calibrated response, and on CAV events at the same angle on
+consecutive revolutions are one defect. Lengths along the track are µm on
+the disc. The method's resolution: a full loss shorter than 0.14 µs (1.4 µm
+at 10 m/s) is not detected, and below 0.5 µs a length is good to about
+±20 % and a depth to ±0.1.
+
+**Findings.**
+
+- **Most discs have few dropouts; damaged ones many.** Of 97 NTSC
+  captures, 9 show no event in up to 93 revolutions. The spot density's
+  median is 10 per cm² (quartiles 2.1 and 28; 90th percentile 70). The
+  arcade discs (Dragon's Lair, Space Ace, Thayer's Quest, MACH3) read
+  15–160 per cm², and two rotted discs 1 600 (Albegas disc A) and 3 800
+  (MACH3 disc E).
+- **Spots are short, and mostly on one track.** Over 5 977 spots, the
+  length along the track has a median of 3.9 µm (10th and 90th percentiles
+  2.2 and 7.5 µm; 99th 26 µm): one to a few pit lengths, as Isailović
+  §6.2.2 and §6.5.2 describe. 70 % are seen on one revolution only
+  (under 1.7 µm across), 18 % on two and 12 % on three or more (90th
+  percentile 5 µm across).
+- **Depth.** Events are found only where the envelope falls below 0.2, so
+  the measured depths, 0.73–1.0 (medians 0.8–0.95), are censored below
+  about 0.75. All of them meet §12.2.1's level (V₃/V₁ ≤ 0.1, that is
+  δ ≥ 0.73) if they are reflectivity losses. Shallower defects, if any,
+  are hidden in the chroma ripple of the envelope.
+- **Edges.** Spots' edges take 0.11–0.41 µs (medians per capture), at the
+  method's 0.16 µs floor or a little above it: in focus at the
+  information layer.
+- **A second class: defocused defects.** 2 025 defects have edges over
+  1 µs. Their lengths along the track are 130–680 µm (10th to 90th
+  percentile), and they reach densities of 40–1 200 per cm² on Airbus,
+  cat-a-log, Pyramid Patrol, Star Rider copy K and Firefox copy L. Read
+  as an out-of-focus footprint with the §11 optics, their edges put them
+  0.22–1.17 mm from the information layer (median 0.40 mm): inside the
+  substrate, not on its surface (which would give edges of 0.46 mm, about
+  40 µs). 8 % give more than the substrate's 1.225 mm. Those are gradual
+  reflectivity changes, such as rot or delamination, rather than an
+  out-of-focus edge. HLD D3 has spots and scratches only.
+- **Scratches.** None that run for millimetres. Seven chains on six
+  discs drift along the track at 20–31° to it, 1.6–2.4 µm wide and
+  10–15 µm long. They are as likely elongated spots as short scratches.
+- **§12.2.1's 100 µs bound** holds on 92 captures. It is exceeded on five
+  damaged discs, by defocused defects of 107–186 µs: Dragon's Lair copy
+  DS2, Star Rider copy K (both sides), Firefox disc A and Firefox copy L.
+- **Size law.** On the 12 captures with at least 30 spots, the
+  exponential `a·e^(−bx)` has the lowest AIC on 7 (b = 0.07–0.57 per µm,
+  0.24–0.26 on the Dragon's Lair and Thayer's Quest copies), and
+  `a·e^(−b√x)` on 5. `a/x²` is never best. None fits well
+  (Kolmogorov–Smirnov distance 0.10–0.31). Pooled, the two rotted discs
+  dominate and `a·e^(−b√x)` wins (b = 1.53).
+- **The split (D2) is not measured.** k, the baseband loss per unit of
+  carrier loss, falls into two groups of captures. One is 0.00 ± 0.03:
+  players that pass no low frequencies (Dragon's Lair 1983 discs A–C,
+  Space Ace 1983, Cliff Hanger, MACH3, Albegas, Cobra Command). The other
+  is mostly −0.3 to −1.5 (median per capture), with +0.4 to +4.1 on the Dragon's
+  Lair II discs. The S11 model predicts ∓3.7 for a pure reflectivity or
+  modulation loss. The sign and size depend on the player's RF polarity
+  and its gain below the carrier band, so the captures do not fix the
+  split.
+
+| Capture | Format | Radii (mm) | Revolutions | Quiet | Events per frame | Spots per cm² | Scratches | Defocused per cm² | Longest (µs) | §12.2.1 100 µs |
+|---|---|---|---|---|---|---|---|---|---|---|
+| GGV1069 side 1, LD-V4300D unit 1, 2019 | CAV | 55 / 76 / 97 | 93 | 99% | 0 | 0 | 0 | 0 | 0.0 | met |
+| GGV1069 side 1, LD-V4400, 2019 | CAV | 56 / 76 | 62 | 98% | 0.24 | 4.7 | 0 | 0 | 1.3 | met |
+| Checking Dolby Surround side 1 (CAV), LD-V4300D unit 1 | CAV | 94 / 133 | 62 | 100% | 0.23 | 5.4 | 0 | 0 | 0.7 | met |
+| Bambi side 1 (CLV), LD-V4300D unit 1 | CLV | 55 / 96 / 124 | 40 | 99% | 0.92 | 7.4 | 0 | 2e+02 | 72.7 | met |
+| Cinderella side 1 (CLV), LD-V4300D unit 1 | CLV | 55 / 100 / 130 | 62 | 99% | 0.011 | 1.8 | 0 | 0 | 0.3 | met |
+| GGV1069 side 1, LD-V4300D unit 1, 2020 | CAV | 56 / 76 / 97 | 93 | 99% | 0.011 | 0 | 0 | 1.4 | 0.5 | met |
+| GGV1069 side 1, LD-V4300D unit 1, 2025 | CAV | 55 / 76 / 97 | 93 | 98% | 0.011 | 1.4 | 0 | 0 | 0.2 | met |
+| GGV1069 side 1, CLD-V2800 | CAV | 55 / 76 / 97 | 93 | 99% | 0.011 | 1.4 | 0 | 0 | 0.1 | met |
+| Computer Graphics Special side 1 (CAV, NTSC-J), LD-V4300D unit 1 | CAV | 56 / 96 / 137 | 93 | 100% | 0 | 0 | 0 | 0 | 0.0 | met |
+| The Great Pyramid side 1 (CLV, start of disc), LD-V4300D Banana1 | CLV | 59 / 63 | 56 | 99% | 0 | 0 | 0 | 0 | 0.0 | met |
+| Terminator 2 side 2 (CAV, NTSC-J), LD-V4300D Banana1 | CLV | 55 / 62 / 68 | 84 | 98% | 0.011 | 1.9 | 0 | 0 | 0.2 | met |
+| Highlander THX opening side 1 (CAV), LD-V4300D Banana1 | CLV | 56 / 58 / 60 | 89 | 95% | 0.032 | 5.9 | 0 | 0 | 0.4 | met |
+| Airbus side 1 (CAV), LD-V4300D Banana1 | CAV | 55 / 100 / 145 | 93 | 100% | 0.55 | 0 | 0 | 41 | 58.1 | met |
+| cat-a-log side 1 (CAV), LD-V4300D Banana1 | CAV | 56 / 60 / 64 | 93 | 90% | 0.28 | 0 | 0 | 46 | 44.6 | met |
+| GGV1069 side 2, LD-V4400, 2019 | CAV | 56 / 76 | 62 | 98% | 0 | 0 | 0 | 0 | 0.0 | met |
+| Super Don Quix-ote (CAV), LD-V4300D Banana1 | CAV | 89 / 124 | 62 | 100% | 0.081 | 2.9 | 0 | 4.3 | 0.4 | met |
+| Super Don Quix-ote (CAV), CLD-V2600 | CAV | 89 / 124 | 62 | 100% | 0.081 | 7.2 | 0 | 0 | 0.2 | met |
+| Pyramid Patrol side 1 (CAV, Mega-LD), LD-V4300D Banana1 | CAV | 93 / 131 | 62 | 100% | 0 | 0 | 0 | 0 | 0.0 | met |
+| Pyramid Patrol side 1 (CAV, Mega-LD), SolidSnake, capture 1 | CAV | 55 / 93 / 131 | 93 | 100% | 0.26 | 3.3 | 0 | 13 | 64.0 | met |
+| Pyramid Patrol side 1 (CAV, Mega-LD), SolidSnake, capture 2 | CAV | 55 / 93 / 131 | 93 | 100% | 1.7 | 0 | 0 | 78 | 74.0 | met |
+| Time Traveler disc A (CAV), CLD-V2600 | CAV | 100 / 144 | 62 | 100% | 0.21 | 7.6 | 0 | 0 | 0.6 | met |
+| Time Traveler disc B side 1 (CAV, US), LD-V8000 | CAV | 55 / 100 / 144 | 93 | 98% | 0.17 | 7.4 | 0 | 0 | 0.7 | met |
+| Time Traveler disc B side 2 (CAV, US), LD-V8000 | CAV | 55 / 100 / 144 | 93 | 98% | 0.086 | 4.2 | 0 | 0 | 0.3 | met |
+| Time Traveler side 1 (CAV, Japanese pressing), CLD-V2600 | CAV | 55 / 101 / 57 | 93 | 95% | 0.24 | 11 | 0 | 0 | 2.4 | met |
+| Time Traveler side 2 (CAV, Japanese pressing), CLD-V2600 | CAV | 100 / 144 | 62 | 100% | 0.016 | 1.3 | 0 | 0 | 0.2 | met |
+| Dragon's Lair 1983 copy 1 (CAV), LD-V1000 | CAV | 55 / 82 / 108 | 93 | 99% | 0.68 | 28 | 0 | 2.5 | 5.8 | met |
+| Dragon's Lair 1983 copy 2 (CAV), LD-V1000 | CAV | 55 / 82 | 62 | 100% | 1.5 | 90 | 0 | 2.3 | 6.9 | met |
+| Dragon's Lair 1983 copy 3 (CAV), LD-V1000 | CAV | 55 / 81 / 108 | 93 | 100% | 1.6 | 86 | 1 | 0 | 4.4 | met |
+| Dragon's Lair 1983 copy 4 (CAV), player unknown | CAV | 81 / 108 | 62 | 100% | 1.1 | 52 | 0 | 4.9 | 4.0 | met |
+| Dragon's Lair 1983 disc A (CAV), player unknown | CAV | 108 | 31 | 100% | 1.9 | 1.6e+02 | 0 | 0 | 1.3 | met |
+| Dragon's Lair 1983 disc B (CAV, rot), player unknown | CAV | 81 | 31 | 99% | 0.9 | 84 | 0 | 0 | 1.3 | met |
+| Dragon's Lair 1983 disc C (CAV), player unknown | CAV | 77 / 100 | 62 | 100% | 1.5 | 45 | 0 | 10 | 2.3 | met |
+| Dragon's Lair copy DS1 (CAV), player unknown | CAV | 81 / 108 | 62 | 100% | 1.8 | 60 | 0 | 0 | 1.7 | met |
+| Dragon's Lair copy DS2 (CAV), player unknown | CAV | 81 / 108 | 62 | 100% | 2.9 | 1e+02 | 0 | 3.3 | 160.7 | exceeded |
+| Dragon's Lair copy DS3 (CAV), player unknown | CAV | 81 / 108 | 62 | 100% | 1.5 | 59 | 0 | 0 | 0.8 | met |
+| Dragon's Lair copy DS4 (CAV), player unknown | CAV | 81 / 108 | 62 | 100% | 2 | 95 | 0 | 0 | 2.1 | met |
+| Dragon's Lair copy DS5 (CAV), player unknown | CAV | 77 / 108 | 62 | 100% | 3.1 | 1.1e+02 | 0 | 0 | 2.6 | met |
+| National Gallery of Art side 1 (CAV, 1983), LD-V4300D unit 1 | CAV | 88 / 122 | 62 | 100% | 0.35 | 23 | 0 | 0 | 0.5 | met |
+| National Gallery of Art side 2 (CAV, 1983), LD-V4300D unit 1 | CAV | 99 / 142 | 62 | 100% | 0.5 | 7.7 | 0 | 0 | 3.7 | met |
+| Voyager Gallery side 1 (CAV), LD-V4300D Banana1 | CAV | 91 / 133 | 62 | 100% | 0.048 | 4.1 | 0 | 0 | 0.6 | met |
+| Voyager Gallery side 2 (CAV), LD-V4300D Banana1 | CAV | 85 / 116 | 62 | 100% | 0.048 | 4.6 | 0 | 0 | 0.1 | met |
+| Space Ace 1983 disc A (CAV), player unknown | CAV | 86 / 118 | 62 | 100% | 1.3 | 39 | 0 | 0 | 1.5 | met |
+| Space Ace 1983 disc B (CAV), player unknown | CAV | 86 / 118 | 62 | 100% | 1.1 | 39 | 0 | 0 | 2.2 | met |
+| Space Ace arcade side 1 (CAV), player unknown | CAV | 86 / 118 | 62 | 100% | 1.3 | 32 | 1 | 1.5 | 1.8 | met |
+| Star Rider disc A side X (CAV), player unknown | CAV | 81 / 108 | 62 | 100% | 0.016 | 1.6 | 0 | 0 | 0.2 | met |
+| Star Rider disc A side Y (CAV), player unknown | CAV | 56 / 81 / 108 | 93 | 100% | 0.022 | 2.5 | 0 | 0 | 0.2 | met |
+| Star Rider 2024 side 1 (CAV), player unknown | CAV | 55 / 81 / 108 | 93 | 99% | 0.022 | 2.5 | 0 | 0 | 0.2 | met |
+| Star Rider 2024 side 2 (CAV), player unknown | CAV | 55 / 81 / 108 | 93 | 97% | 0.032 | 3.9 | 0 | 0 | 0.3 | met |
+| Star Rider copy K side 1 (CAV), player unknown | CAV | 55 / 81 / 108 | 93 | 98% | 6.7 | 12 | 0 | 6.1e+02 | 130.8 | exceeded |
+| Star Rider copy K side 2 (CAV), player unknown | CAV | 55 / 81 / 108 | 93 | 98% | 6.9 | 10 | 0 | 6.7e+02 | 107.0 | exceeded |
+| Cliff Hanger disc A side X (CAV), player unknown | CAV | 97 / 139 | 62 | 100% | 1.9 | 25 | 0 | 3.9 | 28.3 | met |
+| Cliff Hanger disc A side Y (CAV), player unknown | CAV | 56 / 97 / 139 | 93 | 100% | 0.62 | 20 | 0 | 1.1 | 2.9 | met |
+| Cobra Command disc A (CAV), player unknown | CAV | 100 / 145 | 62 | 100% | 0.34 | 16 | 0 | 0 | 0.6 | met |
+| Albegas disc A (CAV), player unknown | CAV | 57 / 93 / 131 | 93 | 99% | 33 | 1.6e+03 | 2 | 7.7 | 1.2 | met |
+| Firefox disc A (CAV), player unknown | CAV | 56 / 101 / 145 | 93 | 100% | 0.36 | 17 | 0 | 1 | 186.0 | exceeded |
+| Firefox arcade side 1 (CAV), copy L, player unknown | CAV | 55 / 126 | 62 | 99% | 16 | 12 | 1 | 1.2e+03 | 173.0 | exceeded |
+| Firefox arcade side 1 (CAV), copy S, player unknown | CAV | 55 / 100 / 145 | 93 | 100% | 0.45 | 14 | 0 | 0 | 1.0 | met |
+| MACH3 disc A (CAV, Pioneer, cracks), player unknown | CAV | 99 / 143 | 62 | 100% | 1.5 | 28 | 0 | 0 | 2.1 | met |
+| MACH3 disc B (CAV, Pioneer), player unknown | CAV | 99 / 143 | 62 | 100% | 3.2 | 15 | 0 | 11 | 89.8 | met |
+| MACH3 disc C (CAV, Pioneer), player unknown | CAV | 99 / 143 | 62 | 100% | 1.5 | 28 | 0 | 2.6 | 53.1 | met |
+| MACH3 disc D (CAV, Pioneer), player unknown | CAV | 68 | 31 | 100% | 0.68 | 41 | 0 | 0 | 0.6 | met |
+| MACH3 disc E (CAV, 3M, rot), player unknown | CAV | 56 / 94 / 134 | 93 | 97% | 41 | 3.8e+03 | 0 | 17 | 1.0 | met |
+| Thayer's Quest arcade disc A (CAV), player unknown | CAV | 97 / 139 | 62 | 100% | 1.5 | 14 | 1 | 3.9 | 5.7 | met |
+| Thayer's Quest arcade disc B (CAV), player unknown | CAV | 97 / 139 | 62 | 100% | 0.79 | 13 | 0 | 0 | 1.5 | met |
+| Thayer's Quest arcade copy 1 (CAV), LD-V1000 | CAV | 55 / 99 | 62 | 99% | 0.87 | 32 | 0 | 0 | 1.7 | met |
+| Thayer's Quest arcade copy 2 (CAV), LD-V1000 | CAV | 55 / 99 | 62 | 100% | 2.1 | 1.3e+02 | 1 | 0 | 1.7 | met |
+| Thayer's Quest Halcyon disc A side 1 (CAV), CLD-V2600 | CAV | 127 | 31 | 100% | 0.23 | 12 | 0 | 0 | 0.5 | met |
+| Thayer's Quest Halcyon disc A side 2 (CAV), CLD-V2600 | CAV | 85 / 114 | 62 | 100% | 1.3 | 31 | 0 | 1.5 | 14.5 | met |
+| Thayer's Quest Halcyon disc B side 1 (CAV), CLD-V2600 | CAV | 91 / 127 | 62 | 100% | 1.1 | 18 | 0 | 1.4 | 34.9 | met |
+| Thayer's Quest Halcyon disc B side 2 (CAV), CLD-V2600 | CAV | 85 / 114 | 62 | 100% | 0.63 | 25 | 0 | 0 | 1.9 | met |
+| Thayer's Quest Halcyon disc C side 1 (CAV), CLD-V2600 | CAV | 127 | 31 | 99% | 2 | 15 | 0 | 0 | 1.2 | met |
+| Thayer's Quest Halcyon disc C side 2 (CAV), CLD-V2600 | CAV | 114 | 31 | 100% | 0.065 | 5.4 | 0 | 0 | 0.3 | met |
+| Dragon's Lair II rev 2 serial 24A96373 side 1 (CAV), player unknown | CAV | 55 / 94 / 133 | 93 | 99% | 0.054 | 2.2 | 0 | 0 | 0.4 | met |
+| Dragon's Lair II rev 2 serial 24A96376 side 1 (CAV), player unknown | CAV | 55 / 94 / 133 | 93 | 99% | 0 | 0 | 0 | 0 | 0.0 | met |
+| Dragon's Lair II rev 2 serial 24A96378 side 1 (CAV), player unknown | CAV | 55 / 94 / 133 | 93 | 99% | 0.054 | 2.2 | 0 | 0 | 0.5 | met |
+| Dragon's Lair II rev 2 serial 24A96378 side 2 (CAV), player unknown | CAV | 55 / 62 / 70 | 93 | 100% | 0.34 | 28 | 0 | 0 | 0.6 | met |
+| Dragon's Lair II rev 2 disc A (CAV), player unknown | CAV | 94 / 133 | 62 | 100% | 0.065 | 0 | 0 | 1.4 | 83.2 | met |
+| Begas Battle (CAV), LD-V4300D Banana1 | CAV | 94 / 133 | 62 | 100% | 0.37 | 12 | 0 | 0 | 1.1 | met |
+| Video Essentials test materials (CAV), player unknown | CAV | 104 / 118 / 132 | 93 | 99% | 0 | 0 | 0 | 0 | 0.0 | met |
+| vidtuningfork2, player unknown | CLV | 55 / 101 / 131 | 62 | 96% | 0 | 0 | 0 | 0 | 0.0 | met |
+| GGV1001, player unknown | CAV | 55 / 100 / 145 | 93 | 98% | 0.42 | 9.4 | 0 | 18 | 57.1 | met |
+| Computer Graphics Special side 2 (CAV, NTSC-J), LD-V4300D unit 1 | CAV | 94 / 135 | 62 | 100% | 0 | 0 | 0 | 0 | 0.0 | met |
+| Bambi side 2 (CLV), LD-V4300D unit 1 | CLV | 55 / 93 / 119 | 65 | 99% | 0.032 | 0 | 0 | 5.5 | 90.0 | met |
+| Cinderella side 2 (CLV), LD-V4300D unit 1 | CLV | 55 / 94 / 121 | 64 | 97% | 0.032 | 0 | 0 | 5.7 | 68.6 | met |
+| Apple Future Worlds side 1 (CAV), player unknown | CAV | 98 / 141 | 62 | 100% | 0.11 | 5.2 | 0 | 0 | 0.5 | met |
+| Space Disc Planets side 1 (CAV, delamination), player unknown | CAV | 97 / 139 | 62 | 100% | 0.53 | 30 | 0 | 0 | 1.2 | met |
+| MIT media side 1, player unknown | CAV | 55 / 100 / 145 | 93 | 100% | 0.13 | 4.1 | 0 | 0 | 0.6 | met |
+| MIT media side 2, player unknown | CAV | 55 / 100 / 145 | 93 | 100% | 0.043 | 2.1 | 0 | 2.1 | 82.3 | met |
+| HE010, player unknown | CAV | 55 / 96 / 137 | 93 | 99% | 0.12 | 1.1 | 0 | 7.5 | 82.4 | met |
+| Squibnocket excerpt 01, player unknown | CLV | 58 / 58 / 57 | 93 | 99% | 0.27 | 40 | 0 | 5.4 | 3.0 | met |
+| Squibnocket excerpt 02, player unknown | CLV | 61 / 61 / 61 | 92 | 100% | 0.16 | 21 | 0 | 5.2 | 0.4 | met |
+| Squibnocket excerpt 03, player unknown | CLV | 64 / 64 / 64 | 88 | 100% | 0.12 | 19 | 0 | 0 | 0.3 | met |
+| Squibnocket excerpt 04, player unknown | CLV | 66 / 67 / 66 | 84 | 100% | 0.14 | 22 | 0 | 0 | 0.4 | met |
+| Squibnocket excerpt 05, player unknown | CLV | 69 / 69 / 69 | 81 | 100% | 0.17 | 27 | 0 | 0 | 0.6 | met |
+| Squibnocket excerpt 09, player unknown | CLV | 79 / 79 / 79 | 72 | 100% | 0.011 | 1.7 | 0 | 0 | 0.2 | met |
+| Squibnocket excerpt 13, player unknown | CLV | 88 / 88 / 88 | 65 | 100% | 0.086 | 12 | 0 | 1.7 | 0.9 | met |
+| Squibnocket excerpt 20, player unknown | CLV | 102 / 102 / 102 | 56 | 100% | 0.065 | 10 | 0 | 0 | 0.4 | met |
+
+| Capture | Spot along (µm) median / p90 / max | Spot across (µm) median / max | Depth δ p10 / median | Edge (µs) median / p90 | Defocused along (µm) / from layer (mm), medians | Split k p25 / median / p75 (n) | Best law (n) |
+|---|---|---|---|---|---|---|---|
+| GGV1069 side 1, LD-V4300D unit 1, 2019 | — / — / — | — / — | — / — | — / — | — / — | — / — / — (0) | too few spots |
+| GGV1069 side 1, LD-V4400, 2019 | 11 / 18 / 20 | 13 / 23 | 0.9 / 0.95 | 0.3 / 0.35 | — / — | -1.4 / -1.3 / -1.3 (15) | too few spots |
+| Checking Dolby Surround side 1 (CAV), LD-V4300D unit 1 | 13 / 13 / 14 | 5.8 / 6.7 | 0.77 / 0.8 | 0.24 / 0.37 | — / — | — / — / — (0) | too few spots |
+| Bambi side 1 (CLV), LD-V4300D unit 1 | 3 / 4.2 / 4.5 | — / — | 0.77 / 0.85 | 0.19 / 0.26 | 60 / 0.096 | — / — / — (0) | too few spots |
+| Cinderella side 1 (CLV), LD-V4300D unit 1 | 4.1 / 4.1 / 4.1 | — / — | 0.81 / 0.81 | 0.33 / 0.33 | — / — | — / — / — (0) | too few spots |
+| GGV1069 side 1, LD-V4300D unit 1, 2020 | — / — / — | — / — | 0.75 / 0.75 | — / — | 2.4e+02 / 0.73 | — / — / — (0) | too few spots |
+| GGV1069 side 1, LD-V4300D unit 1, 2025 | 1.6 / 1.6 / 1.6 | 1.7 / 1.7 | 0.88 / 0.88 | 0.19 / 0.19 | — / — | -3.1 / -3.1 / -3.1 (1) | too few spots |
+| GGV1069 side 1, CLD-V2800 | 2.4 / 2.4 / 2.4 | 1.7 / 1.7 | 0.99 / 0.99 | 0.11 / 0.11 | — / — | -1.1 / -1.1 / -1.1 (1) | too few spots |
+| Computer Graphics Special side 1 (CAV, NTSC-J), LD-V4300D unit 1 | — / — / — | — / — | — / — | — / — | — / — | — / — / — (0) | too few spots |
+| The Great Pyramid side 1 (CLV, start of disc), LD-V4300D Banana1 | — / — / — | — / — | — / — | — / — | — / — | — / — / — (0) | too few spots |
+| Terminator 2 side 2 (CAV, NTSC-J), LD-V4300D Banana1 | 1.2 / 1.2 / 1.2 | — / — | 1 / 1 | 0.14 / 0.14 | — / — | — / — / — (0) | too few spots |
+| Highlander THX opening side 1 (CAV), LD-V4300D Banana1 | 3.8 / 3.8 / 3.8 | — / — | 0.86 / 0.9 | 0.2 / 0.2 | — / — | — / — / — (0) | too few spots |
+| Airbus side 1 (CAV), LD-V4300D Banana1 | — / — / — | — / — | 0.77 / 0.83 | — / — | 2.2e+02 / 0.43 | — / — / — (0) | too few spots |
+| cat-a-log side 1 (CAV), LD-V4300D Banana1 | — / — / — | — / — | 0.76 / 0.86 | — / — | 2e+02 / 0.39 | — / — / — (0) | too few spots |
+| GGV1069 side 2, LD-V4400, 2019 | — / — / — | — / — | — / — | — / — | — / — | — / — / — (0) | too few spots |
+| Super Don Quix-ote (CAV), LD-V4300D Banana1 | 3.5 / 5.5 / 6.1 | 1.7 / 1.7 | 0.76 / 0.87 | 0.13 / 0.15 | 14 / 2.3 | -0.91 / -0.7 / 0.074 (5) | too few spots |
+| Super Don Quix-ote (CAV), CLD-V2600 | 3.2 / 4.8 / 5.8 | 1.7 / 1.7 | 0.84 / 1 | 0.11 / 0.13 | — / — | -0.91 / -0.87 / -0.67 (5) | too few spots |
+| Pyramid Patrol side 1 (CAV, Mega-LD), LD-V4300D Banana1 | — / — / — | — / — | — / — | — / — | — / — | — / — / — (0) | too few spots |
+| Pyramid Patrol side 1 (CAV, Mega-LD), SolidSnake, capture 1 | 7.7 / 12 / 14 | 5 / 13 | 0.76 / 0.87 | 0.2 / 0.24 | 6.2e+02 / 1.2 | — / — / — (0) | too few spots |
+| Pyramid Patrol side 1 (CAV, Mega-LD), SolidSnake, capture 2 | — / — / — | — / — | 0.77 / 0.83 | — / — | 6.8e+02 / 1.3 | — / — / — (0) | too few spots |
+| Time Traveler disc A (CAV), CLD-V2600 | 7 / 14 / 20 | 1.7 / 8.3 | 0.72 / 0.9 | 0.16 / 0.18 | — / — | — / — / — (0) | too few spots |
+| Time Traveler disc B side 1 (CAV, US), LD-V8000 | 4.2 / 12 / 19 | 1.7 / 13 | 0.81 / 0.92 | 0.17 / 0.27 | — / — | — / — / — (0) | too few spots |
+| Time Traveler disc B side 2 (CAV, US), LD-V8000 | 6.3 / 8 / 8.2 | 3.3 / 5 | 0.75 / 0.85 | 0.24 / 0.57 | — / — | — / — / — (0) | too few spots |
+| Time Traveler side 1 (CAV, Japanese pressing), CLD-V2600 | 8.1 / 14 / 15 | 3.3 / 10 | 0.81 / 0.9 | 0.23 / 0.49 | — / — | — / — / — (0) | too few spots |
+| Time Traveler side 2 (CAV, Japanese pressing), CLD-V2600 | 6.2 / 6.2 / 6.2 | 1.7 / 1.7 | 0.78 / 0.78 | 0.22 / 0.22 | — / — | — / — / — (0) | too few spots |
+| Dragon's Lair 1983 copy 1 (CAV), LD-V1000 | 4.8 / 9.1 / 29 | 2.5 / 12 | 0.76 / 0.86 | 0.2 / 0.31 | 52 / 0.06 | -0.42 / -0.33 / -0.14 (42) | too few spots |
+| Dragon's Lair 1983 copy 2 (CAV), LD-V1000 | 3.9 / 11 / 24 | 1.7 / 12 | 0.77 / 0.89 | 0.21 / 0.47 | 69 / 0.064 | -0.54 / -0.41 / -0.33 (82) | exponential (37) |
+| Dragon's Lair 1983 copy 3 (CAV), LD-V1000 | 4.3 / 8.9 / 33 | 1.7 / 30 | 0.75 / 0.89 | 0.2 / 0.39 | — / — | -0.52 / -0.36 / -0.27 (133) | exponential (65) |
+| Dragon's Lair 1983 copy 4 (CAV), player unknown | 5.8 / 34 / 54 | 1.7 / 8.3 | 0.76 / 0.84 | 0.24 / 0.72 | 63 / 0.075 | -1 / -0.69 / 0.066 (53) | exp sqrt (30) |
+| Dragon's Lair 1983 disc A (CAV), player unknown | 16 / 25 / 26 | 1.7 / 3.3 | 0.84 / 0.96 | 0.24 / 0.33 | — / — | 0.00045 / 0.0053 / 0.011 (60) | exponential (57) |
+| Dragon's Lair 1983 disc B (CAV, rot), player unknown | 3.3 / 5.3 / 20 | 1.7 / 6.7 | 0.78 / 0.92 | 0.16 / 0.22 | — / — | 0.0026 / 0.015 / 0.027 (28) | too few spots |
+| Dragon's Lair 1983 disc C (CAV), player unknown | 4.8 / 1.2e+02 / 1.6e+02 | 3.3 / 17 | 0.76 / 0.85 | 0.19 / 0.48 | 1.4e+02 / 0.34 | -0.0065 / 0.0031 / 0.022 (56) | too few spots |
+| Dragon's Lair copy DS1 (CAV), player unknown | 4.6 / 11 / 36 | 1.7 / 32 | 0.8 / 0.95 | 0.19 / 0.29 | — / — | -1.2 / -1.1 / -0.87 (114) | exp sqrt (31) |
+| Dragon's Lair copy DS2 (CAV), player unknown | 5.1 / 9.7 / 54 | 1.7 / 50 | 0.75 / 0.9 | 0.2 / 0.43 | 2.9e+03 / 3.6 | -1.4 / -1.1 / -0.89 (140) | exp sqrt (52) |
+| Dragon's Lair copy DS3 (CAV), player unknown | 6 / 8.9 / 17 | 3.3 / 20 | 0.74 / 0.85 | 0.17 / 0.22 | — / — | -1.3 / -1.1 / -0.22 (92) | exponential (36) |
+| Dragon's Lair copy DS4 (CAV), player unknown | 4 / 7.2 / 37 | 1.7 / 40 | 0.73 / 0.89 | 0.17 / 0.36 | — / — | -1.2 / -0.99 / 0.19 (123) | exp sqrt (45) |
+| Dragon's Lair copy DS5 (CAV), player unknown | 4.9 / 9.6 / 51 | 3.3 / 45 | 0.75 / 0.91 | 0.2 / 0.74 | — / — | -1.2 / -1.1 / -0.95 (164) | exp sqrt (60) |
+| National Gallery of Art side 1 (CAV, 1983), LD-V4300D unit 1 | 5.9 / 8.1 / 8.8 | 1.7 / 5 | 0.74 / 0.85 | 0.17 / 0.25 | — / — | -1.3 / -1.1 / -0.93 (22) | too few spots |
+| National Gallery of Art side 2 (CAV, 1983), LD-V4300D unit 1 | 8.7 / 43 / 58 | 4.2 / 25 | 0.78 / 0.84 | 0.36 / 1.5 | — / — | -0.94 / -0.36 / 0.17 (16) | too few spots |
+| Voyager Gallery side 1 (CAV), LD-V4300D Banana1 | 5.2 / 17 / 20 | 1.7 / 1.7 | 0.75 / 0.77 | 0.15 / 0.43 | — / — | -0.74 / -0.72 / -0.044 (3) | too few spots |
+| Voyager Gallery side 2 (CAV), LD-V4300D Banana1 | 1.6 / 2.2 / 2.4 | 1.7 / 1.7 | 1 / 1 | 0.11 / 0.14 | — / — | — / — / — (0) | too few spots |
+| Space Ace 1983 disc A (CAV), player unknown | 5.6 / 14 / 32 | 2.5 / 22 | 0.75 / 0.86 | 0.16 / 0.45 | — / — | -0.0085 / 0.0016 / 0.01 (81) | too few spots |
+| Space Ace 1983 disc B (CAV), player unknown | 5.5 / 9.2 / 36 | 3.3 / 28 | 0.82 / 0.94 | 0.19 / 0.28 | — / — | -0.0071 / 0.0029 / 0.014 (64) | too few spots |
+| Space Ace arcade side 1 (CAV), player unknown | 5.9 / 17 / 37 | 1.7 / 50 | 0.74 / 0.89 | 0.18 / 0.35 | 27 / 0.62 | -1.4 / -1.1 / 0.63 (80) | too few spots |
+| Star Rider disc A side X (CAV), player unknown | 4.3 / 4.3 / 4.3 | 1.7 / 1.7 | 0.93 / 0.93 | 0.15 / 0.15 | — / — | 0.015 / 0.015 / 0.015 (1) | too few spots |
+| Star Rider disc A side Y (CAV), player unknown | 2.9 / 2.9 / 2.9 | 1.7 / 1.7 | 0.76 / 0.87 | 0.15 / 0.16 | — / — | 0.013 / 0.015 / 0.016 (2) | too few spots |
+| Star Rider 2024 side 1 (CAV), player unknown | 3 / 3.3 / 3.3 | 1.7 / 1.7 | 0.78 / 0.88 | 0.13 / 0.14 | — / — | -2.6 / -2.4 / -2.2 (2) | too few spots |
+| Star Rider 2024 side 2 (CAV), player unknown | 3.4 / 3.9 / 4 | 1.7 / 1.7 | 0.74 / 0.78 | 0.14 / 0.19 | — / — | -1.1 / -0.62 / -0.12 (3) | too few spots |
+| Star Rider copy K side 1 (CAV), player unknown | 4.5 / 15 / 15 | 1.7 / 8.3 | 0.77 / 0.85 | 0.26 / 0.49 | 2.9e+02 / 0.53 | -1.5 / -1.4 / -1.2 (20) | too few spots |
+| Star Rider copy K side 2 (CAV), player unknown | 4.6 / 12 / — | 1.7 / 6.7 | 0.77 / 0.84 | 0.19 / 0.41 | 2.4e+02 / 0.41 | -1.6 / -1.4 / -0.86 (11) | too few spots |
+| Cliff Hanger disc A side X (CAV), player unknown | 8.1 / 23 / 45 | 3.3 / 38 | 0.78 / 0.86 | 0.2 / 0.34 | 56 / 0.1 | 0.0015 / 0.0078 / 0.018 (79) | too few spots |
+| Cliff Hanger disc A side Y (CAV), player unknown | 6.8 / 23 / 60 | 3.3 / 15 | 0.8 / 0.86 | 0.21 / 0.78 | 38 / 0.073 | -0.0063 / 0.0046 / 0.016 (47) | too few spots |
+| Cobra Command disc A (CAV), player unknown | 6.4 / 9.6 / 21 | 1.7 / 5 | 0.76 / 0.84 | 0.15 / 0.24 | — / — | -0.016 / -0.00026 / 0.0079 (21) | too few spots |
+| Albegas disc A (CAV), player unknown | 5.6 / 8.3 / 17 | 3.3 / 10 | 0.76 / 0.89 | 0.18 / 0.26 | 12 / 0.35 | -0.0046 / 0.01 / 0.026 (3038) | exponential (1404) |
+| Firefox disc A (CAV), player unknown | 52 / 5e+03 / 5.1e+03 | 1.7 / 17 | 0.71 / 0.83 | 0.25 / 0.3 | 4.6e+03 / 4.5 | -0.01 / -0.004 / 0.013 (17) | too few spots |
+| Firefox arcade side 1 (CAV), copy L, player unknown | 6.3 / 6.5e+02 / 1.6e+03 | 1.7 / 1.7 | 0.78 / 0.86 | 0.16 / 0.21 | 2.4e+02 / 0.32 | -0.99 / -0.22 / -0.15 (9) | too few spots |
+| Firefox arcade side 1 (CAV), copy S, player unknown | 8 / 17 / 22 | 1.7 / 35 | 0.77 / 0.91 | 0.19 / 0.22 | — / — | -1.2 / -1.1 / -0.59 (42) | too few spots |
+| MACH3 disc A (CAV, Pioneer, cracks), player unknown | 7.9 / 19 / 57 | 3.3 / 52 | 0.77 / 0.85 | 0.24 / 0.48 | — / — | -0.0053 / 0.0013 / 0.0078 (84) | too few spots |
+| MACH3 disc B (CAV, Pioneer), player unknown | 8.1 / 23 / 61 | 5 / 32 | 0.78 / 0.85 | 0.21 / 0.35 | 1.1e+03 / 2 | 0.0036 / 0.0099 / 0.018 (61) | too few spots |
+| MACH3 disc C (CAV, Pioneer), player unknown | 6.3 / 20 / 34 | 1.7 / 25 | 0.79 / 0.87 | 0.23 / 0.4 | 7.3e+02 / 0.87 | -0.0051 / 0.0034 / 0.009 (59) | too few spots |
+| MACH3 disc D (CAV, Pioneer), player unknown | 1.6 / 6.2 / 8.9 | 1.7 / 17 | 0.81 / 0.92 | 0.23 / 0.43 | — / — | -0.013 / 0.0037 / 0.021 (21) | too few spots |
+| MACH3 disc E (CAV, 3M, rot), player unknown | 3.1 / 4.7 / 18 | 1.7 / 5 | 0.73 / 0.78 | 0.17 / 0.29 | 4.4 / 0.046 | -0.022 / 0.007 / 0.037 (3824) | exponential (3126) |
+| Thayer's Quest arcade disc A (CAV), player unknown | 11 / 1.2e+02 / 1.4e+02 | 3.3 / 37 | 0.77 / 0.96 | 0.41 / 1 | 86 / 0.11 | -0.0035 / 0.0016 / 0.0057 (41) | too few spots |
+| Thayer's Quest arcade disc B (CAV), player unknown | 6 / 25 / 39 | 3.3 / 35 | 0.77 / 0.95 | 0.21 / 0.32 | — / — | 0.0013 / 0.0055 / 0.011 (49) | too few spots |
+| Thayer's Quest arcade copy 1 (CAV), LD-V1000 | 6.8 / 19 / 33 | 3.3 / 25 | 0.79 / 0.89 | 0.28 / 0.52 | — / — | -0.86 / -0.45 / -0.24 (48) | too few spots |
+| Thayer's Quest arcade copy 2 (CAV), LD-V1000 | 4.4 / 9.8 / 18 | 1.7 / 27 | 0.74 / 0.86 | 0.19 / 0.31 | — / — | -0.85 / -0.5 / -0.39 (128) | exponential (60) |
+| Thayer's Quest Halcyon disc A side 1 (CAV), CLD-V2600 | 7 / 12 / 13 | 1.7 / 3.3 | 0.77 / 0.87 | 0.18 / 0.27 | — / — | -1.3 / -1 / 3.2 (7) | too few spots |
+| Thayer's Quest Halcyon disc A side 2 (CAV), CLD-V2600 | 5.6 / 9.7 / 66 | 1.7 / 23 | 0.8 / 1 | 0.19 / 0.27 | 2.2e+02 / 0.1 | -1.7 / -1.5 / -1.2 (42) | too few spots |
+| Thayer's Quest Halcyon disc B side 1 (CAV), CLD-V2600 | 7 / 18 / 24 | 3.3 / 12 | 0.84 / 0.87 | 0.2 / 0.31 | 7.9e+02 / 1.3 | -1.6 / -1.1 / 0.3 (35) | too few spots |
+| Thayer's Quest Halcyon disc B side 2 (CAV), CLD-V2600 | 5 / 15 / 29 | 1.7 / 18 | 0.78 / 0.95 | 0.17 / 0.5 | — / — | -1.7 / -1.4 / -1.3 (38) | too few spots |
+| Thayer's Quest Halcyon disc C side 1 (CAV), CLD-V2600 | 8.5 / 22 / 29 | 3.3 / 52 | 0.89 / 0.95 | 0.21 / 0.27 | — / — | -1.6 / -1.5 / -1.4 (62) | too few spots |
+| Thayer's Quest Halcyon disc C side 2 (CAV), CLD-V2600 | 4.4 / 6.2 / 6.7 | 1.7 / 1.7 | 0.97 / 0.98 | 0.16 / 0.19 | — / — | -1 / -0.77 / -0.5 (2) | too few spots |
+| Dragon's Lair II rev 2 serial 24A96373 side 1 (CAV), player unknown | 7.3 / 7.9 / 8.1 | 4.2 / 6.7 | 0.75 / 0.8 | 0.25 / 0.29 | — / — | 0.42 / 0.48 / 0.51 (5) | too few spots |
+| Dragon's Lair II rev 2 serial 24A96376 side 1 (CAV), player unknown | — / — / — | — / — | — / — | — / — | — / — | — / — / — (0) | too few spots |
+| Dragon's Lair II rev 2 serial 24A96378 side 1 (CAV), player unknown | 6.8 / 8.1 / 8.4 | 4.2 / 6.7 | 0.74 / 0.81 | 0.25 / 0.29 | — / — | 0.22 / 0.39 / 0.4 (5) | too few spots |
+| Dragon's Lair II rev 2 serial 24A96378 side 2 (CAV), player unknown | 3.9 / 4.8 / 5.8 | 3.3 / 5 | 0.74 / 0.87 | 0.16 / 0.2 | — / — | 2.8 / 4.1 / 5.5 (30) | too few spots |
+| Dragon's Lair II rev 2 disc A (CAV), player unknown | — / — / — | — / — | 0.98 / 0.99 | — / — | 1.4e+03 / 2.6 | — / — / — (0) | too few spots |
+| Begas Battle (CAV), LD-V4300D Banana1 | 7 / 11 / 21 | 3.3 / 12 | 0.73 / 0.81 | 0.2 / 0.49 | — / — | -1.5 / -1 / -0.49 (23) | too few spots |
+| Video Essentials test materials (CAV), player unknown | — / — / — | — / — | — / — | — / — | — / — | — / — / — (0) | too few spots |
+| vidtuningfork2, player unknown | — / — / — | — / — | — / — | — / — | — / — | — / — / — (0) | too few spots |
+| GGV1001, player unknown | 5.6 / 15 / 16 | 1.7 / 12 | 0.75 / 0.81 | 0.19 / 0.22 | 4.5e+02 / 0.97 | -3 / -1.9 / 0.24 (18) | too few spots |
+| Computer Graphics Special side 2 (CAV, NTSC-J), LD-V4300D unit 1 | — / — / — | — / — | — / — | — / — | — / — | — / — / — (0) | too few spots |
+| Bambi side 2 (CLV), LD-V4300D unit 1 | — / — / — | — / — | 0.84 / 0.89 | — / — | 8.9e+02 / 1.6 | — / — / — (0) | too few spots |
+| Cinderella side 2 (CLV), LD-V4300D unit 1 | — / — / — | — / — | 0.79 / 0.82 | — / — | 7.9e+02 / 1.4 | — / — / — (0) | too few spots |
+| Apple Future Worlds side 1 (CAV), player unknown | 7 / 12 / 13 | 1.7 / 6.7 | 0.72 / 0.87 | 0.19 / 0.2 | — / — | -1.3 / -1.2 / -1 (7) | too few spots |
+| Space Disc Planets side 1 (CAV, delamination), player unknown | 12 / 16 / 23 | 1.7 / 5 | 0.76 / 0.79 | 0.35 / 0.8 | — / — | -1.1 / -0.96 / -0.83 (33) | too few spots |
+| MIT media side 1, player unknown | 10 / 14 / 15 | 4.2 / 10 | 0.76 / 0.87 | 0.18 / 0.22 | — / — | -0.061 / 0.027 / 0.36 (12) | too few spots |
+| MIT media side 2, player unknown | 4.5 / 5 / 5.1 | 1.7 / 1.7 | 0.77 / 0.8 | 0.23 / 0.28 | 8.5e+02 / 1.8 | -0.88 / -0.57 / -0.26 (2) | too few spots |
+| HE010, player unknown | 6.5 / 6.5 / 6.5 | 3.3 / 3.3 | 0.81 / 0.88 | 0.19 / 0.2 | 7.3e+02 / 1.4 | — / — / — (0) | too few spots |
+| Squibnocket excerpt 01, player unknown | 8.2 / 32 / 33 | — / — | 0.77 / 0.97 | 0.26 / 0.55 | 8.7 / 0.065 | — / — / — (0) | too few spots |
+| Squibnocket excerpt 02, player unknown | 3.3 / 4.7 / 5.4 | — / — | 0.74 / 0.8 | 0.21 / 0.26 | 8 / 0.26 | — / — / — (0) | too few spots |
+| Squibnocket excerpt 03, player unknown | 3 / 4.6 / 4.6 | — / — | 0.77 / 0.79 | 0.17 / 0.39 | — / — | — / — / — (0) | too few spots |
+| Squibnocket excerpt 04, player unknown | 3.2 / 5.4 / 6.5 | — / — | 0.74 / 0.81 | 0.2 / 0.36 | — / — | — / — / — (0) | too few spots |
+| Squibnocket excerpt 05, player unknown | 3.3 / 5.2 / 7.2 | — / — | 0.73 / 0.77 | 0.19 / 0.27 | — / — | — / — / — (0) | too few spots |
+| Squibnocket excerpt 09, player unknown | 2.9 / 2.9 / 2.9 | — / — | 0.75 / 0.75 | 0.14 / 0.14 | — / — | — / — / — (0) | too few spots |
+| Squibnocket excerpt 13, player unknown | 9.1 / 11 / 11 | — / — | 0.77 / 0.9 | 0.22 / 0.33 | 5.5 / 0.17 | — / — / — (0) | too few spots |
+| Squibnocket excerpt 20, player unknown | 3.6 / 4.6 / 5.3 | — / — | 0.73 / 0.88 | 0.16 / 0.19 | — / — | — / — / — (0) | too few spots |
+
+| Capture | Scratch angle to the track (°) | Width (µm) | Length (µm) | Runs past the excerpt |
+|---|---|---|---|---|
+| Dragon's Lair 1983 copy 3 (CAV), LD-V1000 | 27.2 | 2.1 | 10.9 | no |
+| Space Ace arcade side 1 (CAV), player unknown | 22.7 | 2.4 | 13 | yes |
+| Albegas disc A (CAV), player unknown | 30.3 | 2 | 9.91 | no |
+| Albegas disc A (CAV), player unknown | 20.1 | 1.6 | 14.6 | no |
+| Firefox arcade side 1 (CAV), copy L, player unknown | 23.8 | 2.3 | 12.4 | no |
+| Thayer's Quest arcade disc A (CAV), player unknown | 25.4 | 2.3 | 11.7 | no |
+| Thayer's Quest arcade copy 2 (CAV), LD-V1000 | 30.6 | 2.2 | 9.82 | no |
+
+| Capture | n | x_min (µm), per excerpt | a·e^(−bx): b, ΔAIC, KS | a/x²: ΔAIC, KS | a·e^(−b√x): b, ΔAIC, KS |
+|---|---|---|---|---|---|
+| Dragon's Lair 1983 copy 2 (CAV), LD-V1000 | 37 | 1.30–1.92 | 0.248, 0.0, 0.194 | 13.4, 0.351 | 1.38, 2.0, 0.260 |
+| Dragon's Lair 1983 copy 3 (CAV), LD-V1000 | 65 | 1.30–2.54 | 0.239, 0.0, 0.174 | 20.2, 0.325 | 1.39, 1.1, 0.237 |
+| Dragon's Lair 1983 copy 4 (CAV), player unknown | 30 | 1.91–2.53 | 0.0991, 3.0, 0.181 | 8.6, 0.332 | 0.858, 0.0, 0.102 |
+| Dragon's Lair 1983 disc A (CAV), player unknown | 57 | 2.53–2.53 | 0.0738, 0.0, 0.262 | 92.3, 0.578 | 0.642, 19.7, 0.281 |
+| Dragon's Lair copy DS1 (CAV), player unknown | 31 | 1.91–2.53 | 0.211, 1.4, 0.165 | 4.7, 0.201 | 1.35, 0.0, 0.131 |
+| Dragon's Lair copy DS2 (CAV), player unknown | 52 | 1.91–2.53 | 0.169, 4.4, 0.202 | 11.9, 0.306 | 1.19, 0.0, 0.219 |
+| Dragon's Lair copy DS3 (CAV), player unknown | 36 | 1.91–2.53 | 0.26, 0.0, 0.314 | 20.4, 0.363 | 1.45, 7.0, 0.338 |
+| Dragon's Lair copy DS4 (CAV), player unknown | 45 | 1.91–2.53 | 0.264, 4.0, 0.205 | 6.8, 0.217 | 1.58, 0.0, 0.190 |
+| Dragon's Lair copy DS5 (CAV), player unknown | 60 | 1.81–2.53 | 0.202, 6.8, 0.253 | 10.7, 0.335 | 1.33, 0.0, 0.246 |
+| Albegas disc A (CAV), player unknown | 1404 | 1.33–3.07 | 0.283, 0.0, 0.285 | 1073.1, 0.331 | 1.48, 342.1, 0.310 |
+| MACH3 disc E (CAV, 3M, rot), player unknown | 3126 | 1.33–3.15 | 0.573, 0.0, 0.305 | 2101.1, 0.285 | 2.29, 611.0, 0.334 |
+| Thayer's Quest arcade copy 2 (CAV), LD-V1000 | 60 | 1.30–2.33 | 0.259, 0.0, 0.152 | 26.0, 0.345 | 1.41, 5.4, 0.210 |
+
+Skipped: MIT Aspen map 4, player unknown (standard not locked, format CAV); NASA optics, player unknown (standard NTSC, format unknown).
+
 ## Triage classes
 
 | Class | Meaning |

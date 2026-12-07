@@ -49,6 +49,8 @@ keeps Python's bytecode cache out of the source tree.
 | `test_readout_radius.py` | Self-tests of the deviation and curvature split and of the readout change against the model's, on NTSC and PAL; the PAL gain's centre, the VLP830 response against Fig. 8, and the PAL table reader |
 | `timebase_spectrum.py` | The spectrum of a capture's line-timing error (outliers plan Task 4.4, real-disc plan Task 3.6): the rotation rate and ten harmonics (µs p-p, and the eccentricity the fundamental implies), the period offset and drift, the residual in bands, and the IEC 60857 §4.19.1 weighted total against its limit at the excerpt's radius; `--standard pal` with PAL's line timing, bands to 7.8 kHz and IEC 60856 §4.19.1's limits (12 → 4.6 µs, corner 25 Hz; CLV 12 µs, 25 → 9 Hz) |
 | `test_timebase_spectrum.py` | Self-tests on synthetic timing series: harmonics and period offset, a CLV rotation rate, the residual bands, the §4.19.1 limit and weighting, and the eccentricity inversion; PAL's limits and bands |
+| `dropout_survey.py` | The dropouts of real captures (HLD open-points plan Task 1.1), NTSC and PAL: for each catalogued capture, 30-frame excerpts at the catalogue's three positions; events on the carrier envelope (below 0.2 of its median, a filled core, quiet guards, so the chroma ripple of saturated colour is not counted); each event's length and depth by inverting the envelope's calibrated response, its edges, its half-depth duration and the baseband step per unit of carrier loss (the split of D2); its place on the disc from the line timing; on CAV, events on consecutive revolutions linked into defects classed as spots, scratches or soft-edged defocused defects (with their distance from the information layer, from the edge and the §11 optics); the density per cm² of quiet track, the sizes along and across the track, §12.2.1's 100 µs bound, and the fit of Isailović's three size laws |
+| `test_dropout_survey.py` | Self-tests on synthetic carriers with known dropouts: positions, length and depth through the inversion, soft and sharp edges, a chroma-rate train rejected, nothing on a clean carrier, the baseband split, PAL's band; linking on consecutive revolutions, a drifting chain as a scratch with its angle, the defocused class and its distance, the density; the three size laws recovered from seeded samples |
 | `baseband_replica.py` | The baseband replica of the video below the carrier (outliers plan Task 4.2, real-disc plan Task 3.1, finding U8): the H1 transfer from the RF's instantaneous frequency to the RF below 2 MHz per MHz of deviation, its coherence, phase and profile, the incoherent floor, and the line-rate structure, the same way on ld-creator's RF and a capture; `--standard pal` with PAL's carrier band, bands clear of the subcarriers (0.1–0.5, 0.8–0.95, 1.2–1.75 MHz) and line rate |
 | `test_baseband_replica.py` | Self-tests on synthetic RF with a known replica, its sign, none, added noise, line-rate lines and dropouts; the replica on PAL's bands and line rate |
 | `crosstalk_noise.py` | Crosstalk and surface noise on real captures (outliers plan Task 4.3, real-disc plan Tasks 3.3 and 3.4), on line-locked RF: `noise` (VITS lines averaged coherently over the frames; the residual's CNR in 30 kHz and its phase part against its amplitude part), `clv` (the blank lines' residual regressed on the signal read one revolution earlier and later), `stills` (CAV still-run boundaries against their run-mates) and `scan` (finds the still runs). Long excerpts are filtered in float32 at a fast FFT length, about 4 GB for 100 frames. `--standard pal` works on frame-locked RF with PAL's carrier band, blank lines and four-frame colour sequence |
@@ -639,3 +641,45 @@ ideal, each tapping `recording_limiter`, `disc_cutter` and
 `playback_mechanics` over frames 1–10. The D7 edges are matched to their
 recording time by arc length (D5), because D7 is selected by playback time
 and starts at other edges than D4.
+
+### Dropout survey
+
+The HLD open-points plan's Task 1.1. `dropout_survey.py` reads the manifest
+and the catalogue's `catalogue.json` (NTSC and PAL), cuts 30 frames at each
+of the catalogue's start, middle and end, and writes `survey.json`, the
+events of each excerpt (`events/*.npz`) and `survey.md` under
+`build/captures/dropouts/`. It resumes; `--report-only` rewrites the tables.
+
+```bash
+systemd-run --user --scope -p MemoryMax=12G -p MemorySwapMax=0 \
+    nix develop "git+file://$PWD" --command python3 -E -B scripts/dropout_survey.py --jobs 4
+```
+
+Each capture takes about 40 s and 1.5 GB. An event is a dip of the
+carrier envelope below 0.2 of its 256 µs median (−14 dB), with at least
+half its core below 0.5, and r above 0.6 for 2 µs either side. The chroma
+ripple of saturated colour (the player's response unbalances the FM
+sidebands) dips as short and nearly as deep, but in trains, so it fails
+the fill or the guards. Densities are taken over the quiet part of the
+track only. The envelope's response to a loss of length L and depth δ is
+calibrated on a synthetic carrier at the blanking frequency, averaged over
+four carrier phases. Its inversion gives L to about ±20 % and δ to ±0.1
+below 0.5 µs, and within a few per cent above 2 µs. A full loss shorter
+than 0.14 µs (NTSC) or 0.10 µs (PAL) does not reach the depth threshold.
+The split k is the baseband's loss area over the carrier's, in carrier
+amplitudes, for events up to 2 µs on discs without EFM. The S11 model
+predicts −3.7 for a reflectivity loss and +3.7 for a modulation loss, but
+the player's RF polarity and low-frequency gain are unknown, so k is
+reported as measured.
+
+
+On CAV, events at the same angle on consecutive revolutions (within half
+their lengths plus 0.5 µs) are one defect. A defect whose edges take over
+1 µs is *defocused*: its edge is the beam's footprint at its distance z
+from the information layer, 1.37·z·tan(asin(0.40/1.525)) from 10 % to
+90 % with the §11 optics, so the edge gives z. Dirt on the surface
+(z = 1.225 mm) would give edges of 0.46 mm. A sharp defect on three or
+more revolutions whose crossing moves along the track by over half its
+length per revolution, or which spans five times more across the track
+than along it, is a scratch; the rest are spots. CLV excerpts are not
+linked.

@@ -88,8 +88,8 @@ Taken with the user on 2026-12-07, before Phase 0.
 | # | Decision | Decided |
 |---|----------|---------|
 | D1 | Where the dropout positions come from | ld-creator generates its own defect map in disc space and writes the truth. videosynth is not changed |
-| D2 | The RF shape of a dropout | Two parts, with each defect's depth and split between them fitted from Phase 1's captures. A *modulation loss*: the pits in the defect are not replicated, so S9 removes their edges (exact, and the same for every S11 model). A *reflectivity loss*: S11 scales the readout by 1 − d, smoothed by the spot |
-| D3 | A defect's shape | Two-dimensional. Point defects are round or elliptical spots, with a size from the size law. Scratches are long, thin lines at an angle to the track. Each track crosses the shape where it meets it, so recurrence on consecutive CAV revolutions and the defect in the neighbours' crosstalk come from the geometry |
+| D2 | The RF shape of a dropout | Two parts, with each defect's depth and split between them fitted from Phase 1's captures. A *modulation loss*: the pits in the defect are not replicated, so S9 removes their edges (exact, and the same for every S11 model). A *reflectivity loss*: S11 scales the readout by 1 − d, smoothed by the spot. Phase 1 could not measure the split, so the default is a pure reflectivity loss (`modulation_share` 0; Task 1.2) |
+| D3 | A defect's shape | Two-dimensional. Point defects are round or elliptical spots, with a size from the size law. Scratches are long, thin lines at an angle to the track. Each track crosses the shape where it meets it, so recurrence on consecutive CAV revolutions and the defect in the neighbours' crosstalk come from the geometry. Added after Phase 1 (Task 1.2): *defocused* defects, discs at a distance from the information layer, read as a reflectivity loss blurred by the beam's footprint there |
 | D4 | The §12.2.1 100 µs length bound | The validator bounds the law: the largest defect's longest along-track chord (a spot's largest size, or a scratch's width over the sine of its smallest angle to the track) over the slowest track speed in the run. More than 100 µs is an error unless the key is in `allow_out_of_tolerance`. The run summary reports the longest dropout placed |
 | D5 | How the statistics are set | Physical units: defects per cm²; a size law, one of Isailović's three (`a·e^(−bx)`, `a/x²`, `a·e^(−b√x)`), chosen and fitted in Phase 1; a depth distribution and its split (D2). Scratches have their own count, length, width, angle range and depth. Rates per frame follow from the geometry |
 | D6a | The time-base components | Harmonics of the rotation rate (amplitude and phase per order, each optionally linear in radius, for PAL-R5's 2nd harmonic); a band-limited wander as a seeded sum of sinusoids, a closed form in τ, so S10's Newton inverse stays exact; a speed offset and a drift |
@@ -199,19 +199,52 @@ Done 2026-12-07, on top of `4075a6d`.
 - Name the key paths with the user.
 - **Acceptance:** the section and the register rows reviewed by the user.
 
+### Results
+
+Task 1.1 done 2026-12-07, on top of `e835aec`:
+
+- `scripts/dropout_survey.py` and its 17 self-tests; the survey of 97 NTSC
+  captures and both sides of GGV1011, in the
+  [NTSC metrics](ntsc-round-trip-metrics.md#dropouts-on-real-discs-hld-open-points-plan-task-11)
+  and [PAL metrics](pal-round-trip-metrics.md#dropouts-on-ggv1011-hld-open-points-plan-task-11).
+  Two captures were skipped: the catalogue has no format for them.
+- The size law: exponential on 7 of the 12 discs with enough spots,
+  `a·e^(−b√x)` on 5, `a/x²` on none; none fits well.
+- §12.2.1's 100 µs bound is exceeded only on five damaged discs, by
+  defocused defects.
+
+The survey changes three of the decisions' premises, for Task 1.2:
+
+- **A third class.** Defocused defects (edges over 1 µs, 130–680 µm, 0.2–1.2 mm
+  from the layer) are the only dropouts over 100 µs. D3 has spots and
+  scratches only.
+- **No long scratches** in any capture.
+- **The split of D2 is not measurable**: the player's RF polarity and gain
+  below the carrier band set the baseband step's sign and size.
+
+Task 1.2 done 2026-12-07: the S9 note's "Disc defects" section and the
+`S9.defect_*` register rows, reviewed by the user. The user took the
+defocused class (D3), a reflectivity loss as the default split (D2) and
+the key paths under `disc_replicator.defects` (`spots`, `scratches`,
+`defocused`).
+
 ---
 
 ## Phase 2 — Dropouts in ld-creator
 
 ### Task 2.1 — The defect map
 
-- New keys in `disc_replicator` (proposed `defects`; absent by default):
+- New keys in `disc_replicator.defects` (absent by default):
   - `seed`;
   - for spots: a density per cm², the size law and its parameters with a
     minimum and maximum size, an aspect-ratio range, the depth
     distribution and the split;
   - for scratches: a count per disc side, and ranges of length, width,
-    angle to the track and depth.
+    angle to the track and depth;
+  - for defocused defects (D3, Task 1.2): a density per cm², and ranges of
+    diameter, distance from the information layer and depth.
+
+  The key paths and defaults are in the S9 note's "Disc defects" section.
 - The map covers the recorded area in fixed polar cells. Each cell's defects
   come from a counter-based generator addressed by the seed and the cell.
   So the map does not depend on the run's frames, and only the cells the

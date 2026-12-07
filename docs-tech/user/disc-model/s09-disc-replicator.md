@@ -285,10 +285,100 @@ reports `noise_cnr_db` out of tolerance below 30 dB (the last column).
 `rf_analysis.predicted_video_snr_db`, written separately, gives the same
 values.
 
-**Disc defects.** Physical dropouts (inclusions, scratches, pin-holes in the
-reflective layer) are disc defects and belong to this stage or S11 as an
+### Disc defects (`disc_replicator.defects`)
+
+Physical dropouts (inclusions, pin-holes in the reflective layer, missing
+pits, scratches) are disc defects. They belong to this stage and S11 as an
 RF-domain impairment, so that a decoder's RF dropout detection can be
-measured (decision recorded in HLD §1.1). They are later work.
+measured (HLD §1.1). The block is absent by default, and then the RF, taps
+and resolved project are unchanged.
+
+**What the captures show** (HLD open-points plan Task 1.1;
+[NTSC metrics](../ntsc-round-trip-metrics.md#dropouts-on-real-discs-hld-open-points-plan-task-11),
+[PAL metrics](../pal-round-trip-metrics.md#dropouts-on-ggv1011-hld-open-points-plan-task-11)):
+
+- *Spots*, in focus at the information layer: edges at the survey's
+  0.16 µs floor; 3.9 µm long along the track (median; 2.2–7.5 µm from the
+  10th to the 90th percentile), and 70 % of them on one track only. A
+  median disc has 10 per cm² (quartiles 2 and 28); damaged discs 15–160,
+  rotted ones up to 3 800. The exponential law fits a single disc best
+  more often than `a·e^(−b√x)`, with b about 0.25 per µm. `a/x²` never
+  fits best.
+- *Defocused defects*: edges over 1 µs, 130–680 µm along the track,
+  0.2–1.2 mm from the layer by their edges (inside the substrate). Most
+  discs have none; damaged ones up to 1 200 per cm². They are the only
+  dropouts longer than §12.2.1's 100 µs (107–186 µs, on five damaged
+  discs).
+- *Scratches* long enough to cross many tracks: none in the captures.
+- *Depth*: 0.73–1.0, censored below about 0.75 by the detection.
+- *The split* between modulation and reflectivity loss (D2) is not
+  measurable: the player's RF polarity and its gain below the carrier band
+  are unknown. The default is a reflectivity loss, which is how §12.2.1
+  defines a dropout (the signal level falls), and the sign most captures
+  show if their RF is not inverted (decided with the user).
+- GGV1011 (PAL) shows no dropout in 186 revolutions. Defects are
+  physical, in µm and per cm², so the same keys and defaults serve PAL.
+
+**The map** (Task 2.1). The recorded area is divided into fixed polar
+cells. Each cell's defects are drawn by a counter-based generator
+addressed by `seed` and the cell index, so the map depends neither on the
+run's frames nor on block size or threads. Only the cells the run's radii
+reach are drawn. A spot has:
+
+- a centre uniform in its cell;
+- a length along the track from the size law, between `size_min_um` and
+  `size_max_um`;
+- a width across the track of length × an aspect ratio drawn from
+  `aspect_ratio`;
+- a depth δ drawn uniformly from `depth`.
+
+The number of spots in a cell is Poisson, with mean density × the cell's
+area. A scratch is a strip of a given length, width and angle to the track,
+held by the cell of its centre and found from every cell it crosses. A
+defocused defect is a disc of a given diameter at a distance z from the
+layer.
+
+**Crossings.** Within one defect the track is a straight line at the
+track's radius, so a track crosses an ellipse or a strip along a chord in
+closed form. Neighbour tracks query the same map at their own radius, so
+recurrence on consecutive revolutions and the defect in the neighbours'
+crosstalk follow from the geometry (D3).
+
+**Rendering** (Task 2.3, D2). A share `modulation_share` (0 by default)
+of each spot's or scratch's loss is a *modulation loss*: S9 removes the edges in the defect,
+leaving land. The rest is a *reflectivity loss*: S11 scales each track's
+contribution by 1 − δ·(m ⊛ h), with m the defect's indicator along that
+track and h the spot's line-spread. A defocused defect is a reflectivity
+loss only. Its indicator is convolved with the beam's footprint at z, a
+disc of radius z·tan(asin(NA/n)) (0.27·z with the §11 optics). Its edge
+is then 1.37 footprint radii from 10 % to 90 %, as the survey measured.
+
+**The bound** (D4). The validator takes the largest defect's longest chord
+along the track, over the slowest track speed in the run. More than
+100 µs is an error unless the key is in `allow_out_of_tolerance`. A
+defocused defect's chord includes its footprint.
+
+**The truth** (Task 2.4): `<name>.dropouts.meta`, as the HLD open-points
+plan describes.
+
+**Keys** (decided with the user, HLD open-points plan Task 1.2; implemented in Task 2.1):
+
+| Key | Default when the block is present | Range | From |
+|-----|-----------------------------------|-------|------|
+| `defects.seed` | 0 | 0 or more | — |
+| `defects.spots.density_per_cm2` | 10 | 0–10 000 | median capture |
+| `defects.spots.size_law` | `exponential` | `exponential`, `inverse_square`, `exp_sqrt` | per-disc fits |
+| `defects.spots.size_b_per_um` | 0.25 | > 0 | Dragon's Lair and Thayer's Quest copies |
+| `defects.spots.size_min_um`, `size_max_um` | 1.0, 50 | 0.5–1 000 | one pit length; 99th percentile 26 µm |
+| `defects.spots.aspect_ratio` | [0.3, 1.0] | 0.05–1 | 70 % on one track |
+| `defects.spots.depth` | [0.75, 1.0] | 0–1 | censored measurement |
+| `defects.spots.modulation_share` | 0 (a reflectivity loss) | 0–1 | decided with the user: not measurable on captures |
+| `defects.scratches.count_per_side` | 0 | 0 or more | none seen |
+| `defects.scratches.length_mm`, `width_um`, `angle_deg`, `depth` | ranges | — | — |
+| `defects.defocused.density_per_cm2` | 0 | 0–10 000 | most discs have none |
+| `defects.defocused.diameter_um` | [130, 680] | 10–5 000 | 10th–90th percentile |
+| `defects.defocused.distance_mm` | [0.2, 1.2] | 0–1.225 | edges |
+| `defects.defocused.depth` | [0.75, 1.0] | 0–1 | censored measurement |
 
 ## Parameters
 
@@ -494,7 +584,10 @@ None: D6 equals D5. The geometry's and the noise's effects are in the
   the rate is a project choice when dropouts are added. §12.2.1 bounds the
   length at 100 µs. A reference point for that choice: about 15 dropouts per
   frame as a background rate and about 50 per frame as "borderline" for a
-  repaired poor stamper (US 4,500,392).
+  repaired poor stamper (US 4,500,392). The captures (Disc defects, above)
+  read 0–3 events per frame on most discs and up to 41 on a rotted one.
+  The split between modulation and reflectivity loss, and depths below
+  about 0.75, are not measurable on them.
 
 ## PAL (IEC 60856)
 
