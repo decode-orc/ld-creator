@@ -542,12 +542,15 @@ SWEEPS += profile_sweeps(("v4300d", "v4400", "v2800", "banana1"), CUTTERS, 30000
                          BASELINES["clv"].title, "v2800")
 # Phase 3's detection run (sweep_dropouts_density_70, the 90th percentile)
 # with LD-V4300D unit 1's profile: the time-base error moves the dropouts in
-# playback time.
+# playback time. Its reference is the same profile without defects, so the
+# A/B and DO4 measure the dropouts and not ld-decode's resampling of the
+# time-base error (metrics, "Dropouts").
 SWEEPS.append(Variant(
     "sweep_time_base_profile_dropouts", "Dropouts: spots at 70 per cm², time-base profile "
     "LD-V4300D unit 1, CAV 55 mm", "cav_inner",
     {**_defects(spots={"density_per_cm2": 70}),
-     **time_base_profile("v4300d", CUTTERS["cav_inner"], 30000 / 1001)}))
+     **time_base_profile("v4300d", CUTTERS["cav_inner"], 30000 / 1001)},
+    reference="sweep_time_base_profile_v4300d"))
 
 
 # --- PAL impairments, noise and tolerances (PAL plan Phase 8) --------------------------------
@@ -670,7 +673,8 @@ PAL_SWEEPS = [
     Variant("sweep_time_base_profile_dropouts", "Dropouts: spots at 70 per cm², time-base profile "
             "GGV1011's player, CAV 55 mm", "cav_inner",
             {**_defects(spots={"density_per_cm2": 70}),
-             **time_base_profile("ggv1011", PAL_CUTTERS["cav_inner"], 25.0)}),
+             **time_base_profile("ggv1011", PAL_CUTTERS["cav_inner"], 25.0)},
+            reference="sweep_time_base_profile_ggv1011"),
 ]
 
 

@@ -2009,7 +2009,8 @@ GGV1011's profile, with the eccentricity at 0, is run at 55 mm, at 145 mm
 and on CLV (8.4 m/s, order 1 in its CLV form). It is also run with
 GGV1011's 22.9 µm eccentricity at 55 mm, inside §4.19.1, so no
 `allow_out_of_tolerance` is needed. Phase 3's `density_70` is rerun with
-the profile (`sweep_time_base_profile_dropouts`). The method and the NTSC runs are in
+the profile (`sweep_time_base_profile_dropouts`), judged against the
+profile run without defects (`ggv1011`). The method and the NTSC runs are in
 the [NTSC metrics](ntsc-round-trip-metrics.md#round-trip-with-player-profiles-hld-open-points-plan-task-45).
 
 **Prediction (written before the runs).** As the 25 Hz and 100 Hz
@@ -2040,8 +2041,8 @@ the `sweep_time_base_profile_` prefix.
 | `ggv1011_clv_servos_off` | clv_servos_off | refuted | C3a +0.07 / +1.61; C3p -0.02 / -0.87 | +0.00 | +0.00 | -0.04 | -0.6 | +0.01 | `41decfb12cef938f` |
 | `ggv1011_eccentric` | cav_inner | refuted | C3a -0.44 / -1.14; C3p +0.02 / -0.86 | +0.07 | -0.01 | -0.10 | +0.4 | -0.05 | `1da94b0c00613aa5` |
 | `ggv1011_eccentric_servos_off` | cav_inner_servos_off | refuted | C3a +0.07 / +0.90; C3p +0.04 / -0.67 | +0.07 | -0.01 | -0.12 | +0.5 | -0.04 | `1da94b0c00613aa5` |
-| `dropouts` | cav_inner | refuted | C3a +0.09 / -0.65; C3p -0.05 / -0.75 | +0.01 | -0.00 | -0.05 | -0.2 | +0.10 | `171ff6e46c865af1` |
-| `dropouts_servos_off` | cav_inner_servos_off | refuted | C3a +0.05 / -0.78; C3p -0.01 / -0.68 | +0.01 | -0.00 | -0.07 | -0.2 | +0.10 | `171ff6e46c865af1` |
+| `dropouts` | ggv1011 | confirmed | — | +0.00 | +0.00 | -0.00 | +0.0 | -0.00 | `171ff6e46c865af1` |
+| `dropouts_servos_off` | ggv1011_servos_off | confirmed | — | +0.00 | +0.00 | +0.00 | -0.0 | -0.00 | `171ff6e46c865af1` |
 
 **Against the predictions.**
 - **Confirmed: no A/B row beside C3a and C3p is refuted, on either
@@ -2072,6 +2073,10 @@ the `sweep_time_base_profile_` prefix.
     error in the run only, it measures the time-base error's resampling as
     well as the dropouts. That is a limit of the control, not of the
     detection.
+  - The run is therefore judged against `ggv1011`, for the A/B and DO4.
+    Both decodes are confirmed: every A/B mean over the untouched frames
+    is within 0.01 of zero, and DO4's worst is 1.71 mV (defaults) and
+    1.70 mV (servos off), none over 7 mV.
 
 ## Open items
 

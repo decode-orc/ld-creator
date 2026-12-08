@@ -3648,7 +3648,9 @@ not have. The runs:
 - LD-V4300D unit 1 at 145 mm, which also passes the limit (4.36 µs
   against 4.0 µs);
 - Phase 3's `sweep_dropouts_density_70` with LD-V4300D unit 1's profile
-  (`sweep_time_base_profile_dropouts`).
+  (`sweep_time_base_profile_dropouts`). It is judged against the profile
+  run without defects (`v4300d`), so its A/B and DO4 measure the dropouts
+  alone.
 
 The names are `sweep_time_base_profile_<player>[_145mm|_clv|_eccentric]`.
 
@@ -3695,7 +3697,7 @@ the A/B table above. "C2" and "C3p" are mean changes in degrees.
 | `v2800_clv` | clv | refuted | C3a +0.02 / -2.94; C3p +0.01 / +1.14 | +0.01 | +0.00 | -0.01 | +0.0 | +0.05 | +0.01 | `0d423cc29251b976` |
 | `banana1` | cav_inner | confirmed | — | +0.03 | +0.00 | +0.04 | +0.1 | -0.08 | -0.11 | `de078fa101b4cdb2` |
 | `v2800_eccentric` | cav_inner | refuted | C3p +0.05 / -1.05 | -0.03 | +0.02 | -0.24 | +0.4 | +0.15 | +0.05 | `790958c722998928` |
-| `dropouts` | cav_inner | confirmed | — | +0.00 | +0.00 | -0.00 | +0.4 | -0.01 | -0.05 | `51c4af0ea7c129a2` |
+| `dropouts` | v4300d | confirmed | — | +0.00 | +0.00 | +0.00 | +0.0 | +0.00 | +0.00 | `51c4af0ea7c129a2` |
 
 Run names drop the `sweep_time_base_profile_` prefix. Every level changed by
 at most 0.22 IRE in any frame, F1 by at most 0.03 dB on average at any
@@ -3738,6 +3740,9 @@ frequency, and every VBI code is unchanged.
      of 0.000. That is within 0.03 IRE of `density_70`.
    - The prediction did not allow for the control's reference lacking the
      profile. DO4 stays confirmed against its 1 IRE threshold either way.
+   - The run is therefore judged against `v4300d`, for the A/B and DO4:
+     every A/B mean over the untouched frames is 0.00, and DO4's worst is
+     the 0.250 IRE above.
 
 ## Triage classes
 

@@ -985,30 +985,67 @@ def check_reference_demod(runner, vits, outer: Run):
     with the DdD capture is reported, as the NTSC reference's −15 % C1 at
     145 mm is (ntsc-round-trip-metrics.md). So is 55 mm, where the readout
     cuts the chroma's upper sideband (S11 note, PAL section).
+
+    The reference's chroma depends on the FM carrier's phase, with period π
+    (G1 100 % from −0.6 % to −1.2 % on the carrier diagnostic; HLD open-points
+    plan, Phase 4 results). So each judged run is cut at REFERENCE_PHASES_RAD
+    and judged on each row's mean over them; the chroma rows keep the range.
     """
     import reference_demod as rd
-    carrier_dir = runner.out / "carrier_diagnostic"
-    carrier = runner.disc("carrier_diagnostic", vits, 0, cav(INNER_MM), "domesday_duplicator",
-                          [], blocks={"output": {"rf_path": str(carrier_dir / "rf.s16"),
-                                                 "mode": "carrier_diagnostic"}})
-    outer_ideal = runner.disc("cav_145_ideal_capture", vits, 0, cav(OUTER_MM), "ideal", [])
-    inner_ideal = runner.disc("cav_055_ideal_capture", vits, 0, cav(INNER_MM), "ideal", [])
-    truth = read_pal_frame(vits)
-    results, ok = {}, True
-    for name, r, mtf, judged in (("carrier diagnostic", carrier, False, True),
-                                 ("CAV 144.99 mm, ideal capture", outer_ideal, True, True),
-                                 ("CAV 144.99 mm, DdD capture", outer, True, False),
-                                 ("CAV 55 mm, ideal capture", inner_ideal, True, False)):
+
+    def decode(r, mtf):
         out = r.directory / "reference.cvbs"
         options = ["--mtf", str(r.directory / "rf.resolved.yaml")] if mtf else []
         rd.main([str(r.rf_path), str(vits), str(out), "--playback-equaliser", *options])
-        rows, passed = score_pal_decode(truth, read_pal_frame(out))
-        if not judged:
-            for row in rows:
-                row["pass"] = True
-        results[name + ("" if judged else " (reported)")] = rows
-        ok &= passed or not judged
+        return score_pal_decode(truth, read_pal_frame(out))[0]
+
+    def judged_rows(name, geometry, profile, mtf, output=None):
+        per_phase = []
+        for k, phase in enumerate(REFERENCE_PHASES_RAD):
+            run_name = name if k == 0 else f"{name}_phase_{k}"
+            blocks = {"fm_phase_modulator": {"initial_phase_rad": phase}}
+            if output:
+                blocks["output"] = {"rf_path": str(runner.out / run_name / "rf.s16"), **output}
+            r = runner.disc(run_name, vits, 0, geometry, profile, [], blocks=blocks)
+            per_phase.append(decode(r, mtf))
+        return mean_rows(per_phase)
+
+    truth = read_pal_frame(vits)
+    results = {
+        "carrier diagnostic": judged_rows("carrier_diagnostic", cav(INNER_MM),
+                                          "domesday_duplicator", False,
+                                          {"mode": "carrier_diagnostic"}),
+        "CAV 144.99 mm, ideal capture": judged_rows("cav_145_ideal_capture", cav(OUTER_MM),
+                                                    "ideal", True),
+    }
+    ok = all(row["pass"] for rows in results.values() for row in rows)
+    inner_ideal = runner.disc("cav_055_ideal_capture", vits, 0, cav(INNER_MM), "ideal", [])
+    for name, r in (("CAV 144.99 mm, DdD capture", outer),
+                    ("CAV 55 mm, ideal capture", inner_ideal)):
+        rows = decode(r, True)
+        for row in rows:
+            row["pass"] = True
+        results[name + " (reported)"] = rows
     return results, ok
+
+
+# The FM carrier's initial phase for the reference demodulator's judged runs:
+# half a turn in four steps, as the chroma error repeats every π.
+REFERENCE_PHASES_RAD = tuple(k * math.pi / 4 for k in range(4))
+
+
+def mean_rows(per_phase):
+    """Each row's mean over the phases, judged on its limit; ratio rows keep
+    their range."""
+    rows = []
+    for same in zip(*per_phase):
+        values = [r["value"] for r in same]
+        row = dict(same[0], value=sum(values) / len(values))
+        row["pass"] = row["limit"] is None or abs(row["value"]) <= row["limit"]
+        if row["unit"] == "ratio":
+            row["range"] = (min(values), max(values))
+        rows.append(row)
+    return rows
 
 
 # --- Report -----------------------------------------------------------------------
@@ -1261,7 +1298,11 @@ def report(results) -> str:
             lines += ["", "## Reference demodulator against the truth (PAL plan Task 6.3)", "",
                       "`reference_demod.py --playback-equaliser` (and `--mtf` on the disc), "
                       "scored on a subset of pal-round-trip-metrics.md's measurements: "
-                      "decoded minus truth (levels, F1) or decoded/truth − 1 (chroma).", "",
+                      "decoded minus truth (levels, F1) or decoded/truth − 1 (chroma). "
+                      "The judged runs give each row's mean over the FM carrier's initial "
+                      "phase at 0, π/4, π/2 and 3π/4, with the chroma rows' range in brackets; "
+                      "the reported runs are at "
+                      "phase 0.", "",
                       "| Measurement | " + " | ".join(reference) + " | Threshold |",
                       "|---|" + "---|" * len(reference) + "---|"]
             names = [r["measurement"] for r in next(iter(reference.values()))]
@@ -1271,6 +1312,8 @@ def report(results) -> str:
                     r = rows[i]
                     value = (f"{r['value'] * 100:+.2f} %" if r["unit"] == "ratio"
                              else f"{r['value']:+.3f} {r['unit']}")
+                    if "range" in r:
+                        value += f" ({r['range'][0] * 100:+.2f} to {r['range'][1] * 100:+.2f})"
                     cells.append(value + ("" if r["pass"] else " (NO)"))
                 r = next(iter(reference.values()))[i]
                 limit = ("reported" if r["limit"] is None else

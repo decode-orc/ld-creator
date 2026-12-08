@@ -144,7 +144,19 @@ class TimeBaseProfiles(unittest.TestCase):
                 self.assertEqual(len(points), count)
                 for v in points:
                     self.assertIn("time_base", v.blocks["playback_mechanics"])
-                    self.assertFalse(v.reference)
+                    if v.name != "sweep_time_base_profile_dropouts":
+                        self.assertFalse(v.reference)
+
+    def test_dropout_run_is_judged_against_its_profile_alone(self):
+        # The A/B and DO4 measure the dropouts, not the time-base error.
+        for setup in (rt.NTSC, rt.PAL):
+            sweeps = {v.name: v for v in setup.sweeps}
+            run = sweeps["sweep_time_base_profile_dropouts"]
+            with self.subTest(setup=setup.name):
+                reference = sweeps[run.reference]
+                self.assertEqual(reference.baseline, run.baseline)
+                without_defects = {k: v for k, v in run.blocks.items() if k != "disc_replicator"}
+                self.assertEqual(reference.blocks, without_defects)
 
 
 class PalSweeps(unittest.TestCase):

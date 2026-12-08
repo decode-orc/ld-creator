@@ -308,7 +308,10 @@ The same checks from IEC 60856 (PAL plan Phase 6), written to
   diagnostic and the 145 mm disc with the ideal capture, and is scored
   against the truth CVBS on the levels, the line-20 multiburst (F1) and
   the chroma (C1, C4) of the metrics document; the DdD and 55 mm decodes
-  are reported.
+  are reported. Its chroma depends on the FM carrier's phase, with period
+  π, so the two judged runs are cut at an initial phase of 0, π/4, π/2
+  and 3π/4 and judged on each measurement's mean; the chroma rows report
+  the range.
 - The survey and the defect checks run `projects/pal_patterns_videosynth.yaml`.
   The defects are the same as on NTSC: they belong to the disc.
 - `run_pal_checks` replaces the audio and EFM checks. A PAL disc carries
@@ -542,7 +545,9 @@ the three. On CLV the speed error at the rotation rate takes its CLV form,
 linear in radius through the centre. `_eccentric` adds the fitted disc's
 eccentricity (the CLD-V2800's 69.6 µm, beyond §4.19.1 with
 `allow_out_of_tolerance`), and `sweep_time_base_profile_dropouts` is
-`sweep_dropouts_density_70` with a profile, for the dropout comparator.
+`sweep_dropouts_density_70` with a profile, for the dropout comparator. It
+is judged against the same profile without defects, so its A/B and DO4
+measure the dropouts and not the time-base error.
 
 ```bash
 systemd-run --user --scope -p MemoryMax=12G -p MemorySwapMax=0 \

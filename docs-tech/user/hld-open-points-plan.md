@@ -35,6 +35,7 @@ with what would unblock each, so the HLD can say why they are still open.
 | PAL truth: D1 step inequality and D2 differential phase from quantisation restarts | register PAL-M1 | Task 5.5 |
 | Figure 7d's step inequality reference | register PAL-M2 | Task 5.5 (a reading agreed with the user) |
 | `S11.player_readout_fit` against the subcarrier levels, not yet run | register R1 | Task 5.6 |
+| Reference demodulator chroma at high saturation: the FM image and the pit train's harmonics (PAL C4 G1 100 % −0.9 %, ±0.3–0.9 % with the carrier phase) | This plan, Phase 4 results | Task 5.7 |
 | A disc run takes about a second per frame; not profiled | HLD §7 | Task 6.1 |
 | `RAW_S16_*` high-rate presets as input | HLD §7 | Not implemented (D8a); Task 7.1 states why |
 | `.lds`, `.ldf` and `.ddd.flac` output "may be added later" | HLD §2.3 | `.ddd.flac` as the default output (D8b); Task 6.2 |
@@ -414,7 +415,8 @@ pal` fails its reference-demodulator check on C4 G1 at 100 %: −1.12 % on
 the carrier diagnostic and −1.93 % on the ideal 145 mm disc, against
 ±1.00 %. The carrier diagnostic has no disc stage. The last passing run
 (2026-12-05) used videosynth `657aff5`, and this one used `a7c0467`, pinned
-by `4454db0`. So the new programme frame is the likely cause; it is open.
+by `4454db0`. Phase 4's results give the cause: the row depends on the
+FM carrier's phase, and the videosynth change moved it.
 
 ---
 
@@ -662,9 +664,12 @@ Interpretations taken where the plan leaves a choice:
   rate, which §4.19.1's weighting removes.
 - **The CLV speed error** is carried as order 1 linear through r = 0
   (`us_pp` = 2δ·55 mm/v, `us_pp_per_mm` = 2δ/v), the form R9's fit takes.
-- **DO4 with a time-base error** is left comparing against the ideal disc,
-  as Phase 3 defined it. The results report it against the profile run as
-  well, and do not change the metric.
+- **DO4 with a time-base error.** The dropout run with a profile is
+  judged, for its A/B and DO4, against the same profile without defects
+  (its `reference` in `round_trip.py`), so both measure the dropouts and
+  not the time-base error. Rescored from the same decodes (`--reuse`),
+  every run with dropouts is confirmed: DO4's worst is 0.250 IRE on NTSC,
+  and 1.71 mV and 1.70 mV on PAL. No other verdict changes.
 
 Checks run:
 
@@ -681,8 +686,54 @@ Checks run:
   `build/round_trip_pal_profiles`.
 
 Found on the way: the PAL reference demodulator's C4 G1 100 % row passed
-on 2026-12-05 (−0.61 % and +0.06 %) and fails at `fcaac19`. The cause is
-not yet found.
+on 2026-12-05 (−0.61 % and +0.06 %) and fails at `fcaac19`. It depends on
+the FM carrier's phase, not on a change to the model.
+
+- At ld-creator `4ae8d31`, PAL `verify_stages.py` with videosynth
+  `657aff5` (the lock file left at `a7c0467`) gives the 2026-12-05 table
+  and passes.
+- The two videosynths' frames differ only on line 6 (field 1's fifth
+  post-equalizing pulse, now a line sync) and the 2T pulse on lines 19
+  and 332. Line 333, where C4 is measured, is identical.
+- Those changes move the integrated FM phase on every later line. On the
+  carrier diagnostic with `fm_phase_modulator.initial_phase_rad` at
+  kπ/8, k = 0–7, C4 G1 100 % ranges from −0.57 % to −1.16 % (mean
+  −0.88 %) with `657aff5`, and from −0.60 % to −1.15 % (mean −0.87 %)
+  with `a7c0467`, repeating every π. The 20 % and 60 % rows stay within
+  their limits at every phase.
+
+So the check, measured on one frame at one carrier phase, is not
+repeatable to its ±1 % limit. `verify_stages.py` now cuts the two judged
+runs at an initial phase of 0, π/4, π/2 and 3π/4 and judges each row's
+mean, and PAL passes every check. C4 G1 100 % is −0.85 % (−1.12 % to
+−0.60 %) on the carrier diagnostic and −0.97 % (−1.93 % to −0.01 %) on
+the ideal 145 mm disc. The disc's mean is 0.03 % inside the limit, and its
+phase term is three times the carrier diagnostic's.
+
+Both terms are the reference demodulator's, not ld-creator's:
+
+- **The FM mirror image.** At the 100 % bar (348 mV of chroma on 350 mV,
+  pre-emphasised to about 1.5 MHz peak deviation on a 7.5 MHz carrier),
+  the second lower sideband lies at about −1.4 MHz. The real RF carries
+  its mirror at +1.4 MHz, inside the 1.5–16 MHz band, and the analytic
+  signal keeps it. On synthetic IEC 60856 FM, decoded by
+  `reference_demod.py`'s own functions, this gives −0.90 % over a whole
+  record (−0.71 % from the image, −0.24 % from the band edges) and, over
+  C4's 3.2 µs window, −1.18 % to −0.62 % with the carrier phase: the
+  carrier diagnostic's −1.12 % to −0.57 %. C1 (210 mV) gives −0.33 %,
+  measured −0.29 % to −0.32 %. Cancelling the image (estimate θ, rebuild
+  e^{jθ}, subtract its mirror and restore its negative-frequency part)
+  narrows the carrier diagnostic's range to −0.61 % to −0.43 %.
+- **The pit train's harmonics.** The disc's extra swing comes from RF
+  between about 13 and 15 MHz, where the third harmonic's chroma
+  sidebands fall (3f_c − 2f_s ≈ 13.6 MHz), and `--mtf` divides the
+  readout out there. With the band's upper edge at 12 MHz, the disc's
+  range narrows from 1.92 % to 0.53 %, the carrier diagnostic's, but the
+  means move by −0.5 % as the upper sidebands are cut. Image cancellation
+  alone leaves the disc's swing unchanged.
+
+Task 5.7 makes the reference demodulator cancel both. Runs and logs:
+`build/c4g1_bisect`.
 
 ---
 
@@ -752,6 +803,47 @@ register row, as settled or with its next candidate.
 - Run the test the register names: each fitted player's readout against
   the measured subcarrier levels on the same captures, both standards.
 - **Acceptance:** R1 and PAL-R2 updated with the result.
+
+### Task 5.7 — The reference demodulator's FM image and pit-train harmonics
+
+Phase 4's results trace the reference demodulator's chroma error at high
+saturation to two terms of the real RF that its analytic signal keeps:
+the mirror of the FM sidebands below 0 Hz, and the pit train's harmonic
+sidebands inside the 1.5–16 MHz band. On PAL's G1 100 % they give a −0.9 %
+mean and a carrier-phase swing of ±0.3 % (carrier diagnostic) and ±0.9 %
+(ideal disc at 145 mm), against C4's ±1 %. `verify_stages.py` averages
+four carrier phases until this task is done. Do it before Task 5.1: P12's
+chroma loss may have the same cause.
+
+- **Prediction**, written before the implementation, for each term and
+  standard: the mean and the phase swing of C1 and C4 (NTSC C1 and the
+  NTC-7 rows) on the carrier diagnostic and the ideal disc at 55 and
+  145 mm, from synthetic FM and pit trains.
+- **The image.** After the first demodulation, rebuild a·e^{jθ̂} from the
+  estimated phase. Subtract the mirror of its negative-frequency part from
+  the analytic signal, restore that part, and iterate to convergence (the
+  prototype converges in three passes).
+- **The harmonics.** Rebuild the pit train from θ̂ by the S7 edge rule
+  (edges at φ = (k + ½)π), pass it through the readout transfer the run
+  uses (`--mtf`, or none on the carrier diagnostic), and subtract all but
+  its fundamental's band in the same loop. The pit train's harmonics
+  follow from IEC 60856 and IEC 60857 alone, so the reference stays
+  independent of ld-creator.
+- **Self-tests** on synthetic FM and on a synthetic pit train through a
+  known transfer, on both standards:
+  - C4 G1 100 % over a 3.2 µs window, within ±0.05 % of its whole-record
+    value at eight carrier phases;
+  - the whole-record gain at 348 mV, at the band edges' loss alone
+    (−0.24 % on PAL);
+  - the existing tests still pass.
+- Rerun the NTSC and PAL `verify_stages.py`, judged at one carrier phase
+  again if the swing is within ±0.1 %, and the round trips' reference
+  decodes. Restate in both metrics documents every reference chroma value
+  that moves by more than 0.1 %.
+- **Acceptance:** the reference's C1 and C4 within ±0.1 % of their
+  whole-record value at every carrier phase, on the carrier diagnostic and
+  the ideal disc, on both standards; the band-edge loss stated in both
+  metrics documents; and Task 5.1 told whether P12 shares the cause.
 
 ---
 

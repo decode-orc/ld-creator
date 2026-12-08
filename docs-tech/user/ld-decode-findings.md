@@ -922,7 +922,8 @@ alone, without defects, moves the median untouched line by 0.17 IRE and
 1.3 mV, and on PAL takes five or six lines past 7 mV. Against the
 profile run without defects, the worst untouched line is within 0.05 mV
 of `density_70`'s on PAL and 0.03 IRE on NTSC. That is a limit of DO4's
-reference, not a decoder finding.
+reference, not a decoder finding, so a run with a time-base error and
+defects is judged against the same profile without defects.
 
 ### D1: The lines either side of a defect on sync or burst
 
