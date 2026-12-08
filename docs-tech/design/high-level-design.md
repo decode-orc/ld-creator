@@ -243,7 +243,7 @@ parameter.
 | S7 | `recording_limiter` | Binary cut: pit-edge times at cos φ = s | implemented | implemented |
 | S8 | `disc_cutter` | Laser beam recorder: time → track position (§4.7, §4.15); cutting exposure; aperture corrector | implemented (perfect step; Gaussian-spot exposure; US 4,616,356 aperture corrector) | implemented |
 | S9 | `disc_replicator` | Master → stamper → pressed disc | implemented (exact copy; optional pit cross-section, surface noise and disc defects) | implemented |
-| S10 | `playback_mechanics` | Spindle and tracking: playback time → track position; focus and tilt | implemented (locked; eccentricity, time-base error, static focus error, tilt and tracking offset) | implemented |
+| S10 | `playback_mechanics` | Spindle and tracking: playback time → track position; focus and tilt | implemented (locked; eccentricity, a time-base error with a sinusoid, rotation harmonics, servo wander and a speed offset and drift, static focus error, tilt and tracking offset) | implemented |
 | S11 | `optical_readout` | §11.1 reference optics: pits → photocurrent | implemented (linear model; phase-pit model with pit geometry; aberrated pupil; pit cross-section; crosstalk; surface noise; disc defects' reflectivity loss) | implemented |
 | S12 | `player_front_end` | Photodiode, preamplifier (§11.2); diagnostic MTF equaliser | implemented (with detector noise and the `bbc_vlp830` profile) | implemented |
 | S13 | `rf_capture` | Capture device (DomesdayDuplicator by default) | implemented | implemented |
@@ -294,8 +294,9 @@ byte-identical to the ideal disc's. The impairments are:
   blanking carrier). It is defined for the video FM alone, so a run with
   analogue audio or EFM that sets it is a validation error;
 - S9: the pit cross-section, which S11 reads;
-- S10: eccentricity, time-base error, focus error and tilt, the last two
-  read by S11.
+- S10: eccentricity, the time-base spectrum (a sinusoid, harmonics of the
+  rotation rate linear in radius, servo wander, a speed offset and drift),
+  focus error and tilt, the last two read by S11.
 
 The noise and crosstalk (plan Phase 9) follow the same rule:
 
@@ -410,7 +411,10 @@ subcarrier phases for each D3 block.
 
 The subcarriers are in the same pits as the video carrier, so a disc
 defect (§3.1) removes or dims them with it: a dropout's effect on the
-audio follows from the RF, with nothing added to this chain.
+audio follows from the RF, with nothing added to this chain. The same holds
+for the time-base error (S10): its wander and harmonics move the subcarriers
+in playback time with the video, as wow and flutter, and nothing is added
+here.
 
 | Parameter | PAL (IEC 60856 §8) | NTSC (IEC 60857 §8) |
 |-----------|--------------------|---------------------|
@@ -544,8 +548,11 @@ The stages after the cut, from the S9–S14 notes:
   depth, wall slope) is applied by S11.
 - S10: the spot follows the cutting trajectory (`ISpotTrajectory`,
   `LockedSpotTrajectory`), or `ImpairedSpotTrajectory` with eccentricity (the
-  exact arc offset of an off-centre track) and a sinusoidal time-base error.
-  The arc-length watermark becomes a playback-time watermark through the
+  exact arc offset of an off-centre track) and a time-base error summed into
+  t′(τ): a sinusoid, harmonics of the rotation rate whose amplitude is linear
+  in radius, 64 wander lines with a power-law density (`WanderLines`,
+  `time_base_spectrum.h`) and a speed offset and drift. The validator weights
+  the whole spectrum by §4.19.1. The arc-length watermark becomes a playback-time watermark through the
   trajectory's inverse (Newton's method for the impaired trajectory). The
   `playback_mechanics` tap writes each edge's playback time.
 - S11: `EdgeSumRenderer` sums, at each 80 MHz sample, the edge response of
@@ -600,7 +607,7 @@ holds a run-time timing object for both standards
 | ✔ recording_limiter | `src/recording_limiter/` | S7, with the slice level, including vanished pits and lands past the carrier's peak |
 | ✔ disc_cutter | `src/disc_cutter/` | S8: cutting trajectory and cutter, Gaussian-spot exposure, aperture corrector (default delay NTSC 33 ns, PAL 37.65 ns) |
 | ✔ disc_replicator | `src/disc_replicator/` | S9: exact copy, pit cross-section, surface noise; the defect map and its crossings (`defect_map`), the modulation loss (`DefectReplicator`) |
-| ✔ playback_mechanics | `src/playback_mechanics/` | S10: spot trajectories (locked; eccentricity, time-base error, focus error, tilt and tracking offset) |
+| ✔ playback_mechanics | `src/playback_mechanics/` | S10: spot trajectories (locked; eccentricity, the time-base spectrum, focus error, tilt and tracking offset) |
 | ✔ optical_readout | `src/optical_readout/` | S11: transfer function, aberrated pupil, pit cross-section and cross-track offset (`readout_optics`), line-spread kernel, edge-sum renderer, multi-track renderer with neighbours and noise, noise spectra and calibration (`readout_noise`), phase-pit field, periodic response and modes (`phase_pit_optics`), phase-pit kernel banks and renderer (`phase_pit_renderer`), the defects' reflectivity loss (`defect_reflectivity`) |
 | ✔ player_front_end | `src/player_front_end/` | S12: reference front end, inverse MTF equaliser, profiled front end (detector noise, `bbc_vlp830`) |
 | ✔ rf_capture | `src/rf_capture/` | S13: capture filters, level, decimation, quantisers |
@@ -817,9 +824,13 @@ documents, "Dropouts"; the decoder's handling is in the findings,
   [outliers register](../user/ntsc-model-outliers-plan.md#register), with its
   evidence and what would settle it; the items below that concern the NTSC
   model are rows there. Disc defects are implemented, with their truth
-  ([HLD open-points plan](../user/hld-open-points-plan.md), Phase 2); their
-  round trip and a time-base error with real players' harmonics are
-  planned (Phases 3–4). The capture is a declared
+  ([HLD open-points plan](../user/hld-open-points-plan.md), Phase 2), and
+  their round trip is measured (Phase 3). A time-base error with real
+  players' spectrum (rotation harmonics, servo wander, speed offset and
+  drift) is implemented; per-player profiles and their round trip are
+  planned (Phase 4). Where the once-around speed error of real players
+  comes from, and why their 2nd harmonic rises with radius (R9, PAL-R5),
+  is open ([S10 note](../user/disc-model/s10-playback-mechanics.md)). The capture is a declared
   ideal (no ADC, amplifier or clock non-idealities).
 - The IEC reference demodulator, the round trip's judge, reads chroma
   26 % low at the 8.15 MHz edge of the §9.2.2 blanking-carrier tolerance,

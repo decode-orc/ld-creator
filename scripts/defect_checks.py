@@ -62,7 +62,7 @@ END_CODES = (-32768, 511 * 64)
 # meets scratches from both sides.
 RADIUS_MM = 80.0
 NUMERICAL_APERTURE = 0.40  # S11 default
-TIME_BASE_ERROR = {"time_base_error_us_pp": 1.0, "time_base_error_hz": 7.0}
+TIME_BASE_ERROR = {"time_base": {"sinusoid": {"us_pp": 1.0, "hz": 7.0}}}
 
 SPOTS = {"density_per_cm2": 10000.0, "size_law": "exponential", "size_b_per_um": 0.05,
          "size_min_um": 1.0, "size_max_um": 50.0, "aspect_ratio": [0.3, 1.0],
@@ -134,9 +134,10 @@ def playback_time(t, geometry, mechanics) -> np.ndarray:
     t = np.asarray(t, dtype=float)
     e = mechanics.get("eccentricity_um", 0.0) * 1e-6
     phase = mechanics.get("eccentricity_phase_deg", 0.0) / 360.0
-    h = 0.5 * mechanics.get("time_base_error_us_pp", 0.0) * 1e-6
-    f = mechanics.get("time_base_error_hz", 0.0)
-    psi = mechanics.get("time_base_error_phase_deg", 0.0) / 360.0
+    sinusoid = mechanics.get("time_base", {}).get("sinusoid", {})
+    h = 0.5 * sinusoid.get("us_pp", 0.0) * 1e-6
+    f = sinusoid.get("hz", 0.0)
+    psi = sinusoid.get("phase_deg", 0.0) / 360.0
     period = geometry.revolution_s
     d = t.copy()
     for _ in range(4):
@@ -553,8 +554,8 @@ def report(results) -> list:
     yes = lambda ok: "yes" if ok else "NO"
     lines = ["", "## Disc defects (S9, S11)", "",
              f"Two CAV frames at {RADIUS_MM:g} mm with eccentricity and "
-             f"{TIME_BASE_ERROR['time_base_error_us_pp']:g} µs p-p time-base error at "
-             f"{TIME_BASE_ERROR['time_base_error_hz']:g} Hz; the carrier envelope with "
+             f"{TIME_BASE_ERROR['time_base']['sinusoid']['us_pp']:g} µs p-p time-base error at "
+             f"{TIME_BASE_ERROR['time_base']['sinusoid']['hz']:g} Hz; the carrier envelope with "
              "defects over that without.", "",
              f"- Truth: user_version {t['user_version']}, {t['rows']} rows "
              f"(rebuilt from the crossings: {t['expected_rows']}). Pass: {yes(t['pass'])}.",

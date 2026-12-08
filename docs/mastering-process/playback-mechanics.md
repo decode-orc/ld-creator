@@ -23,7 +23,14 @@ If the track's centre is a distance *e* from the spindle axis, the track passes 
 - Every frequency in the RF, the carrier and the line rate alike, swings by ±*e*/*r*. At 55 mm and 51.7 µm that is ±0.094 %, ±7.6 kHz on the 8.1 MHz blanking carrier, or ±0.63 IRE at the 12 143 Hz/IRE of [FM modulation](fm-modulation.md#the-equations) (from the track-speed equation below). On PAL, at 55 mm and 51.8 µm, it is ±6.69 kHz on the 7.1 MHz blanking carrier, or ±5.85 mV at 800 kHz per 700 mV.
 - The time at which each part of the track is read swings by \(2r\arcsin(e/r)/v\) peak to peak: 9.66 µs for 50 µm at 55 mm on an NTSC CAV disc, from the time-base equation below. A PAL CAV disc turns more slowly, at 25 rev/s (IEC 60856 §4.7.1), so the same 50 µm gives 11.57 µs.
 
-A separate sinusoidal **time-base error** can be added at any frequency. It stands for any other cause, such as a spindle speed error. One sinusoid is a **Model choice**: real players also show harmonics of the rotation rate and servo wander, which one sinusoid cannot carry together (measured on captures including GGV1069 on the LD-V4300D, LD-V4400 and CLD-V2800).
+A further **time-base error**, the `time_base` block, carries what real players show besides eccentricity (measured on captures including GGV1069 on the LD-V4300D, LD-V4400 and CLD-V2800):
+
+- **Harmonics of the rotation rate**, each with an amplitude linear in radius. The once-around part that eccentricity does not give behaves as a spindle speed error at the rotation rate, of 1.7–6.7 × 10⁻⁴ on one player and none on another; the 2nd harmonic, 0.07–0.72 µs p-p, rises with radius on most CAV captures.
+- **Servo wander**, a random-looking error below about 30 Hz whose density falls as \(f^{-\alpha}\), with α 0.7–3.3 (median 2.1) and 24–1400 ns rms on captures.
+- **A speed offset and drift** of the spindle, −6.8 to +8 ppm on captures.
+- **A sinusoid** at any frequency, for any other cause.
+
+Which components a player has, and how large, is a **Model choice** taken from captures; no source gives a player's spectrum.
 
 The total is checked against §4.19.1 of the run's standard. On NTSC, IEC 60857 §4.19.1 gives 10 µs peak to peak at 55 mm, and 4 µs (CAV) or 10 µs (CLV) at 145 mm, with a 12 dB per octave roll-off above 30 Hz (10 Hz at 145 mm on CLV). In CAV this limit is reached before the §4.18.1 radial-deviation limit of 160 µm per revolution: at 55 mm it allows *e* up to 51.78 µm, and at 145 mm up to 54.61 µm (from the time-base equation below), so 51.7 µm and 54.6 µm are the largest values to 0.1 µm that pass.
 
@@ -48,11 +55,17 @@ Pits read as stripes span every track, so the offset needs [pit geometry](replic
 
 ### The equations
 
-**Where the spot is.** At playback time \(\tau\) the spot reads the point of the track that was cut at recording time \(t'\), shifted along the track by the eccentricity. The time-base error moves \(t'\) sinusoidally (**Model choice**, as above):
+**Where the spot is.** At playback time \(\tau\) the spot reads the point of the track that was cut at recording time \(t'\), shifted along the track by the eccentricity. The time-base error moves \(t'\) (**Model choice**, as above):
 
 \[
 t'(\tau) = \tau + \frac{A}{2} \sin\bigl(2\pi\,(f_w \tau + \phi_w)\bigr)
++ \sum_k \frac{A_k(r)}{2} \sin\bigl(2\pi\,(k\,n(\tau) + \phi_k)\bigr)
++ \sum_{i=1}^{64} a_i \sin\bigl(2\pi\,(f_i \tau + \theta_i)\bigr)
++ \varepsilon\,\tau + \frac{d}{2}\,\tau^2,
+\qquad A_k(r) = A_k + s_k\,(r - 55\ \text{mm})
 \]
+
+with \(r\) the radius at \(\tau\). The wander's frequencies \(f_i\) are drawn one in each of 64 bands equal in log frequency between `low_hz` and `high_hz`, and its phases \(\theta_i\) uniformly, from `seed`; its amplitudes follow \(a_i^2 \propto f_i^{-\alpha}\,\Delta f_i\), scaled so that \(\sum a_i^2/2\) is `ns_rms` squared. Every term is explicit in \(\tau\), so the inverse is exact.
 
 The spot stays at a fixed place in the player, on the track, at radius \(r\) from the track's centre. Seen from the disc, the spindle axis is a distance \(e\) from that centre, at the disc angle \(\psi\). The law of sines, in the triangle formed by the spindle axis, the track centre and the spot, gives the angle \(\gamma\) by which the point under the spot moves along the track, \(r \sin\gamma = e \sin\psi\). So the spot's arc length is (**Derived**: plane geometry)
 
@@ -68,19 +81,22 @@ At the ideal setting, \(e = 0\) and \(A = 0\), this is \(x_s(\tau) = x(\tau)\): 
 | \(n(t)\) | Revolutions since the start, \((r(t) - r_0)/p\) | — | [Disc cutting](disc-cutting.md#the-equations) |
 | \(e\) | Distance of the track's centre from the spindle axis, `eccentricity_um` | 0 | Model choice: the ideal; at most 80 µm, half the §4.18.1 radial deviation of 160 µm per revolution (IEC 60857, IEC 60856), and within §4.19.1 (below). Real players measured 17.6–69.5 µm, median 56.6 µm (10 CAV captures on eight players, including GGV1069 on the LD-V4300D, LD-V4400 and CLD-V2800) |
 | \(\phi_e\) | Disc angle of the offset at \(t = 0\), in turns: `eccentricity_phase_deg`/360 | 0 | Model choice: any phase is valid; 0 reproduces the committed results ([register `S10.eccentricity_phase`](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/parameter-register.md){target="_blank"}) |
-| \(A\) | Peak-to-peak time-base error, `time_base_error_us_pp` | 0 | Model choice: the ideal; within §4.19.1 (IEC 60857, IEC 60856) with the eccentricity (below) |
-| \(f_w\) | Its frequency, `time_base_error_hz` | NTSC: 30 Hz. PAL: 25 Hz | Model choice: the §4.19.1 roll-off corner at 55 mm (IEC 60857, IEC 60856), where the limit is unweighted |
-| \(\phi_w\) | Its phase in turns, `time_base_error_phase_deg`/360 | 0 | Model choice: any phase is valid; 0 reproduces the committed results ([register `S10.time_base_error`](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/parameter-register.md){target="_blank"}) |
+| \(A\) | Peak-to-peak sinusoidal time-base error, `time_base.sinusoid.us_pp` | 0 | Model choice: the ideal; within §4.19.1 (IEC 60857, IEC 60856) with the eccentricity (below) |
+| \(f_w\) | Its frequency, `time_base.sinusoid.hz` | NTSC: 30 Hz. PAL: 25 Hz | Model choice: the §4.19.1 roll-off corner at 55 mm (IEC 60857, IEC 60856), where the limit is unweighted |
+| \(\phi_w\) | Its phase in turns, `time_base.sinusoid.phase_deg`/360 | 0 | Model choice: any phase is valid; 0 reproduces the committed results ([register `S10.time_base_error`](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/parameter-register.md){target="_blank"}) |
+| \(k, A_k, s_k, \phi_k\) | Harmonic order, its p-p amplitude at 55 mm, the amplitude's slope per mm, its phase in turns: `time_base.rotation_harmonics[]` `.order`, `.us_pp`, `.us_pp_per_mm`, `.phase_deg`/360 | none | Model choice: the ideal; per player from captures ([register `S10.rotation_harmonics`](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/parameter-register.md){target="_blank"}) |
+| \(\alpha\) | The wander's slope, `time_base.wander.slope`, with its total `ns_rms` and band `low_hz`–`high_hz` | 0 ns rms; 2, 0.5–30 Hz | Model choice: the ideal; the band and slope as measured on captures |
+| \(\varepsilon, d\) | Speed offset and drift, `time_base.speed_offset_ppm`, `.speed_drift_ppm_per_s` | 0 | Model choice: the ideal; \(\lvert\varepsilon\rvert + \lvert d\rvert\,T \le\) 100 ppm over a run of length \(T\) |
 
 **The track speed.** The speed at which the track passes the spot is the derivative of \(x_s\) (**Derived**). With \(v = dx/dt\) the cut track speed, \(\dot r = dr/dt\), and \(q = (e/r)\sin\psi\):
 
 \[
-\frac{dx_s}{d\tau} = \Bigl(1 + \pi A f_w \cos\bigl(2\pi\,(f_w\tau + \phi_w)\bigr)\Bigr)
+\frac{dx_s}{d\tau} = \frac{dt'}{d\tau}
 \left(v + \dot r \arcsin q + \frac{r\,\dot q}{\sqrt{1 - q^2}}\right), \qquad
 \dot q = -\frac{e\,\dot r}{r^2}\sin\psi + \frac{e}{r}\cos\psi \cdot \frac{v}{r}
 \]
 
-all evaluated at \(t'\). The disc turns at \(v/(2\pi r)\) revolutions per second. To first order in \(e/r\) the speed is \(v\,(1 + (e/r)\cos\psi)\), so every frequency in the RF swings by \(\pm e/r\) once per revolution, and the time-base error's own rate swing is \(\pm\pi A f_w\).
+all evaluated at \(t'\). The disc turns at \(v/(2\pi r)\) revolutions per second. To first order in \(e/r\) the speed is \(v\,(1 + (e/r)\cos\psi)\), so every frequency in the RF swings by \(\pm e/r\) once per revolution. The factor \(dt'/d\tau\) is 1 plus each component's rate: \(\pi A f_w\) for the sinusoid, about \(\pi A_k k f_\text{rot}\) for a harmonic, \(2\pi a_i f_i\) for a wander line, and \(\varepsilon + d\tau\). The sum of the swings must stay below 0.5, so that the spot always moves forward (**Model choice**).
 
 **The time-base error of the eccentricity.** The edge cut at \(t\) is read when \(x_s(\tau) = x(t)\), so it is read early or late by the arc offset divided by the speed. Over one revolution this swings by (**Derived**)
 
@@ -90,10 +106,10 @@ all evaluated at \(t'\). The disc turns at \(v/(2\pi r)\) revolutions per second
 
 which in CAV, with \(v = 2\pi f_r r\), is \(\arcsin(e/r)/(\pi f_r)\): 9.66 µs for 50 µm at 55 mm on NTSC (\(f_r\) = 30000/1001 Hz), 11.57 µs on PAL (\(f_r\) = 25 Hz).
 
-**The §4.19.1 check.** IEC 60857 §4.19.1 (NTSC) and IEC 60856 §4.19.1 (PAL) state the limit at 55 mm and 145 mm, with a roll-off of 12 dB per octave above a corner frequency. ld-creator weights each component by \(W\) (the 12 dB per octave roll-off, as \((f_\text{c}/f)^2\)), adds the eccentricity's component, at the rotation rate \(f_\text{rot} = v/(2\pi r)\), to the sinusoid's, and checks the total at the run's first and last radius (**Model choice**: the standard gives the limit and roll-off, not how components combine; adding them is the conservative reading):
+**The §4.19.1 check.** IEC 60857 §4.19.1 (NTSC) and IEC 60856 §4.19.1 (PAL) state the limit at 55 mm and 145 mm, with a roll-off of 12 dB per octave above a corner frequency. ld-creator weights each component by \(W\) (the 12 dB per octave roll-off, as \((f_\text{c}/f)^2\)), adds the eccentricity's component, at the rotation rate \(f_\text{rot} = v/(2\pi r)\), to the sinusoid's and each harmonic's, and adds the wander as \(2\sqrt2\) times its weighted rms, a p-p reading of a random signal. The speed offset and drift are not counted: they are not a time-base error the standard measures. The total is checked at the run's first and last radius, and at every whole mm between when harmonics are set, since their amplitude changes with radius (**Model choice**: the standard gives the limit and roll-off, not how components combine; adding them is the conservative reading):
 
 \[
-\text{TBE}_\text{pp}\, W(f_\text{rot}) + A\, W(f_w) \le L(r), \qquad
+\text{TBE}_\text{pp}\, W(f_\text{rot}) + A\, W(f_w) + \sum_k \lvert A_k(r)\rvert\, W(k f_\text{rot}) + 2\sqrt2\,\sqrt{\textstyle\sum_i \tfrac12 \bigl(a_i W(f_i)\bigr)^2} \le L(r), \qquad
 W(f) = \begin{cases} 1 & f \le f_\text{c}(r) \\ \bigl(f_\text{c}(r)/f\bigr)^2 & f > f_\text{c}(r) \end{cases}
 \]
 
@@ -157,7 +173,7 @@ For pits read as stripes the integral is \(H_2(\nu, 0)\) and \(y_0\) has no effe
 
 | Block | Keys |
 |-------|------|
-| [`playback_mechanics`](../reference/project-file.md#playback_mechanics) | `eccentricity_um`, `eccentricity_phase_deg`, `time_base_error_us_pp`, `time_base_error_hz`, `time_base_error_phase_deg`, `focus_error_um`, `radial_tilt_mrad`, `tangential_tilt_mrad`, `tracking_offset_um`. All 0 by default, except `time_base_error_hz` (30 Hz on NTSC, 25 Hz on PAL; it matters only when `time_base_error_us_pp` is set) |
+| [`playback_mechanics`](../reference/project-file.md#playback_mechanics) | `eccentricity_um`, `eccentricity_phase_deg`, `time_base` (`sinusoid`, `rotation_harmonics`, `wander`, `speed_offset_ppm`, `speed_drift_ppm_per_s`), `focus_error_um`, `radial_tilt_mrad`, `tangential_tilt_mrad`, `tracking_offset_um`. All 0 or empty by default, except `time_base.sinusoid.hz` (30 Hz on NTSC, 25 Hz on PAL; it matters only when `time_base.sinusoid.us_pp` is set) and the wander's band and slope (0.5–30 Hz, 2; they matter only when `time_base.wander.ns_rms` is set) |
 
 Focus error, tilt and tracking offset cannot be combined with the diagnostic `player_front_end.mtf_equaliser: inverse`, which inverts the nominal readout only.
 

@@ -34,7 +34,8 @@ relates to the model, and the keys reserved for later phases.
   input is opened, with the S8 radius equations. So are the S10 tolerances
   that depend on radius (§4.18.1 with §4.19.1 for the eccentricity and
   time-base error, §11.3.2 for the focus error), at the run's first and
-  last radius ([S10](s10-playback-mechanics.md)).
+  last radius, and for the time-base error at every whole mm between when
+  rotation harmonics are set ([S10](s10-playback-mechanics.md)).
 - `disc_replicator.pit_width_um` turns the pit geometry on, and has no
   default (the sources disagree; [S9](s09-disc-replicator.md)). With it,
   `optical_readout.hfmi` is not a key: the HFMI is predicted from the
@@ -46,7 +47,9 @@ relates to the model, and the keys reserved for later phases.
   the pit width is an error. The resolved project writes the model in use.
 - A tolerance that combines keys is reported under each key that
   contributes: the §11.3.1 tilt under both tilt keys (when non-zero), and the
-  §4.19.1 total under `playback_mechanics.time_base_error_us_pp`.
+  §4.19.1 total under each time-base component that is set:
+  `playback_mechanics.time_base.sinusoid.us_pp`, `.rotation_harmonics` and
+  `.wander`, each with its own `allow_out_of_tolerance` path.
 - `disc_replicator.noise_cnr_db` is checked against §12.2.2 through the
   video signal-to-noise ratio predicted at the run's slower end, so with
   the input ([S9](s09-disc-replicator.md)). The player's noise
@@ -111,8 +114,8 @@ The keys whose default, range or tolerance depends on the standard:
 | `disc_cutter.aperture_corrector_delay_ns` | default 33 (US 4,616,356) | default 37.65 (33 × 81/71, declared) | range 10–100 on both; the k < θ < 1 − k, k < ½ check uses the standard's speeds |
 | `disc_replicator.noise_cnr_db` | predicted video SNR ≥ 30 dB at the run's slower end (§12.2.2): 8.1 MHz carrier, 1.214 MHz (100 IRE) signal, Figure 9 de-emphasis, 4.2 MHz band | the same limit (§12.2.2): 7.1 MHz carrier, 800 kHz (700 mV) signal, Figure 12 de-emphasis, 5.5 MHz band | the key's reference (802 pits/mm at 10.1 m/s, 30 kHz) is standard-neutral; [S9](s09-disc-replicator.md#pal-iec-60856) |
 | `disc_replicator.pit_width_um`, `optical_readout.hfmi` | HFMI inside Amd 2 Figure 18 | inside Amd 2 Figure 19: the same limits | [S9](s09-disc-replicator.md#pal-iec-60856), [S11](s11-optical-readout.md#pal-iec-60856) |
-| `playback_mechanics.eccentricity_um`, `.time_base_error_us_pp` | §4.19.1: CAV 10 µs p-p at 55 mm, 4 µs at 145 mm (30 Hz); CLV 10 µs (30 / 10 Hz) | §4.19.1: CAV 12 µs p-p at 55 mm, 4.6 µs at 145 mm (25 Hz); CLV 12 µs (25 / 9 Hz) | §4.18.1's 160 µm on both; [S10](s10-playback-mechanics.md#pal-iec-60856) |
-| `playback_mechanics.time_base_error_hz` | default 30 | default 25 | the §4.19.1 corner at 55 mm; range 0.1–2000 on both |
+| `playback_mechanics.eccentricity_um`, `.time_base.*` | §4.19.1: CAV 10 µs p-p at 55 mm, 4 µs at 145 mm (30 Hz); CLV 10 µs (30 / 10 Hz) | §4.19.1: CAV 12 µs p-p at 55 mm, 4.6 µs at 145 mm (25 Hz); CLV 12 µs (25 / 9 Hz) | §4.18.1's 160 µm on both; [S10](s10-playback-mechanics.md#pal-iec-60856) |
+| `playback_mechanics.time_base.sinusoid.hz` | default 30 | default 25 | the §4.19.1 corner at 55 mm; range 0.1–2000 on both |
 | `input.audio_pair` with `input.efm_path` | allowed | a validation error (below) | [S6](s06-recording-signal-combiner.md#pal-iec-60856) |
 
 Every other key has the same default, range and tolerance on both

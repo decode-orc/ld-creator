@@ -27,6 +27,7 @@
 #include "ld_creator/optical_readout/readout_noise.h"
 #include "ld_creator/optical_readout/readout_optics.h"
 #include "ld_creator/optical_readout/readout_transfer.h"
+#include "ld_creator/playback_mechanics/time_base_spectrum.h"
 #include "ld_creator/project/number_format.h"
 #include "ld_creator/recording_signal_combiner/recording_signal_combiner.h"
 #include "ld_creator/standards/iec_60856.h"
@@ -79,6 +80,21 @@ constexpr Interval kEccentricityRangeUm{0.0, 200.0};
 constexpr Interval kPhaseRangeDeg{-360.0, 360.0};
 constexpr Interval kTimeBaseErrorRangeUs{0.0, 50.0};
 constexpr Interval kTimeBaseErrorFrequencyRangeHz{0.1, 2000.0};
+// The time-base spectrum (S10 note, "Time-base spectrum" and its keys table).
+constexpr Interval kHarmonicOrderRange{1.0, 10.0};
+constexpr std::size_t kMaximumHarmonics = 10;
+constexpr Interval kHarmonicAmplitudeRangeUs{0.0, 50.0};
+constexpr Interval kHarmonicSlopeRangeUsPerMm{-1.0, 1.0};
+constexpr Interval kWanderRmsRangeNs{0.0, 5000.0};
+constexpr Interval kWanderLowRangeHz{0.1, 1000.0};
+constexpr Interval kWanderHighRangeHz{0.2, 2000.0};
+constexpr Interval kWanderSlopeRange{0.0, 4.0};
+constexpr Interval kSpeedOffsetRangePpm{-100.0, 100.0};
+constexpr Interval kSpeedDriftRangePpmPerS{-10.0, 10.0};
+// |ε| + |d|·T over the run, and the bound on the sum of the components'
+// rate modulations that keeps x_s strictly increasing (S10 note).
+constexpr double kMaximumSpeedErrorPpm = 100.0;
+constexpr double kMaximumRateModulation = 0.5;
 constexpr Interval kFocusErrorRangeUm{-10.0, 10.0};
 constexpr Interval kTiltRangeMrad{-50.0, 50.0};
 constexpr Interval kTrackingOffsetRangeUm{-0.5, 0.5};
@@ -913,6 +929,66 @@ void ValidateDefectsAgainstRun(const ProjectConfig& config,
         "a defocused defect");
 }
 
+// The ranges of playback_mechanics.time_base (S10 note, keys table).
+// Returns true when every key is inside its range.
+bool ValidateTimeBase(const TimeBaseConfig& time_base, Checker* checker) {
+  const std::string path = "playback_mechanics.time_base";
+  bool ok = true;
+  ok &= checker->Range(path + ".sinusoid.us_pp", time_base.sinusoid.us_pp,
+                       kTimeBaseErrorRangeUs);
+  ok &= checker->Range(path + ".sinusoid.hz", time_base.sinusoid.hz,
+                       kTimeBaseErrorFrequencyRangeHz);
+  ok &= checker->Range(path + ".sinusoid.phase_deg",
+                       time_base.sinusoid.phase_deg, kPhaseRangeDeg);
+  if (time_base.rotation_harmonics.size() > kMaximumHarmonics) {
+    checker->Error(path + ".rotation_harmonics has " +
+                   std::to_string(time_base.rotation_harmonics.size()) +
+                   " entries; at most " + std::to_string(kMaximumHarmonics));
+    ok = false;
+  }
+  std::set<std::int64_t> orders;
+  for (std::size_t index = 0; index < time_base.rotation_harmonics.size();
+       ++index) {
+    const RotationHarmonicConfig& harmonic =
+        time_base.rotation_harmonics[index];
+    const std::string entry =
+        path + ".rotation_harmonics[" + std::to_string(index) + "]";
+    ok &= checker->Range(entry + ".order", static_cast<double>(harmonic.order),
+                         kHarmonicOrderRange);
+    if (!orders.insert(harmonic.order).second) {
+      checker->Error(entry + ".order = " + std::to_string(harmonic.order) +
+                     " repeats an earlier entry's order");
+      ok = false;
+    }
+    ok &= checker->Range(entry + ".us_pp", harmonic.us_pp,
+                         kHarmonicAmplitudeRangeUs);
+    ok &= checker->Range(entry + ".us_pp_per_mm", harmonic.us_pp_per_mm,
+                         kHarmonicSlopeRangeUsPerMm);
+    ok &= checker->Range(entry + ".phase_deg", harmonic.phase_deg,
+                         kPhaseRangeDeg);
+  }
+  const TimeBaseWanderConfig& wander = time_base.wander;
+  ok &=
+      checker->Range(path + ".wander.ns_rms", wander.ns_rms, kWanderRmsRangeNs);
+  const bool low_ok =
+      checker->Range(path + ".wander.low_hz", wander.low_hz, kWanderLowRangeHz);
+  const bool high_ok = checker->Range(path + ".wander.high_hz", wander.high_hz,
+                                      kWanderHighRangeHz);
+  ok &= low_ok && high_ok;
+  if (low_ok && high_ok && !(wander.low_hz < wander.high_hz)) {
+    checker->Error(path + ".wander.low_hz = " + FormatDouble(wander.low_hz) +
+                   " must be below high_hz = " + FormatDouble(wander.high_hz));
+    ok = false;
+  }
+  ok &= checker->Range(path + ".wander.slope", wander.slope, kWanderSlopeRange);
+  ok &= checker->Range(path + ".speed_offset_ppm", time_base.speed_offset_ppm,
+                       kSpeedOffsetRangePpm);
+  ok &=
+      checker->Range(path + ".speed_drift_ppm_per_s",
+                     time_base.speed_drift_ppm_per_s, kSpeedDriftRangePpmPerS);
+  return ok;
+}
+
 void ValidatePlaybackMechanics(const ProjectConfig& project, Checker* checker) {
   const PlaybackMechanicsConfig& config = project.playback_mechanics;
   // The §4.18.1, §4.19.1 and §11.3.2 tolerances depend on the run's radii
@@ -921,12 +997,7 @@ void ValidatePlaybackMechanics(const ProjectConfig& project, Checker* checker) {
                  kEccentricityRangeUm);
   checker->Range("playback_mechanics.eccentricity_phase_deg",
                  config.eccentricity_phase_deg, kPhaseRangeDeg);
-  checker->Range("playback_mechanics.time_base_error_us_pp",
-                 config.time_base_error_us_pp, kTimeBaseErrorRangeUs);
-  checker->Range("playback_mechanics.time_base_error_hz",
-                 config.time_base_error_hz, kTimeBaseErrorFrequencyRangeHz);
-  checker->Range("playback_mechanics.time_base_error_phase_deg",
-                 config.time_base_error_phase_deg, kPhaseRangeDeg);
+  ValidateTimeBase(config.time_base, checker);
   checker->Range("playback_mechanics.focus_error_um", config.focus_error_um,
                  kFocusErrorRangeUm);
   const bool radial_ok =
@@ -1174,7 +1245,9 @@ const std::vector<std::string>& ToleranceKeyPaths() {
       "disc_cutter.linear_velocity_m_s",
       "disc_replicator.pit_width_um",
       "playback_mechanics.eccentricity_um",
-      "playback_mechanics.time_base_error_us_pp",
+      "playback_mechanics.time_base.sinusoid.us_pp",
+      "playback_mechanics.time_base.rotation_harmonics",
+      "playback_mechanics.time_base.wander",
       "playback_mechanics.focus_error_um",
       "playback_mechanics.radial_tilt_mrad",
       "playback_mechanics.tangential_tilt_mrad",
@@ -1225,8 +1298,8 @@ void ApplyStandardDefaults(VideoStandard standard, ProjectConfig* config) {
         standard == VideoStandard::kPal ? kPalCorrectorDelayNs
                                         : kOdcCorrectorDelayNs;
   }
-  if (omitted("playback_mechanics.time_base_error_hz")) {
-    config->playback_mechanics.time_base_error_hz =
+  if (omitted("playback_mechanics.time_base.sinusoid.hz")) {
+    config->playback_mechanics.time_base.sinusoid.hz =
         values.time_base_error_corner_hz;
   }
 }
@@ -1349,50 +1422,153 @@ double EccentricityTimeBaseErrorUs(const DiscCutterConfig& cutter,
   return 2.0 * radius * asin / speed * kUsPerSecond;
 }
 
+// The weighted §4.19.1 total of every time-base component at one radius
+// (S10 note, "§4.19.1 as implemented", decision D6b), in µs p-p, and the
+// sum of the components' rate modulations there.
+struct TimeBaseAtRadius {
+  double limit_us;
+  double eccentric_us;
+  double total_us;
+  double rate_modulation;
+  double largest_harmonic_us;
+};
+
+TimeBaseAtRadius TimeBaseAt(const ProjectConfig& config,
+                            const std::vector<WanderLine>& wander,
+                            double radius_mm, Checker* checker) {
+  constexpr double kUsPerSecond = 1e6;
+  constexpr double kMetresPerMm = 1e-3;
+  constexpr double kMetresPerUm = 1e-6;
+  constexpr double kSecondsPerUs = 1e-6;
+  // The p-p of a sinusoid with the wander's weighted rms: 2√2 × rms.
+  constexpr double kRmsToPeakToPeak = 2.0 * std::numbers::sqrt2;
+  const PlaybackMechanicsConfig& mechanics = config.playback_mechanics;
+  const TimeBaseConfig& time_base = mechanics.time_base;
+  const TimeBaseLimit limit =
+      TimeBaseLimitAt(checker->Limits(), config.disc_cutter.format, radius_mm);
+  double rotation_hz = 0.0;
+  const double eccentric_us =
+      EccentricityTimeBaseErrorUs(
+          config.disc_cutter, checker->Timing().frame_rate_hz_value,
+          mechanics.eccentricity_um, radius_mm, &rotation_hz) *
+      limit.Weight(rotation_hz);
+  double total_us = eccentric_us + (time_base.sinusoid.us_pp *
+                                    limit.Weight(time_base.sinusoid.hz));
+  double rate =
+      (std::numbers::pi * time_base.sinusoid.hz * time_base.sinusoid.us_pp *
+       kSecondsPerUs) +
+      (mechanics.eccentricity_um * kMetresPerUm / (radius_mm * kMetresPerMm));
+  double largest_harmonic_us = 0.0;
+  for (const RotationHarmonicConfig& harmonic : time_base.rotation_harmonics) {
+    const double amplitude_us =
+        std::abs(harmonic.us_pp +
+                 (harmonic.us_pp_per_mm * (radius_mm - kLimitInnerRadiusMm)));
+    const double frequency_hz =
+        static_cast<double>(harmonic.order) * rotation_hz;
+    total_us += amplitude_us * limit.Weight(frequency_hz);
+    rate += std::numbers::pi * frequency_hz * amplitude_us * kSecondsPerUs;
+    largest_harmonic_us = std::max(largest_harmonic_us, amplitude_us);
+  }
+  double weighted_power = 0.0;
+  for (const WanderLine& line : wander) {
+    const double weighted = line.amplitude_s * limit.Weight(line.hz);
+    weighted_power += 0.5 * weighted * weighted;
+    rate += kTwoPi * line.hz * line.amplitude_s;
+  }
+  total_us += kRmsToPeakToPeak * std::sqrt(weighted_power) * kUsPerSecond;
+  return {.limit_us = limit.limit_us,
+          .eccentric_us = eccentric_us,
+          .total_us = total_us,
+          .rate_modulation = rate,
+          .largest_harmonic_us = largest_harmonic_us};
+}
+
 void ValidateMechanicsAgainstRun(const ProjectConfig& config,
                                  double start_radius_mm, double end_radius_mm,
-                                 Checker* checker) {
+                                 double duration_s, Checker* checker) {
+  constexpr double kPerPpm = 1e-6;
   const PlaybackMechanicsConfig& mechanics = config.playback_mechanics;
+  const TimeBaseConfig& time_base = mechanics.time_base;
   if (!kEccentricityRangeUm.Contains(mechanics.eccentricity_um) ||
-      !kTimeBaseErrorRangeUs.Contains(mechanics.time_base_error_us_pp) ||
-      !kTimeBaseErrorFrequencyRangeHz.Contains(mechanics.time_base_error_hz) ||
       !kFocusErrorRangeUm.Contains(mechanics.focus_error_um)) {
     return;  // Range errors are already reported.
   }
-  // The worst of the run's two ends.
+  {
+    // Range errors are already reported; this pass only tests them.
+    ProjectDiagnostics quiet;
+    Checker silent({}, checker->Limits().standard, &quiet);
+    if (!ValidateTimeBase(time_base, &silent)) {
+      return;
+    }
+  }
+  const std::vector<WanderLine> wander = WanderLines(time_base.wander);
+  // The run's two ends and every whole millimetre between them: a
+  // harmonic's |A_k(r)| changes direction where A_k(r) crosses zero.
+  std::vector<double> radii = {start_radius_mm, end_radius_mm};
+  const double low = std::min(start_radius_mm, end_radius_mm);
+  const double high = std::max(start_radius_mm, end_radius_mm);
+  if (time_base.HasHarmonics()) {
+    for (double radius = std::ceil(low); radius < high; radius += 1.0) {
+      radii.push_back(radius);
+    }
+  }
+  const double speed_error =
+      std::abs(time_base.speed_offset_ppm * kPerPpm) +
+      std::abs(time_base.speed_drift_ppm_per_s * kPerPpm * duration_s);
+  // The worst over the radii.
   double eccentric_ratio = 0.0;
   double total_ratio = 0.0;
   double worst_eccentric_us = 0.0;
   double worst_total_us = 0.0;
   double worst_limit_us = 0.0;
+  double worst_rate = 0.0;
+  double largest_harmonic_us = 0.0;
+  for (const double radius_mm : radii) {
+    const TimeBaseAtRadius at = TimeBaseAt(config, wander, radius_mm, checker);
+    if (at.eccentric_us / at.limit_us >= eccentric_ratio) {
+      eccentric_ratio = at.eccentric_us / at.limit_us;
+      worst_eccentric_us = at.eccentric_us;
+    }
+    if (at.total_us / at.limit_us >= total_ratio) {
+      total_ratio = at.total_us / at.limit_us;
+      worst_total_us = at.total_us;
+      worst_limit_us = at.limit_us;
+    }
+    worst_rate = std::max(worst_rate, at.rate_modulation + speed_error);
+    largest_harmonic_us = std::max(largest_harmonic_us, at.largest_harmonic_us);
+  }
   double focus_limit_um = std::numeric_limits<double>::infinity();
   for (const double radius_mm : {start_radius_mm, end_radius_mm}) {
-    const TimeBaseLimit limit = TimeBaseLimitAt(
-        checker->Limits(), config.disc_cutter.format, radius_mm);
-    double rotation_hz = 0.0;
-    const double eccentric_us =
-        EccentricityTimeBaseErrorUs(
-            config.disc_cutter, checker->Timing().frame_rate_hz_value,
-            mechanics.eccentricity_um, radius_mm, &rotation_hz) *
-        limit.Weight(rotation_hz);
-    const double total_us =
-        eccentric_us + (mechanics.time_base_error_us_pp *
-                        limit.Weight(mechanics.time_base_error_hz));
-    if (eccentric_us / limit.limit_us >= eccentric_ratio) {
-      eccentric_ratio = eccentric_us / limit.limit_us;
-      worst_eccentric_us = eccentric_us;
-    }
-    if (total_us / limit.limit_us >= total_ratio) {
-      total_ratio = total_us / limit.limit_us;
-      worst_total_us = total_us;
-      worst_limit_us = limit.limit_us;
-    }
     const double depth_of_focus =
         config.disc_cutter.format == DiscFormat::kCav
             ? RadialLimit(radius_mm, kDepthOfFocusInnerUm,
                           kCavDepthOfFocusOuterUm)
             : kDepthOfFocusInnerUm;
     focus_limit_um = std::min(focus_limit_um, depth_of_focus);
+  }
+
+  const std::string spectrum = "playback_mechanics.time_base";
+  if (largest_harmonic_us > kHarmonicAmplitudeRangeUs.high) {
+    checker->Error(spectrum + ".rotation_harmonics reach " +
+                   FormatDouble(largest_harmonic_us) +
+                   " µs p-p over the run's radii; at most " +
+                   FormatDouble(kHarmonicAmplitudeRangeUs.high));
+  }
+  if (speed_error > kMaximumSpeedErrorPpm * kPerPpm) {
+    checker->Error(spectrum +
+                   ".speed_offset_ppm and speed_drift_ppm_per_s "
+                   "reach " +
+                   FormatDouble(speed_error / kPerPpm) +
+                   " ppm over the run; at most " +
+                   FormatDouble(kMaximumSpeedErrorPpm));
+  }
+  if (worst_rate >= kMaximumRateModulation) {
+    checker->Error(
+        "playback_mechanics: the time-base components modulate "
+        "the read rate by " +
+        FormatDouble(worst_rate) + " in sum; it must stay below " +
+        FormatDouble(kMaximumRateModulation) +
+        " for the spot to move forward (S10 note)");
   }
 
   const std::string eccentricity = "playback_mechanics.eccentricity_um";
@@ -1408,14 +1584,21 @@ void ValidateMechanicsAgainstRun(const ProjectConfig& config,
       checker->Iec() +
           " §4.18.1 limit of 160 µm per revolution or the §4.19.1 "
           "time-base error limit over the run's radii");
-  const std::string time_base = "playback_mechanics.time_base_error_us_pp";
-  checker->Tolerance(
-      time_base, mechanics.time_base_error_us_pp == 0.0 || total_ratio <= 1.0,
-      time_base + " = " + FormatDouble(mechanics.time_base_error_us_pp) +
-          " (weighted time-base error with the eccentricity " +
-          FormatDouble(worst_total_us) + " µs p-p)",
-      checker->Iec() + " §4.19.1 limit of " + FormatDouble(worst_limit_us) +
-          " µs p-p over the run's radii");
+  // Each component that is set is outside its tolerance when the total is.
+  const auto component = [&](const std::string& path, bool set,
+                             const std::string& value) {
+    checker->Tolerance(
+        path, !set || total_ratio <= 1.0,
+        path + value + " (weighted time-base error with the eccentricity " +
+            FormatDouble(worst_total_us) + " µs p-p)",
+        checker->Iec() + " §4.19.1 limit of " + FormatDouble(worst_limit_us) +
+            " µs p-p over the run's radii");
+  };
+  component(spectrum + ".sinusoid.us_pp", time_base.sinusoid.us_pp != 0.0,
+            " = " + FormatDouble(time_base.sinusoid.us_pp));
+  component(spectrum + ".rotation_harmonics", time_base.HasHarmonics(), "");
+  component(spectrum + ".wander", time_base.wander.ns_rms != 0.0,
+            ".ns_rms = " + FormatDouble(time_base.wander.ns_rms));
   const std::string focus = "playback_mechanics.focus_error_um";
   checker->Tolerance(
       focus, std::abs(mechanics.focus_error_um) <= focus_limit_um,
@@ -1527,8 +1710,10 @@ void ValidateAgainstInput(const ProjectConfig& config, VideoStandard standard,
           std::to_string(frames) + " frames ends at radius " +
           FormatDouble(end_radius) + " mm, which",
       checker.Iec() + " §4.12 limit of 145 mm");
-  ValidateMechanicsAgainstRun(config, config.disc_cutter.start_radius_mm,
-                              end_radius, &checker);
+  ValidateMechanicsAgainstRun(
+      config, config.disc_cutter.start_radius_mm, end_radius,
+      static_cast<double>(frames) / checker.Timing().frame_rate_hz_value,
+      &checker);
   ValidateNoiseAgainstRun(config, frames, &checker);
   ValidateDefectsAgainstRun(config, frames, &checker);
 }

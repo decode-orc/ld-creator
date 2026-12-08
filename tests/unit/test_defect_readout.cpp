@@ -179,12 +179,12 @@ TEST(DefectPlacementTest, DefectIsReadWhereTheSpotTrajectoryMeetsIt) {
   for (const VideoStandard standard :
        {VideoStandard::kNtsc, VideoStandard::kPal}) {
     const CuttingTrajectory cutting = Cutting(standard);
-    const ImpairedSpotTrajectory spot(cutting,
-                                      {.eccentricity_um = 40.0,
-                                       .eccentricity_phase_deg = 30.0,
-                                       .time_base_error_us_pp = 3.0,
-                                       .time_base_error_hz = 30.0,
-                                       .time_base_error_phase_deg = 70.0});
+    const ImpairedSpotTrajectory spot(
+        cutting,
+        {.eccentricity_um = 40.0,
+         .eccentricity_phase_deg = 30.0,
+         .time_base = {
+             .sinusoid = {.us_pp = 3.0, .hz = 30.0, .phase_deg = 70.0}}});
     constexpr double kLength = 4e-3;
     const Defect defect =
         OnTrack(cutting, 2.5e-3, DefectKind::kSpot, 30e-6, 30e-6, 0.8);

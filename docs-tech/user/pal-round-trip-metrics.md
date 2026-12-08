@@ -1932,6 +1932,147 @@ disc AU2 is refuted (+13.9 and +17.7 dB at worst) and the noise rises to
 
 The discrepancies are in [ld-decode findings](ld-decode-findings.md#dropouts).
 
+### The time-base spectrum (HLD open-points plan Task 4.1)
+
+`timebase_spectrum.py --standard pal` with each harmonic's phase from
+frame line 1 (a fixed angle of the disc on CAV) and the residual's
+spectral density. The method and the NTSC players are in the
+[NTSC metrics](ntsc-round-trip-metrics.md#the-time-base-spectrum-hld-open-points-plan-task-41).
+
+| Side | e | Fixed-rate part (µs p-p, δ) | Fit residual: e alone → e and fixed-rate (µs) | 2nd harmonic, 55.5 → 94.2 mm (µs p-p) | 2nd: φ₂ − 2φ₁ | 2nd: fit residual, constant → linear in r (µs) | 3rd–10th (µs p-p) | 0.5–30 Hz (ns rms) | α |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | 22.9 µm at 22° | 2.63 at 15° (2.1 × 10⁻⁴) | 0.46 → 0.070 | 0.50 → 0.88 | −16° → −36° | 0.159 → 0.021 | ≤ 0.39 | 28–39 | 1.3 |
+| 2 | 19.4 µm at −19° | 5.62 at 41° (4.4 × 10⁻⁴) | 0.97 → 0.036 | 0.93 → 1.47 | 54° → 48° | 0.190 → 0.021 | ≤ 0.29 | 24–38 | 1.0 |
+
+The period offset is −2.3 to +0.7 ppm and the drift ≤ 1.4 ppm/s.
+
+- **The fixed-rate part is the speed error of R9.** δ = 2.1 and
+  4.4 × 10⁻⁴ lies in the NTSC range of 0.25–5.9 × 10⁻⁴ (LD-V4300D unit 1:
+  3.6–4.0 × 10⁻⁴).
+- **PAL-R5: the 2nd harmonic's rise is not PAL's.** It rises with radius
+  on CAV in four of GGV1069's five NTSC captures as well (two of its three
+  players), linear in r to 0.017–0.030 µs. GGV1011's rise, 0.0124 and 0.0149 µs per mm, is above
+  NTSC's 0.004–0.009 µs per mm.
+- **No geometric cause explains it.**
+  - An elliptic track (a uniform strain ε of the disc) gives a 2nd
+    harmonic of r·ε/(2v) p-p, which on CAV does not depend on radius.
+  - A saddle warp read through the 1.2 mm substrate shifts the spot by
+    about 0.4 mm × the tangential slope. The slope grows as r, so on CAV
+    this too does not depend on radius. It would need a 0.7 mm saddle at
+    96 mm, near §4.16's 100 m/s² at 2·f_rot.
+  - A strain or warp growing faster than r would fit, but no source gives
+    one.
+
+  PAL-R5 stays open. Its next candidate is a disc whose warp or strain is
+  measured, or GGV1011 on a second player. D6a's per-order radius slope
+  expresses the rise either way.
+
+### Player profile (HLD open-points plan Task 4.4)
+
+GGV1011's player, with the method and criteria of the
+[NTSC metrics](ntsc-round-trip-metrics.md#player-profiles-hld-open-points-plan-task-44).
+The profile is fitted on side 1 (nine radii) and held out on side 2 (nine
+radii). Side 2 is another surface, so its harmonic phases from frame line 1
+are not comparable with side 1's. δ and the 2nd harmonic are compared by
+magnitude.
+
+**Expectation (written before the check).**
+- δ fails: side 1's fixed-rate part is 2.63 µs p-p, side 2's 5.62 µs
+  (×2.1).
+- The 2nd harmonic's magnitude fails: side 1 has 0.50–0.88 µs, side 2
+  0.93–1.47 µs.
+- The wander, orders 3–5 and the offset pass.
+
+**Profile** (keys at 25 rev/s, phases from side 1's frame line 1; e = 22.9 µm):
+- order 1: 2.63 µs p-p at −75° (δ = 2.07 × 10⁻⁴);
+- order 2: 0.435 µs p-p + 0.0108 µs per mm at −83°. The fixed-phase form
+  leaves 0.083 µs rms on side 1, against 0.021 µs for the complex fit;
+- orders 3–6: 0.274, 0.084, 0.072 and 0.020 µs p-p;
+- wander 35 ns rms with α = 1.25, and offset −1.0 ppm.
+
+**Result on side 2.**
+
+| δ | 2nd harmonic (magnitude, µs rms) | Orders 3–10 | Wander (ns) | α | Offset (ppm) |
+|---|----------------------------------|-------------|-------------|---|--------------|
+| +113 % ✗ | 0.560 ✗ | ×0.88 ✓ | 33 (×0.93) ✓ | 0.95 ✓ | +0.4 ✓ |
+
+As expected. The wander, orders 3–10, α and the offset hold from one side
+to the other; δ and the 2nd harmonic do not. On one player and disc the
+NTSC captures show the same pattern (GGV1069's clampings in the
+[NTSC metrics](ntsc-round-trip-metrics.md#player-profiles-hld-open-points-plan-task-44)):
+these two belong to the disc or its clamping as much as to the player. The
+profile is `declared`.
+
+### Round trip with the profile (HLD open-points plan Task 4.5)
+
+GGV1011's profile, with the eccentricity at 0, is run at 55 mm, at 145 mm
+and on CLV (8.4 m/s, order 1 in its CLV form). It is also run with
+GGV1011's 22.9 µm eccentricity at 55 mm, inside §4.19.1, so no
+`allow_out_of_tolerance` is needed. Phase 3's `density_70` is rerun with
+the profile (`sweep_time_base_profile_dropouts`). The method and the NTSC runs are in
+the [NTSC metrics](ntsc-round-trip-metrics.md#round-trip-with-player-profiles-hld-open-points-plan-task-45).
+
+**Prediction (written before the runs).** As the 25 Hz and 100 Hz
+sinusoid sweeps (11.9 and 0.74 µs p-p), which refute nothing beside C3a and
+C3p:
+- **No row beside C3a and C3p is refuted, on either decode.**
+- **The means barely move.** C1 changes by at most 0.25 %, F1 4.2 MHz by
+  at most 0.02 dB, F3g by at most 0.2 % and F3d by at most 1 ns.
+- **C3a and C3p stay in the comparator's floor.** Their largest
+  single-frame changes are within the sweeps' (≤ 3.3 % and ≤ 1.1°).
+- **Dropout detection matches `density_70`.** Hits, misses and false alarms
+  are unchanged (50, 0, 0); ends within the tolerance change by at most 5
+  of 100.
+
+**Results** (`build/round_trip_pal_profiles`; commands in
+`scripts/README.md`, "Time-base profiles"). Each run is decoded with
+ld-decode's defaults and with its servos off (`_servos_off`). The columns
+are as in the NTSC table; "C2" is the mean change in degrees. Run names drop
+the `sweep_time_base_profile_` prefix.
+
+| Run | Against | A/B verdict | Refuted (mean / largest frame change) | C1 % | F1 4.2 dB | F3g % | F3d ns | C2 ° | RF SHA-256 (first 16) |
+|---|---|---|---|---|---|---|---|---|---|
+| `ggv1011` | cav_inner | refuted | C3a +0.05 / +0.76; C3p -0.07 / -0.75 | +0.01 | -0.00 | -0.05 | -0.2 | +0.06 | `ce10221e065a983a` |
+| `ggv1011_servos_off` | cav_inner_servos_off | refuted | C3a +0.01 / -0.78; C3p -0.03 / -0.68 | +0.01 | -0.00 | -0.05 | -0.2 | +0.06 | `ce10221e065a983a` |
+| `ggv1011_145mm` | cav_outer | refuted | C3a -0.02 / -0.90; C3p -0.06 / -0.69 | -0.01 | +0.00 | +0.00 | +0.1 | +0.04 | `a9f9ef4a5114c304` |
+| `ggv1011_145mm_servos_off` | cav_outer_servos_off | refuted | C3p -0.02 / -0.64 | -0.01 | -0.00 | -0.03 | +0.1 | -0.02 | `a9f9ef4a5114c304` |
+| `ggv1011_clv` | clv | refuted | C3a +0.11 / +1.42; C3p -0.01 / -0.88 | -0.06 | -0.01 | -0.11 | -0.4 | -0.00 | `41decfb12cef938f` |
+| `ggv1011_clv_servos_off` | clv_servos_off | refuted | C3a +0.07 / +1.61; C3p -0.02 / -0.87 | +0.00 | +0.00 | -0.04 | -0.6 | +0.01 | `41decfb12cef938f` |
+| `ggv1011_eccentric` | cav_inner | refuted | C3a -0.44 / -1.14; C3p +0.02 / -0.86 | +0.07 | -0.01 | -0.10 | +0.4 | -0.05 | `1da94b0c00613aa5` |
+| `ggv1011_eccentric_servos_off` | cav_inner_servos_off | refuted | C3a +0.07 / +0.90; C3p +0.04 / -0.67 | +0.07 | -0.01 | -0.12 | +0.5 | -0.04 | `1da94b0c00613aa5` |
+| `dropouts` | cav_inner | refuted | C3a +0.09 / -0.65; C3p -0.05 / -0.75 | +0.01 | -0.00 | -0.05 | -0.2 | +0.10 | `171ff6e46c865af1` |
+| `dropouts_servos_off` | cav_inner_servos_off | refuted | C3a +0.05 / -0.78; C3p -0.01 / -0.68 | +0.01 | -0.00 | -0.07 | -0.2 | +0.10 | `171ff6e46c865af1` |
+
+**Against the predictions.**
+- **Confirmed: no A/B row beside C3a and C3p is refuted, on either
+  decode.** Every VBI code is unchanged.
+- **Confirmed: the means barely move.** C1 changes by at most 0.07 %, F1
+  4.2 MHz by at most 0.01 dB, F3g by at most 0.12 % and F3d by at most
+  0.6 ns, all on average.
+- **Confirmed: C3a and C3p stay in the comparator's floor.** Their largest
+  single-frame changes are 1.61 % and 0.88°, within the sweeps'.
+- **Dropout detection: confirmed, but DO4 is refuted.**
+  - Hits, misses and false alarms are 50, 0 and 0 on both decodes, as in
+    `density_70`.
+  - 63 of 100 ends are within the tolerance, against 66.
+  - DO4, which the prediction did not cover, is refuted on both decodes.
+    Five or six of 54 392 untouched lines differ from the ideal disc's
+    decode by more than 7 mV (worst 7.15 mV, frame 56, line 512; median
+    1.33 mV, where `density_70` gave 0.00 and worst 1.75 mV).
+  - The profile run without dropouts (`ggv1011`), compared with the ideal
+    disc in the same way on the same lines, gives the same worst at the
+    same line, and 6 (defaults) and 5 (servos off) lines over the
+    threshold. So the profile causes DO4's failure, not the dropouts, as
+    on NTSC: ld-decode resamples each line at a slightly different phase.
+  - Against the profile run instead of the ideal disc, the dropout run's
+    worst untouched line is 1.70 mV (frame 61, line 450), with a median of
+    0.00 mV and none over 7 mV. That is `density_70`'s worst line, within
+    0.05 mV.
+  - DO4 compares a run with its reference line by line. With a time-base
+    error in the run only, it measures the time-base error's resampling as
+    well as the dropouts. That is a limit of the control, not of the
+    detection.
+
 ## Open items
 
 1. **videosynth's SC/H**: resolved. The truth's +U phase at 0H of line 1

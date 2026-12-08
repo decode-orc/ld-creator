@@ -113,7 +113,7 @@ const std::vector<std::string>& StandardDependentKeyPaths() {
       "fm_phase_modulator.blanking_hz",
       "fm_phase_modulator.deviation_hz",
       "disc_cutter.aperture_corrector_delay_ns",
-      "playback_mechanics.time_base_error_hz"};
+      "playback_mechanics.time_base.sinusoid.hz"};
   return paths;
 }
 
@@ -688,26 +688,105 @@ void ParseDiscReplicator(const YAML::Node& node, NodeReader* reader,
   }
 }
 
+void ParseTimeBaseSinusoid(const YAML::Node& node, NodeReader* reader,
+                           TimeBaseSinusoidConfig* config) {
+  const std::string path = "playback_mechanics.time_base.sinusoid";
+  if (!reader->CheckMap(node, path, {"us_pp", "hz", "phase_deg"}) ||
+      node.IsNull()) {
+    return;
+  }
+  reader->ReadDouble(node, path, "us_pp", &config->us_pp);
+  reader->ReadDouble(node, path, "hz", &config->hz);
+  reader->ReadDouble(node, path, "phase_deg", &config->phase_deg);
+}
+
+void ParseRotationHarmonics(const YAML::Node& node, NodeReader* reader,
+                            std::vector<RotationHarmonicConfig>* harmonics) {
+  const std::string list_path =
+      "playback_mechanics.time_base.rotation_harmonics";
+  if (node.IsNull()) {
+    return;
+  }
+  if (!node.IsSequence()) {
+    reader->Error(list_path + " must be a list");
+    return;
+  }
+  for (std::size_t index = 0; index < node.size(); ++index) {
+    const std::string path = list_path + "[" + std::to_string(index) + "]";
+    const YAML::Node entry = node[index];
+    if (entry.IsNull() ||
+        !reader->CheckMap(entry, path,
+                          {"order", "us_pp", "us_pp_per_mm", "phase_deg"})) {
+      if (entry.IsNull()) {
+        reader->Error(path + " must be a mapping");
+      }
+      continue;
+    }
+    reader->Require(entry, path, "order");
+    reader->Require(entry, path, "us_pp");
+    RotationHarmonicConfig harmonic;
+    reader->ReadInteger(entry, path, "order", &harmonic.order);
+    reader->ReadDouble(entry, path, "us_pp", &harmonic.us_pp);
+    reader->ReadDouble(entry, path, "us_pp_per_mm", &harmonic.us_pp_per_mm);
+    reader->ReadDouble(entry, path, "phase_deg", &harmonic.phase_deg);
+    harmonics->push_back(harmonic);
+  }
+}
+
+void ParseTimeBaseWander(const YAML::Node& node, NodeReader* reader,
+                         TimeBaseWanderConfig* config) {
+  const std::string path = "playback_mechanics.time_base.wander";
+  if (!reader->CheckMap(node, path,
+                        {"ns_rms", "low_hz", "high_hz", "slope", "seed"}) ||
+      node.IsNull()) {
+    return;
+  }
+  reader->ReadDouble(node, path, "ns_rms", &config->ns_rms);
+  reader->ReadDouble(node, path, "low_hz", &config->low_hz);
+  reader->ReadDouble(node, path, "high_hz", &config->high_hz);
+  reader->ReadDouble(node, path, "slope", &config->slope);
+  reader->ReadInteger(node, path, "seed", &config->seed);
+}
+
+void ParseTimeBase(const YAML::Node& node, NodeReader* reader,
+                   TimeBaseConfig* config) {
+  const std::string path = "playback_mechanics.time_base";
+  if (!reader->CheckMap(node, path,
+                        {"sinusoid", "rotation_harmonics", "wander",
+                         "speed_offset_ppm", "speed_drift_ppm_per_s"}) ||
+      node.IsNull()) {
+    return;
+  }
+  if (const YAML::Node sinusoid = node["sinusoid"]) {
+    ParseTimeBaseSinusoid(sinusoid, reader, &config->sinusoid);
+  }
+  if (const YAML::Node harmonics = node["rotation_harmonics"]) {
+    ParseRotationHarmonics(harmonics, reader, &config->rotation_harmonics);
+  }
+  if (const YAML::Node wander = node["wander"]) {
+    ParseTimeBaseWander(wander, reader, &config->wander);
+  }
+  reader->ReadDouble(node, path, "speed_offset_ppm", &config->speed_offset_ppm);
+  reader->ReadDouble(node, path, "speed_drift_ppm_per_s",
+                     &config->speed_drift_ppm_per_s);
+}
+
 void ParsePlaybackMechanics(const YAML::Node& node, NodeReader* reader,
                             PlaybackMechanicsConfig* config) {
   const std::string path = "playback_mechanics";
-  if (!reader->CheckMap(
-          node, path,
-          {"eccentricity_um", "eccentricity_phase_deg", "time_base_error_us_pp",
-           "time_base_error_hz", "time_base_error_phase_deg", "focus_error_um",
-           "radial_tilt_mrad", "tangential_tilt_mrad", "tracking_offset_um"}) ||
+  if (!reader->CheckMap(node, path,
+                        {"eccentricity_um", "eccentricity_phase_deg",
+                         "time_base", "focus_error_um", "radial_tilt_mrad",
+                         "tangential_tilt_mrad", "tracking_offset_um"}) ||
       node.IsNull()) {
     return;
   }
   reader->ReadDouble(node, path, "eccentricity_um", &config->eccentricity_um);
   reader->ReadDouble(node, path, "eccentricity_phase_deg",
                      &config->eccentricity_phase_deg);
-  reader->ReadDouble(node, path, "time_base_error_us_pp",
-                     &config->time_base_error_us_pp);
-  reader->ReadDouble(node, path, "time_base_error_hz",
-                     &config->time_base_error_hz);
-  reader->ReadDouble(node, path, "time_base_error_phase_deg",
-                     &config->time_base_error_phase_deg);
+  if (const YAML::Node time_base = node["time_base"]) {
+    ParseTimeBase(time_base, reader, &config->time_base);
+  }
   reader->ReadDouble(node, path, "focus_error_um", &config->focus_error_um);
   reader->ReadDouble(node, path, "radial_tilt_mrad", &config->radial_tilt_mrad);
   reader->ReadDouble(node, path, "tangential_tilt_mrad",
@@ -1041,9 +1120,31 @@ ProjectParseResult ParseProjectText(std::string_view text) {
     // The standard-dependent keys the file sets; the rest take the
     // standard's default once the .meta has been read.
     for (const std::string& key_path : StandardDependentKeyPaths()) {
-      const std::size_t dot = key_path.find('.');
-      const YAML::Node block = root[key_path.substr(0, dot)];
-      if (block && block.IsMap() && block[key_path.substr(dot + 1)]) {
+      // Walk the path's blocks; the key is set if every level is a map and
+      // the last holds it.
+      // Read through a const reference: a non-const operator[] would add
+      // the key it looks up.
+      const auto child = [](const YAML::Node& parent, const std::string& key) {
+        return parent[key];
+      };
+      YAML::Node node;
+      node.reset(root);
+      std::size_t start = 0;
+      bool present = true;
+      while (present) {
+        const std::size_t dot = key_path.find('.', start);
+        const std::string part = key_path.substr(start, dot - start);
+        present = node.IsMap() && child(node, part);
+        if (!present) {
+          break;
+        }
+        node.reset(child(node, part));
+        if (dot == std::string::npos) {
+          break;
+        }
+        start = dot + 1;
+      }
+      if (present) {
         config.specified_keys.insert(key_path);
       }
     }

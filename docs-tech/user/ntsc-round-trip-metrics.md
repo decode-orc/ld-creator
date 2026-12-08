@@ -3397,6 +3397,348 @@ rot disc both channels change (AU1 −0.03 and −0.95 dB, AU2 refuted).
 
 The discrepancies are in [ld-decode findings](ld-decode-findings.md#dropouts).
 
+### The time-base spectrum (HLD open-points plan Task 4.1)
+
+`scripts/timebase_spectrum.py`, extended for this task with each
+harmonic's phase and the residual's spectral density, on 96 NTSC
+excerpts and GGV1011's 18 (in the [PAL metrics](pal-round-trip-metrics.md#the-time-base-spectrum-hld-open-points-plan-task-41)).
+The excerpts are those of Task 4.4 of the outliers plan, GGV1069's
+nine radii on five players, and new CLV excerpts:
+- Bambi side 2 and Cinderella's two sides (LD-V4300D unit 1);
+- The Great Pyramid (LD-V4300D Banana1);
+- vidtuningfork2 and five Squibnocket excerpts (players unknown).
+
+Three excerpts at the start of a disc did not lock (rotation found at
+5 Hz or residual over 10 µs) and are left out. Reports are in
+`build/timebase_spectrum/`.
+
+On CAV each harmonic's phase is measured from frame line 1, a fixed angle
+of the disc. The fundamental is fitted over the radii as a complex sum:
+an eccentricity e, read as `2e/v`, plus a part that does not depend on
+radius. On CLV, which has no fixed frame angle, its magnitude is fitted
+against 1/f_rot.
+
+**Prediction (the plan's, written before the runs).** R9: the CLV
+once-around error is an eccentricity plus a spindle-speed error at the
+rotation rate.
+- A relative speed error δ at f_rot gives a time-base error of
+  δ/(π·f_rot) p-p, so it does not depend on radius on CAV and grows with
+  r on CLV (f_rot = v/2πr).
+- An eccentricity gives 2e/v, which falls with r on CAV and is fixed on
+  CLV.
+
+**Result, CAV** (two or more radii; e and the fixed-rate part with their
+angle from frame line 1):
+
+| Capture | Radii (mm) | Once-around (µs p-p) | e | Fixed-rate part (µs p-p, δ) | 2nd harmonic (µs p-p) | 2nd: fit residual, constant → linear in r (µs) | 3rd–10th (µs p-p) | 0.5–30 Hz (ns rms) | α | Offset (ppm) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| GGV1069, LD-V4300D unit 1, 2019 | 56–96 | 12.37 → 6.75 | 74.1 µm at −80° | 3.82 at 157° (3.6 × 10⁻⁴) | 0.25 → 0.62 | 0.122 → 0.020 | ≤ 0.25 | 68–113 | 1.9 | −3.8 to −2.9 |
+| GGV1069, LD-V4300D unit 1, 2020 | 60–96 | 10.64 → 6.97 | 61.5 µm at −104° | 4.10 at 153° (3.9 × 10⁻⁴) | 0.32 → 0.44 | 0.049 → 0.017 | ≤ 0.22 | 26–42 | 1.6 | −5.3 to −4.4 |
+| GGV1069, LD-V4300D unit 1, 2025 | 56–96 | 7.30 → 4.33 | 46.4 µm at −88° | 4.30 at 148° (4.0 × 10⁻⁴) | 0.23 → 0.42 | 0.077 → 0.023 | ≤ 0.25 | 37–58 | 1.4 | +2.8 to +3.1 |
+| GGV1069, LD-V4400 | 60–96 | 8.42 → 4.39 | 64.7 µm at −93° | 3.75 at 119° (3.5 × 10⁻⁴) | 0.44 → 0.72 | 0.099 → 0.027 | ≤ 0.21 | 42–62 | 2.1 | +1.1 to +1.3 |
+| GGV1069, CLD-V2800 | 56–96 | 15.25 → 9.69 | 71.3 µm at −99° | 2.28 at −128° (2.1 × 10⁻⁴) | 0.62 → 0.55 | 0.062 → 0.030 | ≤ 0.57 | 24–57 | 0.7 | +2.8 to +4.1 |
+| National Gallery of Art side 1, LD-V4300D unit 1 | 58–88 | 7.54 → 5.81 | 34.5 µm at 177° | 3.98 at 88° (3.7 × 10⁻⁴) | 0.94 → 0.36 | — | ≤ 0.44 | 166–180 | 2.1 | −1.6 |
+| Super Don Quix-ote, LD-V4300D Banana1 | 57–121 | 8.78 → 3.64 | 53.0 µm | 1.16 (1.1 × 10⁻⁴) | 0.20 → 0.38 | — | ≤ 0.19 | 194–709 | 2.4 | +6.0 |
+| Super Don Quix-ote, CLD-V2600 | 57–121 | 12.24 → 6.60 | 58.9 µm | 1.88 (1.8 × 10⁻⁴) | 0.21 → 0.50 | — | ≤ 0.11 | 136–333 | 1.7 | +1.5 |
+| Pyramid Patrol, LD-V4300D Banana1 | 57–127 | 6.92 → 4.55 | 24.5 µm | 2.79 (2.6 × 10⁻⁴) | 0.29 → 0.39 | — | ≤ 0.15 | 178–214 | 2.9 | +5.6 |
+| Pyramid Patrol, SolidSnake | 58–128 | 3.10 → 1.33 | 17.7 µm | 0.33 (3 × 10⁻⁵) | 0.12 → 0.07 | — | ≤ 0.07 | 157–172 | 2.4 | −6.7 |
+| Time Traveler disc B, LD-V8000 | 58–141 | 12.78 → 5.31 | 69.0 µm | 0.26 (2.5 × 10⁻⁵) | 0.16 → 0.14 | — | ≤ 0.08 | 281–456 | 2.6 | −6.1 to −3.1 |
+| GGV1001, player unknown | 56–71 | 9.54 → 7.85 | 42.7 µm | 1.70 (1.6 × 10⁻⁴) | 0.83 → 0.74 | — | ≤ 0.38 | 68–226 | 1.4 | +1.2 |
+| Video Essentials, player unknown | 105–119 | 3.12 → 3.40 | 39.3 µm | 6.24 (5.9 × 10⁻⁴) | 0.59 → 0.56 | — | ≤ 0.35 | 58–69 | 2.2 | +3.2 |
+
+**Result, CLV** (the fundamental against 1/f_rot):
+
+| Capture | Radii (mm) | Once-around (µs p-p) | e alone: residual (µs) | e and δ: residual (µs) | δ |
+|---|---|---|---|---|---|
+| Bambi side 1, LD-V4300D unit 1 | 58–124 (5) | 3.96 → 6.74 | 1.02 | 0.009 | 2.8 × 10⁻⁴ |
+| Bambi side 2, LD-V4300D unit 1 | 58–111 (3) | 3.80 → 5.44 | 0.76 | 0.32 | 1.7 × 10⁻⁴ |
+| Cinderella side 1, LD-V4300D unit 1 | 58–128 (3) | 9.40 → 16.33 | 2.84 | 0.000 | 6.7 × 10⁻⁴ |
+| Cinderella side 2, LD-V4300D unit 1 | 58–111 (3) | 2.78 → 5.78 | 1.23 | 0.027 | 2.9 × 10⁻⁴ |
+| The Great Pyramid, LD-V4300D Banana1 | 59–63 (2) | 8.58 → 8.85 | 0.13 | 0.000 | 3.9 × 10⁻⁴ |
+| Squibnocket, player unknown | 58–102 (5) | 14.52 → 15.61 | 0.45 | 0.14 | ≥ 1.8 × 10⁻⁴ |
+| vidtuningfork2, player unknown | 58–128 (5) | 7.40 → 6.92 | 0.22 | 0.22 | 0 |
+
+δ is the speed error's amplitude, fitted with an angle between it and the
+eccentricity. On Squibnocket the bound is the in-phase fit.
+
+- **R9: confirmed on three of four players, as a speed error at the
+  rotation rate.**
+  - Eccentricity alone leaves 0.45–2.8 µs on every CLV disc read by
+    LD-V4300D unit 1 and on Squibnocket. With the speed error added,
+    Bambi side 1's five radii leave 0.009 µs.
+  - On LD-V4300D unit 1 the four CLV sides give δ = 1.7–6.7 × 10⁻⁴.
+  - On CAV the same term is the fixed-rate part, and on this player it is
+    3.6–4.0 × 10⁻⁴ (GGV1069 three times, National Gallery of Art). So the
+    CAV fixed-rate part of the outliers plan's Task 4.4 and R9 are one
+    term.
+  - vidtuningfork2's player has none (δ = 0 within 0.22 µs), so it is not
+    a property of CLV.
+- **Where the speed error comes from is not settled.**
+  - On GGV1069 its angle on the disc is 148–157° in three clampings on one
+    player, years apart. A spindle term would turn with each clamping.
+  - It differs on other players: 119° on the LD-V4400, −128° on the
+    CLD-V2800.
+  - A once-around speed error cut into the disc, which each player's
+    spindle servo follows in part, would give both observations. The next
+    candidate is the same CLV disc on a second player.
+- **The 2nd harmonic rises with radius on most CAV captures.**
+  - On GGV1069's nine radii it rises in four of five captures (LD-V4300D
+    unit 1 three times, LD-V4400) and is nearly flat on the CLD-V2800.
+    Linear in r, its complex fit leaves 0.017–0.030 µs, against
+    0.05–0.12 µs for a constant.
+  - Of the eight two-radius captures it rises on three (Super Don Quix-ote
+    twice, Pyramid Patrol on Banana1), holds on two and falls on three.
+  - PAL-R5 is discussed in
+    [the PAL metrics](pal-round-trip-metrics.md#the-time-base-spectrum-hld-open-points-plan-task-41).
+- **Harmonics 3–10** are ≤ 0.69 µs p-p on every capture.
+- **The wander's spectrum.**
+  - The density in 1–32 Hz falls as f^−α, with α 0.7–3.3 (median 2.1).
+  - It holds 24–1400 ns rms in 0.5–30 Hz.
+  - Above 30 Hz the bands are as the outliers plan's Task 4.4 recorded
+    them.
+  - Two excerpts of one disc and player can differ by 10× (Bambi side 1
+    f33000 and f33211: 264 and 28 ns rms), so the wander is a range per
+    player, not a value.
+- **Period offset and drift.**
+  - Within one capture the offset is constant to 1.5 ppm. Across captures
+    it is −6.8 to +8.0 ppm (spindle and capture clock together).
+  - The drift over an excerpt is ≤ 1 ppm/s on all but four excerpts. Those
+    are within 25 frames of a seek or of the disc's start: vidtuningfork2
+    f10000 at 24.5 ppm/s, Video Essentials, GGV1001 and Time Traveler at
+    2.3–5.0 ppm/s.
+
+### Player profiles (HLD open-points plan Task 4.4)
+
+A profile is the `playback_mechanics.time_base` block fitted to one
+player's captures. It is checked on captures it was not fitted to. The
+eccentricity belongs to a disc and its clamping, not to the player, so it
+is fitted alongside the profile but is not part of it.
+
+**What a profile holds, and how it is fitted.**
+- **The speed error δ at the rotation rate.** On CAV it is the fixed-rate
+  part of the fundamental's complex fit, δ = π·f_rot·B. On CLV it is the
+  quadrature fit against 1/f_rot. The keys are order 1 with
+  `us_pp` = δ/(π·f_rot) on CAV. On CLV they are `us_pp` = 2δ·55 mm/v and
+  `us_pp_per_mm` = 2δ/v, linear through r = 0. The angle is kept only for
+  the disc it was fitted on.
+- **The 2nd harmonic.** An amplitude linear in r with a fixed phase,
+  fitted to the complex values. This is the form the keys can carry.
+- **Orders 3–10.** The mean amplitude per order over the fitted excerpts.
+- **The wander.** The median 0.5–30 Hz rms and the median slope α.
+- **The speed offset.** The mean period offset. The drift is left at 0,
+  since away from seeks it is below 1 ppm/s.
+
+**Held-out sets.**
+- LD-V4300D unit 1: fitted on GGV1069 2019 (nine radii). Held out on
+  three sets:
+  - GGV1069 2020 and 2025, the same disc in other clampings and years;
+  - National Gallery of Art sides 1 and 2, another CAV disc;
+  - Bambi and Cinderella, two sides each, CLV.
+- LD-V4400 and CLD-V2800: one GGV1069 capture each. Fitted on alternate
+  radii (the 1st, 3rd, … in radius order) and held out on the rest.
+- LD-V4300D Banana1: fitted on Super Don Quix-ote. Held out on Pyramid
+  Patrol (CAV) and The Great Pyramid (CLV, the speed error not fitted:
+  its two radii are 4 mm apart).
+- GGV1011's player: in the
+  [PAL metrics](pal-round-trip-metrics.md#player-profile-hld-open-points-plan-task-44).
+
+The CLD-V2600, SolidSnake and LD-V8000 have one two-radius capture each,
+too little to hold any out.
+
+**Criteria (written before the checks).** A component is calibrated for a
+player when it passes on every held-out set:
+- δ within ±30 % of the profile's; on the same disc, its angle within
+  ±20°;
+- the 2nd harmonic:
+  - on the same disc, the complex difference over the held-out radii is
+    at most 0.10 µs p-p rms;
+  - on another disc, where its phase is not comparable, the difference of
+    magnitudes is at most 0.15 µs p-p rms;
+- orders 3–10, their root sum of squares: the held-out median within a
+  factor of 2;
+- the wander: the 0.5–30 Hz rms within a factor of 2, and α within ±0.75
+  (medians);
+- the speed offset within ±2 ppm (mean).
+
+**Expectation, from Task 4.1's tables.**
+- The held-out radii on one capture pass every component.
+- On LD-V4300D unit 1:
+  - δ passes on GGV1069's other clampings and on National Gallery side 1.
+    It fails on National Gallery side 2 (0.70 µs, against 3.8 µs) and on
+    Cinderella side 1 (6.7 × 10⁻⁴).
+  - The wander fails on some other discs, since one disc and player
+    already spans 10×.
+- On Banana1, δ fails: 1.16 µs on Super Don Quix-ote against 2.79 µs on
+  Pyramid Patrol.
+
+**Profiles.** In keys at NTSC CAV's rotation rate. Phases are from frame
+line 1 of the fitted disc. Orders below 0.02 µs are left out. The
+eccentricity is the fitted disc's.
+
+| Player | Order 1 (µs p-p, δ) | Order 2 (µs p-p at 55 mm, per mm) | Orders 3–10 (µs p-p) | Wander (ns rms, α) | Offset (ppm) | e (µm) |
+|--------|---------------------|-----------------------------------|----------------------|--------------------|--------------|--------|
+| LD-V4300D unit 1 | 3.82 at 67° (3.60 × 10⁻⁴) | 0.273 + 0.0092 at −24° | 0.084, 0.100, 0.186, 0.038, 0.029 | 85, 1.95 | −3.4 | 74.1 |
+| LD-V4400 | 3.50 at 29° (3.29 × 10⁻⁴) | 0.418 + 0.0088 at 225° | 0.034, 0.125, 0.143, —, 0.036, 0.022 | 49, 2.13 | +1.2 | 63.2 |
+| CLD-V2800 | 2.41 at −215° (2.27 × 10⁻⁴) | 0.617 − 0.0021 at −6° | 0.456, 0.309, 0.096, 0.133, 0.104, 0.021 | 28, 0.59 | +3.3 | 69.6 |
+| LD-V4300D Banana1 | 1.16 at −62° (1.09 × 10⁻⁴) | 0.153 + 0.0034 at −13° | 0.123, 0.031, 0.038, —, 0.020 | 452, 2.41 | +6.0 | 53.0 |
+
+The 2nd harmonic's fixed-phase form leaves 0.023–0.061 µs rms on the
+fitted radii, against 0.017–0.030 µs for the complex linear fit of
+Task 4.1, whose phase turns with radius.
+
+**Result** (✓ within the criterion, ✗ outside it):
+
+| Player | Held out | δ | 2nd harmonic (µs rms) | Orders 3–10 | Wander (ns) | α | Offset (ppm) |
+|--------|----------|---|-----------------------|-------------|-------------|---|--------------|
+| LD-V4300D unit 1 | GGV1069 2020 | +7 %, −4° ✓ | 0.152 ✗ | ×1.18 ✓ | 34 (×0.40) ✗ | 1.58 ✓ | −4.8 ✓ |
+| | GGV1069 2025 | +13 %, −9° ✓ | 0.179 ✗ | ×0.91 ✓ | 43 (×0.50) ✓ | 1.40 ✓ | +3.0 ✗ |
+| | National Gallery side 1 | +4 % ✓ | 0.478 ✗ | ×1.67 ✓ | 173 (×2.03) ✗ | 2.11 ✓ | −1.5 ✓ |
+| | National Gallery side 2 | −82 % ✗ | 0.069 ✓ | ×2.02 ✗ | 1214 (×14) ✗ | 0.70 ✗ | −1.3 ✗ |
+| | Bambi side 1 | −23 % ✓ | 0.234 ✗ | ×1.15 ✓ | 217 (×2.6) ✗ | 3.32 ✗ | +3.9 ✗ |
+| | Bambi side 2 | −54 % ✗ | 0.507 ✗ | ×0.95 ✓ | 251 (×2.9) ✗ | 3.10 ✗ | +3.9 ✗ |
+| | Cinderella side 1 | +86 % ✗ | 0.255 ✗ | ×1.14 ✓ | 282 (×3.3) ✗ | 2.49 ✓ | +1.9 ✗ |
+| | Cinderella side 2 | −19 % ✓ | 0.397 ✗ | ×0.99 ✓ | 235 (×2.8) ✗ | 2.97 ✗ | +3.6 ✗ |
+| LD-V4400 | GGV1069, other radii | +17 %, 0° ✓ | 0.050 ✓ | ×1.03 ✓ | 47 (×0.98) ✓ | 2.10 ✓ | +1.2 ✓ |
+| CLD-V2800 | GGV1069, other radii | −17 %, −14° ✓ | 0.040 ✓ | ×1.04 ✓ | 30 (×1.08) ✓ | 0.72 ✓ | +3.1 ✓ |
+| LD-V4300D Banana1 | Pyramid Patrol | +141 % ✗ | 0.091 ✓ | ×1.05 ✓ | 196 (×0.43) ✗ | 2.90 ✓ | +5.6 ✓ |
+| | The Great Pyramid | — | 0.058 ✓ | ×2.13 ✗ | 1337 (×3.0) ✗ | 1.82 ✓ | +7.8 ✓ |
+
+Reports are in `build/timebase_spectrum/profiles/`.
+
+- **On one capture, a profile holds over radius.** The LD-V4400's and
+  CLD-V2800's profiles pass every component on the radii they were not
+  fitted to. That is a check of the model's form in radius, not of the
+  player: the disc and clamping are the same.
+- **Across discs and clampings, no component holds on every set.** The
+  results match the expectation, with three exceptions it did not
+  foresee:
+  - **The 2nd harmonic fails on GGV1069's other clampings** (0.15 and
+    0.18 µs rms), as well as on the other discs. Task 4.1's complex fits
+    show why: the slope per mm is 0.0039 in 2020 and 0.0057 in 2025,
+    against 0.0092 in 2019. So the 2nd harmonic depends on the clamping,
+    as the eccentricity does.
+  - **δ also fails on Bambi side 2** (−54 %).
+  - **The offset moves by 6.4 ppm between GGV1069's 2019 and 2025
+    captures,** and the CLV captures sit 5–7 ppm from the profile. The
+    offset includes the capture's 50 MHz clock (register
+    `S13.sample_rate`), which is not the player's.
+- **What does hold per player:**
+  - On the same disc in other clampings, δ and its angle (LD-V4300D
+    unit 1: +7 % and +13 %, within 9°).
+  - Orders 3–10 to within ×2 on seven of LD-V4300D unit 1's eight sets and one
+    of Banana1's two.
+  - α on the CAV discs.
+
+  So every profile is `declared`. LD-V4400's and CLD-V2800's pass only on
+  their own capture, so they are not `calibrated` either. They are used in
+  the round trip (Task 4.5) as examples of real players' spectra, not as
+  models of those players.
+
+### Round trip with player profiles (HLD open-points plan Task 4.5)
+
+Each run adds one profile's `time_base` block to a baseline. The
+eccentricity is left at 0, so the runs add only what the earlier sweeps did
+not have. The runs:
+- LD-V4300D unit 1 and the CLD-V2800 at 55 mm, at 145 mm and on CLV
+  (10.1 m/s, order 1 in its CLV form);
+- the LD-V4400 and Banana1 at 55 mm;
+- the CLD-V2800 with its disc's 69.6 µm eccentricity at 55 mm. This is the
+  worst NTSC excerpt of the outliers plan (15.51 µs weighted there; the
+  validator's total is 16.17 µs, with `allow_out_of_tolerance`);
+- LD-V4300D unit 1 at 145 mm, which also passes the limit (4.36 µs
+  against 4.0 µs);
+- Phase 3's `sweep_dropouts_density_70` with LD-V4300D unit 1's profile
+  (`sweep_time_base_profile_dropouts`).
+
+The names are `sweep_time_base_profile_<player>[_145mm|_clv|_eccentric]`.
+
+**Prediction (written before the runs).** The sinusoid sweeps of
+Task 8.5 put 9.9 µs p-p at 30 Hz and 0.62 µs at 120 Hz through ld-decode
+with no mean change beyond 0.2 % or 0.5 ns. The profiles are smaller at
+every frequency above the rotation rate, except the wander and the speed
+offset. The wander is at most 452 ns rms (Banana1), below 30 Hz. The
+offset is at most 6 ppm, 21 Hz on the colour subcarrier, which the burst
+lock follows. So:
+1. **Every profile run is confirmed on its means.**
+   - C1 and F3g change by at most 0.2 %, F1 by at most 0.05 dB and F3d by
+     at most 0.5 ns.
+   - C2's mean changes by at most 0.2°, and the levels by at most
+     0.05 IRE.
+   - Every VBI code is unchanged.
+   - The A/B verdict is refuted, if at all, only by single-frame C3p or
+     C3a changes of U4's size (C3p ≤ 1.6°).
+2. **U4 does not move.**
+   - The single-frame C3p and C3a changes stay within the range of the
+     sinusoid sweeps (C3p 1.0–1.5°).
+   - The mean C3p change stays below 0.2°.
+3. **The eccentric CLD-V2800 run is as `sweep_eccentricity_90`:** confirmed
+   on its means, with C3p ≈ 1° in one frame.
+4. **Dropout detection does not change.** The comparator's tolerance
+   carries the time-base error, and the truth is in playback time. Against
+   `density_70`:
+   - hits, misses and false alarms are the same (56, 0, 0);
+   - ends within the tolerance change by at most 5 of 112;
+   - DO4's worst stays below 0.3 IRE.
+
+**Results** (`build/round_trip_profiles`; commands in `scripts/README.md`,
+"Time-base profiles"). Means and the largest single-frame change, as in
+the A/B table above. "C2" and "C3p" are mean changes in degrees.
+
+| Run | Against | A/B verdict | Refuted (mean / largest frame change) | C1 % | F1 3.58 dB | F3g % | F3d ns | C2 ° | C3p ° | RF SHA-256 (first 16) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `v4300d` | cav_inner | confirmed | — | +0.00 | +0.00 | -0.05 | +0.3 | +0.00 | -0.04 | `32050b3c05213481` |
+| `v4300d_145mm` | cav_outer | confirmed | — | +0.03 | +0.00 | +0.05 | -0.0 | +0.02 | +0.07 | `0147b9cc0a7ec84e` |
+| `v4300d_clv` | clv | refuted | C3p +0.03 / +1.30 | +0.01 | -0.00 | +0.09 | +0.1 | +0.00 | +0.03 | `3a85e5778d659e7e` |
+| `v4400` | cav_inner | refuted | C3p -0.10 / -1.21 | -0.01 | +0.00 | -0.06 | +0.1 | -0.07 | -0.10 | `9f6fb5e0f426d4e3` |
+| `v2800` | cav_inner | refuted | C3p +0.13 / +1.18 | -0.04 | -0.00 | -0.05 | -0.2 | +0.20 | +0.13 | `b525bbabea9d1a9b` |
+| `v2800_145mm` | cav_outer | confirmed | — | +0.03 | -0.00 | +0.00 | -0.0 | +0.07 | +0.06 | `9f5c9def80b719a2` |
+| `v2800_clv` | clv | refuted | C3a +0.02 / -2.94; C3p +0.01 / +1.14 | +0.01 | +0.00 | -0.01 | +0.0 | +0.05 | +0.01 | `0d423cc29251b976` |
+| `banana1` | cav_inner | confirmed | — | +0.03 | +0.00 | +0.04 | +0.1 | -0.08 | -0.11 | `de078fa101b4cdb2` |
+| `v2800_eccentric` | cav_inner | refuted | C3p +0.05 / -1.05 | -0.03 | +0.02 | -0.24 | +0.4 | +0.15 | +0.05 | `790958c722998928` |
+| `dropouts` | cav_inner | confirmed | — | +0.00 | +0.00 | -0.00 | +0.4 | -0.01 | -0.05 | `51c4af0ea7c129a2` |
+
+Run names drop the `sweep_time_base_profile_` prefix. Every level changed by
+at most 0.22 IRE in any frame, F1 by at most 0.03 dB on average at any
+frequency, and every VBI code is unchanged.
+
+**Against the predictions.**
+1. **Confirmed, apart from one F3g mean.**
+   - C1 changes by at most 0.04 %, F1 by at most 0.03 dB, F3d by at most
+     0.4 ns, C2 by at most 0.20° and the levels by at most 0.01 IRE, all
+     on average. VBI codes are unchanged.
+   - F3g changes by at most 0.09 % on average in every run except the
+     eccentric CLD-V2800, which gives −0.24 %. That run carries 69.6 µm of
+     eccentricity beside the profile, and `sweep_eccentricity_90` gave the
+     same −0.24 % alone. So the eccentricity explains the F3g change, not
+     the profile, but the prediction's 0.2 % bound did not allow for it.
+   - The five refuted verdicts all come from single frames of C3p
+     (1.05–1.30°) and, in one run, C3a (−2.94 %). These are within U4's
+     A/B scatter (up to 1.8° and 5 %).
+2. **Confirmed: U4 does not move.** The largest single-frame C3p change is
+   1.30°, within the sinusoid sweeps' 1.0–1.5°. The largest mean C3p
+   change is 0.13°, below the 0.2° bound.
+3. **Confirmed.** The eccentric CLD-V2800 run is confirmed on its means.
+   Its only refuted row is C3p, at −1.05° in one frame, as in
+   `sweep_eccentricity_90` (+1.02°).
+4. **Refuted on DO4, confirmed otherwise.**
+   - Hits, misses and false alarms are 56, 0 and 0, as in `density_70`.
+   - 86 of 112 ends are within the tolerance, against 85.
+   - DO4's worst untouched line is 0.363 IRE, above the predicted 0.3
+     (`density_70`: 0.228). The median untouched line is 0.173 IRE, where
+     `density_70` gave 0.000.
+   - DO4 compares the run's decode with the ideal disc's. The profile run
+     without dropouts (`v4300d`), compared in the same way on the same
+     lines, gives the same median (0.173), the same worst (0.363) and the
+     same worst line (frame 60, line 509). So the excess comes from the
+     time-base profile, not from the dropouts: ld-decode resamples each
+     line at a slightly different phase, which changes every line by about
+     0.17 IRE rms while leaving the means unchanged.
+   - Against the profile run instead of the ideal disc, the dropout run's
+     worst untouched line is 0.250 IRE (frame 61, line 379), with a median
+     of 0.000. That is within 0.03 IRE of `density_70`.
+   - The prediction did not allow for the control's reference lacking the
+     profile. DO4 stays confirmed against its 1 IRE threshold either way.
+
 ## Triage classes
 
 | Class | Meaning |

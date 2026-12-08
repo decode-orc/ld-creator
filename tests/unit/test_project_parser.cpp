@@ -349,9 +349,26 @@ TEST(ProjectParserTest, ParsesTheImpairmentBlocks) {
       "playback_mechanics:\n"
       "  eccentricity_um: 40\n"
       "  eccentricity_phase_deg: 90\n"
-      "  time_base_error_us_pp: 2\n"
-      "  time_base_error_hz: 60\n"
-      "  time_base_error_phase_deg: -30\n"
+      "  time_base:\n"
+      "    sinusoid:\n"
+      "      us_pp: 2\n"
+      "      hz: 60\n"
+      "      phase_deg: -30\n"
+      "    rotation_harmonics:\n"
+      "      - order: 2\n"
+      "        us_pp: 0.25\n"
+      "        us_pp_per_mm: 0.009\n"
+      "        phase_deg: 65\n"
+      "      - order: 1\n"
+      "        us_pp: 3.8\n"
+      "    wander:\n"
+      "      ns_rms: 85\n"
+      "      low_hz: 1\n"
+      "      high_hz: 40\n"
+      "      slope: 1.9\n"
+      "      seed: 5\n"
+      "    speed_offset_ppm: -3.8\n"
+      "    speed_drift_ppm_per_s: 0.2\n"
       "  focus_error_um: 1.0\n"
       "  radial_tilt_mrad: 3\n"
       "  tangential_tilt_mrad: -4\n"
@@ -374,9 +391,23 @@ TEST(ProjectParserTest, ParsesTheImpairmentBlocks) {
   const PlaybackMechanicsConfig& mechanics = config.playback_mechanics;
   EXPECT_EQ(mechanics.eccentricity_um, 40.0);
   EXPECT_EQ(mechanics.eccentricity_phase_deg, 90.0);
-  EXPECT_EQ(mechanics.time_base_error_us_pp, 2.0);
-  EXPECT_EQ(mechanics.time_base_error_hz, 60.0);
-  EXPECT_EQ(mechanics.time_base_error_phase_deg, -30.0);
+  EXPECT_EQ(mechanics.time_base.sinusoid.us_pp, 2.0);
+  EXPECT_EQ(mechanics.time_base.sinusoid.hz, 60.0);
+  EXPECT_EQ(mechanics.time_base.sinusoid.phase_deg, -30.0);
+  ASSERT_EQ(mechanics.time_base.rotation_harmonics.size(), 2U);
+  EXPECT_EQ(mechanics.time_base.rotation_harmonics[0].order, 2);
+  EXPECT_EQ(mechanics.time_base.rotation_harmonics[0].us_pp, 0.25);
+  EXPECT_EQ(mechanics.time_base.rotation_harmonics[0].us_pp_per_mm, 0.009);
+  EXPECT_EQ(mechanics.time_base.rotation_harmonics[0].phase_deg, 65.0);
+  EXPECT_EQ(mechanics.time_base.rotation_harmonics[1].order, 1);
+  EXPECT_EQ(mechanics.time_base.rotation_harmonics[1].us_pp_per_mm, 0.0);
+  EXPECT_EQ(mechanics.time_base.wander.ns_rms, 85.0);
+  EXPECT_EQ(mechanics.time_base.wander.low_hz, 1.0);
+  EXPECT_EQ(mechanics.time_base.wander.high_hz, 40.0);
+  EXPECT_EQ(mechanics.time_base.wander.slope, 1.9);
+  EXPECT_EQ(mechanics.time_base.wander.seed, 5);
+  EXPECT_EQ(mechanics.time_base.speed_offset_ppm, -3.8);
+  EXPECT_EQ(mechanics.time_base.speed_drift_ppm_per_s, 0.2);
   EXPECT_EQ(mechanics.focus_error_um, 1.0);
   EXPECT_EQ(mechanics.radial_tilt_mrad, 3.0);
   EXPECT_EQ(mechanics.tangential_tilt_mrad, -4.0);
@@ -493,10 +524,32 @@ TEST(ProjectParserTest, RecordsTheStandardDependentKeysAProjectSets) {
   const ProjectConfig set =
       ParseValid(kRequired +
                  "video_pre_emphasis: {t1_ns: 320}\n"
-                 "playback_mechanics: {time_base_error_hz: 30}\n");
-  EXPECT_EQ(set.specified_keys,
-            (std::set<std::string>{"video_pre_emphasis.t1_ns",
-                                   "playback_mechanics.time_base_error_hz"}));
+                 "playback_mechanics: {time_base: {sinusoid: {hz: 30}}}\n");
+  EXPECT_EQ(
+      set.specified_keys,
+      (std::set<std::string>{"video_pre_emphasis.t1_ns",
+                             "playback_mechanics.time_base.sinusoid.hz"}));
+  // A block on the path without the key itself does not count.
+  const ProjectConfig partial = ParseValid(
+      kRequired + "playback_mechanics: {time_base: {sinusoid: {us_pp: 1}}}\n");
+  EXPECT_TRUE(partial.specified_keys.empty());
+}
+
+TEST(ProjectParserTest, RejectsMalformedRotationHarmonics) {
+  const ProjectParseResult not_list = ParseProjectText(
+      kRequired + "playback_mechanics: {time_base: {rotation_harmonics: 3}}\n");
+  EXPECT_TRUE(HasError(
+      not_list,
+      "playback_mechanics.time_base.rotation_harmonics must be a list"));
+  const ProjectParseResult no_order = ParseProjectText(
+      kRequired +
+      "playback_mechanics: {time_base: {rotation_harmonics: [{us_pp: 1}]}}\n");
+  EXPECT_TRUE(HasError(
+      no_order,
+      "playback_mechanics.time_base.rotation_harmonics[0].order is required"));
+  const ProjectParseResult unknown = ParseProjectText(
+      kRequired + "playback_mechanics: {time_base_error_us_pp: 2}\n");
+  EXPECT_FALSE(unknown.config.has_value());
 }
 
 TEST(ProjectParserTest, RejectsAVideoStandardKey) {

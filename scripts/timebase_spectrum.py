@@ -14,10 +14,17 @@ error e(t) = 0H − n·H is decomposed by least squares into:
   spectrum in 5–35 Hz, refined on the line times (they have gaps at every
   vertical interval). CAV turns at one frame per revolution (29.97 Hz);
   CLV at v/(2πr);
+- each harmonic's phase, as e_k(t) = (A_k/2)·cos(2π·k·f_rot·t + φ_k): relative
+  to the fundamental, φ_k − k·φ_1, which no choice of time origin changes;
+  and, on CAV, from frame line 1 (one frame per revolution, so a fixed angle
+  of the disc), when the excerpt has a whole frame;
 - the residual: its rms, and its rms in bands up to half the line rate
   (0.5–30 Hz is the spindle's speed variation below the rotation rate;
   above it, servo residuals and the measurement's jitter), from the residual interpolated across the gaps onto the
-  line grid.
+  line grid;
+- the residual's spectral density (ns/√Hz) in octaves from 1 Hz, and the
+  slope α of a power law S(f) ∝ f^−α fitted to it over 1–32 Hz: the servo
+  wander's shape.
 
 The IEC 60857 §4.19.1 check of `playback-mechanics.md` is applied to the
 harmonics: each is weighted by W(f) = 1 up to the corner f_c and (f_c/f)²
@@ -35,6 +42,9 @@ v = 2π f_rot r.
     nix develop "git+file://$PWD" --command python3 -E -B scripts/timebase_spectrum.py \\
         <label>=<excerpt.s16>[@<radius mm>[,clv]] ... [--harmonics 5] [--json out.json] \\
         [--standard pal]
+
+With `--json`, each excerpt's row also carries the harmonics' phases and the
+residual's density by octave.
 
 Imports nothing from ld-creator.
 """
@@ -60,6 +70,10 @@ JITTER_BANDS_HZ = ((0.5, 30), (30, 100), (100, 300), (300, 1000), (1000, 3000), 
 LIMITS = {"cav": (10.0, 4.0, 30.0, 30.0), "clv": (10.0, 10.0, 30.0, 10.0)}
 INNER_MM, OUTER_MM = 55.0, 145.0
 
+# Octaves of the residual's spectral density, and the span of the wander's power-law fit.
+DENSITY_OCTAVES_HZ = tuple((2.0 ** i, 2.0 ** (i + 1)) for i in range(0, 12))
+WANDER_FIT_HZ = (1.0, 32.0)
+
 # PAL (IEC 60856): 64 µs lines; the residual's top band ends at fH/2.
 PAL_LINE_S = 64e-6
 PAL_JITTER_BANDS_HZ = JITTER_BANDS_HZ[:-1] + ((3000, 7812.5),)
@@ -81,6 +95,10 @@ class TimebaseSpectrum:
     residual_ns_rms: float
     residual_bands_ns_rms: dict = field(default_factory=dict)
     total_us_pp: float = 0.0
+    harmonics_phase_deg: list = field(default_factory=list)
+    harmonics_frame_phase_deg: list = field(default_factory=list)
+    density_ns_per_rthz: dict = field(default_factory=dict)
+    wander_slope: float = float("nan")
 
 
 def _design(times, f_rot, harmonics):
@@ -115,15 +133,26 @@ def find_rotation(times: np.ndarray, error: np.ndarray, search=ROTATION_SEARCH_H
     return float(best.x)
 
 
+def _wrap_deg(a: float) -> float:
+    return float((a + 180.0) % 360.0 - 180.0)
+
+
 def analyse(numbers: np.ndarray, times: np.ndarray, rotation_hz: float | None = None,
             harmonics: int = HARMONICS, line_s: float = LINE_S,
-            bands=JITTER_BANDS_HZ) -> TimebaseSpectrum:
+            bands=JITTER_BANDS_HZ, origin_s: float | None = None) -> TimebaseSpectrum:
+    """`origin_s`: the time of frame line 1, on CAV, for the harmonics'
+    phases in disc angle."""
     error = times - numbers * line_s
     f_rot = rotation_hz if rotation_hz else find_rotation(times, error, harmonics=harmonics)
     x, t = _design(times, f_rot, harmonics)
     coef, *_ = np.linalg.lstsq(x, error, rcond=None)
     residual = error - x @ coef
     pp = [2 * math.hypot(coef[3 + 2 * k], coef[4 + 2 * k]) * 1e6 for k in range(harmonics)]
+    # a·cos w + b·sin w = R·cos(w + φ) with φ = −atan2(b, a).
+    phase = [-math.atan2(coef[4 + 2 * k], coef[3 + 2 * k]) for k in range(harmonics)]
+    relative = [_wrap_deg(math.degrees(phase[k] - (k + 1) * phase[0])) for k in range(harmonics)]
+    framed = ([_wrap_deg(math.degrees(phase[k] + 2 * math.pi * (k + 1) * f_rot * origin_s))
+               for k in range(harmonics)] if origin_s is not None else [])
 
     # Residual on the whole line grid (linear across the gaps), for its bands.
     grid = np.arange(numbers[0], numbers[-1] + 1)
@@ -133,11 +162,22 @@ def analyse(numbers: np.ndarray, times: np.ndarray, rotation_hz: float | None = 
     power = np.abs(spec) ** 2 * 2 / grid.size ** 2      # one-sided, sums to the variance
     bands = {f"{lo}-{hi} Hz": float(np.sqrt(np.sum(power[(freq >= lo) & (freq < hi)])) * 1e9)
              for lo, hi in bands}
+    density = {}
+    df = freq[1] - freq[0]
+    for lo, hi in DENSITY_OCTAVES_HZ:
+        sel = (freq >= lo) & (freq < hi)
+        if hi < freq[-1] and np.any(sel):
+            density[f"{lo:g}-{hi:g} Hz"] = float(np.sqrt(np.mean(power[sel]) / df) * 1e9)
+    sel = (freq >= WANDER_FIT_HZ[0]) & (freq < WANDER_FIT_HZ[1]) & (power > 0)
+    slope = (float(-np.polyfit(np.log(freq[sel]), np.log(power[sel]), 1)[0])
+             if np.count_nonzero(sel) > 3 else float("nan"))
     return TimebaseSpectrum(
         lines=int(numbers.size), span_s=float(times[-1] - times[0]), rotation_hz=f_rot,
         harmonics_us_pp=pp, period_offset_ppm=float(coef[1] * 1e6),
         drift_ppm_per_s=float(2 * coef[2] * 1e6),
-        residual_ns_rms=float(np.std(residual) * 1e9), residual_bands_ns_rms=bands)
+        residual_ns_rms=float(np.std(residual) * 1e9), residual_bands_ns_rms=bands,
+        harmonics_phase_deg=relative, harmonics_frame_phase_deg=framed,
+        density_ns_per_rthz=density, wander_slope=slope)
 
 
 def limit_and_corner(radius_mm: float, fmt: str = "cav", limits=LIMITS) -> tuple[float, float]:
@@ -168,9 +208,14 @@ def tbe_pp_us(eccentricity: float, rotation_hz: float, radius_mm: float) -> floa
 
 
 def measure(path: Path, standard: str = "ntsc"):
+    """(line numbers, 0H, time of the first frame line 1 or None)."""
     import line_lock as ll
     rf = np.memmap(path, dtype="<i2", mode="r")
-    return ll.line_timing(rf, ll.STANDARDS[standard])
+    std = ll.STANDARDS[standard]
+    numbers, times = ll.line_timing(rf, std)
+    starts = ll.frame_starts(numbers, std, rf, times)
+    origin = float(np.interp(starts[0], numbers, times)) if starts.size else None
+    return numbers, times, origin
 
 
 def main(argv=None) -> int:
@@ -191,8 +236,9 @@ def main(argv=None) -> int:
         path, _, where = rest.partition("@")
         radius, _, fmt = where.partition(",")
         fmt = fmt or "cav"
-        numbers, times = measure(Path(path), args.standard)
-        s = analyse(numbers, times, harmonics=args.harmonics, line_s=line_s, bands=bands)
+        numbers, times, origin = measure(Path(path), args.standard)
+        s = analyse(numbers, times, harmonics=args.harmonics, line_s=line_s, bands=bands,
+                    origin_s=origin if fmt == "cav" else None)
         row = asdict(s)
         if radius:
             r = float(radius)

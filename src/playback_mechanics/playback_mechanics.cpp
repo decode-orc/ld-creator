@@ -21,6 +21,11 @@ namespace {
 constexpr double kMetresPerUm = 1e-6;
 constexpr double kSecondsPerUs = 1e-6;
 constexpr double kDegreesPerTurn = 360.0;
+constexpr double kMetresPerMm = 1e-3;
+constexpr double kPerPpm = 1e-6;
+// The rotation harmonics' amplitudes are given at 55 mm, the inner radius
+// of the IEC 60857-1986 4.19.1 limit (S10 note, "Time-base spectrum").
+constexpr double kHarmonicReferenceRadiusM = 55e-3;
 
 // Newton's method on x_s(τ) = x: stops when a step is below this fraction
 // of τ's magnitude (a few ulp) or after kNewtonIterations. The spot speed
@@ -42,19 +47,88 @@ ImpairedSpotTrajectory::ImpairedSpotTrajectory(
       eccentricity_m_(config.eccentricity_um * kMetresPerUm),
       eccentricity_phase_turns_(config.eccentricity_phase_deg /
                                 kDegreesPerTurn),
-      half_time_base_error_s_(0.5 * config.time_base_error_us_pp *
+      half_time_base_error_s_(0.5 * config.time_base.sinusoid.us_pp *
                               kSecondsPerUs),
-      time_base_error_hz_(config.time_base_error_hz),
-      time_base_error_phase_turns_(config.time_base_error_phase_deg /
-                                   kDegreesPerTurn) {}
+      time_base_error_hz_(config.time_base.sinusoid.hz),
+      time_base_error_phase_turns_(config.time_base.sinusoid.phase_deg /
+                                   kDegreesPerTurn),
+      wander_(WanderLines(config.time_base.wander)),
+      speed_offset_(config.time_base.speed_offset_ppm * kPerPpm),
+      speed_drift_per_s_(config.time_base.speed_drift_ppm_per_s * kPerPpm) {
+  for (const RotationHarmonicConfig& harmonic :
+       config.time_base.rotation_harmonics) {
+    if (harmonic.us_pp == 0.0 && harmonic.us_pp_per_mm == 0.0) {
+      continue;
+    }
+    harmonics_.push_back({.order = static_cast<double>(harmonic.order),
+                          .half_s = 0.5 * harmonic.us_pp * kSecondsPerUs,
+                          .half_slope_s_per_m = 0.5 * harmonic.us_pp_per_mm *
+                                                kSecondsPerUs / kMetresPerMm,
+                          .phase_turns = harmonic.phase_deg / kDegreesPerTurn});
+  }
+}
 
 double ImpairedSpotTrajectory::DiscTimeAt(double playback_time_s) const {
-  if (half_time_base_error_s_ == 0.0) {
-    return playback_time_s;
+  double offset = 0.0;
+  if (half_time_base_error_s_ != 0.0) {
+    offset += half_time_base_error_s_ *
+              SinTurns((time_base_error_hz_ * playback_time_s) +
+                       time_base_error_phase_turns_);
   }
-  return playback_time_s + (half_time_base_error_s_ *
-                            SinTurns((time_base_error_hz_ * playback_time_s) +
-                                     time_base_error_phase_turns_));
+  if (!harmonics_.empty()) {
+    const double radius = cutting_.RadiusAt(playback_time_s);
+    const double turns = cutting_.TurnsAt(playback_time_s);
+    for (const Harmonic& harmonic : harmonics_) {
+      const double half =
+          harmonic.half_s +
+          (harmonic.half_slope_s_per_m * (radius - kHarmonicReferenceRadiusM));
+      offset +=
+          half * SinTurns((harmonic.order * turns) + harmonic.phase_turns);
+    }
+  }
+  for (const WanderLine& line : wander_) {
+    offset += line.amplitude_s *
+              SinTurns((line.hz * playback_time_s) + line.phase_turns);
+  }
+  if (speed_offset_ != 0.0 || speed_drift_per_s_ != 0.0) {
+    offset += playback_time_s *
+              (speed_offset_ + (0.5 * speed_drift_per_s_ * playback_time_s));
+  }
+  return playback_time_s + offset;
+}
+
+double ImpairedSpotTrajectory::DiscTimeRateAt(double playback_time_s) const {
+  double rate = 1.0;
+  if (half_time_base_error_s_ != 0.0) {
+    rate += half_time_base_error_s_ * kTwoPi * time_base_error_hz_ *
+            CosTurns((time_base_error_hz_ * playback_time_s) +
+                     time_base_error_phase_turns_);
+  }
+  if (!harmonics_.empty()) {
+    const double radius = cutting_.RadiusAt(playback_time_s);
+    const double radial_speed = cutting_.RadialSpeedAt(playback_time_s);
+    const double turns = cutting_.TurnsAt(playback_time_s);
+    // Revolutions per second: v/(2πr) for CAV and CLV alike.
+    const double turn_rate =
+        cutting_.SpeedAt(playback_time_s) / (kTwoPi * radius);
+    for (const Harmonic& harmonic : harmonics_) {
+      const double half =
+          harmonic.half_s +
+          (harmonic.half_slope_s_per_m * (radius - kHarmonicReferenceRadiusM));
+      const SinCosValue angle =
+          SinCosTurns((harmonic.order * turns) + harmonic.phase_turns);
+      rate += (harmonic.half_slope_s_per_m * radial_speed * angle.sin) +
+              (half * kTwoPi * harmonic.order * turn_rate * angle.cos);
+    }
+  }
+  for (const WanderLine& line : wander_) {
+    rate += line.amplitude_s * kTwoPi * line.hz *
+            CosTurns((line.hz * playback_time_s) + line.phase_turns);
+  }
+  if (speed_offset_ != 0.0 || speed_drift_per_s_ != 0.0) {
+    rate += speed_offset_ + (speed_drift_per_s_ * playback_time_s);
+  }
+  return rate;
 }
 
 double ImpairedSpotTrajectory::EccentricOffsetAt(double time_s) const {
@@ -92,13 +166,7 @@ double ImpairedSpotTrajectory::ArcLengthAt(double playback_time_s) const {
 
 double ImpairedSpotTrajectory::SpeedAt(double playback_time_s) const {
   const double disc_time = DiscTimeAt(playback_time_s);
-  double rate = 1.0;
-  if (half_time_base_error_s_ != 0.0) {
-    rate += half_time_base_error_s_ * kTwoPi * time_base_error_hz_ *
-            CosTurns((time_base_error_hz_ * playback_time_s) +
-                     time_base_error_phase_turns_);
-  }
-  return rate *
+  return DiscTimeRateAt(playback_time_s) *
          (cutting_.SpeedAt(disc_time) + EccentricOffsetRateAt(disc_time));
 }
 

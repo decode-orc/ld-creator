@@ -75,9 +75,22 @@ disc_replicator:
 playback_mechanics:
   eccentricity_um: 0.0
   eccentricity_phase_deg: 0.0
-  time_base_error_us_pp: 0.0
-  time_base_error_hz: 30.0
-  time_base_error_phase_deg: 0.0
+  time_base:
+    sinusoid:
+      us_pp: 0.0
+      hz: 30.0
+      phase_deg: 0.0
+    # Each entry: order (1-10) and us_pp required; us_pp_per_mm and
+    # phase_deg default to 0. Empty is the ideal player.
+    rotation_harmonics: []
+    wander:
+      ns_rms: 0.0
+      low_hz: 0.5
+      high_hz: 30.0
+      slope: 2.0
+      seed: 0
+    speed_offset_ppm: 0.0
+    speed_drift_ppm_per_s: 0.0
   focus_error_um: 0.0
   radial_tilt_mrad: 0.0
   tangential_tilt_mrad: 0.0

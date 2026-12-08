@@ -82,6 +82,43 @@ std::string Range(DefectRange range) {
   return "[" + FormatDouble(range.low) + ", " + FormatDouble(range.high) + "]";
 }
 
+// playback_mechanics.time_base, every key with its effective value. The
+// rotation harmonics' list is written only when it has entries.
+void EmitTimeBase(const TimeBaseConfig& time_base, YamlText* yaml) {
+  const auto key = [yaml](const char* indent, const char* name,
+                          const std::string& value) {
+    yaml->Line(std::string(indent) + name + ": " + value);
+  };
+  constexpr const char* kBlock = "    ";
+  constexpr const char* kPart = "      ";
+  constexpr const char* kEntry = "      - ";
+  constexpr const char* kEntryKey = "        ";
+  yaml->Line("  time_base:");
+  yaml->Line("    sinusoid:");
+  key(kPart, "us_pp", FormatDouble(time_base.sinusoid.us_pp));
+  key(kPart, "hz", FormatDouble(time_base.sinusoid.hz));
+  key(kPart, "phase_deg", FormatDouble(time_base.sinusoid.phase_deg));
+  if (!time_base.rotation_harmonics.empty()) {
+    yaml->Line("    rotation_harmonics:");
+    for (const RotationHarmonicConfig& harmonic :
+         time_base.rotation_harmonics) {
+      key(kEntry, "order", std::to_string(harmonic.order));
+      key(kEntryKey, "us_pp", FormatDouble(harmonic.us_pp));
+      key(kEntryKey, "us_pp_per_mm", FormatDouble(harmonic.us_pp_per_mm));
+      key(kEntryKey, "phase_deg", FormatDouble(harmonic.phase_deg));
+    }
+  }
+  yaml->Line("    wander:");
+  key(kPart, "ns_rms", FormatDouble(time_base.wander.ns_rms));
+  key(kPart, "low_hz", FormatDouble(time_base.wander.low_hz));
+  key(kPart, "high_hz", FormatDouble(time_base.wander.high_hz));
+  key(kPart, "slope", FormatDouble(time_base.wander.slope));
+  key(kPart, "seed", std::to_string(time_base.wander.seed));
+  key(kBlock, "speed_offset_ppm", FormatDouble(time_base.speed_offset_ppm));
+  key(kBlock, "speed_drift_ppm_per_s",
+      FormatDouble(time_base.speed_drift_ppm_per_s));
+}
+
 // disc_replicator.defects, every key with its effective value.
 void EmitDefects(const DefectsConfig& defects, YamlText* yaml) {
   const auto key = [yaml](const char* indent, const char* name,
@@ -275,11 +312,7 @@ std::string EmitResolvedProject(const ProjectConfig& config,
   yaml.Key("eccentricity_um", FormatDouble(mechanics.eccentricity_um));
   yaml.Key("eccentricity_phase_deg",
            FormatDouble(mechanics.eccentricity_phase_deg));
-  yaml.Key("time_base_error_us_pp",
-           FormatDouble(mechanics.time_base_error_us_pp));
-  yaml.Key("time_base_error_hz", FormatDouble(mechanics.time_base_error_hz));
-  yaml.Key("time_base_error_phase_deg",
-           FormatDouble(mechanics.time_base_error_phase_deg));
+  EmitTimeBase(mechanics.time_base, &yaml);
   yaml.Key("focus_error_um", FormatDouble(mechanics.focus_error_um));
   yaml.Key("radial_tilt_mrad", FormatDouble(mechanics.radial_tilt_mrad));
   yaml.Key("tangential_tilt_mrad",

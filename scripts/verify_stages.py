@@ -650,6 +650,117 @@ def check_s10_eccentricity(r: Run, eccentricity_m: float):
             "pass": passed}, passed
 
 
+# The time-base spectrum's check run (S10 note, "Time-base spectrum"): three
+# rotation harmonics, a 2nd linear in radius, the wander and a speed offset
+# and drift, at magnitudes of the captures (metrics, Task 4.1).
+SPECTRUM = {"time_base": {
+    "rotation_harmonics": [{"order": 1, "us_pp": 3.8, "phase_deg": 60.0},
+                           {"order": 2, "us_pp": 0.25, "us_pp_per_mm": 0.009,
+                            "phase_deg": -40.0},
+                           {"order": 3, "us_pp": 0.4, "phase_deg": 10.0}],
+    "wander": {"ns_rms": 200.0, "low_hz": 0.5, "high_hz": 30.0, "slope": 2.0, "seed": 3},
+    "speed_offset_ppm": 5.0, "speed_drift_ppm_per_s": 0.5}}
+WANDER_LINES = 64
+MASK64 = (1 << 64) - 1
+SPLITMIX_GAMMA = 0x9E3779B97F4A7C15
+
+
+def splitmix64_mix(z: int) -> int:
+    """SplitMix64's output function (Steele, Lea & Flood 2014)."""
+    z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & MASK64
+    z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & MASK64
+    return z ^ (z >> 31)
+
+
+def wander_lines(w: dict) -> list:
+    """(f_i, a_i, θ_i) of the wander as the S10 note states it: one line per
+    bin equal in log f, its frequency and phase uniform draws of the
+    SplitMix64 stream keyed by the seed, a_i² ∝ f_i^−α·Δf_i, Σ a_i²/2 = σ²."""
+    key = splitmix64_mix(w["seed"] & MASK64)
+
+    def uniform(index):
+        return (splitmix64_mix((key + (index + 1) * SPLITMIX_GAMMA) & MASK64) >> 11) * 2.0 ** -53
+
+    edges = [w["low_hz"] * (w["high_hz"] / w["low_hz"]) ** (i / WANDER_LINES)
+             for i in range(WANDER_LINES + 1)]
+    lines = []
+    for i in range(WANDER_LINES):
+        f = edges[i] + uniform(2 * i) * (edges[i + 1] - edges[i])
+        lines.append([f, f ** -w["slope"] * (edges[i + 1] - edges[i]), uniform(2 * i + 1)])
+    scale = w["ns_rms"] * 1e-9 / math.sqrt(sum(0.5 * a for _, a, _ in lines))
+    return [(f, math.sqrt(a) * scale, phase) for f, a, phase in lines]
+
+
+def spectrum_offset(tau, geometry, time_base) -> np.ndarray:
+    """t′(τ) − τ of the S10 note, independently of the implementation."""
+    tau = np.asarray(tau, dtype=float)
+    radius = geometry.radius(tau)
+    turns = (radius - geometry.start_radius_m) / geometry.track_pitch_m
+    offset = np.zeros_like(tau)
+    for h in time_base["rotation_harmonics"]:
+        a = (h["us_pp"] + h.get("us_pp_per_mm", 0.0) * (radius * 1e3 - 55.0)) * 1e-6
+        offset += 0.5 * a * np.sin(2 * math.pi * (h["order"] * turns + h["phase_deg"] / 360))
+    for f, a, phase in wander_lines(time_base["wander"]):
+        offset += a * np.sin(2 * math.pi * (f * tau + phase))
+    eps = time_base["speed_offset_ppm"] * 1e-6
+    drift = time_base["speed_drift_ppm_per_s"] * 1e-6
+    return offset + tau * (eps + 0.5 * drift * tau)
+
+
+def check_s10_spectrum(r: Run, time_base: dict):
+    """Playback timing of D7 against D4 with the time-base spectrum.
+
+    With no eccentricity the spot reads the edge cut at t when t′(τ) = t,
+    so t − τ is the note's offset at τ, edge by edge. Then the RF: the line
+    timing of `line_lock.py`, fitted at the rotation rate's harmonics from
+    frame line 1 by `timebase_spectrum.py`, must give each harmonic's
+    amplitude and the note's phase φ_m = φ_k + 90°.
+    """
+    import line_lock as ll
+    import timebase_spectrum as ts
+    d4 = r.tap("recording_limiter").records
+    d5 = r.tap("disc_cutter").records
+    d7 = r.tap("playback_mechanics").records
+    # D7 is selected by playback time, so with a speed offset it starts and
+    # ends at other edges than D4: each D7 edge is found by its arc length,
+    # which without eccentricity is the cut edge's own (D5, in D4's order).
+    arc = d5["arc_length_m"]
+    d7 = d7[(d7["arc_length_m"] >= arc[0]) & (d7["arc_length_m"] <= arc[-1])]
+    index = np.searchsorted(arc, d7["arc_length_m"])
+    same = (d4.size == d5.size
+            and bool(np.all(d5["arc_length_m"][index] == d7["arc_length_m"]))
+            and bool(np.all(d4["polarity"][index] == d7["polarity"])))
+    tau = d7["playback_time_s"]
+    measured = d4["time_s"][index] - tau
+    predicted = spectrum_offset(tau, r.geometry, time_base)
+    worst = float(np.max(np.abs(measured - predicted)))
+
+    rf = np.memmap(r.rf_path, dtype="<i2", mode="r")
+    numbers, times = ll.line_timing(rf, ll.STANDARDS["pal" if P is PAL else "ntsc"])
+    # One frame is one revolution: too short to tell the wander from the
+    # harmonics, so its predicted part (and the speed's) is taken out. A line
+    # cut at t is read at τ = t − (t′(τ) − τ), so they are added back.
+    rest = dict(time_base, rotation_harmonics=[])
+    times = times + spectrum_offset(times, r.geometry, rest)
+    # The RF's sample 0 is τ = 0, frame line 1 of the run: the disc angle's
+    # origin.
+    s = ts.analyse(numbers, times, rotation_hz=1.0 / r.geometry.revolution_s, harmonics=3,
+                   line_s=P.std.line_period_s, origin_s=0.0)
+    rows = []
+    passed = same and worst < 1e-12
+    for k, h in enumerate(time_base["rotation_harmonics"]):
+        radius_mm = r.geometry.start_radius_m * 1e3
+        a = h["us_pp"] + h.get("us_pp_per_mm", 0.0) * (radius_mm - 55.0)
+        phase_error = (s.harmonics_frame_phase_deg[k] - (h["phase_deg"] + 90.0) + 180) % 360 - 180
+        ok = abs(s.harmonics_us_pp[k] - a) <= 0.02 + 0.02 * a and abs(phase_error) <= 5.0
+        passed &= ok
+        rows.append({"order": h["order"], "us_pp": a, "measured_us_pp": s.harmonics_us_pp[k],
+                     "phase_deg": h["phase_deg"], "measured_phase_deg": s.harmonics_frame_phase_deg[k],
+                     "phase_error_deg": phase_error, "pass": ok})
+    return {"edges": int(d7.size), "same_edges": same, "worst_s": worst,
+            "harmonics": rows, "pass": passed}, passed
+
+
 def exposure_crossings(x, sign, base, sigma, threshold, reach=10):
     """Pit edges of the Gaussian exposure model (S8 note), in numpy.
 
@@ -1187,6 +1298,15 @@ def report(results) -> str:
         imp = results.get("impairments")
         if imp:
             s10, s8 = imp["s10"], imp["s8"]
+            spec = imp["s10_spectrum"]
+            lines += ["", "## Time-base spectrum (HLD open-points plan Task 4.3)", "",
+                      f"CAV {INNER_MM} mm, one frame: {spec['edges']} edges; t − τ against the "
+                      f"S10 note's t′(τ) − τ, worst {spec['worst_s']:.2e} s.", "",
+                      "| Order | Set (µs p-p) | From the RF (µs p-p) | Phase set | From the RF − 90° | Pass |",
+                      "|---|---|---|---|---|---|"]
+            lines += [f"| {h['order']} | {h['us_pp']:.3f} | {h['measured_us_pp']:.3f} | "
+                      f"{h['phase_deg']:.1f}° | {h['phase_deg'] + h['phase_error_deg']:.1f}° | "
+                      f"{'yes' if h['pass'] else 'NO'} |" for h in spec["harmonics"]]
             lines += ["", "## Disc impairments (plan Phase 8)", "",
                       f"S10, eccentricity {P.eccentricity_um} µm at {INNER_MM} mm (CAV): carrier modulation "
                       f"at the rotation rate {s10['modulation']:.4e} (derived e/r "
@@ -1363,6 +1483,14 @@ def main() -> int:
                               blocks={"playback_mechanics": {"eccentricity_um": P.eccentricity_um}})
             results["impairments"]["s10"], ok = check_s10_eccentricity(ecc, P.eccentricity_um * 1e-6)
             results["checks"].append(("S10 eccentricity: carrier modulation e/r and timing swing", ok))
+            spec = runner.disc("cav_055_time_base_spectrum", vits, 0, cav(INNER_MM),
+                               "domesday_duplicator",
+                               ["recording_limiter", "disc_cutter", "playback_mechanics"],
+                               blocks={"playback_mechanics": SPECTRUM})
+            results["impairments"]["s10_spectrum"], ok = check_s10_spectrum(
+                spec, SPECTRUM["time_base"])
+            results["checks"].append(("S10 time-base spectrum: timing against the note's "
+                                      "t′(τ), harmonics and phases from the RF", ok))
             expo = runner.disc("cav_055_exposure", vits, 0, cav(INNER_MM), "domesday_duplicator",
                                ["recording_limiter", "disc_cutter"],
                                cutter_keys={"exposure_model": "gaussian_spot",

@@ -370,19 +370,81 @@ struct DiscReplicatorConfig {
 
 // `playback_mechanics` block (S10). Every default is the ideal player:
 // locked to the disc, tracking and focusing perfectly.
+// Register S10.time_base_error: a sinusoidal time-base error at any
+// frequency (IEC 60857-1986 4.19.1).
+struct TimeBaseSinusoidConfig {
+  // Peak-to-peak.
+  double us_pp = 0.0;
+  // The default is the 4.19.1 roll-off corner at 55 mm of the standard.
+  double hz = iec60857::kTimeBaseErrorCornerHz;
+  double phase_deg = 0.0;
+};
+
+// Register S10.rotation_harmonics: a time-base error at `order` times the
+// rotation rate, fixed to the disc angle, its peak-to-peak linear in radius
+// (S10 note, "Time-base spectrum").
+struct RotationHarmonicConfig {
+  std::int64_t order = 1;
+  // Peak-to-peak at 55 mm.
+  double us_pp = 0.0;
+  // Change of the peak-to-peak per mm of radius.
+  double us_pp_per_mm = 0.0;
+  // Phase in disc angle at the run's first frame.
+  double phase_deg = 0.0;
+};
+
+// Register S10.wander: the spindle servo's wander, a seeded sum of
+// sinusoids with a power-law density between two frequencies (S10 note,
+// "Time-base spectrum").
+// The wander's default band and slope: the 0.5–30 Hz band of the captures'
+// spindle wander and the median α of 2 over 1–32 Hz (register S10.wander).
+inline constexpr double kWanderDefaultLowHz = 0.5;
+inline constexpr double kWanderDefaultHighHz = 30.0;
+inline constexpr double kWanderDefaultSlope = 2.0;
+
+struct TimeBaseWanderConfig {
+  double ns_rms = 0.0;
+  double low_hz = kWanderDefaultLowHz;
+  double high_hz = kWanderDefaultHighHz;
+  // α of S(f) ∝ f^−α.
+  double slope = kWanderDefaultSlope;
+  std::int64_t seed = 0;
+};
+
+// Register S10.time_base_error and the spectrum's rows: every time-base
+// component besides the eccentricity.
+struct TimeBaseConfig {
+  TimeBaseSinusoidConfig sinusoid;
+  std::vector<RotationHarmonicConfig> rotation_harmonics;
+  TimeBaseWanderConfig wander;
+  // Register S10.speed_offset: relative spindle speed error.
+  double speed_offset_ppm = 0.0;
+  // Register S10.speed_offset: its rate of change.
+  double speed_drift_ppm_per_s = 0.0;
+
+  [[nodiscard]] bool HasHarmonics() const {
+    for (const RotationHarmonicConfig& harmonic : rotation_harmonics) {
+      if (harmonic.us_pp != 0.0 || harmonic.us_pp_per_mm != 0.0) {
+        return true;
+      }
+    }
+    return false;
+  }
+  [[nodiscard]] bool HasError() const {
+    return sinusoid.us_pp != 0.0 || HasHarmonics() || wander.ns_rms != 0.0 ||
+           speed_offset_ppm != 0.0 || speed_drift_ppm_per_s != 0.0;
+  }
+};
+
 struct PlaybackMechanicsConfig {
   // Register S10.eccentricity: offset of the track centre from the spindle
   // axis (half the IEC 60857-1986 4.18.1 radial deviation per revolution).
   double eccentricity_um = 0.0;
   // Register S10.eccentricity_phase: disc angle of the offset at t = 0.
   double eccentricity_phase_deg = 0.0;
-  // Register S10.time_base_error: peak-to-peak of a sinusoidal time-base
-  // error (IEC 60857-1986 4.19.1).
-  double time_base_error_us_pp = 0.0;
-  // Register S10.time_base_error: the 4.19.1 roll-off corner.
-  double time_base_error_hz = iec60857::kTimeBaseErrorCornerHz;
-  // Register S10.time_base_error: the phase of the error.
-  double time_base_error_phase_deg = 0.0;
+  // The time-base error besides the eccentricity (S10 note, "Time-base
+  // error" and "Time-base spectrum").
+  TimeBaseConfig time_base;
   // Register S10.focus_error: information plane behind (+) or in front of
   // (−) the spot's focus, in the substrate (IEC 60857-1986 11.3.2).
   double focus_error_um = 0.0;
@@ -396,7 +458,7 @@ struct PlaybackMechanicsConfig {
   double tracking_offset_um = 0.0;
 
   [[nodiscard]] bool HasTimingError() const {
-    return eccentricity_um != 0.0 || time_base_error_us_pp != 0.0;
+    return eccentricity_um != 0.0 || time_base.HasError();
   }
   [[nodiscard]] bool HasAberration() const {
     return focus_error_um != 0.0 || radial_tilt_mrad != 0.0 ||

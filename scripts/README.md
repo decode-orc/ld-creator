@@ -50,7 +50,7 @@ keeps Python's bytecode cache out of the source tree.
 | `test_line_lock.py` | Self-tests on synthetic FM lines of known timing: a sinusoidal time-base error, the burst's gain over the sync edge, line numbering across gaps, the gap fill, the interpolator and the line-locked grid; on PAL, timing below the pilot through the V-switch, frame line 1 from the broad pulses with and without a sixth equalising pulse, the frame-locked lattice and video, and a delay undone by frame-locked RF |
 | `readout_radius.py` | The readout response against radius on GGV1069 (outliers plan Task 4.1, real-disc plan Task 3.2): burst, VIRS chroma, multiburst and carrier envelope ratio, capture minus model; extra FM deviation against readout curvature and tilt from the multiburst packets' first sidebands; the second lower sidebands; and fits of the effective NA and pit width per player on some radii, checked on the rest, with `S11.vlp830_equivalent_optics` checked on the same data; `--pairs` for other discs, and `--apply NA,CURVATURE` to score fixed values on them (a held-out check). `--pal SPEC.json` (PAL plan Task 9.3): the burst, D2 and the envelope ratios of PAL excerpts against the model at their radii, fitted with NA and a gain about 7.1 MHz, each `--apply` pair held fixed, and the `S12.vlp830_fit` front end |
 | `test_readout_radius.py` | Self-tests of the deviation and curvature split and of the readout change against the model's, on NTSC and PAL; the PAL gain's centre, the VLP830 response against Fig. 8, and the PAL table reader |
-| `timebase_spectrum.py` | The spectrum of a capture's line-timing error (outliers plan Task 4.4, real-disc plan Task 3.6): the rotation rate and ten harmonics (µs p-p, and the eccentricity the fundamental implies), the period offset and drift, the residual in bands, and the IEC 60857 §4.19.1 weighted total against its limit at the excerpt's radius; `--standard pal` with PAL's line timing, bands to 7.8 kHz and IEC 60856 §4.19.1's limits (12 → 4.6 µs, corner 25 Hz; CLV 12 µs, 25 → 9 Hz) |
+| `timebase_spectrum.py` | The spectrum of a capture's line-timing error (outliers plan Task 4.4, real-disc plan Task 3.6): the rotation rate and ten harmonics (µs p-p, and the eccentricity the fundamental implies), the period offset and drift, the residual in bands and its spectral density per octave with a power-law slope fitted over 1–32 Hz, each harmonic's phase relative to the fundamental and, on CAV, from frame line 1 (HLD open-points plan Task 4.1), and the IEC 60857 §4.19.1 weighted total against its limit at the excerpt's radius; `--standard pal` with PAL's line timing, bands to 7.8 kHz and IEC 60856 §4.19.1's limits (12 → 4.6 µs, corner 25 Hz; CLV 12 µs, 25 → 9 Hz) |
 | `test_timebase_spectrum.py` | Self-tests on synthetic timing series: harmonics and period offset, a CLV rotation rate, the residual bands, the §4.19.1 limit and weighting, and the eccentricity inversion; PAL's limits and bands |
 | `dropout_survey.py` | The dropouts of real captures (HLD open-points plan Task 1.1), NTSC and PAL: for each catalogued capture, 30-frame excerpts at the catalogue's three positions; events on the carrier envelope (below 0.2 of its median, a filled core, quiet guards, so the chroma ripple of saturated colour is not counted); each event's length and depth by inverting the envelope's calibrated response, its edges, its half-depth duration and the baseband step per unit of carrier loss (the split of D2); its place on the disc from the line timing; on CAV, events on consecutive revolutions linked into defects classed as spots, scratches or soft-edged defocused defects (with their distance from the information layer, from the edge and the §11 optics); the density per cm² of quiet track, the sizes along and across the track, §12.2.1's 100 µs bound, and the fit of Isailović's three size laws |
 | `test_dropout_survey.py` | Self-tests on synthetic carriers with known dropouts: positions, length and depth through the inversion, soft and sharp edges, a chroma-rate train rejected, nothing on a clean carrier, the baseband split, PAL's band; linking on consecutive revolutions, a drifting chain as a scratch with its angle, the defocused class and its distance, the density; the three size laws recovered from seeded samples |
@@ -180,6 +180,15 @@ The script does the following:
        playback times against the `recording_limiter` (D4) times: the
        carrier's modulation at the rotation rate against e/r, and the
        timing swing against 2r·asin(e/r)/v.
+     - The S10 time-base spectrum (HLD open-points plan Task 4.3): three
+       rotation harmonics, one rising with radius, 200 ns rms of wander,
+       5 ppm of speed offset and 0.5 ppm/s of drift. The D7 times, matched
+       to D4 by arc length (D5), against
+       the spectrum recomputed in NumPy (the wander's lines drawn by the
+       same SplitMix64 rule), to 1e-12 s; then the harmonics' amplitude and
+       phase from the RF, line-locked and fitted with
+       `timebase_spectrum.analyse` after the other parts are removed,
+       against the keys (2 % + 0.02 µs, 5°).
      - S8 cutting exposure (0.6 µm spot, threshold 0.4). The D5 edges
        against the exposure crossings recomputed from D4 in NumPy, to
        1e-12 m.
@@ -521,6 +530,34 @@ defects touch (DO6) are added. The comparator also runs on its own:
 python3 -E -B scripts/dropout_compare.py <truth.dropouts.meta> <decoded.dropouts.meta> \
     --standard ntsc|pal [--frame-offset F] [--tolerance-us T] [--json out.json]
 ```
+
+### Time-base profiles
+
+The `sweep_time_base_profile_*` points (HLD open-points plan Task 4.5) add
+a real player's time-base profile (`TIME_BASE_PROFILES`, fitted in the
+metrics' "Player profiles") to a baseline, with the eccentricity at 0:
+LD-V4300D unit 1 and the CLD-V2800 at 55 mm, 145 mm and on CLV, the
+LD-V4400 and LD-V4300D Banana1 at 55 mm, and on PAL GGV1011's player at
+the three. On CLV the speed error at the rotation rate takes its CLV form,
+linear in radius through the centre. `_eccentric` adds the fitted disc's
+eccentricity (the CLD-V2800's 69.6 µm, beyond §4.19.1 with
+`allow_out_of_tolerance`), and `sweep_time_base_profile_dropouts` is
+`sweep_dropouts_density_70` with a profile, for the dropout comparator.
+
+```bash
+systemd-run --user --scope -p MemoryMax=12G -p MemorySwapMax=0 \
+    nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py \
+    --output-dir build/round_trip_profiles --baselines cav_inner cav_outer clv \
+    --sweep sweep_time_base_profile_v4300d sweep_time_base_profile_v4300d_145mm \
+    sweep_time_base_profile_v4300d_clv sweep_time_base_profile_v2800 \
+    sweep_time_base_profile_v2800_145mm sweep_time_base_profile_v2800_clv \
+    sweep_time_base_profile_v4400 sweep_time_base_profile_banana1 \
+    sweep_time_base_profile_v2800_eccentric sweep_time_base_profile_dropouts
+```
+
+On PAL, `--standard pal --output-dir build/round_trip_pal_profiles` with
+`sweep_time_base_profile_ggv1011`, `…_ggv1011_145mm`, `…_ggv1011_clv`,
+`…_ggv1011_eccentric` and `sweep_time_base_profile_dropouts`.
 
 ## End to end
 

@@ -598,6 +598,92 @@ results above.
   - decoder findings in [ld-decode-findings.md](ld-decode-findings.md);
   - register rows G9, R9, U4 and PAL-R5 updated.
 
+### Results
+
+Done 2026-12-08, on top of `fcaac19`.
+
+- **Task 4.1.** `scripts/timebase_spectrum.py` reports each capture's
+  harmonic phases, the wander's density and slope, and the offset; the
+  tables are in both metrics documents ("The time-base spectrum").
+  - R9 is explained on three of four players as a speed error at the
+    rotation rate, the same term as CAV's fixed-rate part. Where it comes
+    from is not settled.
+  - PAL-R5 stays open. The 2nd harmonic's rise with radius appears on NTSC
+    too, and neither an elliptic track nor a saddle warp explains it.
+- **Task 4.2.** The model is in the S10 note, with the keys named with the
+  user:
+  - a grouped `playback_mechanics.time_base` block holding the sinusoid
+    (`sinusoid.{us_pp,hz,phase_deg}`), `rotation_harmonics`, `wander`,
+    `speed_offset_ppm` and `speed_drift_ppm_per_s`. The old `time_base_error_*`
+    keys are rejected;
+  - `allow_out_of_tolerance` per component, at `time_base.sinusoid.us_pp`,
+    `time_base.rotation_harmonics` and `time_base.wander`.
+- **Task 4.3.**
+  - `playback_mechanics` sums every component with the eccentricity into
+    t′(τ).
+  - The validator checks D6b's weighted sum against §4.19.1 at the run's
+    ends, and at every whole mm between them when harmonics are set. It
+    also bounds the summed rate modulation, the offset and drift, and each
+    harmonic over the run.
+  - The unit tests cover each component's spectrum, the defaults, block
+    size and thread count, and the Newton inverse at the largest permitted
+    amplitudes.
+  - `verify_stages.py` recovers all three harmonics from the D7 tap on
+    both standards: amplitude to three decimals, phase to 0.1°, and t − τ
+    to 3.5 × 10⁻¹⁷ s.
+  - The S10 note, register, HLD, user manual, project-file reference and
+    troubleshooting are updated.
+- **Task 4.4.** Five profiles are in the register (four NTSC players and
+  GGV1011's), all `declared`:
+  - on one capture a profile holds over radius;
+  - across discs and clampings, the speed error, the 2nd harmonic and the
+    wander's level do not hold, and orders 3–10 and the wander's slope
+    mostly do.
+  The metrics documents give the held-out tables.
+- **Task 4.5.** Ten NTSC runs and five PAL runs, each PAL run decoded
+  twice:
+  - no mean measurement moves beyond the predictions, except one F3g mean
+    that the run's eccentricity explains;
+  - the only refuted rows are single frames of C3p and C3a, within U4's
+    scatter and the PAL comparator's floor;
+  - U4 does not move;
+  - dropout detection is unchanged on both standards.
+  - DO4 is refuted against the ideal disc (NTSC worst 0.36 IRE against the
+    predicted 0.3; PAL five or six lines over 7 mV). The profile alone
+    gives the same lines. Against the profile run without defects, DO4
+    matches `density_70`.
+  - Findings, and register rows G9, R9, U4 and PAL-R5, are updated.
+
+Interpretations taken where the plan leaves a choice:
+
+- **§4.19.1 and the wander.** The wander is a random process, so it counts
+  as 2√2 times its weighted rms, the peak-to-peak of a sinusoid of that
+  rms. The speed offset and drift are not counted: they are a constant
+  rate, which §4.19.1's weighting removes.
+- **The CLV speed error** is carried as order 1 linear through r = 0
+  (`us_pp` = 2δ·55 mm/v, `us_pp_per_mm` = 2δ/v), the form R9's fit takes.
+- **DO4 with a time-base error** is left comparing against the ideal disc,
+  as Phase 3 defined it. The results report it against the profile run as
+  well, and do not change the metric.
+
+Checks run:
+
+- `ctest`: 693 of 693 pass. `python3 -m unittest discover -s scripts`:
+  267 pass. `mkdocs build --strict` passes.
+- Off is the ideal disc. `regression_hashes.py record` on both standards:
+  every RF and tap hash is unchanged. The only differences are the
+  resolved YAML's renamed keys, whose values match in every project.
+- `verify_stages.py`: every NTSC check passes. On PAL every check passes
+  except the reference demodulator's C4 G1 100 % (−1.12 % and −1.93 %
+  against ±1 %). The same failure, with the same table, occurs at
+  `fcaac19` without this phase's changes, so it predates the phase.
+- The round trips: `build/round_trip_profiles` and
+  `build/round_trip_pal_profiles`.
+
+Found on the way: the PAL reference demodulator's C4 G1 100 % row passed
+on 2026-12-05 (−0.61 % and +0.06 %) and fails at `fcaac19`. The cause is
+not yet found.
+
 ---
 
 ## Phase 5 — Register rows that model RF can settle

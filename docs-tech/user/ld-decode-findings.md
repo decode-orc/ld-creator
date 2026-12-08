@@ -113,6 +113,30 @@ at 55 mm and at 145 mm:
 | CAV 55 mm | −1.2 % | −0.05 dB | −0.7 % |
 | CAV 145 mm | +0.7 % | +0.02 dB | −1.2 % |
 
+### Real players' time-base spectra
+
+ld-decode follows the time-base spectra fitted to real players (HLD
+open-points plan Task 4.5). Each profile carries:
+- the speed error at the rotation rate;
+- the 2nd to 10th harmonics;
+- 28–452 ns rms of servo wander;
+- a speed offset of up to 6 ppm.
+
+Four NTSC profiles and GGV1011's PAL profile were run at 55 mm, at 145 mm
+and on CLV. One NTSC and the PAL profile were also run with their disc's
+eccentricity. No mean measurement changed beyond:
+- 0.07 % in C1;
+- 0.03 dB in F1;
+- 0.20° in C2;
+- 0.6 ns in F3d;
+- 0.12 % in F3g. The one exception is the eccentric CLD-V2800 run, at
+  −0.24 %, the same as its eccentricity alone gives.
+
+Every VBI code is unchanged. The only refuted rows are single frames of C3p
+and C3a, within U4's scatter (NTSC) and the comparator's floor (PAL)
+([NTSC metrics](ntsc-round-trip-metrics.md#round-trip-with-player-profiles-hld-open-points-plan-task-45),
+[PAL metrics](pal-round-trip-metrics.md#round-trip-with-the-profile-hld-open-points-plan-task-45)).
+
 ### Errors on the round trip's side, corrected or attributed
 
 - **The colour burst.** The truth's burst was about 7.3 cycles long, and
@@ -533,6 +557,13 @@ differential phase that ld-creator's ideal disc does not. The other
 possibility is that ld-decode's compensation removes the chain's
 differential phase from ld-creator's RF but not from real RF.
 
+Real players' time-base spectra do not move U4 (HLD open-points plan
+Task 4.5). With each NTSC player profile, the largest single-frame C3p
+change is 1.05–1.30° and the largest mean change 0.13°, within the
+sinusoid sweeps' range. So the servo wander and the rotation harmonics,
+which the ideal disc lacks, do not explain the differential phase that
+real discs decode with.
+
 **Would settle it:** a disc whose staircase differential phase is known, or
 an IEC-chain measurement with the readout compensated, applied to both.
 
@@ -877,6 +908,21 @@ ideal disc. Spots of depth 0.75 or more at 55 mm and on CLV are all
 detected, with their ends where `build_errlist`'s margins put them. The
 added EFM block errors are within the bound of the blocks the defects
 touch.
+
+**With a player's time-base profile** (HLD open-points plan Task 4.5),
+detection is unchanged on both standards:
+- the same hits, misses and false alarms as `density_70` (NTSC 56, 0, 0;
+  PAL 50, 0, 0);
+- ends within the tolerance 86 against 85 of 112 (NTSC) and 63 against
+  66 of 100 (PAL).
+
+DO4, which compares each untouched line with the ideal disc's decode,
+then measures the time-base error as well as the dropouts. The profile
+alone, without defects, moves the median untouched line by 0.17 IRE and
+1.3 mV, and on PAL takes five or six lines past 7 mV. Against the
+profile run without defects, the worst untouched line is within 0.05 mV
+of `density_70`'s on PAL and 0.03 IRE on NTSC. That is a limit of DO4's
+reference, not a decoder finding.
 
 ### D1: The lines either side of a defect on sync or burst
 

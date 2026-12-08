@@ -583,18 +583,121 @@ TEST(ProjectValidatorTest, ChecksEccentricityAgainstSections418And419) {
 
 TEST(ProjectValidatorTest, WeightsTimeBaseErrorByTheRollOff) {
   ProjectConfig config = IdealCav();
-  config.playback_mechanics.time_base_error_us_pp = 9.0;
+  config.playback_mechanics.time_base.sinusoid.us_pp = 9.0;
   EXPECT_TRUE(ValidateRun(config, 100).errors.empty());
-  config.playback_mechanics.time_base_error_us_pp = 11.0;
+  config.playback_mechanics.time_base.sinusoid.us_pp = 11.0;
   EXPECT_TRUE(Contains(ValidateRun(config, 100).errors,
-                       "playback_mechanics.time_base_error_us_pp = 11"));
+                       "playback_mechanics.time_base.sinusoid.us_pp = 11"));
   // 12 dB per octave above 30 Hz: 11 µs at 60 Hz weighs 2.75 µs.
-  config.playback_mechanics.time_base_error_hz = 60.0;
+  config.playback_mechanics.time_base.sinusoid.hz = 60.0;
   EXPECT_TRUE(ValidateRun(config, 100).errors.empty());
   // Eccentricity and time-base error add.
   config.playback_mechanics.eccentricity_um = 40.0;
   EXPECT_TRUE(Contains(ValidateRun(config, 100).errors,
-                       "playback_mechanics.time_base_error_us_pp"));
+                       "playback_mechanics.time_base.sinusoid.us_pp"));
+}
+
+TEST(TimeBaseSpectrumValidationTest, RotationHarmonicsCountTowardsTheLimit) {
+  // CAV 55 mm: 10 µs p-p, corner 30 Hz. The fundamental (29.97 Hz) weighs
+  // 1, the 2nd (59.94 Hz) (30/59.94)² = 0.25.
+  ProjectConfig config = IdealCav();
+  config.playback_mechanics.time_base.rotation_harmonics = {
+      {.order = 1, .us_pp = 9.0}};
+  EXPECT_TRUE(ValidateRun(config, 100).errors.empty());
+  config.playback_mechanics.time_base.rotation_harmonics[0].us_pp = 11.0;
+  EXPECT_TRUE(Contains(ValidateRun(config, 100).errors,
+                       "playback_mechanics.time_base.rotation_harmonics"));
+  config.playback_mechanics.time_base.rotation_harmonics[0].order = 2;
+  EXPECT_TRUE(ValidateRun(config, 100).errors.empty());
+  // With the eccentricity (40 µm: 7.7 µs) they add: 7.7 + 2.8 > 10.
+  config.playback_mechanics.eccentricity_um = 40.0;
+  EXPECT_TRUE(Contains(ValidateRun(config, 100).errors,
+                       "playback_mechanics.time_base.rotation_harmonics"));
+  config.allow_out_of_tolerance = {
+      "playback_mechanics.time_base.rotation_harmonics"};
+  EXPECT_TRUE(ValidateRun(config, 100).errors.empty());
+}
+
+TEST(TimeBaseSpectrumValidationTest, HarmonicIsCheckedWhereItsAmplitudeIs) {
+  // A_k(r) = A_k + s_k·(r − 55 mm): 1 µs at 55 mm rising 0.1 µs per mm is
+  // 10 µs at 145 mm, over the 4 µs limit there.
+  ProjectConfig config = IdealCav();
+  config.disc_cutter.start_radius_mm = 144.0;
+  config.playback_mechanics.time_base.rotation_harmonics = {
+      {.order = 1, .us_pp = 1.0, .us_pp_per_mm = 0.1}};
+  EXPECT_TRUE(Contains(ValidateRun(config, 100).errors,
+                       "playback_mechanics.time_base.rotation_harmonics"));
+  config.playback_mechanics.time_base.rotation_harmonics[0].us_pp_per_mm = 0.02;
+  EXPECT_TRUE(ValidateRun(config, 100).errors.empty());
+  // Past 50 µs p-p within the run is refused outright.
+  config.disc_cutter.start_radius_mm = 100.0;
+  config.playback_mechanics.time_base.rotation_harmonics[0] = {
+      .order = 2, .us_pp = 49.0, .us_pp_per_mm = 0.5};
+  config.allow_out_of_tolerance = {
+      "playback_mechanics.time_base.rotation_harmonics"};
+  EXPECT_TRUE(
+      Contains(ValidateRun(config, 100).errors, "rotation_harmonics reach"));
+}
+
+TEST(TimeBaseSpectrumValidationTest, WanderCountsAsTwoRootTwoTimesItsRms) {
+  // 0.5–30 Hz lies below the 30 Hz corner: weight 1. 3.4 µs rms counts
+  // 9.62 µs, 3.6 µs rms 10.18 µs, against 10 µs.
+  ProjectConfig config = IdealCav();
+  config.playback_mechanics.time_base.wander.ns_rms = 3400.0;
+  EXPECT_TRUE(ValidateRun(config, 100).errors.empty());
+  config.playback_mechanics.time_base.wander.ns_rms = 3600.0;
+  EXPECT_TRUE(Contains(ValidateRun(config, 100).errors,
+                       "playback_mechanics.time_base.wander.ns_rms = 3600"));
+  // Above the corner it weighs less: the same rms in 300–600 Hz passes.
+  config.playback_mechanics.time_base.wander.low_hz = 300.0;
+  config.playback_mechanics.time_base.wander.high_hz = 600.0;
+  EXPECT_TRUE(ValidateRun(config, 100).errors.empty());
+}
+
+TEST(TimeBaseSpectrumValidationTest, RejectsKeysOutsideTheirRanges) {
+  ProjectConfig config = IdealCav();
+  TimeBaseConfig& time_base = config.playback_mechanics.time_base;
+  time_base.rotation_harmonics = {
+      {.order = 2, .us_pp = 0.1},
+      {.order = 2, .us_pp = 0.2},
+      {.order = 11, .us_pp = 0.1},
+      {.order = 3, .us_pp = 0.1, .us_pp_per_mm = 2}};
+  time_base.wander = {.ns_rms = 10.0, .low_hz = 40.0, .high_hz = 30.0};
+  time_base.speed_offset_ppm = 200.0;
+  const std::vector<std::string> errors = Validate(config).errors;
+  EXPECT_TRUE(Contains(errors, "rotation_harmonics[1].order = 2 repeats"));
+  EXPECT_TRUE(Contains(errors, "rotation_harmonics[2].order = 11 is outside"));
+  EXPECT_TRUE(
+      Contains(errors, "rotation_harmonics[3].us_pp_per_mm = 2 is outside"));
+  EXPECT_TRUE(Contains(errors, "wander.low_hz = 40 must be below high_hz"));
+  EXPECT_TRUE(Contains(errors, "speed_offset_ppm = 200 is outside"));
+}
+
+TEST(TimeBaseSpectrumValidationTest, BoundsTheSpeedErrorOverTheRun) {
+  // 100 frames last 3.337 s: 90 ppm + 5 ppm/s × 3.337 s = 106.7 ppm > 100.
+  ProjectConfig config = IdealCav();
+  config.playback_mechanics.time_base.speed_offset_ppm = 90.0;
+  EXPECT_TRUE(ValidateRun(config, 100).errors.empty());
+  config.playback_mechanics.time_base.speed_drift_ppm_per_s = 5.0;
+  EXPECT_TRUE(Contains(ValidateRun(config, 100).errors, "reach 106.68"));
+}
+
+TEST(TimeBaseSpectrumValidationTest, BoundsTheSummedRateModulation) {
+  // The sinusoid at 50 µs and 2 kHz modulates by 0.314; ten harmonics at
+  // 50 µs on CAV add π·30 Hz·50 µs·55 = 0.259.
+  ProjectConfig config = IdealCav();
+  config.playback_mechanics.time_base.sinusoid = {.us_pp = 50.0, .hz = 2000.0};
+  for (std::int64_t order = 1; order <= 10; ++order) {
+    config.playback_mechanics.time_base.rotation_harmonics.push_back(
+        {.order = order, .us_pp = 50.0});
+  }
+  config.allow_out_of_tolerance = {
+      "playback_mechanics.time_base.sinusoid.us_pp",
+      "playback_mechanics.time_base.rotation_harmonics"};
+  EXPECT_TRUE(
+      Contains(ValidateRun(config, 100).errors, "modulate the read rate"));
+  config.playback_mechanics.time_base.rotation_harmonics.resize(5);
+  EXPECT_TRUE(ValidateRun(config, 100).errors.empty());
 }
 
 TEST(ProjectValidatorTest, ChecksFocusAgainstTheDepthOfFocus) {
@@ -947,7 +1050,7 @@ TEST(StandardDefaultsTest, FillsEachOmittedKeyWithTheStandardsDefault) {
   EXPECT_EQ(ntsc.fm_phase_modulator.blanking_hz, 8.1e6);
   EXPECT_EQ(ntsc.fm_phase_modulator.deviation_hz, 1.7e6);
   EXPECT_EQ(ntsc.disc_cutter.aperture_corrector_delay_ns, 33.0);
-  EXPECT_EQ(ntsc.playback_mechanics.time_base_error_hz, 30.0);
+  EXPECT_EQ(ntsc.playback_mechanics.time_base.sinusoid.hz, 30.0);
 
   ProjectConfig pal = IdealCav();
   ApplyStandardDefaults(VideoStandard::kPal, &pal);
@@ -962,7 +1065,7 @@ TEST(StandardDefaultsTest, FillsEachOmittedKeyWithTheStandardsDefault) {
   EXPECT_EQ(pal.fm_phase_modulator.blanking_hz, 7.1e6);
   EXPECT_EQ(pal.fm_phase_modulator.deviation_hz, 0.8e6);
   EXPECT_EQ(pal.disc_cutter.aperture_corrector_delay_ns, 37.65);
-  EXPECT_EQ(pal.playback_mechanics.time_base_error_hz, 25.0);
+  EXPECT_EQ(pal.playback_mechanics.time_base.sinusoid.hz, 25.0);
 }
 
 TEST(StandardDefaultsTest, KeepsTheKeysAProjectSets) {
@@ -972,11 +1075,11 @@ TEST(StandardDefaultsTest, KeepsTheKeysAProjectSets) {
   }
   config.video_pre_emphasis.t1_ns = 330.0;
   config.fm_phase_modulator.blanking_hz = 8.12e6;
-  config.playback_mechanics.time_base_error_hz = 12.0;
+  config.playback_mechanics.time_base.sinusoid.hz = 12.0;
   ApplyStandardDefaults(VideoStandard::kPal, &config);
   EXPECT_EQ(config.video_pre_emphasis.t1_ns, 330.0);
   EXPECT_EQ(config.fm_phase_modulator.blanking_hz, 8.12e6);
-  EXPECT_EQ(config.playback_mechanics.time_base_error_hz, 12.0);
+  EXPECT_EQ(config.playback_mechanics.time_base.sinusoid.hz, 12.0);
   EXPECT_EQ(config.group_delay_predistorter.delay_table.back().frequency_mhz,
             4.2);
 }
@@ -1295,23 +1398,23 @@ TEST(PalToleranceTest,
 TEST(PalToleranceTest, WeightsTimeBaseErrorWithThePalLimitAndCorner) {
   // CAV 55 mm: 12 µs p-p, corner 25 Hz.
   ProjectConfig config = PalCav();
-  config.playback_mechanics.time_base_error_us_pp = 11.9;
+  config.playback_mechanics.time_base.sinusoid.us_pp = 11.9;
   EXPECT_TRUE(ValidatePalRun(config, 1).errors.empty());
-  config.playback_mechanics.time_base_error_us_pp = 12.1;
+  config.playback_mechanics.time_base.sinusoid.us_pp = 12.1;
   // The limit at the run's end, 1.7 µm out: 11.9999 µs.
   EXPECT_TRUE(Contains(ValidatePalRun(config, 1).errors,
                        "IEC 60856 §4.19.1 limit of 11.9998"));
   // 12 dB per octave above 25 Hz: 12.1 µs at 50 Hz weighs 3.03 µs.
-  config.playback_mechanics.time_base_error_hz = 50.0;
+  config.playback_mechanics.time_base.sinusoid.hz = 50.0;
   EXPECT_TRUE(ValidatePalRun(config, 1).errors.empty());
   // At 145 mm the limit is 4.6 µs.
   config.disc_cutter.start_radius_mm = 144.99;
-  config.playback_mechanics.time_base_error_hz = 25.0;
-  config.playback_mechanics.time_base_error_us_pp = 4.55;
+  config.playback_mechanics.time_base.sinusoid.hz = 25.0;
+  config.playback_mechanics.time_base.sinusoid.us_pp = 4.55;
   EXPECT_TRUE(ValidatePalRun(config, 1).errors.empty());
-  config.playback_mechanics.time_base_error_us_pp = 4.65;
+  config.playback_mechanics.time_base.sinusoid.us_pp = 4.65;
   EXPECT_TRUE(Contains(ValidatePalRun(config, 1).errors,
-                       "playback_mechanics.time_base_error_us_pp = 4.65"));
+                       "playback_mechanics.time_base.sinusoid.us_pp = 4.65"));
 }
 
 TEST(PalToleranceTest, ChecksTheEndRadiusOfAPalClvSide) {
@@ -1483,6 +1586,17 @@ TEST(ProjectValidatorTest, ResolvedDropoutHashGoesWithTheDefects) {
                        "disc_replicator.defects is set"));
   config.resolved->dropouts_sha256 = std::string(64, 'd');
   EXPECT_TRUE(Validate(config).errors.empty());
+}
+
+TEST(TimeBaseSpectrumValidationTest, PalHarmonicUsesThePalLimit) {
+  // PAL CAV 55 mm: 12 µs, corner 25 Hz, rotation 25 Hz.
+  ProjectConfig config = PalCav();
+  config.playback_mechanics.time_base.rotation_harmonics = {
+      {.order = 1, .us_pp = 11.9}};
+  EXPECT_TRUE(ValidatePalRun(config, 1).errors.empty());
+  config.playback_mechanics.time_base.rotation_harmonics[0].us_pp = 12.1;
+  EXPECT_TRUE(Contains(ValidatePalRun(config, 1).errors,
+                       "IEC 60856 §4.19.1 limit of 11.9998"));
 }
 
 }  // namespace

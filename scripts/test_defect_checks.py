@@ -55,7 +55,7 @@ class PlaybackTimeTest(unittest.TestCase):
     def test_inverse_of_the_spot_trajectory(self):
         geometry = ra.DiscGeometry("cav", 80e-3, 1.6667e-6, standard=ra.PAL)
         mechanics = {"eccentricity_um": 51.8, "eccentricity_phase_deg": 30.0,
-                     "time_base_error_us_pp": 1.0, "time_base_error_hz": 7.0}
+                     "time_base": {"sinusoid": {"us_pp": 1.0, "hz": 7.0}}}
         t = np.linspace(0.001, 0.079, 50)
         tau = dc.playback_time(t, geometry, mechanics)
         # Forward: the arc the spot reads at τ, X(d) + r·asin((e/r)·sin 2π(d/T + φ)).

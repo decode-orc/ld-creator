@@ -220,9 +220,25 @@ The diagnostic equaliser inverts the nominal, noiseless readout only. Pit geomet
 
 The radial deviation (twice the eccentricity) exceeds 160 µm (§4.18.1), or the eccentricity's time-base error exceeds §4.19.1 at the run's first or last radius. On NTSC §4.19.1 gives 10 µs p-p at 55 mm and 4 µs (CAV) or 10 µs (CLV) at 145 mm; on PAL (IEC 60856 §4.19.1) 12 µs p-p at 55 mm and 4.6 µs (CAV) or 12 µs (CLV) at 145 mm. ld-creator interpolates linearly between the two radii (Model choice, S10 note). At 55 mm (CAV) §4.19.1 is reached first, at 51.78 µm on NTSC and 51.84 µm on PAL (Derived from the time-base error \( 2r\arcsin(e/r)/v \), S10 note); 51.7 µm (NTSC) and 51.8 µm (PAL) are the largest values to 0.1 µm that pass.
 
-#### `playback_mechanics.time_base_error_us_pp = … is outside the IEC 60857 §4.19.1 limit …` (or `IEC 60856`)
+#### `playback_mechanics.time_base.sinusoid.us_pp = …`, `….rotation_harmonics` or `….wander.ns_rms = …` `is outside the IEC 60857 §4.19.1 limit …` (or `IEC 60856`)
 
-The sinusoidal time-base error, weighted by the 12 dB/octave roll-off above the corner frequency that §4.19.1 states (30 Hz on NTSC, 25 Hz on PAL, falling at 145 mm on CLV to 10 Hz and 9 Hz) and added to the eccentricity's, exceeds the limit at the run's first or last radius. How the weighting and the eccentricity's share are combined is ld-creator's reading of §4.19.1 (Model choice, S10 note, "§4.19.1 as implemented").
+The time-base error, weighted by the 12 dB/octave roll-off above the corner frequency that §4.19.1 states (30 Hz on NTSC, 25 Hz on PAL, falling at 145 mm on CLV to 10 Hz and 9 Hz) and added to the eccentricity's, exceeds the limit over the run's radii. The sinusoid and each rotation harmonic are weighted at their frequency and added; the wander counts as 2√2 times its weighted rms; the speed offset and drift are not counted. The total is checked at the run's first and last radius, and at every whole millimetre between when `rotation_harmonics` are set. Each component that is set is reported, and each has its own `allow_out_of_tolerance` path. How the parts are combined is ld-creator's reading of §4.19.1 (Model choice, S10 note, "Time-base spectrum").
+
+#### `playback_mechanics.time_base.rotation_harmonics has … entries; at most 10` / `….order = … repeats an earlier entry's order` / `….wander.low_hz = … must be below high_hz = …`
+
+`rotation_harmonics` holds at most one entry per order, orders 1–10. The wander's band needs `low_hz` below `high_hz`.
+
+#### `playback_mechanics.time_base.rotation_harmonics reach … µs p-p over the run's radii; at most 50`
+
+A harmonic's amplitude, `us_pp + us_pp_per_mm × (r − 55)`, passes 50 µs p-p, or falls below 0, at a radius the run reads. Lower `us_pp_per_mm` or the amplitude.
+
+#### `playback_mechanics.time_base.speed_offset_ppm and speed_drift_ppm_per_s reach … ppm over the run; at most 100`
+
+The offset plus the drift over the run's duration passes 100 ppm. Shorten the run or lower the drift.
+
+#### `playback_mechanics: the time-base components modulate the read rate by … in sum; it must stay below 0.5 …`
+
+Each component's rate modulation (its half amplitude times 2π times its frequency) is summed. At 0.5 or more the spot could stop or run backwards along the track. Lower the high-frequency parts: harmonics of high order, the sinusoid at a high frequency, or the wander's upper band.
 
 #### `playback_mechanics.focus_error_um = … is outside the IEC 60857 §11.3.2 depth of focus …` (or `IEC 60856`)
 

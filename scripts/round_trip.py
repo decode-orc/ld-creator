@@ -321,10 +321,9 @@ SWEEPS = [
             "cav_outer", {"playback_mechanics": {"eccentricity_um": 90}},
             allow=("playback_mechanics.eccentricity_um",)),
     Variant("sweep_time_base_30hz", "Time-base error 9.9 µs p-p at 30 Hz, CAV 55 mm",
-            "cav_inner", {"playback_mechanics": {"time_base_error_us_pp": 9.9}}),
+            "cav_inner", {"playback_mechanics": {"time_base": {"sinusoid": {"us_pp": 9.9}}}}),
     Variant("sweep_time_base_120hz", "Time-base error 0.62 µs p-p at 120 Hz, CAV 55 mm",
-            "cav_inner", {"playback_mechanics": {"time_base_error_us_pp": 0.62,
-                                                 "time_base_error_hz": 120}}),
+            "cav_inner", {"playback_mechanics": {"time_base": {"sinusoid": {"us_pp": 0.62, "hz": 120}}}}),
     *(Variant(f"sweep_exposure_threshold_{_tag(t)}", f"Exposure threshold {t:g}, CAV 55 mm",
               "cav_inner", {"disc_cutter": {"exposure_model": "gaussian_spot",
                                             "exposure_threshold": t}})
@@ -440,6 +439,90 @@ SWEEPS += [
 SWEEPS += dropout_sweeps("NTSC")
 
 
+# HLD open-points plan Task 4.4: the time-base profiles of real players
+# (metrics, "Player profiles"). The speed error δ at the rotation rate,
+# the 2nd harmonic (µs p-p at 55 mm, per mm, phase), orders 3 and up
+# (µs p-p), the wander (ns rms, α) and the speed offset (ppm), and the
+# eccentricity of the disc each was fitted on.
+TIME_BASE_PROFILES = {
+    "v4300d": {"title": "LD-V4300D unit 1", "delta": 3.60e-4, "phase_deg": 67,
+               "h2": (0.273, 0.0092, -24), "higher": (0.084, 0.100, 0.186, 0.038, 0.029),
+               "wander": (85, 1.95), "offset_ppm": -3.4, "eccentricity_um": 74.1},
+    "v4400": {"title": "LD-V4400", "delta": 3.29e-4, "phase_deg": 29,
+              "h2": (0.418, 0.0088, 225), "higher": (0.034, 0.125, 0.143, 0.0, 0.036, 0.022),
+              "wander": (49, 2.13), "offset_ppm": 1.2, "eccentricity_um": 63.2},
+    "v2800": {"title": "CLD-V2800", "delta": 2.27e-4, "phase_deg": -215,
+              "h2": (0.617, -0.0021, -6), "higher": (0.456, 0.309, 0.096, 0.133, 0.104, 0.021),
+              "wander": (28, 0.59), "offset_ppm": 3.3, "eccentricity_um": 69.6},
+    "banana1": {"title": "LD-V4300D Banana1", "delta": 1.09e-4, "phase_deg": -62,
+                "h2": (0.153, 0.0034, -13), "higher": (0.123, 0.031, 0.038, 0.0, 0.020),
+                "wander": (452, 2.41), "offset_ppm": 6.0, "eccentricity_um": 53.0},
+    "ggv1011": {"title": "GGV1011's player", "delta": 2.07e-4, "phase_deg": -75,
+                "h2": (0.435, 0.0108, -83), "higher": (0.274, 0.084, 0.072, 0.020),
+                "wander": (35, 1.25), "offset_ppm": -1.0, "eccentricity_um": 22.9},
+}
+TIME_BASE_ALLOW = ("playback_mechanics.time_base.rotation_harmonics",
+                   "playback_mechanics.time_base.wander")
+# The profile runs beyond §4.19.1: LD-V4300D unit 1 at 145 mm (4.36 µs
+# weighted, the limit 4 µs) and any profile with its disc's eccentricity
+# that passes the limit (the CLD-V2800's, 16.17 µs at 55 mm).
+BEYOND_LIMIT = {("v4300d", "cav_outer"), ("v2800", "eccentric")}
+
+
+def time_base_profile(name: str, cutter: dict, rotation_hz: float,
+                      eccentric: bool = False) -> dict:
+    """A profile's playback_mechanics block for a cutter.
+
+    δ gives δ/(π·f_rot) p-p at the rotation rate: constant on CAV, and on
+    CLV, where f_rot = v/(2πr), 2δr/v, linear in r through r = 0.
+    """
+    p = TIME_BASE_PROFILES[name]
+    if cutter["format"] == "clv":
+        v = cutter["linear_velocity_m_s"]
+        first = {"us_pp": round(2 * p["delta"] * 55e-3 / v * 1e6, 4),
+                 "us_pp_per_mm": round(2 * p["delta"] * 1e-3 / v * 1e6, 5)}
+    else:
+        first = {"us_pp": round(p["delta"] / (math.pi * rotation_hz) * 1e6, 4)}
+    a, slope, phase = p["h2"]
+    harmonics = [{"order": 1, **first, "phase_deg": p["phase_deg"]},
+                 {"order": 2, "us_pp": a, "us_pp_per_mm": slope, "phase_deg": phase},
+                 *({"order": k, "us_pp": u} for k, u in enumerate(p["higher"], start=3) if u)]
+    ns, alpha = p["wander"]
+    block = {"time_base": {"rotation_harmonics": harmonics,
+                           "wander": {"ns_rms": ns, "slope": alpha, "seed": 1},
+                           "speed_offset_ppm": p["offset_ppm"]}}
+    if eccentric:
+        block["eccentricity_um"] = p["eccentricity_um"]
+    return {"playback_mechanics": block}
+
+
+def profile_sweeps(names: tuple, cutters: dict, rotation_hz: float, clv_title: str,
+                   worst: str) -> list:
+    where = {"cav_inner": ("", "CAV 55 mm"), "cav_outer": ("_145mm", "CAV 145 mm"),
+             "clv": ("_clv", clv_title)}
+    out = []
+    for name in names:
+        for base, (tag, title) in where.items():
+            if base != "cav_inner" and name not in (worst, "v4300d", "ggv1011"):
+                continue
+            out.append(Variant(
+                f"sweep_time_base_profile_{name}{tag}",
+                f"Time-base profile {TIME_BASE_PROFILES[name]['title']}, {title}", base,
+                time_base_profile(name, cutters[base], rotation_hz),
+                allow=TIME_BASE_ALLOW if (name, base) in BEYOND_LIMIT else ()))
+    p = TIME_BASE_PROFILES[worst]
+    beyond = (worst, "eccentric") in BEYOND_LIMIT
+    out.append(Variant(
+        f"sweep_time_base_profile_{worst}_eccentric",
+        f"Time-base profile {p['title']} with its disc's {p['eccentricity_um']:g} µm "
+        f"eccentricity, CAV 55 mm{' (beyond §4.19.1)' if beyond else ''}", "cav_inner",
+        time_base_profile(worst, cutters["cav_inner"], rotation_hz, eccentric=True),
+        allow=(*TIME_BASE_ALLOW, "playback_mechanics.eccentricity_um") if beyond else ()))
+    return out
+
+
+
+
 CUTTERS = {
     "cav_inner": {"format": "cav", "start_radius_mm": 55.0, "track_pitch_um": 1.6667},
     "cav_outer": {"format": "cav", "start_radius_mm": 144.83, "track_pitch_um": 1.6667},
@@ -454,6 +537,17 @@ CUTTERS = {
 # their recorded results use that, so it is kept.)
 PAL_CUTTERS = {**CUTTERS, "cav_outer": {**CUTTERS["cav_outer"], "start_radius_mm": 144.8333},
                "clv": {**CUTTERS["clv"], "linear_velocity_m_s": 8.4}}
+
+SWEEPS += profile_sweeps(("v4300d", "v4400", "v2800", "banana1"), CUTTERS, 30000 / 1001,
+                         BASELINES["clv"].title, "v2800")
+# Phase 3's detection run (sweep_dropouts_density_70, the 90th percentile)
+# with LD-V4300D unit 1's profile: the time-base error moves the dropouts in
+# playback time.
+SWEEPS.append(Variant(
+    "sweep_time_base_profile_dropouts", "Dropouts: spots at 70 per cm², time-base profile "
+    "LD-V4300D unit 1, CAV 55 mm", "cav_inner",
+    {**_defects(spots={"density_per_cm2": 70}),
+     **time_base_profile("v4300d", CUTTERS["cav_inner"], 30000 / 1001)}))
 
 
 # --- PAL impairments, noise and tolerances (PAL plan Phase 8) --------------------------------
@@ -532,14 +626,11 @@ PAL_SWEEPS = [
     # §4.19.1: 12 µs p-p at 25 Hz at 55 mm, 4.6 µs at 145 mm, falling
     # 12 dB/octave: 0.75 µs at 100 Hz, four times the corner (NTSC: 120 Hz).
     Variant("sweep_time_base_25hz", "Time-base error 11.9 µs p-p at 25 Hz, CAV 55 mm",
-            "cav_inner", {"playback_mechanics": {"time_base_error_us_pp": 11.9,
-                                                 "time_base_error_hz": 25}}),
+            "cav_inner", {"playback_mechanics": {"time_base": {"sinusoid": {"us_pp": 11.9, "hz": 25}}}}),
     Variant("sweep_time_base_100hz", "Time-base error 0.74 µs p-p at 100 Hz, CAV 55 mm",
-            "cav_inner", {"playback_mechanics": {"time_base_error_us_pp": 0.74,
-                                                 "time_base_error_hz": 100}}),
+            "cav_inner", {"playback_mechanics": {"time_base": {"sinusoid": {"us_pp": 0.74, "hz": 100}}}}),
     Variant("sweep_time_base_145mm", "Time-base error 4.5 µs p-p at 25 Hz, CAV 145 mm",
-            "cav_outer", {"playback_mechanics": {"time_base_error_us_pp": 4.5,
-                                                 "time_base_error_hz": 25}}),
+            "cav_outer", {"playback_mechanics": {"time_base": {"sinusoid": {"us_pp": 4.5, "hz": 25}}}}),
     *(replace(v, title=_pal_title(v.title)) for v in SWEEPS
       if not v.name.startswith(_NTSC_LIMIT_SWEEPS)),
     *(Variant(f"sweep_corrector_threshold_{_tag(t)}",
@@ -575,6 +666,11 @@ PAL_SWEEPS = [
               f"§9.2.3 deviation {d / 1e3:g} kHz, CAV 55 mm", "cav_inner",
               {"fm_phase_modulator": {"deviation_hz": d}}) for d in (780e3, 820e3)),
     *dropout_sweeps("PAL"),
+    *profile_sweeps(("ggv1011",), PAL_CUTTERS, 25.0, PAL_BASELINES["clv"].title, "ggv1011"),
+    Variant("sweep_time_base_profile_dropouts", "Dropouts: spots at 70 per cm², time-base profile "
+            "GGV1011's player, CAV 55 mm", "cav_inner",
+            {**_defects(spots={"density_per_cm2": 70}),
+             **time_base_profile("ggv1011", PAL_CUTTERS["cav_inner"], 25.0)}),
 ]
 
 
@@ -664,9 +760,9 @@ IMPAIRMENTS = (
     ("noise", "clv", f"surface noise {NOISE_LIMIT_CNR_DB['clv']:g} dB CNR (§12.2.2 limit)",
      {"disc_replicator": {"noise_cnr_db": NOISE_LIMIT_CNR_DB["clv"]}}, "audio_efm_clv"),
     ("time_base_30hz", "cav_inner", "time-base error 9.9 µs p-p at 30 Hz",
-     {"playback_mechanics": {"time_base_error_us_pp": 9.9}}, "audio_efm_cav_inner"),
+     {"playback_mechanics": {"time_base": {"sinusoid": {"us_pp": 9.9}}}}, "audio_efm_cav_inner"),
     ("time_base_120hz", "cav_inner", "time-base error 0.62 µs p-p at 120 Hz",
-     {"playback_mechanics": {"time_base_error_us_pp": 0.62, "time_base_error_hz": 120}},
+     {"playback_mechanics": {"time_base": {"sinusoid": {"us_pp": 0.62, "hz": 120}}}},
      "audio_efm_cav_inner"),
     ("pits", "cav_inner", "0.8 µm pits, 45° walls, linear readout",
      {"disc_replicator": dict(PITS), "optical_readout": dict(LINEAR)}, "audio_efm_cav_inner"),
@@ -839,10 +935,10 @@ PAL_IMPAIRMENTS = (
     ("noise", "clv", f"surface noise {PAL_NOISE_LIMIT_CNR_DB['clv']:g} dB CNR (§12.2.2 limit)",
      {"disc_replicator": {"noise_cnr_db": PAL_NOISE_LIMIT_CNR_DB["clv"]}}, "clv"),
     ("time_base_25hz", "cav_inner", "time-base error 11.9 µs p-p at 25 Hz",
-     {"playback_mechanics": {"time_base_error_us_pp": 11.9, "time_base_error_hz": 25}},
+     {"playback_mechanics": {"time_base": {"sinusoid": {"us_pp": 11.9, "hz": 25}}}},
      "cav_inner"),
     ("time_base_100hz", "cav_inner", "time-base error 0.74 µs p-p at 100 Hz",
-     {"playback_mechanics": {"time_base_error_us_pp": 0.74, "time_base_error_hz": 100}},
+     {"playback_mechanics": {"time_base": {"sinusoid": {"us_pp": 0.74, "hz": 100}}}},
      "cav_inner"),
     ("pits", "cav_inner", "0.8 µm pits, 45° walls, linear readout",
      {"disc_replicator": dict(PITS), "optical_readout": dict(LINEAR)}, "cav_inner"),
@@ -1411,15 +1507,25 @@ def variant_project(v: Variant, rf_path: str, setup: Setup = NTSC) -> dict:
     return project
 
 
+# The resolved project's playback_mechanics keys that set a timing error when
+# non-zero: the eccentricity and every time-base component (S10 note).
+TIME_BASE_KEYS = ("eccentricity_um", "us_pp", "us_pp_per_mm", "ns_rms", "speed_offset_ppm",
+                  "speed_drift_ppm_per_s")
+
+
 def has_time_base_error(resolved_text: str) -> bool:
     """Whether a resolved project sets eccentricity or a time-base error.
 
     The reference demodulator has no time-base correction, so it cannot
     align such a disc's frames; its A/B is not run for them.
     """
+    inside = False
     for line in resolved_text.splitlines():
-        key, _, value = line.partition(":")
-        if key.strip() in ("eccentricity_um", "time_base_error_us_pp") and float(value) != 0.0:
+        if line and not line[0].isspace():
+            inside = line.startswith("playback_mechanics:")
+            continue
+        key, _, value = line.strip().lstrip("- ").partition(":")
+        if inside and key in TIME_BASE_KEYS and float(value) != 0.0:
             return True
     return False
 

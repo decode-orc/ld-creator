@@ -130,16 +130,90 @@ cause (cutting speed error, spindle speed error, or the eccentricity of
 another track centre). Its rate modulation is `π·f_w·A`: 9.3·10⁻⁴ for 9.9 µs
 at 30 Hz, about the same as the eccentricity at its limit.
 
+### Time-base spectrum
+
+Real players add more than one sinusoid
+([metrics](../ntsc-round-trip-metrics.md#the-time-base-spectrum-hld-open-points-plan-task-41)):
+- harmonics of the rotation rate, among them a speed error at the
+  rotation rate itself (R9);
+- a band-limited wander from the spindle servo;
+- a speed offset and a slow drift.
+
+Each is a closed form in the playback time `τ`, so `t′(τ)` stays explicit
+and the Newton inverse stays exact (HLD open-points plan, decision D6a):
+
+```
+t′(τ) = τ + (A/2)·sin(2π·(f_w·τ + φ_w))                      sinusoid
+          + Σ_k (A_k(r(τ))/2)·sin(2π·(k·n(τ) + φ_k))          rotation harmonics
+          + Σ_i a_i·sin(2π·(f_i·τ + θ_i))                      wander
+          + ε·τ + (d/2)·τ²                                     speed offset, drift
+A_k(r) = A_k + s_k·(r − 55 mm)
+x_s(τ) = x(t′) + r(t′)·asin((e/r(t′))·sin(2π·(n(t′) + φ_e)))
+```
+
+**Rotation harmonics.** Order `k` (1–10) at `k` times the rotation rate,
+with its phase `φ_k` in turns of the disc angle `n(τ)`, as the
+eccentricity's. In CAV, `n` advances one turn per frame, so a harmonic is
+fixed to the disc. In CLV it follows the rotation rate `v/(2πr)` as it
+falls with radius.
+
+The amplitude is linear in radius: `A_k` at 55 mm and the slope `s_k` per
+mm. This expresses the two measured laws:
+- A relative speed error `δ` at `k·f_rot` gives `δ/(π·k·f_rot)` p-p. On
+  CAV that is a constant (`s_k = 0`). On CLV it is proportional to r
+  (`A_k = s_k·55 mm`), which is R9.
+- The 2nd harmonic of most CAV captures rises linearly in r (PAL-R5).
+
+Order 1 is a once-around term besides the eccentricity. It is the
+radius-independent part of the CAV fits.
+
+**Wander.** A seeded sum of `N` sinusoids whose power follows the measured
+density `S(f) ∝ f^−α` between `f_lo` and `f_hi`, scaled to `σ` rms:
+
+- the band `[f_lo, f_hi]` is split into `N` bins equal in log f; `f_i` is
+  drawn uniformly within bin `i`, and `θ_i` uniformly in [0, 1);
+- `a_i ∝ √(S(f_i)·Δf_i)`, with `Δf_i` the bin's width, scaled so that
+  `Σ a_i²/2 = σ²`;
+- the draws are `SplitMix64Mix` of the seed and `(i, draw)`, the
+  counter-based generator of `dsp/counter_noise.h`, so they do not depend
+  on block size, thread count or host.
+
+`N` is 64. With f_lo 0.5 Hz, the bins are 6 % wide at f_hi 30 Hz. Over
+an excerpt of 40 frames (1.3 s) a sum of 64 lines in 0.5–30 Hz is not
+told apart from a continuous spectrum by `timebase_spectrum.py`, whose
+resolution is 0.75 Hz.
+
+**Speed offset and drift.** The spindle turns at `(1 + ε + d·τ)` times the
+nominal rate. ε is in ppm, d in ppm per second. On a long run the drift
+accumulates: the validator bounds `|ε| + |d|·T` over the run's length `T`.
+
+**Signs and phases against a capture.** `timebase_spectrum.py` fits a line's
+error `0H − n·H = (A_k/2)·cos(2π·k·f_rot·t + φ_m)`, with `t` from frame
+line 1. The spot reads at `τ` the edge cut at `t′`, so the line arrives
+`t′ − τ` early: the error is `−(t′ − τ)`. With `n(τ)` counted from the
+run's first frame line 1, `φ_k = φ_m − 90°`. The independent check
+(Verification) confirms the sign on RF.
+
 **§4.19.1 as implemented (declared).** The standard gives each limit "at 30
-Hz roll-off with 12 dB/octave" at two radii. ld-creator reads it as follows:
+Hz roll-off with 12 dB/octave" at two radii. ld-creator reads it as follows
+(decision D6b):
 
 - A component of p-p `A_i` at `f_i` counts as `A_i·w(f_i)`, with `w = 1` up
   to the corner and `(corner/f)²` above.
-- The weighted components add: the eccentricity at the rotation rate
-  `v/(2πr)` plus the sinusoid.
+- The deterministic components add linearly:
+  - the eccentricity at the rotation rate `v/(2πr)`;
+  - each rotation harmonic, `|A_k(r)|` at `k·v/(2πr)`;
+  - the sinusoid.
+- The wander counts as `2√2` times its weighted rms,
+  `√(Σ (a_i·w(f_i))²/2)`. That is the p-p of a sinusoid with the same rms,
+  and adds to the rest.
+- The speed offset and the drift are speed, not time-base error (§4.7).
+  They are bounded by their ranges and not counted.
 - Between 55 and 145 mm both the limit and the corner (CLV: 30 Hz to
   10 Hz) are interpolated linearly in radius, and held beyond.
-- The total is checked at the run's first and last radius.
+- The total is checked at the run's first and last radius and at every
+  millimetre between. `|A_k(r)|` changes direction where `A_k(r)` crosses
+  zero, so the ends alone could miss the largest total.
 
 The standard states the limit only at the two radii, so the interpolation
 is a modelling choice. It matters only between them.
@@ -195,7 +269,11 @@ than a neighbour at the smallest pitch.
 | `S10.eccentricity` | 0 (ideal); ≤ 80 µm (§4.18.1) and within §4.19.1 |
 | `S10.eccentricity_phase` | 0 |
 | `S10.time_base_error` | 0 µs p-p at 30 Hz, phase 0 (ideal) |
+| `S10.rotation_harmonics` | none (ideal); measured per player (Task 4.4 profiles) |
+| `S10.wander` | 0 ns rms (ideal); 0.5–30 Hz, α = 2, 64 lines |
+| `S10.speed_offset` | 0 ppm, 0 ppm/s (ideal) |
 | `S10.time_base_error_limit` | §4.19.1 table; weighting and interpolation declared |
+| `S10.time_base_weighting` | D6b: deterministic components add, the wander as 2√2 × its weighted rms; speed not counted (declared) |
 | `S10.focus_error` | 0 (ideal); within §11.3.2 |
 | `S10.tilt` | 0 radial, 0 tangential (ideal); total ≤ 10 mrad (§11.3.1) |
 | `S10.tracking_offset` | 0 (ideal); no IEC limit (declared range ±0.5 µm) |
@@ -214,6 +292,17 @@ than a neighbour at the smallest pitch.
   consecutive tracks have the same phase, so §4.19.2's adjacent-track shift
   is zero: `x_s` is continuous.
 - Focus and tilt are static over the run.
+- The rotation harmonics' phases are fixed to the disc angle `n(τ)` of the
+  playback time, not of `t′`. The two differ by at most the time-base
+  error times the rotation rate, 50 µs × 30 Hz = 1.5·10⁻³ turns, so `t′`
+  stays explicit in τ.
+- The wander is a sum of 64 lines, so it is periodic only over the least
+  common period of its frequencies, far beyond a disc side. Within a
+  40-frame excerpt it reads as a continuous density (above).
+- Where the CAV fixed-rate part and R9 come from (the disc's cutting or
+  the player's spindle) is not settled
+  ([metrics](../ntsc-round-trip-metrics.md#the-time-base-spectrum-hld-open-points-plan-task-41)).
+  The model places them in playback, which reads the same either way.
 
 ## Input/output contract
 
@@ -228,16 +317,42 @@ than a neighbour at the smallest pitch.
 |-----|------|---------|-------|---------------|
 | `eccentricity_um` | float | 0 | 0–200 | §4.18.1 and §4.19.1 (above) |
 | `eccentricity_phase_deg` | float | 0 | −360–360 | — |
-| `time_base_error_us_pp` | float | 0 | 0–50 | with the eccentricity, §4.19.1 |
-| `time_base_error_hz` | float | 30 | 0.1–2000 | — |
-| `time_base_error_phase_deg` | float | 0 | −360–360 | — |
 | `focus_error_um` | float | 0 | −10–10 | §11.3.2 |
 | `radial_tilt_mrad` | float | 0 | −50–50 | §11.3.1 (total) |
 | `tangential_tilt_mrad` | float | 0 | −50–50 | §11.3.1 (total) |
 | `tracking_offset_um` | float | 0 | −0.5–0.5; needs `disc_replicator.pit_width_um` | — |
+| `time_base.sinusoid.us_pp` | float | 0 | 0–50 (`A`) | with the rest, §4.19.1 |
+| `time_base.sinusoid.hz` | float | 30 | 0.1–2000 (`f_w`) | — |
+| `time_base.sinusoid.phase_deg` | float | 0 | −360–360 (`φ_w`) | — |
+| `time_base.rotation_harmonics` | list of maps | empty | at most 10, distinct orders | with the rest, §4.19.1 |
+| `time_base.rotation_harmonics[].order` | int | required | 1–10 (`k`) | — |
+| `time_base.rotation_harmonics[].us_pp` | float | required | 0–50 (`A_k` at 55 mm) | — |
+| `time_base.rotation_harmonics[].us_pp_per_mm` | float | 0 | −1–1 (`s_k`); `\|A_k(r)\|` ≤ 50 over the run | — |
+| `time_base.rotation_harmonics[].phase_deg` | float | 0 | −360–360 (`φ_k`) | — |
+| `time_base.wander.ns_rms` | float | 0 | 0–5000 (`σ`) | with the rest, §4.19.1 |
+| `time_base.wander.low_hz` | float | 0.5 | 0.1–1000, below `high_hz` (`f_lo`) | — |
+| `time_base.wander.high_hz` | float | 30 | 0.2–2000 (`f_hi`) | — |
+| `time_base.wander.slope` | float | 2 | 0–4 (`α`) | — |
+| `time_base.wander.seed` | int | 0 | any | — |
+| `time_base.speed_offset_ppm` | float | 0 | −100–100 (`ε`) | — |
+| `time_base.speed_drift_ppm_per_s` | float | 0 | −10–10 (`d`); `\|ε\| + \|d\|·T` ≤ 100 ppm over the run | — |
 
-The ranges keep `x_s` strictly increasing: the rate modulation is at most
-`π·2000 Hz·50 µs` = 0.31, and `e/r` is at most 0.5 %.
+The ranges keep `x_s` strictly increasing:
+- the sinusoid's rate modulation is at most `π·2000 Hz·50 µs` = 0.31;
+- `e/r` is at most 0.5 %.
+
+With the spectrum the validator also checks the sum of the terms' rate
+modulations, which must stay below 0.5:
+- the sinusoid, `π·f_w·A`;
+- each harmonic, `π·k·f_rot·|A_k(r)|`;
+- the wander, `Σ 2π·f_i·a_i`;
+- `e/r`;
+- `|ε| + |d|·T`.
+
+Each component that is set needs its key in `allow_out_of_tolerance` when the
+§4.19.1 total is over the limit: `playback_mechanics.time_base.sinusoid.us_pp`,
+`playback_mechanics.time_base.rotation_harmonics` or
+`playback_mechanics.time_base.wander`.
 
 ## Ideal setting
 
@@ -267,12 +382,66 @@ Impairment unit tests (`tests/unit/test_playback_mechanics.cpp`):
   the playback times of the pit edges over one revolution, has relative
   modulation `e/r` within 0.2 %, at 55 and 145 mm.
 
+Time-base spectrum (`TimeBaseSpectrumTest`, same file):
+
+- With every key at its default, or a harmonic of zero amplitude and
+  slope, the trajectory is the locked one, exactly. The sinusoid alone is
+  the former formula bit for bit.
+- A rotation harmonic follows the disc angle `n(τ)` on CAV and CLV. Its
+  swing at 120 mm is `A_k + s_k·65 mm`, and on CLV, with `A_1 = s_1·55 mm`,
+  it is `s_1·r` (R9).
+- The wander's lines:
+  - each lies in its own log-f bin;
+  - they hold `σ` exactly, and their power per octave falls as the slope
+    sets (a factor of 2 per octave for α = 2);
+  - they depend only on their configuration, and another seed draws other
+    lines.
+- The trajectory's wander is the sum of its lines, with an rms within
+  20 % of `σ` over 20 s.
+- The speed offset and drift give `ε·τ + d·τ²/2`, and `dt′/dτ` is
+  `1 + ε + d·τ`.
+- With every component at once, on CAV and CLV and on both standards,
+  `SpeedAt` is the derivative of `ArcLengthAt` within 10⁻⁷. The inverse
+  returns τ within 10⁻¹⁵ s. It still does at the largest permitted
+  amplitudes (sinusoid 50 µs at 2 kHz, 10th harmonic 50 µs, wander 5 µs
+  rms to 2 kHz, 100 ppm).
+- The stage's watermark is the same whatever the block size.
+
+Validator (`TimeBaseSpectrumValidationTest`,
+`tests/unit/test_project_validator.cpp`):
+- harmonics count at their weight `(corner/(k·f_rot))²` and add to the
+  eccentricity;
+- a harmonic linear in radius is checked where it is largest;
+- the wander counts as `2√2` × its weighted rms;
+- the per-key ranges, the speed bound over the run and the summed rate
+  modulation;
+- PAL's limit applies on PAL.
+
 **Independent check.** `scripts/verify_stages.py` runs one frame at CAV 55 mm with
 e = 51.7 µm and compares the `playback_mechanics` (D7) tap with the
 `recording_limiter` (D4) tap. The ratio Δt/Δτ − 1 of successive pit starts,
 fitted with a sinusoid at the rotation rate, has amplitude 9.3999·10⁻⁴,
 against the derived `e/r` = 9.4000·10⁻⁴: 7.61 kHz at blanking, 0.63 IRE.
 The playback time error swings by 9.984 µs p-p, against 9.984 µs derived.
+
+**Independent check of the spectrum.** `scripts/verify_stages.py` runs one
+frame at CAV 55 mm on each standard with the following time base:
+- three rotation harmonics: 3.8 µs p-p at 60°, 0.25 µs + 0.009 µs/mm at
+  −40°, and 0.4 µs at 10°;
+- 200 ns rms of wander (seed 3);
+- 5 ppm of speed offset and 0.5 ppm/s of drift.
+
+**Timing.** Each D7 edge is matched to its D4 edge by arc length (D5). For
+every edge (567 036 on NTSC, 586 752 on PAL), t − τ is compared with the
+note's t′(τ) − τ, recomputed in NumPy with the wander's lines drawn by the
+same SplitMix64 rule. The worst difference is 3.5·10⁻¹⁷ s on both
+standards.
+
+**From the RF.** `line_lock.py` measures the line timing, the wander's and
+the speed's predicted parts are added back, and `timebase_spectrum.py`
+fits the harmonics from frame line 1. All three orders come back at their
+amplitude (3 decimals) and at the phase φ_m − 90° = φ_k to 0.1°, on both
+standards.
 
 Tracking offset (`tests/unit/test_adjacent_tracks.cpp`): the offset lowers
 the transfer, equally either way across a symmetric spot. Independently,
@@ -296,6 +465,17 @@ inverse).
   above, with portable sine, arctangent and square root, so the RF is the
   same on every host. Its inverse is Newton's method from the locked
   inverse. It converges in 3–4 steps and stops at a step of 4·10⁻¹⁶ of τ.
+- **Time-base spectrum.** `DiscTimeAt` sums the sinusoid, the rotation
+  harmonics (at `CuttingTrajectory::TurnsAt` and `RadiusAt` of τ), the
+  wander's lines and the speed terms. `DiscTimeRateAt` is their
+  derivative. A component that is not set adds no term, so the sinusoid
+  alone computes exactly what it did before the spectrum.
+  - `WanderLines` (`time_base_spectrum.h`) draws the lines once, at
+    construction.
+  - The validator recomputes the lines for its §4.19.1 total and its
+    rate bound.
+  - Each RF sample evaluates every line: 64 portable sines more per sample
+    when the wander is set.
 - **Choice of trajectory.** `MakeSpotTrajectory` chooses the locked
   trajectory when there is no timing error, so the ideal disc's RF is
   byte-identical to before.
@@ -310,21 +490,17 @@ error there. Frames are selected by playback time.
 
 ## Open items
 
-- Time-base error at harmonics of the rotation rate. Isailović §3.5 and
-  App. 3.3 give the dominant shape, eccentricity at the rotation rate, and
-  a fall of about 12 dB per octave above it (also §4.19). Magnitudes at
-  harmonics are not given there; captures measure them
-  ([metrics](../ntsc-round-trip-metrics.md#readout-outliers-on-real-discs-outliers-plan-phase-4)): on eight players the eccentric part is 17.6–69.5 µm
-  (median 56.6 µm) and changes with each clamping of one disc, the 2nd
-  harmonic 0.07–0.72 µs p-p, the 3rd–10th ≤ 0.52 µs, and the servo wander
-  24–710 ns rms in 0.5–30 Hz. One LD-V1000 capture is already time-base
-  corrected. 8 of 25 excerpts exceed the weighted §4.19.1 limit (worst
-  15.51 µs against 10.0 µs), with eccentric parts to 88 µm; the round
-  trip decodes 90 µm at 55 and 145 mm unchanged but for U4's single-frame
-  scatter ([metrics](../ntsc-round-trip-metrics.md#rerun-outliers-plan-task-63)).
-  On CLV the once-around error rises with radius, which no fixed
-  eccentricity gives (outliers plan R9). The sinusoidal key can place one component
-  at any frequency within the §4.19.1 envelope. Approximate shape
+- Time-base error at harmonics of the rotation rate: implemented as the
+  time-base spectrum, with the captures' values in the
+  [metrics](../ntsc-round-trip-metrics.md#the-time-base-spectrum-hld-open-points-plan-task-41).
+  What remains open:
+  - Where the speed error at the rotation rate (R9, and the CAV
+    fixed-rate part) comes from: the disc's cutting or the player's
+    spindle. The next candidate is the same CLV disc on a second player.
+  - Why the 2nd harmonic rises with radius on CAV (PAL-R5): no geometric
+    cause found.
+
+  The approximate shape of a corrected player is also unsourced
   ([approximate figures](secondary-sources.md#approximate-figures-from-the-final-search)):
   - residuals of about 80 ns from sync and 5 ns from burst after an
     electronic TBC (US 4,468,709);
@@ -413,6 +589,17 @@ NTSC's 10 µs × 55/145 = 3.79 µs against 4 µs. The A/B runs use 51.8 µm at
 **Time-base error.** Unchanged. The rate modulation `π·f_w·A` is
 9.35·10⁻⁴ for 11.9 µs at 25 Hz.
 
+**Time-base spectrum.** Unchanged in form:
+- The rotation harmonics turn at PAL's rate (25 Hz on CAV, `v/(2πr)` on
+  CLV).
+- The §4.19.1 total weighs every component with PAL's corners.
+- GGV1011's values are in the
+  [PAL metrics](../pal-round-trip-metrics.md#the-time-base-spectrum-hld-open-points-plan-task-41):
+  - a fixed-rate once-around part of 2.6 and 5.6 µs p-p (δ = 2.1 and
+    4.4·10⁻⁴);
+  - a 2nd harmonic of 0.50 → 0.88 and 0.93 → 1.47 µs p-p over 55–94 mm;
+  - 24–39 ns rms of wander, with α 1.0–1.3.
+
 **§4.19.1 as implemented (declared).** The NTSC reading, with the PAL
 corners: 25 Hz at both CAV radii and at 55 mm CLV, 9 Hz at 145 mm CLV,
 the CLV corner interpolated linearly in radius from 25 Hz to 9 Hz (NTSC
@@ -447,9 +634,9 @@ As NTSC.
 
 ### Project YAML block
 
-As NTSC, except the default of `time_base_error_hz`: 25 on PAL (30 on
+As NTSC, except the default of `time_base.sinusoid.hz`: 25 on PAL (30 on
 NTSC), the §4.19.1 corner at 55 mm of the run's standard (plan Task 2.6).
-It matters only when `time_base_error_us_pp` is set. The ranges are
+It matters only when `time_base.sinusoid.us_pp` is set. The ranges are
 unchanged.
 
 ### Ideal setting
@@ -486,3 +673,6 @@ As NTSC.
   and 15.4 µm on its two sides. A once-around part of 2.6 and 5.2 µs p-p
   does not depend on radius, and the 2nd harmonic rises with radius to
   1.47 µs p-p. Every excerpt is inside §4.19.1 ([PAL metrics](../pal-round-trip-metrics.md#ggv1011-plan-task-93); outliers PAL-R5).
+  The spectrum keys express all of it. The rise of the 2nd harmonic is
+  seen on NTSC players too and has no geometric cause found
+  ([PAL metrics](../pal-round-trip-metrics.md#the-time-base-spectrum-hld-open-points-plan-task-41)).

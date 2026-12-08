@@ -5,6 +5,7 @@
     python3 -E -B -m unittest discover -s scripts -p 'test_*.py'
 """
 
+import math
 import unittest
 
 import round_trip as rt
@@ -90,6 +91,60 @@ class CommittedVariants(unittest.TestCase):
                 self.assertIn(v.baseline, rt.PAL.baselines)
                 if v.reference:
                     self.assertIn(v.reference, {*rt.PAL.variants, *sweeps})
+
+
+class TimeBaseDetection(unittest.TestCase):
+    RESOLVED = ("disc_replicator:\n  seed: 0\n"
+                "playback_mechanics:\n  eccentricity_um: 0\n  time_base:\n    sinusoid:\n"
+                "      us_pp: 0\n      hz: 30\n      phase_deg: 0\n    wander:\n"
+                "      ns_rms: 0\n      low_hz: 0.5\n      high_hz: 30\n      slope: 2\n"
+                "      seed: 0\n    speed_offset_ppm: 0\n    speed_drift_ppm_per_s: 0\n"
+                "optical_readout:\n  numerical_aperture: 0.4\n")
+
+    def test_the_ideal_player_has_none(self):
+        self.assertFalse(rt.has_time_base_error(self.RESOLVED))
+
+    def test_each_component_counts(self):
+        for old, new in (("eccentricity_um: 0", "eccentricity_um: 40"),
+                         ("      us_pp: 0", "      us_pp: 9.9"),
+                         ("ns_rms: 0", "ns_rms: 85"),
+                         ("speed_offset_ppm: 0", "speed_offset_ppm: -3.8")):
+            self.assertTrue(rt.has_time_base_error(self.RESOLVED.replace(old, new)), new)
+        harmonic = self.RESOLVED.replace(
+            "    wander:", "    rotation_harmonics:\n      - order: 2\n        us_pp: 0.25\n"
+            "        us_pp_per_mm: 0\n        phase_deg: 0\n    wander:")
+        self.assertTrue(rt.has_time_base_error(harmonic))
+
+    def test_other_blocks_do_not_count(self):
+        self.assertFalse(rt.has_time_base_error(self.RESOLVED + "other:\n  us_pp: 3\n"))
+
+
+class TimeBaseProfiles(unittest.TestCase):
+    def test_cav_order_one_is_the_speed_error(self):
+        # δ at the rotation rate gives δ/(π·f_rot) p-p (S10 note).
+        block = rt.time_base_profile("v4300d", rt.CUTTERS["cav_inner"], 30000 / 1001)
+        first = block["playback_mechanics"]["time_base"]["rotation_harmonics"][0]
+        self.assertEqual(first["order"], 1)
+        self.assertAlmostEqual(first["us_pp"], 3.60e-4 / (math.pi * 30000 / 1001) * 1e6, 3)
+        self.assertNotIn("us_pp_per_mm", first)
+        self.assertNotIn("eccentricity_um", block["playback_mechanics"])
+
+    def test_clv_order_one_is_linear_through_the_centre(self):
+        cutter = rt.CUTTERS["clv"]
+        first = rt.time_base_profile("v4300d", cutter, 30000 / 1001)[
+            "playback_mechanics"]["time_base"]["rotation_harmonics"][0]
+        # 2δr/v at r = 55 mm, and its slope 2δ/v per mm: zero at r = 0.
+        self.assertAlmostEqual(first["us_pp"], first["us_pp_per_mm"] * 55, 3)
+        self.assertAlmostEqual(first["us_pp"], 2 * 3.60e-4 * 55e-3 / 10.1 * 1e6, 3)
+
+    def test_points(self):
+        for setup, count in ((rt.NTSC, 10), (rt.PAL, 5)):
+            points = [v for v in setup.sweeps if v.name.startswith("sweep_time_base_profile_")]
+            with self.subTest(setup=setup.name):
+                self.assertEqual(len(points), count)
+                for v in points:
+                    self.assertIn("time_base", v.blocks["playback_mechanics"])
+                    self.assertFalse(v.reference)
 
 
 class PalSweeps(unittest.TestCase):

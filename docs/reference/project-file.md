@@ -53,7 +53,7 @@ The keys whose default or tolerance depends on the standard are listed below; ea
 | [`disc_replicator.noise_cnr_db`](#disc_replicator) | §12.2.2 prediction with NTSC's carrier, deviation, de-emphasis and 4.2 MHz band | the same limit with PAL's, and a 5.5 MHz band |
 | [`disc_replicator.pit_width_um`](#disc_replicator), [`optical_readout.hfmi`](#optical_readout) | Amendment 2 Figure 18 | Amendment 2 Figure 19: the same limits |
 | [`playback_mechanics`](#playback_mechanics) time-base error limits | §4.19.1: CAV 10 µs p-p at 55 mm, 4 µs at 145 mm; CLV 10 µs | §4.19.1: CAV 12 µs p-p at 55 mm, 4.6 µs at 145 mm; CLV 12 µs |
-| [`playback_mechanics.time_base_error_hz`](#playback_mechanics) | 30 | 25 |
+| [`playback_mechanics.time_base.sinusoid.hz`](#playback_mechanics) | 30 | 25 |
 | [`audio_subcarrier_modulator.polarity`](#audio_subcarrier_modulator) | `negative` is out of tolerance on a disc with EFM (Amendment 2 §13.5) | `negative` is within tolerance (§8.2) |
 | [`recording_signal_combiner.analogue_level_db`](#recording_signal_combiner) | −30 with `input.efm_path` (Amendment 2 §13.4), −26 without (§7.2.2) | −26 (§7.2.2); never with EFM |
 | [`input.audio_pair`](#input) with [`input.efm_path`](#input) | both allowed; the subcarriers at −30 dB (Amendment 2 §13.4) | not both: an error that `allow_out_of_tolerance` cannot waive (Amendment 2 §13.4) |
@@ -323,9 +323,20 @@ The player's view of the disc. Every default is the ideal player.
 |-----|------|---------|-------|---------------|--------|
 | `eccentricity_um` | float | 0 | 0–200 | \( 2e \le 160 \) µm (§4.18.1), and its time-base error within §4.19.1 (IEC 60857 or IEC 60856) | Model choice: the ideal player |
 | `eccentricity_phase_deg` | float | 0 | −360 to 360 | — | Model choice: any phase is valid; 0 reproduces the committed results |
-| `time_base_error_us_pp` | float | 0 | 0–50 | with the eccentricity, within §4.19.1 (IEC 60857 or IEC 60856) | Model choice: the ideal player |
-| `time_base_error_hz` | float | NTSC 30; PAL 25 | 0.1–2000 | — | Model choice: the §4.19.1 roll-off corner at 55 mm of the run's standard |
-| `time_base_error_phase_deg` | float | 0 | −360 to 360 | — | Model choice, as `eccentricity_phase_deg` |
+| `time_base.sinusoid.us_pp` | float | 0 | 0–50 | with the eccentricity and the other components, within §4.19.1 (IEC 60857 or IEC 60856) | Model choice: the ideal player |
+| `time_base.sinusoid.hz` | float | NTSC 30; PAL 25 | 0.1–2000 | — | Model choice: the §4.19.1 roll-off corner at 55 mm of the run's standard |
+| `time_base.sinusoid.phase_deg` | float | 0 | −360 to 360 | — | Model choice, as `eccentricity_phase_deg` |
+| `time_base.rotation_harmonics` | list | empty | at most 10 entries, one per order | as `time_base.sinusoid.us_pp`, checked at every whole mm | Model choice: the ideal player |
+| `time_base.rotation_harmonics[].order` | integer | required | 1–10 | — | the multiple of the rotation rate |
+| `time_base.rotation_harmonics[].us_pp` | float | required | 0–50 | — | the amplitude at 55 mm |
+| `time_base.rotation_harmonics[].us_pp_per_mm` | float | 0 | −1 to 1; the amplitude over the run's radii 0–50 | — | Model choice: linear in radius, as measured on captures |
+| `time_base.rotation_harmonics[].phase_deg` | float | 0 | −360 to 360 | — | the phase at the start of the run, in turns of the disc |
+| `time_base.wander.ns_rms` | float | 0 | 0–5000 | as 2√2 × its weighted rms, with the other components | Model choice: the ideal player |
+| `time_base.wander.low_hz`, `.high_hz` | float | 0.5, 30 | 0.1–1000, 0.2–2000; low below high | — | Model choice: the band measured on captures |
+| `time_base.wander.slope` | float | 2 | 0–4 | — | Model choice: the median measured slope (2.1) |
+| `time_base.wander.seed` | integer | 0 | 0 or more | — | the draw of the line frequencies and phases |
+| `time_base.speed_offset_ppm` | float | 0 | −100 to 100 | not counted in §4.19.1; offset plus drift over the run ≤ 100 ppm | Model choice: the ideal player |
+| `time_base.speed_drift_ppm_per_s` | float | 0 | −10 to 10 | as `speed_offset_ppm` | Model choice: the ideal player |
 | `focus_error_um` | float | 0 | −10 to 10 | within the §11.3.2 depth of focus (IEC 60857 or IEC 60856, the same values) | Model choice: the ideal player |
 | `radial_tilt_mrad` | float | 0 | −50 to 50 | \( \sqrt{\text{radial}^2 + \text{tangential}^2} \le 10 \) mrad (IEC 60857 §11.3.1; IEC 60856 §11.3.1), checked on each non-zero tilt key | Model choice: the ideal player |
 | `tangential_tilt_mrad` | float | 0 | −50 to 50 | as `radial_tilt_mrad` | Model choice: the ideal player |
@@ -333,13 +344,32 @@ The player's view of the disc. Every default is the ideal player.
 
 `eccentricity_um` is the offset of the track's centre from the spindle axis, so the radial deviation per revolution is twice it. The spindle turns at the nominal angular velocity and the player has no tangential correction, so the RF carries the whole time-base error (**Model choice**: the §4.18 and §4.19 measurement condition). The phase is the disc angle of the offset at the start of the run.
 
-`time_base_error_us_pp` adds a sinusoidal time-base error at `time_base_error_hz`.
+`time_base` holds the rest of the time-base error. Each part moves the time at which the track is read:
 
-The time-base error is checked against §4.19.1 at the run's first and last radius. The limits and corners are §4.19.1's; how they are combined is a **Model choice** (see [playback mechanics](../mastering-process/playback-mechanics.md)):
+- `sinusoid` is one sinusoid at any frequency.
+- `rotation_harmonics` are sinusoids at whole multiples of the rotation rate, each with an amplitude linear in radius about 55 mm. Order 1 is the once-around error that eccentricity does not give, such as a spindle speed error at the rotation rate.
+- `wander` is the servo's low-frequency wander: 64 sinusoids in bands equal in log frequency between `low_hz` and `high_hz`, with a density falling as \( f^{-\text{slope}} \) and a total of `ns_rms`. `seed` draws their frequencies and phases, so a seed gives the same wander on every run.
+- `speed_offset_ppm` and `speed_drift_ppm_per_s` make the spindle turn fast or slow by a constant and a linear drift.
+
+For example, a player profile:
+
+```yaml
+playback_mechanics:
+  eccentricity_um: 40
+  time_base:
+    rotation_harmonics:
+      - {order: 1, us_pp: 1.2, phase_deg: 150}
+      - {order: 2, us_pp: 0.4, us_pp_per_mm: 0.006, phase_deg: 30}
+    wander: {ns_rms: 200, seed: 1}
+    speed_offset_ppm: 3
+```
+
+The time-base error is checked against §4.19.1 at the run's first and last radius, and at every whole millimetre between when `rotation_harmonics` are set. The limits and corners are §4.19.1's; how they are combined is a **Model choice** (see [playback mechanics](../mastering-process/playback-mechanics.md)):
 
 - **Limit.** On NTSC, for CAV it is 10 µs p-p at 55 mm and 4 µs at 145 mm, and for CLV 10 µs at both. On PAL (IEC 60856 §4.19.1), for CAV it is 12 µs p-p at 55 mm and 4.6 µs at 145 mm, and for CLV 12 µs at both.
 - **Roll-off.** A component above the corner frequency is weighted by \( (f_\text{corner}/f)^2 \), the 12 dB per octave roll-off, and the weighted components are added. The corner is 30 Hz on NTSC, except for CLV, where it falls to 10 Hz at 145 mm; on PAL it is 25 Hz, falling to 9 Hz at 145 mm for CLV.
 - **Between the stated radii.** Both the limit and the corner are interpolated linearly in radius, and held beyond them.
+- **Components.** The sinusoid and each harmonic are weighted at their own frequency and added to the eccentricity's. The wander counts as 2√2 times its weighted rms. The speed offset and drift are not counted. The summed rate modulation of all components must stay below 0.5, so that the spot always moves forward.
 - **Eccentricity.** Its error is \( 2r \arcsin(e/r)/v \) p-p at the rotation rate (**Derived**: law of sines). On NTSC, at 55 mm (CAV) the 10 µs limit is reached at \( e \) = 51.78 µm (from that equation, with \( v \) = 10.36 m/s; 51.7 µm is the largest value to 0.1 µm that passes), before §4.18.1's 80 µm. On PAL the 12 µs limit at 55 mm is reached at 51.84 µm (\( v \) = 8.639 m/s; 51.8 µm passes), and the 4.6 µs limit at 145 mm at 52.39 µm (**Derived**).
 
 `focus_error_um` is the information plane's distance behind (+) or in front of (−) the spot's focus, in the substrate. The depth of focus for CAV is ±1.3 µm at 55 mm and ±2.5 µm at 145 mm (§11.3.2, given at 110 mm and 290 mm diameter), linear between (**Model choice**), and ±1.3 µm for CLV (§11.3.2). Tilt is the angle between the disc normal and the optical axis, across the track (radial) and along it (tangential).
@@ -434,7 +464,7 @@ allow_out_of_tolerance:
 
 Key paths whose values may lie outside their IEC tolerance, but still inside their range. Each must be one of the keys with a tolerance above:
 
-`group_delay_predistorter.enabled`, `group_delay_predistorter.delay_ns`, `video_pre_emphasis.t1_ns`, `video_pre_emphasis.t2_ns`, `fm_phase_modulator.blanking_hz`, `fm_phase_modulator.deviation_hz`, `audio_pre_emphasis.t1_us`, `audio_subcarrier_modulator.deviation_khz_at_full_scale`, `audio_subcarrier_modulator.polarity`, `efm_signal_shaper.high_pass_t1_us`, `efm_signal_shaper.pre_emphasis_t2_us`, `efm_signal_shaper.pre_emphasis_t3_ns`, `efm_signal_shaper.low_pass_cutoff_mhz`, `recording_signal_combiner.analogue_level_db`, `recording_signal_combiner.efm_level_db`, `disc_cutter.start_radius_mm`, `disc_cutter.track_pitch_um`, `disc_cutter.linear_velocity_m_s`, `disc_replicator.pit_width_um`, `disc_replicator.defects.spots.size_max_um`, `disc_replicator.defects.scratches.width_um`, `disc_replicator.defects.defocused.diameter_um`, `playback_mechanics.eccentricity_um`, `playback_mechanics.time_base_error_us_pp`, `playback_mechanics.focus_error_um`, `playback_mechanics.radial_tilt_mrad`, `playback_mechanics.tangential_tilt_mrad`, `disc_replicator.noise_cnr_db`, `optical_readout.numerical_aperture`, `optical_readout.rim_intensity`, `optical_readout.hfmi`.
+`group_delay_predistorter.enabled`, `group_delay_predistorter.delay_ns`, `video_pre_emphasis.t1_ns`, `video_pre_emphasis.t2_ns`, `fm_phase_modulator.blanking_hz`, `fm_phase_modulator.deviation_hz`, `audio_pre_emphasis.t1_us`, `audio_subcarrier_modulator.deviation_khz_at_full_scale`, `audio_subcarrier_modulator.polarity`, `efm_signal_shaper.high_pass_t1_us`, `efm_signal_shaper.pre_emphasis_t2_us`, `efm_signal_shaper.pre_emphasis_t3_ns`, `efm_signal_shaper.low_pass_cutoff_mhz`, `recording_signal_combiner.analogue_level_db`, `recording_signal_combiner.efm_level_db`, `disc_cutter.start_radius_mm`, `disc_cutter.track_pitch_um`, `disc_cutter.linear_velocity_m_s`, `disc_replicator.pit_width_um`, `disc_replicator.defects.spots.size_max_um`, `disc_replicator.defects.scratches.width_um`, `disc_replicator.defects.defocused.diameter_um`, `playback_mechanics.eccentricity_um`, `playback_mechanics.time_base.sinusoid.us_pp`, `playback_mechanics.time_base.rotation_harmonics`, `playback_mechanics.time_base.wander`, `playback_mechanics.focus_error_um`, `playback_mechanics.radial_tilt_mrad`, `playback_mechanics.tangential_tilt_mrad`, `disc_replicator.noise_cnr_db`, `optical_readout.numerical_aperture`, `optical_readout.rim_intensity`, `optical_readout.hfmi`.
 
 Listing any other path, or a path twice, is an error. Listing a key whose value is within tolerance is a warning, so a stale entry is noticed. A key the run does not check gives no warning: `audio_subcarrier_modulator.polarity` on PAL (IEC 60856 §8.2 allows either polarity), and `recording_signal_combiner.analogue_level_db` without `input.audio_pair`.
 
