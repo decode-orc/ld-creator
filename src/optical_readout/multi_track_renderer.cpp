@@ -13,10 +13,11 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <utility>
 
-#include "ld_creator/optical_readout/readout_kernel.h"
+#include "ld_creator/dsp/parallel_for.h"
 #include "ld_creator/optical_readout/readout_noise.h"
 
 namespace ld_creator {
@@ -29,6 +30,9 @@ constexpr double kWatermarkMarginM = 1.0e-9;
 // p = ½ + d: d is +½ on a pit and −½ on land.
 constexpr double kPatternMean = 0.5;
 
+// Below this many ready samples the worker threads are not started.
+constexpr std::size_t kSamplesPerThreadMinimum = 4096;
+
 }  // namespace
 
 MultiTrackRenderer::MultiTrackRenderer(std::vector<ReadTrack> tracks,
@@ -36,7 +40,8 @@ MultiTrackRenderer::MultiTrackRenderer(std::vector<ReadTrack> tracks,
                                        const ISpotTrajectory* trajectory,
                                        double contrast, ReadoutExtent extent,
                                        std::optional<SurfaceNoise> noise,
-                                       const DefectReflectivity* reflectivity)
+                                       const DefectReflectivity* reflectivity,
+                                       unsigned int threads)
     : cutting_(cutting),
       trajectory_(trajectory),
       reflectivity_(reflectivity),
@@ -44,7 +49,9 @@ MultiTrackRenderer::MultiTrackRenderer(std::vector<ReadTrack> tracks,
       extent_(extent),
       has_noise_(noise.has_value()),
       noise_(noise.value_or(SurfaceNoise{})),
-      noise_values_(noise_.seed) {
+      noise_values_(noise_.seed),
+      threads_(std::max(threads, 1U)),
+      spot_samples_(trajectory, extent.sample_count, threads) {
   assert(cutting_ != nullptr);
   assert(trajectory_ != nullptr);
   assert(!tracks.empty());
@@ -108,69 +115,142 @@ double MultiTrackRenderer::PositionOf(const TrackState& state,
 
 void MultiTrackRenderer::Render(double limit_m, PhotocurrentBlock* output) {
   const bool limited = std::isfinite(limit_m);
-  while (next_sample_ < extent_.sample_count) {
-    const double tau = static_cast<double>(next_sample_) / kReadoutRateHz;
-    const double spot = trajectory_->ArcLengthAt(tau);
-    if (limited) {
-      bool ready = true;
-      for (const TrackState& state : tracks_) {
-        ready = ready &&
-                PositionOf(state, spot) + state.track.response->HalfWidth() <
-                    limit_m;
-      }
-      if (!ready) {
-        break;
-      }
-    }
-    double level = 0.0;
-    if (reflectivity_ == nullptr) {
-      double sum = 0.0;
-      for (TrackState& state : tracks_) {
-        sum += TrackSum(&state, PositionOf(state, spot));
-      }
-      level = 1.0 - (contrast_ * (mean_term_ + sum));
-      if (has_noise_) {
-        level += NoiseAt(spot);
-      }
-    } else {
-      const double kept = reflectivity_->At(spot);
-      double sum = 0.0;
-      for (TrackState& state : tracks_) {
-        const double position = PositionOf(state, spot);
-        const double amplitude =
-            state.track.turns == 0
-                ? kept
-                : std::sqrt(kept * reflectivity_->At(position));
-        sum += amplitude * ((kPatternMean * state.track.dc_gain) +
-                            TrackSum(&state, position));
-      }
-      level = kept - (contrast_ * sum);
-      if (has_noise_) {
-        level += kept * NoiseAt(spot);
-      }
-    }
-    output->level.push_back(level);
-    ++next_sample_;
-    DropUnusedSteps();
-  }
-}
-
-double MultiTrackRenderer::TrackSum(TrackState* state, double position_m) {
-  const EdgeResponseTable& response = *state->track.response;
-  const double reach = response.HalfWidth();
+  const std::size_t track_count = tracks_.size();
   const auto end = first_step_ + static_cast<std::int64_t>(steps_.size());
-  // Fold steps the window has passed into d_left.
-  while (state->next < end) {
-    const Step& step =
-        steps_[static_cast<std::size_t>(state->next - first_step_)];
-    if (step.arc_length_m > position_m - reach) {
+  // The ready samples in order, and the first step of each track's window
+  // at each: a step leaves a track's window for good once a sample has
+  // passed it there.
+  spots_.clear();
+  positions_.clear();
+  firsts_.clear();
+  std::vector<std::int64_t> next(track_count);
+  for (std::size_t t = 0; t < track_count; ++t) {
+    next[t] = tracks_[t].next;
+  }
+  std::int64_t sample = next_sample_;
+  while (sample < extent_.sample_count) {
+    const double spot = spot_samples_.At(sample);
+    const std::size_t base = positions_.size();
+    bool ready = true;
+    for (const TrackState& state : tracks_) {
+      const double position = PositionOf(state, spot);
+      positions_.push_back(position);
+      ready = ready && (!limited ||
+                        position + state.track.response->HalfWidth() < limit_m);
+    }
+    if (!ready) {
+      positions_.resize(base);
       break;
     }
-    state->left += step.delta;
-    ++state->next;
+    for (std::size_t t = 0; t < track_count; ++t) {
+      const double reach = tracks_[t].track.response->HalfWidth();
+      while (next[t] < end &&
+             steps_[static_cast<std::size_t>(next[t] - first_step_)]
+                     .arc_length_m <= positions_[base + t] - reach) {
+        ++next[t];
+      }
+      firsts_.push_back(next[t]);
+    }
+    spots_.push_back(spot);
+    ++sample;
   }
-  double sum = response.Mass() * state->left;
-  for (std::int64_t index = state->next; index < end; ++index) {
+  const std::size_t count = spots_.size();
+  if (count == 0) {
+    return;
+  }
+  // Each track's d_left as each step passes, summed in the order the steps
+  // pass.
+  folded_.resize(track_count);
+  for (std::size_t t = 0; t < track_count; ++t) {
+    const TrackState& state = tracks_[t];
+    std::vector<double>& folded = folded_[t];
+    folded.resize(static_cast<std::size_t>(next[t] - state.next) + 1);
+    folded[0] = state.left;
+    for (std::int64_t index = state.next; index < next[t]; ++index) {
+      const auto k = static_cast<std::size_t>(index - state.next);
+      folded[k + 1] =
+          folded[k] +
+          steps_[static_cast<std::size_t>(index - first_step_)].delta;
+    }
+  }
+  // The noise's grid values over the block's windows.
+  if (has_noise_) {
+    const double reach = noise_.kernel->HalfWidth();
+    const auto [lowest, highest] =
+        std::minmax_element(spots_.begin(), spots_.end());
+    first_grid_ = static_cast<std::int64_t>(
+        std::ceil((*lowest - reach) / kNoiseGridSpacingM));
+    const auto last_grid = static_cast<std::int64_t>(
+        std::floor((*highest + reach) / kNoiseGridSpacingM));
+    grid_.resize(static_cast<std::size_t>(
+        std::max<std::int64_t>(0, last_grid - first_grid_ + 1)));
+    ParallelForRanges(
+        threads_, grid_.size(), [&](std::size_t first, std::size_t stop) {
+          for (std::size_t j = first; j < stop; ++j) {
+            grid_[j] =
+                noise_values_(first_grid_ + static_cast<std::int64_t>(j));
+          }
+        });
+  }
+  const std::size_t offset = output->level.size();
+  output->level.resize(offset + count);
+  const unsigned int workers = count < kSamplesPerThreadMinimum ? 1U : threads_;
+  ParallelForRanges(workers, count, [&](std::size_t first, std::size_t stop) {
+    for (std::size_t n = first; n < stop; ++n) {
+      output->level[offset + n] = SampleAt(n);
+    }
+  });
+  next_sample_ = sample;
+  for (std::size_t t = 0; t < track_count; ++t) {
+    tracks_[t].left = folded_[t].back();
+    tracks_[t].next = next[t];
+  }
+  DropUnusedSteps();
+}
+
+double MultiTrackRenderer::SampleAt(std::size_t n) const {
+  const std::size_t track_count = tracks_.size();
+  const double spot = spots_[n];
+  const double* positions = positions_.data() + (n * track_count);
+  const std::int64_t* firsts = firsts_.data() + (n * track_count);
+  if (reflectivity_ == nullptr) {
+    double sum = 0.0;
+    for (std::size_t t = 0; t < track_count; ++t) {
+      sum += TrackSum(t, positions[t], firsts[t]);
+    }
+    double level = 1.0 - (contrast_ * (mean_term_ + sum));
+    if (has_noise_) {
+      level += NoiseAt(spot);
+    }
+    return level;
+  }
+  const double kept = reflectivity_->At(spot);
+  double sum = 0.0;
+  for (std::size_t t = 0; t < track_count; ++t) {
+    const TrackState& state = tracks_[t];
+    const double position = positions[t];
+    const double amplitude =
+        state.track.turns == 0 ? kept
+                               : std::sqrt(kept * reflectivity_->At(position));
+    sum += amplitude * ((kPatternMean * state.track.dc_gain) +
+                        TrackSum(t, position, firsts[t]));
+  }
+  double level = kept - (contrast_ * sum);
+  if (has_noise_) {
+    level += kept * NoiseAt(spot);
+  }
+  return level;
+}
+
+double MultiTrackRenderer::TrackSum(std::size_t t, double position_m,
+                                    std::int64_t first) const {
+  const TrackState& state = tracks_[t];
+  const EdgeResponseTable& response = *state.track.response;
+  const double reach = response.HalfWidth();
+  const auto end = first_step_ + static_cast<std::int64_t>(steps_.size());
+  double sum = response.Mass() *
+               folded_[t][static_cast<std::size_t>(first - state.next)];
+  for (std::int64_t index = first; index < end; ++index) {
     const Step& step = steps_[static_cast<std::size_t>(index - first_step_)];
     const double offset = position_m - step.arc_length_m;
     if (offset <= -reach) {
@@ -181,27 +261,13 @@ double MultiTrackRenderer::TrackSum(TrackState* state, double position_m) {
   return sum;
 }
 
-double MultiTrackRenderer::NoiseAt(double spot_m) {
+double MultiTrackRenderer::NoiseAt(double spot_m) const {
   const EdgeResponseTable& kernel = *noise_.kernel;
   const double reach = kernel.HalfWidth();
   const auto low = static_cast<std::int64_t>(
       std::ceil((spot_m - reach) / kNoiseGridSpacingM));
   const auto high = static_cast<std::int64_t>(
       std::floor((spot_m + reach) / kNoiseGridSpacingM));
-  if (grid_.empty()) {
-    first_grid_ = low;
-  }
-  while (!grid_.empty() && first_grid_ < low) {
-    grid_.pop_front();
-    ++first_grid_;
-  }
-  if (grid_.empty()) {
-    first_grid_ = low;
-  }
-  while (first_grid_ + static_cast<std::int64_t>(grid_.size()) <= high) {
-    grid_.push_back(
-        noise_values_(first_grid_ + static_cast<std::int64_t>(grid_.size())));
-  }
   double sum = 0.0;
   for (std::int64_t j = low; j <= high; ++j) {
     sum += grid_[static_cast<std::size_t>(j - first_grid_)] *

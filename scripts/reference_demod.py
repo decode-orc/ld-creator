@@ -11,8 +11,14 @@ calibration. It shares no code with ld-creator or ld-decode.
 Chain, per frame, in the frequency domain:
 
 1. Analytic signal of the RF over the FM band (optionally divided by the
-   S11 readout transfer, computed independently, for disc RF).
-2. Instantaneous frequency, from z and its exact derivative.
+   S11 readout transfer, computed independently, for disc RF, and by the
+   Domesday Duplicator's filter when the RF was captured through it).
+2. Instantaneous frequency: the carrier's phase and amplitude fitted so
+   that the RF they predict matches the analytic band. The prediction
+   holds the FM image (the FM signal's spectrum below 0 Hz, folded back by
+   the real RF) and, for disc RF, the pit train's harmonics (the S7 edge
+   rule); the instantaneous frequency of z alone moves high chroma levels
+   by up to ±1 % with the carrier's phase (HLD open-points plan Task 5.7).
 3. Video in IRE (NTSC) or mV (PAL) from the §9.2.1-§9.2.3 carrier
    frequencies.
 4. De-emphasis, the exact inverse of the §9.2.4 pre-emphasis.
@@ -71,6 +77,7 @@ from pathlib import Path
 
 import numpy as np
 
+import fit_ddd_filter as ddd
 import rf_analysis as ra
 
 RF_RATE_HZ = 40e6
@@ -95,8 +102,40 @@ PREDISTORTION = ((0.0, 0.0), (0.5, 0.0), (2.0, -15.0), (3.0, -45.0),
 RF_BAND_HZ = (1.5e6, 18.5e6)
 RF_EDGE_HZ = 1.0e6
 VIDEO_PASS_HZ, VIDEO_STOP_HZ = 4.6e6, 6.0e6
-# The inverse readout transfer is applied where H is at least this.
-MIN_TRANSFER = 0.005
+# The inverse readout transfer is applied where H is at least this. On the
+# 55 mm ideal disc, whose RF is the linear H to 0.1 % down to H = 0.005
+# (HLD open-points plan Task 5.2), the chroma readings move by up to 1.2 %
+# with a floor below 0.02 and hold within 0.15 % from 0.02 to 0.05.
+MIN_TRANSFER = 0.02
+# The fit of θ and a (demodulate):
+# - FIT_BAND_HZ: the band the prediction is fitted over. It holds the
+#   carrier and both first chroma sidebands of either standard at every
+#   level (PAL 2.3–12.4 MHz, NTSC 4.0–12.9 MHz), and stops below the
+#   carrier's third harmonic and a capture's anti-alias edge (the DdD's
+#   is −3 dB at about 13.8 MHz). ReadoutInverse undoes the DdD's filter
+#   over it;
+# - FIT_PASSES: Gauss-Newton passes. On synthetic FM the chroma gain is
+#   within 0.01 % of the truth after 6 (the residual falls about fourfold a
+#   pass); on ld-creator's RF the step settles by the fourth, at the level
+#   of what the prediction leaves out (quantisation, video above the video
+#   band);
+# - PIT_HARMONICS: the pit train's harmonics predicted. The 7th's in-band
+#   part needs the 9th Bessel order, below 10⁻⁵;
+# - OVERSAMPLE: e^{j5θ} reaches 62 MHz at PAL's highest carrier, inside
+#   ±80 MHz;
+# - AMPLITUDE_BAND_HZ: a(t) is smooth below this, clear of |z|'s ripple at
+#   the chroma subcarrier;
+# - PRECONDITION_FLOOR: the least sideband weight a phase step is divided
+#   by;
+# - FADE_LEVELS: where the carrier is taken as absent (below the first, as
+#   a share of its level) and present (above the second).
+FIT_BAND_HZ = (1.5e6, 14.0e6)
+FIT_PASSES = 6
+PIT_HARMONICS = (3, 5)
+OVERSAMPLE = 4
+AMPLITUDE_BAND_HZ = (1.0e6, 2.0e6)
+PRECONDITION_FLOOR = 0.5
+FADE_LEVELS = (0.05, 0.2)
 
 PAD_S = 100e-6
 
@@ -216,7 +255,16 @@ def playback_equaliser(f, std: Standard = NTSC):
 
 
 class ReadoutInverse:
-    """1/H(f/v) from the S11 linear readout (independent quadrature)."""
+    """1/H(f/v) from the S11 linear readout (independent quadrature).
+
+    For a capture through the Domesday Duplicator (`rf_capture.profile:
+    domesday_duplicator`), also 1/C(f) of its anti-alias filter and
+    amplifier, from the DdD's netlist fitted to its measured response
+    (`fit_ddd_filter.py`, register S13.filter_fit). Left in, C(f) falls
+    from 0.87 at the NTSC VIRS carrier to 0.69 at its upper chroma
+    sideband at 55 mm, and the chroma reads 10-15 % low (HLD open-points
+    plan Task 5.2).
+    """
 
     def __init__(self, project_text: str, std: Standard = NTSC):
         self.frame_period_s = std.frame_period_s
@@ -233,6 +281,8 @@ class ReadoutInverse:
         self.velocity = float(velocity) if velocity else None
         self.nu = np.linspace(0, 2, 4001)
         self.h = np.array([ra.readout_transfer(n, self.rim) for n in self.nu])
+        capture = re.search(r"^rf_capture:\n(?:  .*\n)*?  profile: (\S+)$", project_text, re.M)
+        self.capture = bool(capture) and capture.group(1) == "domesday_duplicator"
 
     def speed(self, t: float) -> float:
         if self.format == "clv":
@@ -243,24 +293,162 @@ class ReadoutInverse:
     def gain(self, f, t: float):
         nu = np.abs(f) / self.speed(t) * ra.READOUT_WAVELENGTH_M / self.na
         h = np.interp(nu, self.nu, self.h, right=0.0)
-        g = np.zeros_like(h)
+        g = np.zeros(h.shape, dtype=complex)
         ok = h >= MIN_TRANSFER
         g[ok] = 1.0 / h[ok]
+        if self.capture:
+            ok &= np.asarray(f) != 0  # the capture is AC-coupled
+            g[ok] /= ddd.response(np.asarray(f)[ok])
         return g
 
 
-def demodulate(x, rate_hz, mtf_gain=None, std: Standard = NTSC):
-    """Video in IRE or mV (before de-emphasis) from RF samples."""
-    n = x.size
-    f = np.fft.fftfreq(n, 1 / rate_hz)
-    spectrum = np.fft.fft(x - x.mean())
-    band = raised_cosine_band(f, *std.rf_band_hz, RF_EDGE_HZ) * (f > 0) * 2
-    if mtf_gain is not None:
-        band = band * mtf_gain(f)
-    z_spec = spectrum * band
+def _instantaneous_frequency(z_spec, f):
     z = np.fft.ifft(z_spec)
     dz = np.fft.ifft(2j * np.pi * f * z_spec)
     inst = np.imag(np.conj(z) * dz) / (2 * np.pi * np.maximum(np.abs(z) ** 2, 1e-300))
+    return z, inst
+
+
+def _chebyshev(c, m):
+    """cos(mθ) from c = cos θ: T_m(c), by T_{k+1} = 2c·T_k − T_{k−1}."""
+    previous, current = np.ones_like(c), c
+    for _ in range(m - 1):
+        previous, current = current, 2 * c * current - previous
+    return current
+
+
+def predicted_rf_spectrum(mean_hz, phase_spec, amplitude_spec, n, rate_hz, pit_train):
+    """rfft (bins 0 … n/2) of the real RF that θ and a predict.
+
+    θ(t) = 2π·mean_hz·t + the deviation whose rfft is `phase_spec`; a(t) has
+    rfft `amplitude_spec`; both are length-n signals (nothing at n/2). The
+    RF is a·cos θ from the carrier, or, from a pit train sign(cos θ) (S7:
+    edges at θ = (k + ½)π), a·Σ c_m cos mθ over PIT_HARMONICS with
+    c_m = (−1)^((m−1)/2)/m, its harmonics relative to the fundamental.
+    cos mθ lies near m·f_c, so it is formed F = OVERSAMPLE times finer and
+    only the bins below n/2 kept.
+
+    The F·n samples are formed as F phases of n, sample F·i + r in phase r,
+    so no array is longer than the frame: with w_r(k) = e^{2πi·k·r/(F·n)},
+    phase r of the band-limited interpolation of X is irfft_n(X·w_r), and
+    the length-F·n DFT at bin k < n/2 is Σ_r conj(w_r(k))·rfft_n(phase r)(k).
+    """
+    factor = OVERSAMPLE if pit_train else 1
+    k = np.arange(n // 2 + 1)
+    below = (n + 1) // 2  # the bins below n/2
+    phase = np.zeros(k.size, dtype=complex)
+    phase[:below] = phase_spec[:below]
+    amplitude = np.zeros(k.size, dtype=complex)
+    amplitude[:below] = amplitude_spec[:below]
+    ramp = (2 * np.pi * mean_hz / rate_hz) * np.arange(n)
+    spec = np.zeros(k.size, dtype=complex)
+    for r in range(factor):
+        shift = np.exp(2j * np.pi * k * r / (factor * n))
+        theta = ramp + (2 * np.pi * mean_hz / rate_hz * r / factor) + np.fft.irfft(
+            phase * shift, n)
+        c = np.cos(theta)
+        w = c.copy()
+        if pit_train:
+            for m in PIT_HARMONICS:
+                w += (-1) ** ((m - 1) // 2) / m * _chebyshev(c, m)
+        spec += np.fft.rfft(np.fft.irfft(amplitude * shift, n) * w) * np.conj(shift)
+    return spec / factor
+
+
+def demodulate(x, rate_hz, mtf_gain=None, std: Standard = NTSC, pit_train: bool = False):
+    """Video in IRE or mV (before de-emphasis) from RF samples.
+
+    The instantaneous frequency of the analytic band alone is biased at high
+    chroma levels by two terms of the real RF: the mirror of the FM
+    signal's sidebands below 0 Hz (on PAL at 100 % chroma the second lower
+    sideband is near −1.4 MHz), and, from a disc, the pit train's harmonics
+    (the third's lower sidebands fall at 13–15 MHz on PAL). Each moves a
+    3 µs chroma measurement by up to ±1 % with the carrier's phase. So the
+    phase θ and amplitude a are fitted, by Gauss-Newton, to make the RF
+    they predict (`predicted_rf_spectrum`, both terms included) match the
+    analytic band over FIT_BAND_HZ:
+
+    1. θ from the band's instantaneous frequency, limited to the video band
+       and integrated exactly; a from |z| below AMPLITUDE_BAND_HZ.
+    2. Each pass: the residual r between the analytic band and the
+       prediction's; the phase step Im(r·e^{−jθ})/a in the video band
+       (faded out where there is no carrier),
+       divided by the share of its two sidebands (f_c ± f) inside the fit
+       band; the amplitude step Re(r·e^{−jθ}).
+    3. The frequency is the fitted θ's derivative.
+
+    `pit_train` says the RF was read from pits, with `mtf_gain(f)` the
+    inverse readout where the readout passes, called at the frequencies
+    0 … rate/2. Both terms follow from the IEC FM and
+    the S7 edge rule; nothing of ld-creator's code is used.
+
+    θ, a and the video are real, and every filter on them is even in f, so
+    they are held as rfft half-spectra; the analytic band is held at its
+    positive frequencies, bins 1 … `top` − 1.
+    """
+    n = x.size
+    f = np.fft.rfftfreq(n, 1 / rate_hz)
+    top = (n + 1) // 2  # the positive frequencies are bins 1 … top − 1
+    band = raised_cosine_band(f, *std.rf_band_hz, RF_EDGE_HZ)
+    if mtf_gain is not None:
+        gain = mtf_gain(f)
+        band_read = band * (np.abs(gain) > 0)
+        band = band * gain
+    else:
+        band_read = band
+    pos = np.zeros(f.size, dtype=bool)
+    pos[1:top] = True
+    measured = np.fft.rfft(x - x.mean()) * band * pos * 2
+    analytic = np.zeros(n, dtype=complex)
+    analytic[:top] = measured[:top]
+    f_full = np.fft.fftfreq(n, 1 / rate_hz)
+    z, inst = _instantaneous_frequency(analytic, f_full)
+    video_band = video_lowpass(f, std)
+    amplitude_band = raised_cosine_lowpass(f, *AMPLITUDE_BAND_HZ)
+    fit = raised_cosine_band(f, *FIT_BAND_HZ, RF_EDGE_HZ) * band_read * pos
+    # Step 1. Where there is no carrier (the record's padding beyond the RF,
+    # a dropout) the frequency is 0/0; it is faded to the mean carrier there
+    # before the low-pass spreads it. The fade is a
+    # smoothstep from 5 % to 20 % of the carrier's level, exactly 1 above:
+    # a fade below 1 at the level removes a share of the deviation, and
+    # where the level follows the frequency (the inverse readout's gain)
+    # that share drifts θ off the carrier by cycles a frame.
+    amplitude_spec = np.fft.rfft(np.abs(z)) * amplitude_band
+    level = np.fft.irfft(amplitude_spec, n)
+    carrier_level = np.median(level[level > 0.5 * level.max()])
+    floor = (0.1 * carrier_level) ** 2
+    ramp_up = np.clip((level / carrier_level - FADE_LEVELS[0])
+                      / (FADE_LEVELS[1] - FADE_LEVELS[0]), 0.0, 1.0)
+    present = ramp_up ** 2 * (3 - 2 * ramp_up)
+    mean_hz = np.sum(inst * present) / np.sum(present)
+    inst = np.fft.irfft(np.fft.rfft(mean_hz + (inst - mean_hz) * present) * video_band, n)
+    phase_spec = np.fft.rfft(inst - mean_hz)
+    phase_spec[1:] /= 1j * f[1:]
+    phase_spec[0] = 0
+    ramp = 2 * np.pi * mean_hz / rate_hz * np.arange(n)
+    theta = ramp + np.fft.irfft(phase_spec, n)
+    phase_spec[0] = np.angle(np.sum(z * np.exp(-1j * theta))) * n
+    # Step 2. The phase step fades out where there is no carrier:
+    # Im(r·e^{−jθ})·a/(a² + ε²). A phase error at frequency f_e moves the RF
+    # at f_c ± f_e, so the step is divided by the mean weight of the two (at
+    # least PRECONDITION_FLOOR, so no step more than doubles).
+    weight = fit[pos] ** 2
+    share = 0.5 * (np.interp(mean_hz + f, f[pos], weight, left=0, right=0)
+                   + np.interp(mean_hz - f, f[pos], weight, left=0, right=0))
+    phase_gain = video_band / np.maximum(share, PRECONDITION_FLOOR)
+    residual = np.zeros(n, dtype=complex)
+    for _ in range(FIT_PASSES):
+        unit = np.exp(1j * (ramp + np.fft.irfft(phase_spec, n)))
+        predicted = predicted_rf_spectrum(mean_hz, phase_spec, amplitude_spec, n, rate_hz,
+                                          pit_train) * band_read * 2
+        residual[1:top] = (measured[1:top] - predicted[1:top]) * fit[1:top]
+        q = np.fft.ifft(residual) * np.conj(unit)
+        amplitude = np.fft.irfft(amplitude_spec, n)
+        phase_spec = phase_spec + np.fft.rfft(
+            np.imag(q) * amplitude / (amplitude ** 2 + floor)) * phase_gain
+        amplitude_spec = amplitude_spec + np.fft.rfft(np.real(q)) * amplitude_band
+    # Step 3.
+    inst = mean_hz + np.fft.irfft(1j * f * phase_spec, n)
     return (inst - std.blanking_hz) / std.hz_per_unit
 
 
@@ -289,14 +477,13 @@ def decode_frame(rf, frame: int, equalise: bool, readout: ReadoutInverse | None,
         x[lo - n0:hi - n0] = rf[lo:hi]
     t_mid = (frame + 0.5) * std.frame_period_s
     gain = (lambda f: readout.gain(f, t_mid)) if readout else None
-    video = demodulate(x, RF_RATE_HZ, gain, std)
-    f = np.fft.fftfreq(n, 1 / RF_RATE_HZ)
-    v = np.fft.fft(video) * video_filter(f, equalise, std) * np.exp(2j * np.pi * f * delta)
-    out = np.zeros(m, dtype=complex)
+    video = demodulate(x, RF_RATE_HZ, gain, std, pit_train=readout is not None)
+    f = np.fft.rfftfreq(n, 1 / RF_RATE_HZ)
+    v = np.fft.rfft(video) * video_filter(f, equalise, std) * np.exp(2j * np.pi * f * delta)
+    out = np.zeros(m // 2 + 1, dtype=complex)
     half = m // 2
     out[:half] = v[:half]
-    out[-half + 1:] = v[-half + 1:]
-    samples = np.real(np.fft.ifft(out)) * m / n
+    samples = np.fft.irfft(out, m) * m / n
     return samples[pad_out:pad_out + std.frame_samples]
 
 

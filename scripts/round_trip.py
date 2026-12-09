@@ -1255,13 +1255,13 @@ def run_audio(run: AudioRun, out: Path, ld_creator: Path, args, log, truths: dic
                                                    gain_db=0.0, polarity="positive",
                                                    standard=setup.name)
     if run.efm:
-        efm = ec.compare(ec.read_efm(out / f"{truth_name}.efm"),
-                         ec.read_efm(Path(str(decoded) + ".efm")), setup.name)
+        truth_efm = ec.read_efm(out / f"{truth_name}.efm")
+        efm = ec.compare(truth_efm, ec.read_efm(Path(str(decoded) + ".efm")), setup.name)
         mode = "data" if run.programme == "data" else "audio"
         image = (out / "audio_efm_sectors.dat").read_bytes() if mode == "data" else None
         efm.update(ec.decode_orc_checks(out / f"{truth_name}.cvbs",
                                         decoded.with_suffix(".cvbs"), mode, rf.parent, image,
-                                        setup.first_address, log, setup.name))
+                                        setup.first_address, log, setup.name, truth_efm))
         result["efm"] = efm
         judged += [efm["ef2"]["verdict"], efm["ef5"]["verdict"]]
         orc = efm.get("ef3") or efm.get("ef4")

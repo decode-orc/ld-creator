@@ -86,6 +86,22 @@ def chain(f, components):
     return first_order(f) * ladder(f, components) / (1 + 1j * f / AMPLIFIER_POLE_HZ)
 
 
+# The effective values this fit finds, to 4 significant figures (register
+# S13.filter_fit).
+FITTED = {"c403": 268.1e-12, "l401": 622.7e-9, "c404": 58.48e-12,
+          "c405": 444.0e-12, "l402": 566.4e-9, "c406": 64.30e-12,
+          "c407": 396.7e-12}
+
+
+def response(f):
+    """The fitted chain at frequencies f: 0 at DC, where it is AC-coupled."""
+    f = np.asarray(f, dtype=float)
+    out = np.zeros(f.shape, dtype=complex)
+    nonzero = f != 0
+    out[nonzero] = chain(f[nonzero], FITTED)
+    return out
+
+
 def components_of(scales):
     return {n: NOMINAL[n] * k for n, k in zip(NAMES, scales)}
 

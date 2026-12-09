@@ -252,7 +252,8 @@ struct Capture {
 // equaliser when `equalise`) and S13 at `level`.
 Capture CapturePass(CaptureProfile profile, bool equalise, double frequency_hz,
                     double speed, std::size_t edges_per_block,
-                    const std::function<CaptureLevel(double)>& level_for) {
+                    const std::function<CaptureLevel(double)>& level_for,
+                    unsigned int threads = 1) {
   constexpr double kNa = 0.40;
   constexpr double kRim = 0.23;
   const double length = speed * 120e-6;
@@ -271,7 +272,7 @@ Capture CapturePass(CaptureProfile profile, bool equalise, double frequency_hz,
   const EdgeResponseTable* transfer =
       equalise ? &equaliser.Response() : &readout.Response();
   RfCapture capture(profile, MakeCaptureChain(profile),
-                    level_for(readout.Contrast()));
+                    level_for(readout.Contrast()), {}, threads);
   Capture result{};
   ReadoutBlock d8;
   PhotocurrentBlock d9;
@@ -307,19 +308,21 @@ Capture CapturePass(CaptureProfile profile, bool equalise, double frequency_hz,
 // scale, then the capture at the level its extremes give.
 Capture CaptureCarrier(CaptureProfile profile, bool equalise,
                        double frequency_hz, double speed,
-                       std::size_t edges_per_block) {
-  const Capture measured =
-      CapturePass(profile, equalise, frequency_hz, speed, edges_per_block,
-                  [](double contrast) {
-                    return MeasuringCaptureLevel(CaptureMean(contrast));
-                  });
+                       std::size_t edges_per_block, unsigned int threads = 1) {
+  const Capture measured = CapturePass(
+      profile, equalise, frequency_hz, speed, edges_per_block,
+      [](double contrast) {
+        return MeasuringCaptureLevel(CaptureMean(contrast));
+      },
+      threads);
   const RfCaptureConfig config{.profile = profile, .level_fraction = 0.75};
-  return CapturePass(profile, equalise, frequency_hz, speed, edges_per_block,
-                     [&](double contrast) {
-                       return LevelFromExtremes(config, CaptureMean(contrast),
-                                                measured.lowest,
-                                                measured.highest);
-                     });
+  return CapturePass(
+      profile, equalise, frequency_hz, speed, edges_per_block,
+      [&](double contrast) {
+        return LevelFromExtremes(config, CaptureMean(contrast), measured.lowest,
+                                 measured.highest);
+      },
+      threads);
 }
 
 constexpr double kInnerCavSpeed = 10.3577;
@@ -411,6 +414,17 @@ TEST(RfCaptureTest, OutputDoesNotDependOnBlockSizeAndDecimatesByTwo) {
                   .codes,
               reference.codes)
         << block;
+  }
+}
+
+// The FIR outputs of a block are shared over the worker threads, each
+// summed as one thread would: the codes are the same for any thread count
+// (one block, so the workers start).
+TEST(RfCaptureTest, OutputDoesNotDependOnThreadCount) {
+  for (const CaptureProfile profile :
+       {CaptureProfile::kDomesdayDuplicator, CaptureProfile::kIdeal}) {
+    EXPECT_EQ(CaptureCarrier(profile, false, 8.1e6, kClvSpeed, 100000, 4).codes,
+              CaptureCarrier(profile, false, 8.1e6, kClvSpeed, 100000).codes);
   }
 }
 

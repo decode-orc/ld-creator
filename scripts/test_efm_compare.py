@@ -283,6 +283,29 @@ class StopRunOutTest(unittest.TestCase):
         self.assertEqual((r["erroneous"], r["run_out_erroneous"]), (1, 0))
 
 
+class InterleaveRunOutTest(unittest.TestCase):
+    """D7: the sectors a stop of the stream leaves short are listed."""
+
+    def test_reach_is_ecma_130_annex_c_delays(self):
+        self.assertEqual(ec.INTERLEAVE_REACH_FRAMES, 111)
+
+    def test_sections_ending_within_the_reach_of_the_stop(self):
+        # Four sections from address 300, and one frame after them: 303 ends
+        # 1 frame before the stop, 302 99 frames, 301 197 frames.
+        t = encode(4, first_section=300)
+        efm = ec.EfmFile(t, np.zeros_like(t), [])
+        self.assertEqual(ec.run_out_sectors(efm), {302, 303})
+
+    def test_run_out_sectors_are_listed_not_scored(self):
+        image = b"".join(bytes([k]) * ec.SECTOR_USER_BYTES for k in range(3))
+        truth = {10: image[:2048], 11: image[2048:4096], 12: image[4096:]}
+        decoded = {10: truth[10], 11: truth[11]}
+        r = ec.compare_sectors(image, 10, truth, decoded, run_out={12})
+        self.assertEqual((r["identical"], r["scored"], r["run_out"], r["verdict"]),
+                         (2, 2, "12", "confirmed"))
+        self.assertEqual(ec.compare_sectors(image, 10, truth, decoded)["verdict"], "refuted")
+
+
 class AlignmentTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

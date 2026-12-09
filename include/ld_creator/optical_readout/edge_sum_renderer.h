@@ -9,11 +9,13 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
-#include <deque>
+#include <vector>
 
 #include "ld_creator/dsp/edge_response_table.h"
 #include "ld_creator/optical_readout/defect_reflectivity.h"
+#include "ld_creator/optical_readout/spot_samples.h"
 #include "ld_creator/pipeline/pit_edges.h"
 #include "ld_creator/pipeline/sampled_signal.h"
 #include "ld_creator/playback_mechanics/spot_trajectory.h"
@@ -55,13 +57,14 @@ struct ReadoutExtent {
 //
 // Ownership: borrows `response`, `trajectory` and `reflectivity` (may be
 // null: no defects), which must outlive the renderer. Thread safety: one
-// thread at a time.
+// caller thread at a time.
 class EdgeSumRenderer {
  public:
   EdgeSumRenderer(const EdgeResponseTable* response,
                   const ISpotTrajectory* trajectory, double contrast,
                   ReadoutExtent extent, double dc_gain = 1.0,
-                  const DefectReflectivity* reflectivity = nullptr);
+                  const DefectReflectivity* reflectivity = nullptr,
+                  unsigned int threads = 1);
 
   void Process(const ScanBlock& scan, PhotocurrentBlock* output);
   void Finish(PhotocurrentBlock* output);
@@ -75,7 +78,9 @@ class EdgeSumRenderer {
   void Accept(const ScanBlock& scan);
   // Renders every sample whose window lies below `limit_m`.
   void Render(double limit_m, PhotocurrentBlock* output);
-  double SampleAt(double spot_m);
+  // The sample at `spot_m`, whose window starts at window_[first], with
+  // d_left = folded_[first − window_first_].
+  [[nodiscard]] double SampleAt(double spot_m, std::size_t first) const;
 
   const EdgeResponseTable* response_;
   const ISpotTrajectory* trajectory_;
@@ -83,8 +88,20 @@ class EdgeSumRenderer {
   double contrast_;
   ReadoutExtent extent_;
   double mean_term_;
-  std::deque<Step> window_;
+  unsigned int threads_;
+  // x_s at each readout sample.
+  SpotSamples spot_samples_;
+  // The steps from window_[window_first_] on are those no sample has
+  // passed yet; the ones before it are folded into left_.
+  std::vector<Step> window_;
+  std::size_t window_first_ = 0;
   double left_ = 0.0;
+  // Per block: the ready samples' spots, the index of each one's first
+  // window step, and d_left after folding each step from window_first_ in
+  // turn (folded_[0] = left_).
+  std::vector<double> spots_;
+  std::vector<std::size_t> firsts_;
+  std::vector<double> folded_;
   // The pit pattern p after the latest step: its mean, ½ (d = 0), until
   // the record starts.
   double pattern_ = 0.5;

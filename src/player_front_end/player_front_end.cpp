@@ -9,11 +9,14 @@
 
 #include "ld_creator/player_front_end/player_front_end.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <numbers>
 #include <utility>
 
 #include "ld_creator/dsp/kaiser_window.h"
+#include "ld_creator/dsp/parallel_for.h"
 #include "ld_creator/dsp/portable_math.h"
 #include "ld_creator/optical_readout/readout_kernel.h"
 #include "ld_creator/optical_readout/readout_noise.h"
@@ -26,6 +29,9 @@ namespace {
 // Register S12.profile_realisation: as the S13 DdD filter.
 constexpr double kProfileTaperStartHz = 36.0e6;
 constexpr double kProfileTaperEndHz = 40.0e6;
+
+// Below this many samples the noise's worker threads are not started.
+constexpr std::size_t kNoiseSamplesPerThreadMinimum = 4096;
 
 // Kaiser (1974): the transition width for a kernel of length 2W,
 // Δν = D/(2W) (KaiserTransitionProduct).
@@ -103,14 +109,17 @@ bool NeedsProfiledFrontEnd(const PlayerFrontEndConfig& config) {
 
 ProfiledFrontEnd::ProfiledFrontEnd(const PlayerFrontEndConfig& config,
                                    double mean_level,
-                                   std::unique_ptr<IPlayerFrontEnd> source)
-    : source_(std::move(source)), mean_level_(mean_level) {
+                                   std::unique_ptr<IPlayerFrontEnd> source,
+                                   unsigned int threads)
+    : source_(std::move(source)),
+      mean_level_(mean_level),
+      threads_(std::max(threads, 1U)) {
   if (config.noise_cnr_db) {
     noise_.emplace(static_cast<std::uint64_t>(config.seed));
     noise_sigma_ = DetectorNoiseSigma(*config.noise_cnr_db);
   }
   if (config.profile == PlayerProfile::kBbcVlp830) {
-    fir_.emplace(DesignVlp830Fir());
+    fir_.emplace(DesignVlp830Fir(), threads_);
   }
 }
 
@@ -127,10 +136,16 @@ void ProfiledFrontEnd::Finish(PhotocurrentBlock* output) {
 
 void ProfiledFrontEnd::Shape(bool last, PhotocurrentBlock* output) {
   if (noise_) {
-    for (std::size_t i = 0; i < block_.level.size(); ++i) {
-      block_.level[i] += noise_sigma_ * (*noise_)(block_.first_sample +
-                                                  static_cast<std::int64_t>(i));
-    }
+    const std::size_t count = block_.level.size();
+    const unsigned int workers =
+        count < kNoiseSamplesPerThreadMinimum ? 1U : threads_;
+    ParallelForRanges(workers, count, [&](std::size_t first, std::size_t end) {
+      for (std::size_t i = first; i < end; ++i) {
+        block_.level[i] +=
+            noise_sigma_ *
+            (*noise_)(block_.first_sample + static_cast<std::int64_t>(i));
+      }
+    });
   }
   if (!fir_) {
     *output = std::move(block_);

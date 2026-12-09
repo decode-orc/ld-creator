@@ -258,7 +258,7 @@ decision 1).
 | EF1 | t-value error rate | (substitutions + insertions + deletions) / truth runs, over the aligned stream | 0 on the ideal disc | reported; judged through EF2 | The standard specifies BLER, not a run error rate |
 | EF2 | BLER | `scripts/efm_compare.py`: the channel bits split into frames at the 24-bit sync (§14, two T11 runs), the 33 symbols 14-to-8 demodulated by the Figure 7 table, and an independent C1 (32, 28) syndrome check written from IEC 60908 §16 (each codeword the odd bytes of one frame and the even bytes of the next, ECMA-130 Figure C.4; parity un-inverted). A block is erroneous when its frame is missing, a symbol is not an EFM code, or a syndrome is not zero (§11.1.1). Erroneous blocks / blocks, in every 10 s (73 500 blocks) and over the run. The stream is split where video frames carry no t-values, and a run of more than 196 consecutive erroneous blocks (two sections) is reported as a span without EFM, not counted. The 246 frames after a restart (the truth's new stretch, or the decode's regained sync) are the run-in, counted apart (`RESTART_RUN_IN_FRAMES`: one video frame, about twice the worst relock, 21 frames, plus CIRC's 109). Before a stop (a data gap, or the stream's end), the erroneous blocks that run up to the decode's last frame slot are the run-out, counted apart: the decoder's slots run on past the truth's last frame (outliers plan Task 6.1) | 0 on the ideal disc | ≤ 3 × 10⁻² (recommended); ≤ 8 × 10⁻² (limit) | Amendment 2 §13.1.6 |
 | EF3 | Digital audio | decode-orc on the decoded `.efm` against decode-orc on the truth `.efm`; every PCM sample, aligned by Q time (above) | identical | identical (every sample) | C2 corrects all errors at a BLER within §13.1.6. Both sides go through the same decoder, so a difference comes from the disc and ld-decode, not decode-orc |
-| EF4 | Data sectors | As EF3, by sector address; each sector's user data against the image. A sector that decode-orc does not recover from the truth `.efm` either is listed, not scored: those the gap cuts, and the last one before it (sector 301), whose CIRC de-interleave the stream's stop leaves 108 frames short. So are the run-in's three sectors, the first the truth recovers after the gap | identical | identical | as EF3 |
+| EF4 | Data sectors | As EF3, by sector address; each sector's user data against the image. A sector that decode-orc does not recover from the truth `.efm` either is listed, not scored: those the gap cuts. So is every sector whose section ends within the CIRC interleave's reach of a stop of the truth's stream (a data gap, or its end), the run-out (`INTERLEAVE_REACH_FRAMES`). The reach is 2 + 27 × 4 + 1 = 111 EFM frames: the encoder's first delay section delays one group of words by 2 frames, the second delays the 28 symbols by 0 to 27 × D frames with D = 4, and the third every alternate byte by 1 (IEC 60908 §16, ECMA-130 Annex C). Part of such a sector's data is recorded after the stop, so the de-interleave has it only through C2's erasure correction, in the truth's decode as in any other. On this run the sectors in reach (301 before the gap, 563 and 564 at the end) are not recovered from the truth either. So are the run-in's three sectors, the first the truth recovers after the gap | identical | identical | as EF3 |
 | EF5 | Subcode | Each decoded section's Q block (bit Q of symbols 2–97, CRC x¹⁶ + x¹² + x⁵ + 1 checked, §17.5) against the truth's, in order: none may fail its CRC, differ, or be missing between the first and last matched. The run-in's sections (the truth's Q blocks there), and a decoded CRC failure just before them, are left out | identical | 100 % | Codes are digital |
 | AV1 | Video with audio and EFM | L1–P1 as an A/B against the same disc without audio and EFM | no change beyond each measurement's threshold | each video threshold | The subcarriers and EFM move the carrier's edges symmetrically (S6), which an FM demodulator ignores to first order |
 
@@ -633,7 +633,9 @@ projects. `scripts/round_trip.py` regenerates them (`build/round_trip/results.md
 
 These baselines are rerun at the pinned videosynth in
 [Baselines at videosynth `a7c0467`](#baselines-at-videosynth-a7c0467): no
-verdict changes, and F2a, reported here, is judged there.
+verdict changes, and F2a, reported here, is judged there. The reference
+decoder's results are restated with its fit of the FM in
+[The fitted reference demodulator](#the-fitted-reference-demodulator-hld-open-points-plan-task-57).
 
 **Tools.** ld-creator `cea9361` with the working tree, its DdD filter
 fitted to the measured board (S13 note, "The fit"); videosynth `cd9e698`
@@ -1238,7 +1240,10 @@ them:
 
 The last is checked on the RF in the results below.
 
-**Results.** `scripts/round_trip.py --reuse` decoded each Phase 8 RF with
+**Results.** These are restated, with the prediction and the reference
+both fitting the FM and compared as ratios, in
+[The fitted reference demodulator](#the-fitted-reference-demodulator-hld-open-points-plan-task-57).
+`scripts/round_trip.py --reuse` decoded each Phase 8 RF with
 the reference demodulator. Its change from its own decode of the baseline
 is reported beside ld-decode's. The eccentric disc is left out: the
 reference demodulator has no time-base correction.
@@ -1657,6 +1662,10 @@ restart) left out of EF2, EF4 and EF5:
 | CAV 55 mm, EFM data | 13 of 46 355 (2.8 × 10⁻⁴); run-in 15 of 246 | 472 equal, 0 CRC failures; run-in 3 sections, 1 CRC failure | 296 of 296 |
 | CAV 145 mm, EFM data | 28 of 46 354 (6.0 × 10⁻⁴); run-in 12 of 246 | 472 equal, 0 CRC failures; run-in 4 sections, 1 CRC failure | 296 of 296 |
 | CLV, EFM data | 11 of 46 355 (2.4 × 10⁻⁴); run-in 1 of 246 | 472 equal, 0 CRC failures; run-in 4 sections, 1 CRC failure | 296 of 296 |
+
+The sectors within the interleave's reach of a stop (301, 563 and 564)
+are not recovered from the truth either, so EF4's run-out rule moves
+none of these counts.
 
 EF4 and EF5 are confirmed on all four: every CRC failure and every lost
 sector lies in the run-in, and the relock (396–2641 runs, at most 21 EFM
@@ -2900,9 +2909,12 @@ demodulator's C1 falls by 26.3 % (−50 % against the truth in the first
 frame, drifting to −42 % by frame 60, where the baseline holds −15 to
 −20 %). Neither ld-decode (+0.46 %) nor the 8.05 MHz edge (+0.87 %) shows
 it, and the output does not clip there. ld-decode reads the same RF
-without it, so it arises in the reference demodulator; it is not yet
-explained ([outliers register](ntsc-model-outliers-plan.md#register),
-P12).
+without it, so it arises in the reference demodulator. The VIRS chroma's
+upper sideband crosses the floor of the reference's inverse readout
+(a transfer of 0.005, 12.55 MHz at 55 mm) between 8.11 and 8.15 MHz; the
+fitted reference keeps it and reads +4.2 %, which depends on the same
+floor ([HLD open-points plan](hld-open-points-plan.md) Task 5.1,
+[outliers register](ntsc-model-outliers-plan.md#register) P12).
 
 ### Baselines at videosynth `a7c0467`
 
@@ -2952,6 +2964,111 @@ the gated pulse, not the decoder's band, caused most of that.
 chroma phase and 0.65 ns in F3d.
 
 **Not rerun.** Every other run above.
+
+### The fitted reference demodulator (HLD open-points plan Task 5.7)
+
+**What is new.** `scripts/reference_demod.py` fits the FM's phase and
+amplitude to the RF band instead of reading the band's instantaneous
+frequency (scripts README). The fit predicts the FM image and, from a
+disc, the pit train's 3rd and 5th harmonics, which bias the instantaneous
+frequency at high chroma levels. It also restores the chroma's upper
+sideband where the readout cuts it, from the rest of the FM signal.
+
+**Tools.** ld-creator `cb3cfed` with the working tree. Every RF and truth
+is the one on disk from the run that reports it above (the baselines
+are those of "Baselines at videosynth `a7c0467`"); only the reference
+decode is new. ld-decode's decodes are not rerun. 48 NTSC runs are
+decoded again: the baselines, the Phase 8 impairments and their sweeps,
+the Phase 9 noise runs and their sweeps, the Phase 10 runs and the player
+profiles' baselines.
+
+**Synthetic check** (`test_reference_demod.py`): the chroma gain of a 100 %
+chroma bar does not depend on the carrier's phase (within ±0.05 % over
+3.2 µs windows at eight phases), from the carrier and from a pit train
+read through a known transfer.
+
+**Baselines.** On the carrier diagnostic no row moves by 0.1 or more. At
+145 mm (DdD) the chroma rows move by at most 0.8: C1 −15.06 → −14.95 %,
+C3a −15.23 → −15.07 %, F3g −15.69 → −14.90 %, F3d −16.40 → −15.96 ns.
+At 55 mm and on CLV the readout cuts the chroma's upper sideband (the
+reference zeroes the band where the nominal H is below 0.005: 13.1 MHz at
+55 mm, 12.8 MHz at 10.1 m/s), and the fit restores it:
+
+| # | CAV 55 mm, before | CAV 55 mm, fitted | CLV, before | CLV, fitted |
+|---|---|---|---|---|
+| C1 (%) | −16.14 | −14.55 | −54.55 | −9.93 |
+| C2 (°) | −2.99 | −2.78 | +3.50 | +3.29 |
+| C3a (%) | −24.44 | −13.90 | −34.49 | −13.05 |
+| C3p (°) | −0.42 | −0.62 | +0.65 | +1.14 |
+| F1 3.58 (dB) | −1.59 | −1.46 | −4.83 | −1.06 |
+| F1 4.2 (dB) | −6.63 | −0.71 | −6.73 | −0.69 |
+| F2a (%) | −7.66 | −4.04 | −8.92 | −3.90 |
+| F3g (%) | −19.15 | −14.27 | −37.02 | −11.03 |
+| F3d (ns) | −20.52 | −22.93 | −41.76 | −62.06 |
+
+No verdict changes on any baseline. The full-readout chain of "Disc
+impairments through the full readout" (`chroma_prediction.py
+--capture-filter`), which now decodes with the same fit, gives the
+ideal disc against the truth C1 −14.11, −15.00 and −10.00 % and F3d −26.4,
+−18.9 and −64.3 ns at 55 mm, 145 mm and on CLV, against the reference's
+−14.55, −14.95 and −9.93 % and −22.9, −16.0 and −62.1 ns. The chroma
+offset left is the DdD capture filter's on the upper sideband, as at
+145 mm.
+
+**Impairments through the full readout.** Each run's change from the
+reference's decode of its baseline (A/B), both sides as ratios: C1 and C1b
+as (case / ideal) − 1, F3d as the difference. The prediction is
+`chroma_prediction.py --capture-filter` with the fitted decode.
+
+| Run | Prediction C1 % | Reference C1 % | Prediction C1b % | Reference C1b % | Prediction F3d ns | Reference F3d ns |
+|---|---|---|---|---|---|---|
+| Exposure 0.6 µm, θ ½ | +12.41 | +12.44 | +4.27 | +4.51 | −2.5 | −0.7 |
+| θ 0.4 | +15.07 | +13.59 | +6.52 | +4.81 | +3.5 | −3.1 |
+| θ 0.45 | +12.84 | +12.47 | +4.79 | +4.47 | +0.8 | +0.8 |
+| θ 0.55 | +13.39 | +12.88 | +4.58 | +4.75 | −6.8 | −2.0 |
+| θ 0.6 | +16.25 | +13.64 | +5.76 | +5.28 | −12.9 | +0.6 |
+| θ 0.4, CAV 145 mm | −0.05 | −0.07 | −1.19 | −0.04 | +0.3 | +0.1 |
+| Spot 0.3 µm | +0.01 | +0.02 | +0.01 | +0.02 | −0.0 | +0.2 |
+| Spot 0.8 µm | +58.51 | +58.19 | +11.53 | +11.74 | −8.1 | −4.0 |
+| Pit 0.8 µm, 45° | −12.32 | −16.71 | −3.86 | −7.57 | −6.2 | −2.6 |
+| Pit 0.6 µm | −11.90 | −16.40 | −3.26 | −6.95 | −6.5 | −0.4 |
+| Pit 0.7 µm | −12.20 | −16.18 | −3.62 | −6.62 | −6.3 | −0.4 |
+| Pit 1.0 µm | −13.08 | −16.41 | −4.88 | −7.61 | −5.6 | −0.7 |
+| Focus ±1.3 µm | +1.11 | +1.64 | −1.13 | −0.59 | +0.6 | +1.6 |
+| Focus 0.65 µm | +0.27 | +0.65 | −0.28 | +0.25 | +0.2 | +1.4 |
+| Focus 2.49 µm, 145 mm | +0.79 | +0.78 | +0.20 | +0.19 | −0.8 | −0.8 |
+| Focus 1.3 µm, CLV | −1.14 | −1.14 | −3.35 | −3.27 | −0.2 | +0.1 |
+| Radial tilt 10 mrad | −0.24 | +0.25 | −0.71 | −0.44 | +0.4 | +0.1 |
+| Tangential tilt 10 mrad | −4.43 | −3.77 | −7.70 | −5.33 | +16.6 | +12.3 |
+| Tilt 7.07 + 7.07 mrad | −1.37 | −0.65 | −4.85 | −3.11 | +11.7 | +7.0 |
+
+- **C1 is within 0.5 %** for the exposure at θ ½ and 0.45, both cutting
+  spots, θ 0.4 at 145 mm, focus 0.65 µm, focus at 145 mm and on CLV, and
+  radial tilt.
+  The Task 2.4 table sets the reference's difference of means against the
+  prediction's ratio; the two differ by the baseline's offset (about
+  1/0.85), which accounts for most of the exposure cases' "C1 too large"
+  there.
+- **Not within 0.5 %:** the pits, by 3.3–4.5 % in C1 and 2.7–3.7 % in C1b
+  (the reference reads the larger fall); the exposure at θ 0.4, 0.55 and
+  0.6 (0.5–2.6 %); focus 1.3 µm at 55 mm (0.53 %); the tilts (0.66 and
+  0.72 % in C1, 2.4 and 1.7 % in C1b).
+- **Tilt's chroma–luma delay depends on the decoder.** With the fit, the
+  reference reads +12.3 ns (10 mrad tangential) and +7.0 ns (7.07 + 7.07
+  mrad), where it read +2.3 and +0.1 ns from the instantaneous frequency;
+  the prediction moves the same way (+16.6 and +11.7 ns, from +2.0 and
+  +1.7 ns). So the delay tilt puts on the decoded video is not a property
+  of the RF alone: the two decoders weigh the chroma's sidebands, which
+  tilt passes differently, in different ways. ld-decode reads +29.2 and
+  +20.9 ns (U6). HLD open-points plan Task 5.2 (P6) takes this up.
+
+**Other runs.** Every run at 55 mm and on CLV moves as its baseline does
+(the Phase 9 noise runs and sweeps, the Phase 10 runs, the profiles'
+baselines). One verdict changes: on `sweep_surface_noise_clv`, L1 and L2
+are refuted (the worst frames 1.13 and 1.06 IRE, 3 and 7 frames outside
+±1 IRE, against 0.94 and 0.90 IRE before), with no line diverging: the
+spread of the surface noise through the inverse readout at 10.1 m/s.
+HLD open-points plan Task 5.8 takes this up.
 
 ### Dropouts on real discs (HLD open-points plan Task 1.1)
 

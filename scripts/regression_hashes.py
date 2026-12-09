@@ -57,8 +57,10 @@ existed.
 fails or no record exists. `--only` limits either mode to projects whose
 name contains a given string; `check --only` compares just those.
 
-Each ld-creator run keeps only one or two cores busy, so `--jobs N` runs N
-projects at once (default 1). The inputs are made first, one at a time;
+An ld-creator run shares S11–S13's sums over its threads, but its
+single-threaded stages keep it to about six busy cores (HLD §3.6), so
+`--jobs N` runs N projects at once (default 1). On 32 hardware threads,
+`--jobs 6` takes the NTSC check about half as long as `--jobs 1`. The inputs are made first, one at a time;
 each project then logs to <root>/logs/<project>.log. No two projects write
 the same file: each has its own RF name and tap directory within its
 input's directory. Cap the memory of a parallel run (AGENTS.md §5), for

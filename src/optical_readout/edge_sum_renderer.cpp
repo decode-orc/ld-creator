@@ -11,9 +11,10 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cstddef>
 #include <limits>
 
-#include "ld_creator/optical_readout/readout_kernel.h"
+#include "ld_creator/dsp/parallel_for.h"
 
 namespace ld_creator {
 
@@ -27,19 +28,25 @@ constexpr double kWatermarkMarginM = 1.0e-9;
 // p = ½ + d: d is +½ on a pit and −½ on land.
 constexpr double kPatternMean = 0.5;
 
+// Below this many ready samples the worker threads are not started.
+constexpr std::size_t kSamplesPerThreadMinimum = 4096;
+
 }  // namespace
 
 EdgeSumRenderer::EdgeSumRenderer(const EdgeResponseTable* response,
                                  const ISpotTrajectory* trajectory,
                                  double contrast, ReadoutExtent extent,
                                  double dc_gain,
-                                 const DefectReflectivity* reflectivity)
+                                 const DefectReflectivity* reflectivity,
+                                 unsigned int threads)
     : response_(response),
       trajectory_(trajectory),
       reflectivity_(reflectivity),
       contrast_(contrast),
       extent_(extent),
-      mean_term_(kPatternMean * dc_gain) {
+      mean_term_(kPatternMean * dc_gain),
+      threads_(std::max(threads, 1U)),
+      spot_samples_(trajectory, extent.sample_count, threads) {
   assert(response_ != nullptr);
   assert(trajectory_ != nullptr);
 }
@@ -93,27 +100,61 @@ void EdgeSumRenderer::Finish(PhotocurrentBlock* output) {
 
 void EdgeSumRenderer::Render(double limit_m, PhotocurrentBlock* output) {
   const double reach = response_->HalfWidth();
-  while (next_sample_ < extent_.sample_count) {
-    const double tau = static_cast<double>(next_sample_) / kReadoutRateHz;
-    const double spot = trajectory_->ArcLengthAt(tau);
+  // The ready samples in order, and the first step of each one's window: a
+  // step leaves the window for good once a sample has passed it.
+  spots_.clear();
+  firsts_.clear();
+  std::size_t first = window_first_;
+  std::int64_t sample = next_sample_;
+  while (sample < extent_.sample_count) {
+    const double spot = spot_samples_.At(sample);
     if (!(spot + reach < limit_m)) {
       break;
     }
-    output->level.push_back(SampleAt(spot));
-    ++next_sample_;
+    while (first < window_.size() &&
+           window_[first].arc_length_m <= spot - reach) {
+      ++first;
+    }
+    spots_.push_back(spot);
+    firsts_.push_back(first);
+    ++sample;
+  }
+  const std::size_t count = spots_.size();
+  if (count == 0) {
+    return;
+  }
+  // d_left as each step passes, summed in the order the steps pass.
+  folded_.resize(first - window_first_ + 1);
+  folded_[0] = left_;
+  for (std::size_t k = window_first_; k < first; ++k) {
+    folded_[k - window_first_ + 1] =
+        folded_[k - window_first_] + window_[k].delta;
+  }
+  const std::size_t offset = output->level.size();
+  output->level.resize(offset + count);
+  const unsigned int workers = count < kSamplesPerThreadMinimum ? 1U : threads_;
+  ParallelForRanges(workers, count, [&](std::size_t begin, std::size_t end) {
+    for (std::size_t n = begin; n < end; ++n) {
+      output->level[offset + n] = SampleAt(spots_[n], firsts_[n]);
+    }
+  });
+  next_sample_ = sample;
+  left_ = folded_.back();
+  window_first_ = first;
+  // Drop the passed steps once they are half of those kept.
+  if (window_first_ > window_.size() / 2) {
+    window_.erase(window_.begin(),
+                  window_.begin() + static_cast<std::ptrdiff_t>(window_first_));
+    window_first_ = 0;
   }
 }
 
-double EdgeSumRenderer::SampleAt(double spot_m) {
+double EdgeSumRenderer::SampleAt(double spot_m, std::size_t first) const {
   const EdgeResponseTable& response = *response_;
   const double reach = response.HalfWidth();
-  // Fold steps the window has passed into d_left.
-  while (!window_.empty() && window_.front().arc_length_m <= spot_m - reach) {
-    left_ += window_.front().delta;
-    window_.pop_front();
-  }
-  double sum = response.Mass() * left_;
-  for (const Step& step : window_) {
+  double sum = response.Mass() * folded_[first - window_first_];
+  for (std::size_t k = first; k < window_.size(); ++k) {
+    const Step& step = window_[k];
     const double offset = spot_m - step.arc_length_m;
     if (offset <= -reach) {
       break;

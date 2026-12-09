@@ -152,6 +152,7 @@ add_library(ld_creator_core
     src/optical_readout/readout_noise.cpp
     src/optical_readout/readout_optics.cpp
     src/optical_readout/readout_transfer.cpp
+    src/optical_readout/spot_samples.cpp
     src/pipeline/audio_chain.cpp
     src/pipeline/carrier_diagnostic_run.cpp
     src/pipeline/disc_run.cpp

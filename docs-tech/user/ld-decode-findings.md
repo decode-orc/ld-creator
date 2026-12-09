@@ -1164,7 +1164,13 @@ read the same DG and DP from this RF (CAV 55 mm: 4.38 % and 3.42° against
 4.41 % and 3.36°), so those are the disc's, not a discrepancy.
 
 ld-decode restores C1 to +5.8 % at 55 mm with either decode. On CLV it
-restores C1 to −2.7 % with its defaults and to +18.5 % without them. Its
+restores C1 to −2.7 % with its defaults and to +18.5 % without them. The
+reference decoder that fits the FM's phase and amplitude restores C1 to
++2.0 % on both from the carrier and the lower sideband, which determine
+the FM's phase, with DG 8.9 % and F1 at 4.2 MHz +0.04 dB
+([PAL metrics, "The fitted reference demodulator"](pal-round-trip-metrics.md#the-fitted-reference-demodulator-hld-open-points-plan-task-57)):
+the FM signal alone fixes the level to within a few percent, so
+ld-decode's +5.8 % at 55 mm is about 4 % above it. Its
 other rows there: F1 −0.30 to −0.56 dB at 1.3 and 2.3 MHz; at 4.2 and
 4.8 MHz F1 +0.43 and +0.34 dB at 55 mm, −0.13 and −0.67 dB on CLV; F2k +1.05 and +1.14 %, F2d −12.2
 and −10.7 ns, F3d −19.4 and −20.7 ns. On the pinned videosynth's truth,

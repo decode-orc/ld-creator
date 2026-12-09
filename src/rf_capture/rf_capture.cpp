@@ -15,6 +15,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "ld_creator/dsp/parallel_for.h"
 #include "ld_creator/optical_readout/readout_kernel.h"
 #include "ld_creator/rf_capture/capture_quantiser.h"
 
@@ -28,6 +29,9 @@ constexpr std::int64_t kDecimation = 2;
 // Filtered input kept beyond what the FIR still needs before it is
 // discarded; affects memory only.
 constexpr std::size_t kHistorySlack = std::size_t{1} << 16U;
+
+// Below this many outputs the worker threads are not started.
+constexpr std::int64_t kOutputsPerThreadMinimum = 4096;
 
 }  // namespace
 
@@ -52,13 +56,15 @@ CaptureLevel LevelFromExtremes(const RfCaptureConfig& config, double mean,
 
 RfCapture::RfCapture(
     CaptureProfile profile, CaptureChain chain, CaptureLevel level,
-    std::vector<std::unique_ptr<SampledTapWriter>> analogue_taps)
+    std::vector<std::unique_ptr<SampledTapWriter>> analogue_taps,
+    unsigned int threads)
     : profile_(profile),
       chain_(std::move(chain)),
       level_(level),
       analogue_taps_(std::move(analogue_taps)),
       section_input_(chain_.sections.size(), 0.0),
-      section_output_(chain_.sections.size(), 0.0) {
+      section_output_(chain_.sections.size(), 0.0),
+      threads_(std::max(threads, 1U)) {
   // x = 0 before τ = 0: the oldest index the first output reads.
   const auto taps = static_cast<std::int64_t>(chain_.fir.taps.size());
   history_first_ = -chain_.fir.first_index - (taps - 1);
@@ -104,19 +110,36 @@ void RfCapture::Emit(std::int64_t available_until, RfCodeBlock* output) {
   const std::size_t count = taps.size();
   tap_buffer_.clear();
   const std::int64_t tap_first = next_;
+  // y[n] = Σₖ taps[k]·x[n − first − k] at every n the block needs (the
+  // converter's, and every n with analogue taps); walk x downwards from
+  // n − first.
+  const std::int64_t span = std::max<std::int64_t>(0, last - next_ + 1);
+  filtered_.resize(static_cast<std::size_t>(span));
+  const unsigned int workers = span < kOutputsPerThreadMinimum ? 1U : threads_;
+  ParallelForRanges(workers, static_cast<std::size_t>(span),
+                    [&](std::size_t first, std::size_t stop) {
+                      for (std::size_t i = first; i < stop; ++i) {
+                        const std::int64_t n =
+                            tap_first + static_cast<std::int64_t>(i);
+                        if (n % kDecimation != 0 && analogue_taps_.empty()) {
+                          continue;
+                        }
+                        const auto newest = static_cast<std::size_t>(
+                            n - chain_.fir.first_index - history_first_);
+                        double y = 0.0;
+                        for (std::size_t k = 0; k < count; ++k) {
+                          y += taps[k] * history_[newest - k];
+                        }
+                        filtered_[i] = y;
+                      }
+                    });
   for (; next_ <= last; ++next_) {
     const bool sampled = next_ % kDecimation == 0;
     if (!sampled && analogue_taps_.empty()) {
       continue;
     }
-    // y[n] = Σₖ taps[k]·x[n − first − k]; walk x downwards from n − first.
-    const auto newest = static_cast<std::size_t>(
-        next_ - chain_.fir.first_index - history_first_);
-    double y = 0.0;
-    for (std::size_t k = 0; k < count; ++k) {
-      y += taps[k] * history_[newest - k];
-    }
-    const double u = level_.scale * y;
+    const double u =
+        level_.scale * filtered_[static_cast<std::size_t>(next_ - tap_first)];
     if (!analogue_taps_.empty()) {
       tap_buffer_.push_back(u);
     }

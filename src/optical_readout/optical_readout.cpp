@@ -78,12 +78,12 @@ LinearOpticalReadout::LinearOpticalReadout(const OpticalReadoutConfig& config,
 LinearOpticalReadout::LinearOpticalReadout(
     const ReadoutTransferModel& model, double contrast,
     const ISpotTrajectory* trajectory, ReadoutExtent extent,
-    const DefectReflectivity* reflectivity)
+    const DefectReflectivity* reflectivity, unsigned int threads)
     : contrast_(contrast),
       dc_gain_(DcGainOf(model)),
       response_(MakeReadoutEdgeResponse(model)),
       renderer_(&response_, trajectory, contrast_, extent, dc_gain_,
-                reflectivity) {}
+                reflectivity, threads) {}
 
 void LinearOpticalReadout::Process(const ScanBlock& input,
                                    ReadoutBlock* output) {
@@ -99,10 +99,10 @@ void LinearOpticalReadout::Finish(ReadoutBlock* output) {
 MultiTrackOpticalReadout::MultiTrackOpticalReadout(
     const ProjectConfig& config, const CuttingTrajectory* cutting,
     const ISpotTrajectory* trajectory, ReadoutExtent extent,
-    const DefectReflectivity* reflectivity)
+    const DefectReflectivity* reflectivity, unsigned int threads)
     : contrast_(ReadoutContrastFor(config)),
       renderer_(BuildTracks(config), cutting, trajectory, contrast_, extent,
-                BuildNoise(config), reflectivity) {}
+                BuildNoise(config), reflectivity, threads) {}
 
 std::vector<ReadTrack> MultiTrackOpticalReadout::BuildTracks(
     const ProjectConfig& config) {

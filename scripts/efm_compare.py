@@ -45,7 +45,11 @@ decode-orc, which it runs only as a program.
   end of the stream), a decoder's frame slots run on into the gap as
   missing frames where the truth's stretch simply ends. The erroneous
   blocks that run up to a segment's end are that run-out: EF2 counts them
-  apart, as it does the run-in, and reports them.
+  apart, as it does the run-in, and reports them. EF4 lists, and does not
+  score, every sector whose section ends within INTERLEAVE_REACH_FRAMES of
+  a stop of the truth's stream (HLD open-points plan, decision D7): part of
+  its data is recorded after the stop, so the de-interleave has it only
+  through C2's erasure correction, in the truth's decode as in any other.
 - **EF3 and EF4, decode-orc.** `orc-cli` runs a two-stage project (CVBS
   source, EFM decoder sink) on each `.efm`, in audio or data mode, and the
   outputs are compared byte for byte: PCM aligned by the Q absolute time
@@ -167,6 +171,14 @@ RESTART_RUN_IN_SECTORS = -(-RESTART_RUN_IN_FRAMES // SECTION_FRAMES)
 # 7350/25 = 294 EFM frames (IEC 60856 Amendment 2 §13.2), three sectors.
 RESTART_RUN_IN_FRAMES_PAL = 294
 RESTART_RUN_IN_SECTORS_PAL = -(-RESTART_RUN_IN_FRAMES_PAL // SECTION_FRAMES)
+
+
+# D7: the reach of the CIRC interleave in F-frames (ECMA-130 Annex C, the
+# CIRC of IEC 60908 §16): the first delay section delays one group of words
+# by 2 frames, the second delays the 28 symbols by 0 to 27·D frames with
+# D = 4, and the third every alternate byte by 1. A section's last symbol
+# is recorded up to 2 + 108 + 1 frames after the section.
+INTERLEAVE_REACH_FRAMES = 2 + 27 * 4 + 1
 
 
 def run_in_frames(standard: str = "NTSC") -> int:
@@ -508,6 +520,38 @@ def q_blocks_of(frames: Frames) -> list:
             out.append((int(s), None))
             continue
         out.append((int(s), bytes(np.packbits(q))))
+    return out
+
+
+def q_address(q: bytes) -> int | None:
+    """A mode-1 or mode-4 Q block's absolute time in sections,
+    (min·60 + s)·75 + frame (§17.5.1; mode 4, IEC 61104, shares the layout):
+    the address decode-orc writes a data sector at. None for another mode."""
+    if q[0] & 0x0F not in (1, 4):
+        return None
+
+    def bcd(x):
+        return (x >> 4) * 10 + (x & 0x0F)
+    return (bcd(q[7]) * 60 + bcd(q[8])) * 75 + bcd(q[9])
+
+
+def run_out_sectors(efm: EfmFile) -> set:
+    """D7: the addresses of the sections that end within
+    INTERLEAVE_REACH_FRAMES of a stop of the stream: a segment's end, before
+    a data gap or at the stream's end."""
+    out = set()
+    for frames in stream_frames(efm):
+        stops = np.flatnonzero(frames.segment_end) + 1
+        if stops.size == 0:
+            continue
+        for slot, q in q_blocks_of(frames):
+            address = q_address(q) if q is not None else None
+            if address is None:
+                continue
+            end = slot + SECTION_FRAMES
+            stop = stops[np.searchsorted(stops, end)] if end <= stops[-1] else end
+            if stop - end < INTERLEAVE_REACH_FRAMES:
+                out.add(address)
     return out
 
 
@@ -890,19 +934,21 @@ def sector_records(bin_path: Path) -> dict:
 
 
 def compare_sectors(image: bytes, first_address: int, truth: dict, decoded: dict,
-                    run_in_sectors: int = RESTART_RUN_IN_SECTORS) -> dict:
+                    run_in_sectors: int = RESTART_RUN_IN_SECTORS,
+                    run_out: set = frozenset()) -> dict:
     """EF4: each image sector, by address, against decode-orc's decodes.
 
     A sector that decode-orc does not recover from the truth `.efm` either
-    (those the data gap cuts, and the last before it, whose CIRC
-    de-interleave the stream's stop leaves short) is listed, not scored.
-    So are the `run_in_sectors` the truth recovers first after such a
-    gap, the run-in after the restart. Every other one must come back from
-    the decoded `.efm` equal to the image, as it does from the truth.
+    (those the data gap cuts) is listed, not scored. So are the
+    `run_in_sectors` the truth recovers first after such a gap, the run-in
+    after the restart, and the `run_out` sectors, whose CIRC de-interleave a
+    stop of the stream leaves short (D7, `run_out_sectors`). Every other
+    one must come back from the decoded `.efm` equal to the image, as it
+    does from the truth.
     """
     count = len(image) // SECTOR_USER_BYTES
     rows = {"sectors": count, "identical": 0, "differing": [], "missing": [],
-            "truth_unrecovered": [], "truth_differing": [], "run_in": []}
+            "truth_unrecovered": [], "truth_differing": [], "run_in": [], "run_out": []}
     recovered = [truth.get(first_address + k) is not None for k in range(count)]
     # A gap: unrecovered sectors with recovered ones before them.
     run_in = set()
@@ -919,6 +965,9 @@ def compare_sectors(image: bytes, first_address: int, truth: dict, decoded: dict
         if k in run_in:
             rows["run_in"].append(address)
             continue
+        if address in run_out:
+            rows["run_out"].append(address)
+            continue
         if reference != want:
             rows["truth_differing"].append(address)
             continue
@@ -933,9 +982,9 @@ def compare_sectors(image: bytes, first_address: int, truth: dict, decoded: dict
           and rows["identical"] > 0)
     rows["verdict"] = "confirmed" if ok else "refuted"
     rows["scored"] = (count - len(rows["truth_unrecovered"]) - len(rows["truth_differing"])
-                      - len(rows["run_in"]))
+                      - len(rows["run_in"]) - len(rows["run_out"]))
     rows["truth_unrecovered"] = spans(rows["truth_unrecovered"])
-    for key in ("differing", "missing", "truth_differing", "run_in"):
+    for key in ("differing", "missing", "truth_differing", "run_in", "run_out"):
         rows[key] = spans(rows[key])
     return rows
 
@@ -957,11 +1006,12 @@ def spans(addresses: list) -> str:
 
 def decode_orc_checks(truth_cvbs: Path, decoded_cvbs: Path, mode: str, out_dir: Path,
                       image: bytes | None = None, first_address: int = 0, log=None,
-                      standard: str = "NTSC") -> dict:
+                      standard: str = "NTSC", truth_efm: EfmFile | None = None) -> dict:
     """EF3 (mode "audio") or EF4 (mode "data"): decode-orc on both `.efm`.
 
     `standard` names decode-orc's CVBS source stage (NTSC_ or PAL_CVBS_Source)
-    and sets the run-in after a restart.
+    and sets the run-in after a restart. `truth_efm`, the truth's stream,
+    gives EF4's run-out before each stop (D7).
     """
     key = "ef3" if mode == "audio" else "ef4"
     if not orc_available():
@@ -974,8 +1024,9 @@ def decode_orc_checks(truth_cvbs: Path, decoded_cvbs: Path, mode: str, out_dir: 
     if mode == "audio":
         return {key: compare_pcm(read_pcm16(outputs["truth"]), read_pcm16(outputs["decoded"]))}
     sectors = RESTART_RUN_IN_SECTORS_PAL if standard == "PAL" else RESTART_RUN_IN_SECTORS
+    run_out = run_out_sectors(truth_efm) if truth_efm is not None else frozenset()
     return {key: compare_sectors(image, first_address, sector_records(outputs["truth"]),
-                                 sector_records(outputs["decoded"]), sectors)}
+                                 sector_records(outputs["decoded"]), sectors, run_out)}
 
 
 # --- Self-check (Task 6.1 acceptance) --------------------------------------------------------
@@ -1073,7 +1124,8 @@ def markdown(result: dict) -> list:
             out.append(f"| {title} | {r['identical']} of {r['scored']} sectors identical; "
                        f"differing {r['differing']}; missing {r['missing']}; not recovered "
                        f"from the truth either (listed): {r['truth_unrecovered']}; "
-                       f"run-in after the restart (listed): {r.get('run_in', 'none')} "
+                       f"run-in after the restart (listed): {r.get('run_in', 'none')}; "
+                       f"run-out before a stop (listed): {r.get('run_out', 'none')} "
                        f"| {r['verdict']} |")
     return out
 

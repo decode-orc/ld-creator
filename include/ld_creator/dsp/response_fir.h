@@ -12,7 +12,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <functional>
 #include <span>
 #include <vector>
@@ -59,11 +58,13 @@ FirFilter DesignResponseFir(const std::function<ComplexValue(double)>& response,
 
 // Applies an FIR to a stream that starts at sample 0, with x = 0 before it
 // and after Finish(): every output depends only on the input samples, never
-// on how they were split into blocks. O(taps) per sample; keeps the input
-// the filter still needs. Thread safety: one thread at a time.
+// on how they were split into blocks or over how many threads. The outputs
+// of a block are shared over `threads` workers (parallel_for.h), each
+// summed in the order one thread would. O(taps) per sample; keeps the input
+// the filter still needs. Thread safety: one caller thread at a time.
 class StreamingFir {
  public:
-  explicit StreamingFir(FirFilter filter);
+  explicit StreamingFir(FirFilter filter, unsigned int threads = 1);
 
   // Appends `input` and appends to `*output` every y[n] that is now final.
   void Process(std::span<const double> input, std::vector<double>* output);
@@ -73,10 +74,12 @@ class StreamingFir {
 
  private:
   void Emit(std::int64_t available_until, std::vector<double>* output);
+  [[nodiscard]] double OutputAt(std::int64_t n) const;
 
   FirFilter filter_;
+  unsigned int threads_;
   // x[history_first_ …], with x = 0 before 0.
-  std::deque<double> history_;
+  std::vector<double> history_;
   std::int64_t history_first_ = 0;
   std::int64_t received_ = 0;
   std::int64_t next_ = 0;

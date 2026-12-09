@@ -229,6 +229,33 @@ TEST(StreamingFirTest, EqualsDirectConvolutionForAnyBlockSplit) {
   }
 }
 
+// Shared over the worker threads, the streamed FIR is the same bit for bit
+// as one thread's, for any block split.
+TEST(StreamingFirTest, OutputDoesNotDependOnThreadCount) {
+  FirFilter fir{.taps = std::vector<double>(41), .first_index = -20};
+  for (std::size_t k = 0; k < fir.taps.size(); ++k) {
+    fir.taps[k] = std::cos(0.21 * static_cast<double>(k)) /
+                  (1.0 + static_cast<double>(k));
+  }
+  std::vector<double> input(30000);
+  for (std::size_t i = 0; i < input.size(); ++i) {
+    input[i] = std::sin(0.37 * static_cast<double>(i));
+  }
+  const auto stream = [&](unsigned int threads, std::size_t block) {
+    StreamingFir streaming(fir, threads);
+    std::vector<double> output;
+    for (std::size_t first = 0; first < input.size(); first += block) {
+      const std::size_t count = std::min(block, input.size() - first);
+      streaming.Process(std::span(input).subspan(first, count), &output);
+    }
+    streaming.Finish(&output);
+    return output;
+  };
+  const std::vector<double> reference = stream(1, input.size());
+  EXPECT_EQ(stream(4, input.size()), reference);
+  EXPECT_EQ(stream(3, 9000), reference);
+}
+
 // Feeds `samples` constant-level samples with a sinusoid through `front_end`
 // in blocks of `block`.
 std::vector<double> RunFrontEnd(IPlayerFrontEnd* front_end,

@@ -209,14 +209,14 @@ ChainResult RunDiscChain(
     readout = std::move(phase_pit);
   } else if (NeedsMultiTrackReadout(config)) {
     auto multi_track = std::make_unique<MultiTrackOpticalReadout>(
-        config, &cutting, &spot, extent, reflectivity);
+        config, &cutting, &spot, extent, reflectivity, threads);
     contrast = multi_track->Contrast();
     capture_mean = CaptureMean(contrast * multi_track->DcGain());
     readout = std::move(multi_track);
   } else {
     auto linear = std::make_unique<LinearOpticalReadout>(
         ReadoutModelFor(config), ReadoutContrastFor(config), &spot, extent,
-        reflectivity);
+        reflectivity, threads);
     contrast = linear->Contrast();
     capture_mean = CaptureMean(contrast * linear->DcGain());
     readout = std::move(linear);
@@ -230,7 +230,7 @@ ChainResult RunDiscChain(
   }
   if (NeedsProfiledFrontEnd(config.player_front_end)) {
     front_end = std::make_unique<ProfiledFrontEnd>(
-        config.player_front_end, capture_mean, std::move(front_end));
+        config.player_front_end, capture_mean, std::move(front_end), threads);
   }
 
   ChainBuilder chain(run, services.byte_sinks, threads, kDiscBoundaryCount);
@@ -256,7 +256,8 @@ ChainResult RunDiscChain(
   const CaptureChain capture_chain =
       MakeCaptureChain(config.rf_capture.profile);
   RfCapture capture(config.rf_capture.profile, capture_chain,
-                    level_for_mean(capture_mean), std::move(analogue_taps));
+                    level_for_mean(capture_mean), std::move(analogue_taps),
+                    threads);
 
   const auto time_range = [&frame_time](std::int64_t first, std::int64_t end) {
     return std::pair<double, double>(frame_time(first), frame_time(end));

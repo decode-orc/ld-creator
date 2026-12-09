@@ -434,12 +434,13 @@ std::vector<std::unique_ptr<Readout>> Build(const std::vector<Spec>& specs) {
 
 std::vector<double> Render(const LinearReadout& readout, const Pattern& pattern,
                            double offset_m = 0.0,
-                           std::optional<double> contrast = std::nullopt) {
+                           std::optional<double> contrast = std::nullopt,
+                           unsigned int threads = 1) {
   const OffsetTrajectory spot(pattern.speed, offset_m);
   EdgeSumRenderer renderer(
       &readout.table, &spot, contrast.value_or(readout.contrast),
       {.sample_count = pattern.samples, .end_arc_length_m = pattern.length_m},
-      readout.dc_gain);
+      readout.dc_gain, nullptr, threads);
   std::vector<double> levels;
   PhotocurrentBlock out;
   for (const ScanBlock& block : Blocks(pattern, spot)) {
@@ -453,13 +454,14 @@ std::vector<double> Render(const LinearReadout& readout, const Pattern& pattern,
 }
 
 std::vector<double> RenderMultiTrack(const LinearReadout& readout,
-                                     const Pattern& pattern) {
+                                     const Pattern& pattern,
+                                     unsigned int threads = 1) {
   const OffsetTrajectory spot(pattern.speed, 0.0);
   MultiTrackRenderer renderer(
       {{.response = &readout.table, .turns = 0, .dc_gain = readout.dc_gain}},
       &Cutting(), &spot, readout.contrast,
       {.sample_count = pattern.samples, .end_arc_length_m = pattern.length_m},
-      std::nullopt);
+      std::nullopt, nullptr, threads);
   std::vector<double> levels;
   PhotocurrentBlock out;
   for (const ScanBlock& block : Blocks(pattern, spot)) {
@@ -653,6 +655,24 @@ TEST(ReadoutInvariantsTest, LinearPhotocurrentStaysBetweenZeroAndLand) {
     EXPECT_LE(high, 1.0 + kLinearTableBound) << readout->name;
     // EdgeSumRenderer and MultiTrackRenderer read one track alike.
     EXPECT_LE(renderers, kSymmetryBound) << readout->name;
+  }
+}
+
+// The samples a block makes ready are shared over the worker threads, each
+// summed as one thread would, so the photocurrent is the same bit for bit
+// for any thread count. The records are long enough, and read as one
+// block, for the workers to start.
+TEST(ReadoutInvariantsTest, LinearPhotocurrentDoesNotDependOnThreadCount) {
+  constexpr double kLongRecordM = 3e-3;
+  for (const auto& readout : LinearCases()) {
+    Pattern pattern = Patterns(readout->speed, 1, kLongRecordM).front();
+    pattern.block = pattern.edges.size();
+    EXPECT_EQ(Render(*readout, pattern, 0.0, std::nullopt, 4),
+              Render(*readout, pattern))
+        << readout->name;
+    EXPECT_EQ(RenderMultiTrack(*readout, pattern, 4),
+              RenderMultiTrack(*readout, pattern))
+        << readout->name;
   }
 }
 

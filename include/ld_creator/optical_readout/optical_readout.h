@@ -50,8 +50,9 @@ double ReadoutContrastFor(const ProjectConfig& config);
 // (S11 note). The D7 block is passed on with D8 for S12.
 //
 // Construction builds the edge-response table (about 0.1 s). Block-size
-// independent. Ownership: borrows `trajectory`. Thread safety: one thread
-// at a time.
+// and thread-count independent: the samples are shared over `threads`
+// workers. Ownership: borrows `trajectory`. Thread safety: one caller
+// thread at a time.
 class LinearOpticalReadout final : public IOpticalReadout {
  public:
   // `config.hfmi` must be set (the validator fills it).
@@ -62,7 +63,8 @@ class LinearOpticalReadout final : public IOpticalReadout {
   // reflectivity (null: none; borrowed).
   LinearOpticalReadout(const ReadoutTransferModel& model, double contrast,
                        const ISpotTrajectory* trajectory, ReadoutExtent extent,
-                       const DefectReflectivity* reflectivity = nullptr);
+                       const DefectReflectivity* reflectivity = nullptr,
+                       unsigned int threads = 1);
 
   void Process(const ScanBlock& input, ReadoutBlock* output) override;
   void Finish(ReadoutBlock* output) override;
@@ -85,8 +87,9 @@ class LinearOpticalReadout final : public IOpticalReadout {
 // the capture's mean (S13) includes the neighbours' mean.
 //
 // Construction builds up to three kernels and the roughness kernel (about
-// 0.1–0.5 s each). Block-size independent. Ownership: borrows `cutting` and
-// `trajectory`. Thread safety: one thread at a time.
+// 0.1–0.5 s each). Block-size and thread-count independent: the samples
+// are shared over `threads` workers. Ownership: borrows `cutting` and
+// `trajectory`. Thread safety: one caller thread at a time.
 class MultiTrackOpticalReadout final : public IOpticalReadout {
  public:
   // `config` must be valid, with NeedsMultiTrackReadout() true.
@@ -95,7 +98,8 @@ class MultiTrackOpticalReadout final : public IOpticalReadout {
                            const CuttingTrajectory* cutting,
                            const ISpotTrajectory* trajectory,
                            ReadoutExtent extent,
-                           const DefectReflectivity* reflectivity = nullptr);
+                           const DefectReflectivity* reflectivity = nullptr,
+                           unsigned int threads = 1);
 
   void Process(const ScanBlock& input, ReadoutBlock* output) override;
   void Finish(ReadoutBlock* output) override;

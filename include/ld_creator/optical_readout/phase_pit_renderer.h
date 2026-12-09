@@ -20,6 +20,7 @@
 #include "ld_creator/optical_readout/edge_sum_renderer.h"
 #include "ld_creator/optical_readout/multi_track_renderer.h"
 #include "ld_creator/optical_readout/phase_pit_optics.h"
+#include "ld_creator/optical_readout/spot_samples.h"
 #include "ld_creator/pipeline/pit_edges.h"
 #include "ld_creator/pipeline/sampled_signal.h"
 #include "ld_creator/playback_mechanics/spot_trajectory.h"
@@ -181,6 +182,8 @@ class PhasePitRenderer {
   SurfaceNoise noise_;
   GaussianSequence noise_values_;
   unsigned int threads_;
+  // x_s at each readout sample.
+  SpotSamples spot_samples_;
   std::vector<Step> steps_;
   // Absolute index of steps_.front(); d before it is `before_`.
   std::int64_t first_step_ = 0;

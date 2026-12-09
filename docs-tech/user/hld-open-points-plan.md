@@ -36,6 +36,7 @@ with what would unblock each, so the HLD can say why they are still open.
 | Figure 7d's step inequality reference | register PAL-M2 | Task 5.5 (a reading agreed with the user) |
 | `S11.player_readout_fit` against the subcarrier levels, not yet run | register R1 | Task 5.6 |
 | Reference demodulator chroma at high saturation: the FM image and the pit train's harmonics (PAL C4 G1 100 % −0.9 %, ±0.3–0.9 % with the carrier phase) | This plan, Phase 4 results | Task 5.7 |
+| NTSC L1 and L2 on `sweep_surface_noise_clv` over 1 IRE with the fitted reference | This plan, Task 5.7 outcome | Task 5.8 |
 | A disc run takes about a second per frame; not profiled | HLD §7 | Task 6.1 |
 | `RAW_S16_*` high-rate presets as input | HLD §7 | Not implemented (D8a); Task 7.1 states why |
 | `.lds`, `.ldf` and `.ddd.flac` output "may be added later" | HLD §2.3 | `.ddd.flac` as the default output (D8b); Task 6.2 |
@@ -757,8 +758,18 @@ register row, as settled or with its next candidate.
   RF sample by sample (outliers Task 2.4's bisection).
 - Make the PAL tilt derivation, and run the reference decoder on the tilted
   PAL RF at 145 mm.
+- Tilt's chroma–luma delay reads +2.3 ns from the instantaneous frequency
+  and +12.3 ns from the fitted reference (predicted +16.6 ns). Decode
+  synthetic FM with a known chroma–luma delay through both decoders, and
+  state which one reads it, before the delay is compared with the
+  prediction.
+- The fitted reference moves NTSC's chroma through the DdD at 145 mm by
+  up to 0.79 % (F3g) and the carrier diagnostic by under 0.1, against a
+  synthetic prediction of under 0.03 %. Name the stage of the capture
+  chain that carries the term the synthetic signal lacks.
 - **Acceptance:** P5 and P6 settled or narrowed to one stage; PAL-P2 with
-  its derivation.
+  its derivation; the decoder that reads the tilt delay named; the NTSC
+  DdD term placed in one stage.
 
 ### Task 5.3 — PAL F1 and SNR (PAL-P3, PAL-P4)
 
@@ -845,6 +856,293 @@ chroma loss may have the same cause.
   the ideal disc, on both standards; the band-edge loss stated in both
   metrics documents; and Task 5.1 told whether P12 shares the cause.
 
+### Task 5.8 — Noise through the fitted reference's inverse readout (NTSC L1, L2)
+
+With the fitted reference, L1 and L2 on NTSC `sweep_surface_noise_clv`
+read 1.13 and 1.06 IRE on their worst frames, against 1 IRE; they passed
+with the instantaneous-frequency decode. The 1 IRE threshold stays as it
+is.
+
+- **Prediction**, written before the runs: the added noise lies where the
+  inverse readout's gain is highest, at the top of the band, which the
+  fit now uses and the old decode did not.
+- Decode the capture with both decoders and compare the noise spectra of
+  a flat field band by band, against the readout's transfer at that
+  radius.
+- If the prediction holds, the cause is the reference's: bound the
+  inverse readout's gain where the transfer passes almost nothing, judged
+  against the standard's video band, with a self-test that noise there is
+  not amplified. Rerun the round trips whose reference decodes use
+  `--mtf`, and restate the values that move.
+- If it is refuted, the noise is in the RF: record L1 and L2 as an open
+  item with the cause named.
+- **Acceptance:** L1 and L2 on `sweep_surface_noise_clv` attributed to the
+  reference or to the RF, and the NTSC metrics updated.
+
+### Results
+
+#### Task 5.7
+
+**Prediction**, written before the implementation. Synthetic IEC FM of a
+chroma bar (4.43 MHz on 350 mV, PAL; 3.58 MHz on 50 IRE, NTSC), decoded by
+the reference as it is; the gain − 1 over 3.2 µs windows at eight carrier
+phases (mean, and range):
+
+| Signal | Current reference | The band edges alone |
+|--------|-------------------|----------------------|
+| PAL carrier, G1 100 % (350 mV) | −0.91 % (−1.23 to −0.60) | −0.24 % |
+| PAL carrier, 210 mV (G1 60 %, reference E) | −0.33 % (−0.53 to −0.14) | −0.09 % |
+| PAL carrier, 70 mV (G1 20 %) | −0.04 % (−0.10 to +0.03) | −0.01 % |
+| PAL disc 145 mm, G1 100 % | −1.07 % (−2.34 to +0.19) | −0.33 % |
+| PAL disc 145 mm, 210 mV | −0.38 % (−1.18 to +0.43) | −0.12 % |
+| PAL disc 145 mm, 70 mV | −0.04 % (−0.32 to +0.23) | −0.01 % |
+| PAL disc 55 mm, G1 100 % | −49.2 % (−49.6 to −48.9) | −49.3 % |
+| NTSC carrier, 80 IRE p-p | −0.007 % (−0.016 to +0.002) | −0.004 % |
+| NTSC disc 145 mm, 80 IRE p-p | −0.06 % (−0.064 to −0.057) | −0.055 % |
+| NTSC disc 55 mm, 80 IRE p-p | −0.72 % (−0.79 to −0.66) | −0.72 % |
+
+- The image is PAL's: −0.67 % at G1 100 % and ±0.3 % with the phase. On
+  NTSC the 8.7 MHz carrier puts the image's sideband (the third, J₃(0.34))
+  at −0.007 %.
+- The pit train's harmonics move the whole record by −0.08 % but swing
+  ±1.3 % over a 3.2 µs window on PAL at 145 mm. Over the whole record no
+  term depends on the phase.
+- At 55 mm the readout cuts the chroma's upper sideband (the inverse is
+  not applied where H < 0.005). That is the band-edge term, so 55 mm stays
+  reported.
+- **After the fix**, every row equals its band-edge term within ±0.05 % at
+  every phase. On the real runs: PAL C4 G1 100 % on the carrier diagnostic
+  rises by about 0.67 % (from −0.85 % to about −0.2 %), and on the disc at
+  145 mm by about 0.74 % (from −0.97 % to about −0.2 %); C1 reference E and
+  G1 60 % rise by about 0.25 %; each within ±0.1 % over the phases. NTSC's
+  rows move by less than 0.03 %, so P12 does not share the cause (it would
+  need a 26 % loss). The image prototype raised the real carrier
+  diagnostic's G1 100 % by only 0.32 %; if the fix does no better, the
+  synthetic signal misses a term of the real one.
+
+**Outcome.** `reference_demod.demodulate` fits θ(t) and a(t) by
+Gauss-Newton to the analytic band over 1.5–14 MHz, with the FM image and
+the pit train's 3rd and 5th harmonics in the RF it predicts (scripts
+README). `FmImageAndPitTrainTest` checks the gain at eight carrier phases
+from the carrier and from a pit train; the old decode fails its two PAL
+cases.
+
+- **Synthetic.** Every row of the prediction table reads within ±0.007 %
+  at every phase, the band-edge term and 55 mm included. The prediction
+  that the band-edge term would stay is refuted in the fit's favour: the
+  fit takes the band's top, and the sideband the readout cuts at 55 mm,
+  from the rest of the FM signal.
+- **Real PAL.** C4 G1 100 % rises by more than predicted: on the carrier
+  diagnostic from −0.87 to +0.06 % (predicted about −0.2 %), and through
+  the `ideal` capture at 145 mm from −1.00 to +0.45 % (predicted about
+  −0.2 %). C1 (reference E) rises by 0.34 and 0.48 %, C4 60 % by 0.33 and
+  0.82 % (predicted about 0.25 %). On a 16-bit carrier diagnostic G1 100 %
+  reads +0.036 to +0.039 % over four carrier phases. At 55 mm and on CLV
+  (DdD) C1 goes from −48.7 to +2.0 %; through the DdD at 145 mm from −12.0
+  to −11.2 %. PAL metrics, "The fitted reference demodulator", restates
+  the rows and the readings that change: the one-sideband reading at
+  55 mm (open item 5, PAL-U4) and the binary pit pattern's C4 scatter
+  (now Measurement, corrected).
+- **Real NTSC.** The prediction that NTSC moves by under 0.03 % is
+  refuted at 145 mm: through the DdD, C1 rises 0.11 %, C3a 0.16 % and F3g
+  0.79 %; the carrier diagnostic moves by under 0.1. At 55 mm and on CLV
+  the fit restores the upper sideband (C3a −24.4 → −13.9 % and −34.5 →
+  −13.1 %, C1 on CLV −54.5 → −9.9 %). NTSC metrics, "The fitted reference
+  demodulator", restates them.
+- **The fade.** The first re-decode broke lines at 55 mm and on CLV: the
+  fade of the frequency where there is no carrier, a⁴/(a⁴ + ε⁴), was
+  below 1 at the carrier's level, and where the inverse readout makes the
+  level follow the frequency it drifted θ about a cycle per field off the
+  carrier. It is now a smoothstep, exactly 1 above 20 % of the level;
+  `LevelFollowsFrequencyTest` fails by 147 IRE with the old fade.
+- **Re-decodes.** 57 runs (48 NTSC, 9 PAL). One verdict changes for the
+  worse: L1 and L2 on NTSC `sweep_surface_noise_clv` (worst frames 1.13
+  and 1.06 IRE), the noise through the inverse readout (Task 5.8). On
+  PAL, C3m, C4 20 % and F1 4.2 MHz change to confirmed at 55 mm and on
+  CLV, and C4 60 % through the `ideal` capture.
+- **The full-readout prediction** (`chroma_prediction.py`) decodes with
+  the same fit, and is compared with the reference as ratios on both
+  sides. Its ideal-disc offsets match the reference's baselines (C1
+  −14.1, −15.0, −10.0 % against −14.6, −15.0, −9.9 %). Tilt's chroma–luma
+  delay depends on the decoder: +12.3 and +7.0 ns fitted (predicted +16.6
+  and +11.7 ns), against +2.3 and +0.1 ns from the instantaneous
+  frequency. P4–P6 are restated; Task 5.2 takes them up.
+- **P12.** The fit moves NTSC's carrier and 145 mm chroma by under 1 %, so
+  it does not explain a 26 % loss at 8.15 MHz. Task 5.1 decodes that RF
+  with the fitted reference.
+
+#### Task 5.5
+
+- **D7.** `efm_compare.run_out_sectors` lists every sector whose section
+  ends within the CIRC interleave's reach of a stop of the truth's stream,
+  `INTERLEAVE_REACH_FRAMES` = 2 + 27 × 4 + 1 = 111 EFM frames (ECMA-130
+  Annex C). The sector address is the Q absolute time, in mode 1 or 4.
+  EF4 lists these sectors and does not score them. `round_trip.py` passes
+  the truth `.efm`. `InterleaveRunOutTest` tests the reach, the sectors in
+  reach of a stop, and that they are listed, not scored.
+
+  | Run | EF4 before | EF4 with D7 |
+  |---|---|---|
+  | NTSC, 4 data discs | 296 of 296 | 296 of 296 (in reach: 301, 563, 564, none recovered from the truth) |
+  | PAL, 4 data discs | 355 of 356, 331 missing; refuted | 355 of 355, run-out 331; confirmed |
+
+  NTSC's counts do not change, and sector 300 is not in reach. PAL-P6 is
+  settled.
+- **PAL-M1.** The truth's 4-frame sequence shifts two positions at frames
+  50 and 63; the joins at 76 and 88 are continuous. videosynth keys the
+  sequence on PN − 1 in a section whose picture number has a `start_value`
+  and on the schedule position elsewhere. Only Bars75 has one (1, the
+  default), and the 50-frame lead-in is not a multiple of 4, so the index
+  falls back by 50 at frame 50 and returns at frame 63. NTSC's period, 2,
+  divides 50. Raised as [videosynth#40](https://github.com/decode-orc/videosynth/issues/40); the
+  project and truth stay as they are.
+- **PAL-M2.** Agreed with the user: Figure 7d's step inequality is read
+  as (largest − smallest step) / mean step, the conventional luminance
+  non-linearity. The truth reads 0.85 %; L4i stays reported. PAL-M2 is
+  settled.
+
+#### Task 5.1
+
+**Prediction**, written before the runs. P12 is the readout inverse's
+floor, not the band filter, the line timing or the C1 window.
+
+- The instantaneous-frequency reference sets the inverse readout to zero
+  where the transfer is below `MIN_TRANSFER` (0.005). At 55 mm CAV
+  (10.36 m/s, NA 0.4) that is above 12.55 MHz.
+- C1's VIRS chroma sits on 70 IRE, so its upper first sideband is at the
+  blanking carrier + 0.85 + 3.58 MHz: 12.53 MHz at 8.10 MHz and
+  12.58 MHz at 8.15 MHz. Between the two it crosses the floor, and the
+  decode keeps one sideband (C1 about −50 % against the truth, as
+  measured in the first frame).
+- The radius grows 0.1 mm over 60 frames, which raises the floor's
+  frequency by about 23 kHz, the same as lowering the carrier by that
+  much. That is the drift from −50 % to −42 %.
+
+Rendered at 8.10–8.15 MHz in 10 kHz steps, and at 8.05 MHz, on the
+`cav_inner` baseline:
+
+- **Instantaneous-frequency reference.** C1 within ±1 % of its 8.10 MHz
+  value at 8.05 and 8.11 MHz. It falls through 8.12–8.14 MHz, and is about
+  26 % below at 8.15 MHz. C3a follows; luminance does not move.
+- **Fitted reference.** C1 within ±1 % of its 8.10 MHz value at every
+  step, as ld-decode reads it (+0.46 % at 8.15 MHz). The fit takes the
+  cut sideband from the rest of the FM signal, as it does at 55 mm and on
+  CLV (Task 5.7).
+- **PAL.** At 55 mm (8.64 m/s) the floor is at about 10.5 MHz, below
+  every chroma upper sideband at 7.05–7.15 MHz. The old reference reads
+  one sideband at both edges and at 7.10 MHz alike (C1 about −49 %), with
+  no step between them. The fitted reference reads all three within
+  ±1 % of each other.
+- If this holds, P12 is the reference's and Task 5.7 has fixed it. The
+  self-test is `FmImageAndPitTrainTest` at 55 mm, already in place, plus a
+  case whose sideband crosses the floor.
+
+**Outcome.** Rendered at ld-creator `cb3cfed` (`build/p12_steps/`); C1
+against each decoder's own 8.10 MHz value, mean of 100 frames:
+
+| Blanking | 8.05 | 8.10 | 8.11 | 8.12 | 8.13 | 8.14 | 8.15 MHz |
+|---|---|---|---|---|---|---|---|
+| Instantaneous frequency | +1.04 % | −16.46 % | −0.77 % | −4.98 % | −12.51 % | −22.02 % | −31.51 % |
+| Fitted | −0.37 % | −14.88 % | +0.79 % | +1.12 % | +1.86 % | +3.02 % | +4.22 % |
+
+- **The instantaneous-frequency reference: confirmed.** C1 holds to
+  8.11 MHz and falls through 8.12–8.15 MHz as the upper sideband crosses
+  the floor; luminance moves only by the blanking offset. P12 is the
+  reference's (31.5 % on this render, 26.3 % before).
+- **The fitted reference: refuted.** It does not lose the sideband, but
+  C1 rises with the carrier, by 4.2 % at 8.15 MHz; C3a moves by under
+  0.6 %. On synthetic FM through the reference's own 55 mm transfer it
+  reads 0.00 % at every step, so the fit is not the cause.
+- **The floor.** On frames 50–59 of the 8.10 and 8.15 MHz RFs, with
+  `MIN_TRANSFER` raised:
+
+  | Floor | C1 at 8.10 MHz | C1 at 8.15 MHz | Change | C3a at 8.10 MHz |
+  |---|---|---|---|---|
+  | 0.005 | −14.32 % | −10.67 % | +4.27 % | −13.62 % |
+  | 0.01 | −9.90 % | −9.82 % | +0.09 % | −12.40 % |
+  | 0.02 | −9.14 % | −9.08 % | +0.07 % | −10.16 % |
+  | 0.05 | −9.13 % | −9.09 % | +0.05 % | −8.44 % |
+
+  Between transfers of 0.005 and 0.01 (12.25–12.55 MHz at 55 mm) the RF
+  carries less than the reference's linear 1/H expects, and the inverse
+  amplifies the difference 100–200 times. Above 0.01 the edge's change is
+  within 0.1 %. C1 at 8.10 MHz settles from 0.02; C3a still moves at
+  0.05.
+- **PAL: confirmed.** At 7.05 and 7.15 MHz the instantaneous-frequency
+  reference reads one sideband as at 7.10 MHz (C1 −48.41, −48.71,
+  −48.97 %), and the fitted reference within 0.6 % of its 7.10 MHz value
+  on C1 and every C4 level (C1 +2.58, +2.00, +1.45 %).
+- P12 is the reference's. What remains is the floor of its inverse
+  readout: where ld-creator's RF departs from the linear transfer near
+  the cut-off, every reference reading at 55 mm and on CLV depends on it.
+  Task 5.2's bisection says whether that departure is the full readout's;
+  Task 5.8 depends on the same floor.
+
+#### Task 5.2
+
+**The transfer near the cut-off: prediction**, written before the runs.
+The 55 mm baseline reads the pits as stripes through the linear readout
+(`optical_readout.model: linear`), then S13's DdD filter and amplifier
+(`rf_capture.profile: domesday_duplicator`). The reference divides the RF
+by the readout's H alone.
+
+- **S11.** The `optical_readout` tap (D8) against the exact Fourier
+  transform of the `playback_mechanics` tap's pit edges (D7), times the
+  linear H at the track speed: within 1 % in magnitude and 1° in phase
+  wherever H ≥ 0.005. ld-creator's line-spread function takes the same
+  H, wavelength (632.8 nm), NA and rim intensity, by a 512-node
+  quadrature.
+- **S13.** The `rf_capture` tap against D8: the DdD filter and amplifier
+  of `fit_ddd_filter.py`'s netlist within 1 %. That response is 0.80 at
+  6 MHz (the lower sideband), 0.87 at 9 MHz (the carrier on the VIRS
+  chroma) and 0.69 at 12.25 MHz (the upper sideband), with 40° more phase
+  lag there than at the carrier.
+- **So the departure is S13's, not S11's.** The reference does not divide
+  by the capture filter, and its fit takes the upper sideband about 20 %
+  weaker against the carrier than the lower. Where the inverse keeps the
+  upper sideband (floor 0.005, 8.10 MHz), C1 reads low; where the floor
+  removes it, the fit takes the chroma from the lower sideband. That is
+  Task 5.1's +4.2 %.
+- **Test.** The floor probe of Task 5.1 again with the reference dividing
+  by the capture filter as well: the change from 8.10 to 8.15 MHz within
+  ±0.5 % at floor 0.005, and C1 at 8.10 MHz within ±0.5 % at every floor
+  from 0.005 to 0.05.
+- If S11 departs instead, the departure is ld-creator's readout, and the
+  model has a fault near the cut-off to fix.
+
+**Outcome.** Taps of frame 50 of the 8.10 MHz baseline
+(`build/p12_steps/transfer_probe.py`): cross-spectra over 12 Hann-windowed
+segments of 819 µs, H weighted bin by bin by the pit train's power, in
+250 kHz bands.
+
+- **S11: confirmed.** D8 is the linear H times the exact pit train within
+  0.1 % and 0.00° from 0.5 MHz to 12.75 MHz (H 0.0048), and 1.2 % at
+  12.875 MHz (H 0.0014). The readout has no fault near the cut-off.
+- **S13: confirmed.** The `rf_capture` tap is D8 through the netlist's
+  filter and amplifier within 0.01 % and 0.01° at every band.
+- **The departure is S13's: confirmed.** Task 5.1's floor probe again
+  with the reference dividing by the capture filter too (DC left out; the
+  filter is AC-coupled):
+
+  | Floor | C1 at 8.10 MHz | C1 at 8.15 MHz | Change | C3a at 8.10 MHz |
+  |---|---|---|---|---|
+  | 0.005 | +0.48 % | −0.72 % | −1.19 % | +0.39 % |
+  | 0.01 | −0.76 % | −0.72 % | +0.05 % | −0.02 % |
+  | 0.02 | +0.14 % | +0.11 % | −0.02 % | +0.23 % |
+  | 0.05 | +0.14 % | +0.13 % | −0.01 % | +0.10 % |
+
+  The predicted bounds are refuted at the lowest floor (−1.19 % change;
+  C1 at 8.10 MHz moving 1.24 % over the floors), but most of the effect
+  was not predicted at all. Without the capture filter's inverse the
+  reference reads C1 −14.3 % and C3a −13.6 % on this ideal disc; with it,
+  +0.5 % and +0.4 %. The 55 mm "ideal-disc offset" of the metrics
+  documents (C1 −14.6 %, C3a −13.9 %, and the full-readout prediction's
+  −14.1 %, which includes the filter) is the DdD's filter and amplifier,
+  not the disc.
+- From a floor of 0.02, C1 and C3a hold within 0.15 % and the edge within
+  0.05 %. What moves them below 0.02, on an RF the linear H describes to
+  0.1 %, is not yet named; the inverse's gain there is 50–200.
+
 ---
 
 ## Phase 6 — Engineering
@@ -858,6 +1156,34 @@ chroma loss may have the same cause.
   checked by both hash checks.
 - **Acceptance:** the profile and the per-stage times in the HLD; any
   gain measured; hashes unchanged.
+
+**Outcome.** The profile of a 100-frame NTSC CAV run kept 2.1 of 32
+hardware threads busy. Two single-threaded sums took most of the CPU
+time:
+
+- S11's edge sum, `EdgeSumRenderer::SampleAt` (45 %);
+- S13's capture filter, `RfCapture::Emit` (31 %).
+
+With a time-base spectrum, S11's serial spot positions took most of the
+CPU time instead: 60 % of it in `SinCosTurns`, O(H + W) per sample.
+
+These sums are now shared over the worker threads, each sample summed in
+the old order:
+
+- the edge sum and the multi-track sums, with the noise grid;
+- the spot positions (`SpotSamples`);
+- S12's FIR and detector noise;
+- S13's filter.
+
+The 100-frame run went from 99 s to 20 s. The nine runs of HLD §3.6
+(CAV and CLV on both standards, phase pits, defects, the time-base
+spectrum and the noisy player) run 1.6–9× faster, and their RF is
+byte-identical. `regression_hashes.py check` is unchanged on all 35 NTSC
+and 31 PAL projects against a record made with the single-threaded
+build. Thread-count unit tests cover each shared sum.
+
+The single-threaded S5, S7 and S3 now bound a run (HLD §3.6), with S5's
+thread busy 79 % of each pass.
 
 ### Task 6.2 — `.ddd.flac` output (D8b)
 

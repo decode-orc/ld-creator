@@ -10,6 +10,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <optional>
@@ -20,6 +21,7 @@
 #include "ld_creator/dsp/edge_response_table.h"
 #include "ld_creator/optical_readout/defect_reflectivity.h"
 #include "ld_creator/optical_readout/edge_sum_renderer.h"
+#include "ld_creator/optical_readout/spot_samples.h"
 #include "ld_creator/pipeline/pit_edges.h"
 #include "ld_creator/pipeline/sampled_signal.h"
 #include "ld_creator/playback_mechanics/spot_trajectory.h"
@@ -63,6 +65,9 @@ struct SurfaceNoise {
 // Finish(). Block-size independent: a sample's value depends only on the
 // steps and the noise's (seed, grid index), never on when it is produced.
 // O(Σ_k edges within ±W_k + grid points within the noise window) per sample.
+// The ready samples of a block are shared over `threads` workers
+// (dsp/parallel_for.h), each summing in the order one thread would, so the
+// output does not depend on their number.
 //
 // With the disc's defects (S11 note, "Disc defects"), each track keeps the
 // reflectivity g_k = g(X_k) (DefectReflectivity). The land's field is
@@ -76,14 +81,15 @@ struct SurfaceNoise {
 //
 // Ownership: borrows the tables, `cutting`, `trajectory` and
 // `reflectivity` (may be null: no defects), which must outlive the
-// renderer. Thread safety: one thread at a time.
+// renderer. Thread safety: one caller thread at a time.
 class MultiTrackRenderer {
  public:
   MultiTrackRenderer(std::vector<ReadTrack> tracks,
                      const CuttingTrajectory* cutting,
                      const ISpotTrajectory* trajectory, double contrast,
                      ReadoutExtent extent, std::optional<SurfaceNoise> noise,
-                     const DefectReflectivity* reflectivity = nullptr);
+                     const DefectReflectivity* reflectivity = nullptr,
+                     unsigned int threads = 1);
 
   void Process(const ScanBlock& scan, PhotocurrentBlock* output);
   void Finish(PhotocurrentBlock* output);
@@ -103,8 +109,13 @@ class MultiTrackRenderer {
   void Accept(const ScanBlock& scan);
   void Render(double limit_m, PhotocurrentBlock* output);
   [[nodiscard]] double PositionOf(const TrackState& state, double spot_m) const;
-  double TrackSum(TrackState* state, double position_m);
-  double NoiseAt(double spot_m);
+  // Sample n of the block being rendered.
+  [[nodiscard]] double SampleAt(std::size_t n) const;
+  // Track t's edge sum at `position_m`, whose window starts at step `first`.
+  [[nodiscard]] double TrackSum(std::size_t t, double position_m,
+                                std::int64_t first) const;
+  // n(spot_m) from the block's grid values.
+  [[nodiscard]] double NoiseAt(double spot_m) const;
   void DropUnusedSteps();
 
   std::vector<TrackState> tracks_;
@@ -129,8 +140,20 @@ class MultiTrackRenderer {
   double watermark_m_ = 0.0;
   std::int64_t next_sample_ = 0;
 
-  // Noise values g_j for j = first_grid_ … first_grid_ + size − 1.
-  std::deque<double> grid_;
+  unsigned int threads_;
+  // x_s at each readout sample.
+  SpotSamples spot_samples_;
+
+  // Per block: the ready samples' spots; each one's track positions and
+  // the first step of each track's window (track_count per sample); for
+  // each track, d_left after folding each step from its `next` in turn
+  // (folded_[t][0] = its `left`); and the noise values g_j for
+  // j = first_grid_ … first_grid_ + size − 1.
+  std::vector<double> spots_;
+  std::vector<double> positions_;
+  std::vector<std::int64_t> firsts_;
+  std::vector<std::vector<double>> folded_;
+  std::vector<double> grid_;
   std::int64_t first_grid_ = 0;
 };
 

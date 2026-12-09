@@ -19,7 +19,6 @@
 #include "ld_creator/dsp/fft.h"
 #include "ld_creator/dsp/parallel_for.h"
 #include "ld_creator/dsp/portable_math.h"
-#include "ld_creator/optical_readout/readout_kernel.h"
 #include "ld_creator/optical_readout/readout_noise.h"
 
 namespace ld_creator {
@@ -223,7 +222,8 @@ PhasePitRenderer::PhasePitRenderer(
       has_noise_(noise.has_value()),
       noise_(noise.value_or(SurfaceNoise{})),
       noise_values_(noise_.seed),
-      threads_(std::max(threads, 1U)) {
+      threads_(std::max(threads, 1U)),
+      spot_samples_(trajectory, extent.sample_count, threads) {
   assert(cutting_ != nullptr);
   assert(trajectory_ != nullptr);
   assert(!tracks_.empty());
@@ -395,8 +395,7 @@ void PhasePitRenderer::Render(double limit_m, PhotocurrentBlock* output) {
   std::vector<double> positions;
   std::int64_t sample = next_sample_;
   while (sample < extent_.sample_count) {
-    const double tau = static_cast<double>(sample) / kReadoutRateHz;
-    const double spot = trajectory_->ArcLengthAt(tau);
+    const double spot = spot_samples_.At(sample);
     bool ready = true;
     const std::size_t base = positions.size();
     for (const PhasePitTrack& track : tracks_) {

@@ -134,7 +134,8 @@ std::vector<double> RenderNoise(const ReadoutTransferModel& model, double cnr,
                                 std::uint64_t seed, std::int64_t samples,
                                 std::size_t block_edges,
                                 const StandardTiming& timing = NtscTiming(),
-                                double speed = kInnerSpeed) {
+                                double speed = kInnerSpeed,
+                                unsigned int threads = 1) {
   DiscCutterConfig cutter;
   cutter.start_radius_mm = 55.0;
   cutter.track_pitch_um = 1.6667;
@@ -149,7 +150,8 @@ std::vector<double> RenderNoise(const ReadoutTransferModel& model, double cnr,
       SurfaceNoise{
           .kernel = &kernel,
           .scale = std::sqrt(RoughnessDensity(cnr) * kNoiseGridSpacingM),
-          .seed = seed});
+          .seed = seed},
+      nullptr, threads);
   std::vector<double> levels;
   PhotocurrentBlock out;
   for (const ScanBlock& block :
@@ -223,6 +225,17 @@ void ExpectPredictedSpectrum(const StandardTiming& timing, double speed) {
     ASSERT_GT(count, 0);
     EXPECT_NEAR(10.0 * std::log10(measured / predicted), 0.0, 0.4) << low;
   }
+}
+
+// Shared over the worker threads, the rendered noise is the same bit for
+// bit as one thread's (one block, so the workers start).
+TEST(SurfaceNoiseTest, RenderedNoiseDoesNotDependOnThreadCount) {
+  const ReadoutTransferModel model = Reference();
+  constexpr std::int64_t kSamples = 40000;
+  constexpr std::size_t kOneBlock = 1000000;
+  EXPECT_EQ(RenderNoise(model, 60.0, 7, kSamples, kOneBlock, NtscTiming(),
+                        kInnerSpeed, 4),
+            RenderNoise(model, 60.0, 7, kSamples, kOneBlock));
 }
 
 TEST(SurfaceNoiseTest, RenderedNoiseHasThePredictedSpectrum) {

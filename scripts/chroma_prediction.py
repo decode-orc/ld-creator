@@ -33,9 +33,9 @@ nothing from ld-creator:
 7. The capture's mean is removed (S13); it does not reach the FM band.
    With --capture-filter, S13's DdD anti-alias filter and amplifier
    (fit_ddd_filter.py's netlist at the register's fitted values) follow.
-8. The reference demodulator's decode: the FM band, divided by the nominal
-   H, the instantaneous frequency, the de-emphasis, video low-pass and
-   playback equaliser.
+8. The reference demodulator's decode (`reference_demod.demodulate`): the
+   FM band, divided by the nominal H, the fit of the phase and amplitude,
+   the de-emphasis, video low-pass and playback equaliser.
 9. The comparator's measurements: C1 (VIRS chroma), B1 (burst on the same
    line), C1b = C1 against B1, and F3d and F3g (12.5T pulse).
 
@@ -72,16 +72,9 @@ RIM = 0.23
 # S13's capture filter as the model uses it: register S13.filter_fit, the
 # effective components fitted to the DdD board, with the datasheet's
 # amplifier pole, 250 MHz / 8.5, fixed in that fit (S13 note, "The fit").
-CAPTURE_FILTER_FIT = {"c403": 268.1e-12, "l401": 622.7e-9, "c404": 58.48e-12,
-                      "c405": 444.0e-12, "l402": 566.4e-9, "c406": 64.30e-12,
-                      "c407": 396.7e-12}
-CAPTURE_AMPLIFIER_POLE_HZ = ddd.AMPLIFIER_POLE_HZ
-
-
 def capture_filter(f):
     """S13's anti-alias filter and amplifier, from fit_ddd_filter.py's netlist."""
-    return (ddd.first_order(f) * ddd.ladder(f, CAPTURE_FILTER_FIT)
-            / (1 + 1j * f / CAPTURE_AMPLIFIER_POLE_HZ))
+    return ddd.response(f)
 
 
 # US 4,616,356: "a delay line having a period of approximately 33 ns".
@@ -262,24 +255,33 @@ def pit_series(starts, ends, top: int) -> np.ndarray:
     return out
 
 
-def decode(photocurrent: np.ndarray, speed: float, nominal) -> np.ndarray:
-    """The reference demodulator's chain on one periodic line: 910 IRE samples."""
+def decode(photocurrent: np.ndarray, speed: float, nominal, capture: bool) -> np.ndarray:
+    """The reference demodulator's chain on one periodic line: 910 IRE samples.
+
+    The line's RF, harmonics 1 … top of the photocurrent, is sampled
+    DEMOD_POINTS times a line and decoded by `reference_demod.demodulate`
+    (the fit of θ and a, the pit train's harmonics included), with the
+    nominal H divided out where it passes, and the capture filter with it
+    when the RF carries one (as `reference_demod.ReadoutInverse` does).
+    """
     top = photocurrent.size - 1
-    n = np.arange(top + 1)
-    f = n / LINE_S
-    band = rd.raised_cosine_band(f, *rd.RF_BAND_HZ, rd.RF_EDGE_HZ) * 2
-    h = nominal(f / speed).real
-    gain = np.zeros_like(h)
-    ok = h >= rd.MIN_TRANSFER
-    gain[ok] = 1 / h[ok]
-    z_spec = np.zeros(DEMOD_POINTS, dtype=complex)
-    z_spec[1:top + 1] = (photocurrent * band * gain)[1:]
-    z = np.fft.ifft(z_spec) * DEMOD_POINTS
-    dz_spec = z_spec.copy()
-    dz_spec[1:top + 1] *= 2j * np.pi * f[1:]
-    dz = np.fft.ifft(dz_spec) * DEMOD_POINTS
-    inst = np.imag(np.conj(z) * dz) / (2 * np.pi * np.abs(z) ** 2)
-    video = (inst - rd.BLANKING_HZ) / rd.HZ_PER_IRE
+    rate_hz = DEMOD_POINTS / LINE_S
+    spectrum = np.zeros(DEMOD_POINTS, dtype=complex)
+    spectrum[1:top + 1] = photocurrent[1:]
+    rf = np.real(np.fft.ifft(spectrum)) * DEMOD_POINTS
+
+    def gain(f):
+        h = nominal(np.abs(f) / speed).real
+        g = np.zeros_like(h)
+        ok = h >= rd.MIN_TRANSFER
+        g[ok] = 1 / h[ok]
+        if capture:
+            g = g.astype(complex)
+            ok &= f != 0  # the capture is AC-coupled
+            g[ok] /= capture_filter(f[ok])
+        return g
+
+    video = rd.demodulate(rf, rate_hz, gain, rd.NTSC, pit_train=True)
     spec = np.fft.fft(video) / DEMOD_POINTS
     k = np.fft.fftfreq(DEMOD_POINTS, 1 / DEMOD_POINTS)
     spec = spec * rd.video_filter(k / LINE_S, True)
@@ -304,7 +306,7 @@ def through_disc(line_ire: np.ndarray, case: Case, nominal, capture: bool) -> np
     photocurrent[0] = 0.0  # the capture's mean is removed
     if capture:
         photocurrent[1:] *= capture_filter(f[1:])
-    return decode(photocurrent, case.speed, nominal)
+    return decode(photocurrent, case.speed, nominal, capture)
 
 
 def measure(virs: np.ndarray, composite: np.ndarray) -> dict:

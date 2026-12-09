@@ -57,12 +57,15 @@ CaptureLevel LevelFromExtremes(const RfCaptureConfig& config, double mean,
 // every Fr sample and is finished by Finish(); with none, the FIR is
 // evaluated at even n only.
 //
-// Block-size independent. O(taps) per output. Ownership: owns the tap
-// writers. Thread safety: one thread at a time.
+// Block-size and thread-count independent: the FIR outputs of a block are
+// shared over `threads` workers (dsp/parallel_for.h), each summed in the
+// order one thread would. O(taps) per output. Ownership: owns the tap
+// writers. Thread safety: one caller thread at a time.
 class RfCapture final : public IRfCapture {
  public:
   RfCapture(CaptureProfile profile, CaptureChain chain, CaptureLevel level,
-            std::vector<std::unique_ptr<SampledTapWriter>> analogue_taps = {});
+            std::vector<std::unique_ptr<SampledTapWriter>> analogue_taps = {},
+            unsigned int threads = 1);
 
   void Process(const PhotocurrentBlock& input, RfCodeBlock* output) override;
   void Finish(RfCodeBlock* output) override;
@@ -92,6 +95,9 @@ class RfCapture final : public IRfCapture {
   double lowest_ = std::numeric_limits<double>::infinity();
   double highest_ = -std::numeric_limits<double>::infinity();
   std::vector<double> tap_buffer_;
+  unsigned int threads_;
+  // Per block: y[next_ + i] at the indices the block needs.
+  std::vector<double> filtered_;
 };
 
 }  // namespace ld_creator

@@ -577,6 +577,56 @@ The stages after the cut, from the S9–S14 notes:
   converter's range, as the DdD guide sets a capture up. The converter takes every second 80 MHz
   sample.
 
+### 3.6 Run time
+
+A disc run is two passes of the pipeline: the capture-level pass and the
+output pass (§3.5). Each stage runs on its own thread (`block_chain.h`).
+The per-sample sums of S11 and S13 are spread over the run's worker
+threads (`--threads`, default every hardware thread) as well, and so is
+S12's FIR when a player profile is set (`dsp/parallel_for.h`):
+
+- S11's renderers (edge sum, multi-track and phase-pit);
+- the spot's position at each readout sample (`SpotSamples`), which costs
+  O(H + W) with a time-base spectrum;
+- S12's FIR and its detector noise;
+- S13's capture filter.
+
+Each sample is summed in the same order as on one thread, so the RF, taps
+and resolved project do not depend on the thread count. Both hash checks
+(`scripts/regression_hashes.py`) are unchanged by this.
+
+Ten frames from frame 50 at 55 mm, measured on a 16-core, 32-thread
+Ryzen 9 9950X with the default `--threads`. The first column is the same
+run with S11's spot positions, edge sum and multi-track sums, S12's FIR and
+S13's filter each on one thread:
+
+| Run | Serial sums (s) | Shared sums (s) | CPU (s) |
+|-----|---------------:|-------------------:|--------:|
+| NTSC CAV, ideal disc | 10.8 | 2.7 | 33 |
+| NTSC CLV | 10.9 | 2.7 | 33 |
+| NTSC CAV, disc defects | 11.0 | 2.6 | 31 |
+| NTSC CAV, time-base spectrum | 42.6 | 4.6 | 83 |
+| NTSC CAV, crosstalk, surface noise, `bbc_vlp830` | 50.6 | 7.9 | 122 |
+| NTSC CAV, phase-pit readout | 8.4 | 4.9 | 97 |
+| PAL CAV, ideal disc | 13.3 | 3.1 | 39 |
+| PAL CLV | 13.4 | 3.2 | 39 |
+| PAL CAV, phase-pit readout | 10.1 | 6.3 | 120 |
+
+The phase-pit readout shares its samples in both columns. The share of CPU time by stage, from `perf` samples attributed by thread, is:
+
+| Run | S11 | S13 | S5 | S3 | S7 | Rest |
+|-----|----:|----:|---:|---:|---:|-----:|
+| NTSC CAV, ideal disc | 48 % | 17 % | 16 % | 7 % | 7 % | 5 % |
+| NTSC CAV, phase-pit readout | 67 % | 15 % | 7 % | 3 % | 4 % | 4 % |
+| PAL CAV, ideal disc | 53 % | 15 % | 16 % | 7 % | 6 % | 3 % |
+
+With S11 and S13 spread over the threads, the single-threaded stages bound
+a run without a phase-pit readout. In each pass of the NTSC ideal disc:
+
+- S5's thread is busy 79 % of the time;
+- S7's thread is busy 57 %;
+- S3's thread is busy 50 %.
+
 ---
 
 ## 4. Module layout
@@ -863,8 +913,6 @@ documents, "Dropouts"; the decoder's handling is in the findings,
   ([S13 note](../user/disc-model/s13-rf-capture.md)). The physical cause,
   and whether other boards match, are open: no second board has been
   measured (outliers R6).
-- A disc run takes about a second per frame with eight threads; S11's edge
-  sum and S13's FIR dominate. Not yet profiled (AGENTS.md §5).
 - Whether ld-creator should accept videosynth's `RAW_S16_*` high-rate presets
   directly, avoiding a 4fsc → modelling-rate resample.
 - The phase-pit model puts a replica of the video below the carrier,

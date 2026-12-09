@@ -110,12 +110,14 @@ bool NeedsProfiledFrontEnd(const PlayerFrontEndConfig& config);
 // the zero padding at the run's ends adds no step. P has unity gain at DC,
 // so the mean is unchanged.
 //
-// Block-size independent. O(taps) per sample with a profile. Thread
-// safety: one thread at a time.
+// Block-size and thread-count independent: the noise and the FIR are
+// shared over `threads` workers. O(taps) per sample with a profile. Thread
+// safety: one caller thread at a time.
 class ProfiledFrontEnd final : public IPlayerFrontEnd {
  public:
   ProfiledFrontEnd(const PlayerFrontEndConfig& config, double mean_level,
-                   std::unique_ptr<IPlayerFrontEnd> source);
+                   std::unique_ptr<IPlayerFrontEnd> source,
+                   unsigned int threads = 1);
 
   void Process(const ReadoutBlock& input, PhotocurrentBlock* output) override;
   void Finish(PhotocurrentBlock* output) override;
@@ -129,6 +131,7 @@ class ProfiledFrontEnd final : public IPlayerFrontEnd {
   std::optional<GaussianSequence> noise_;
   double noise_sigma_ = 0.0;
   std::optional<StreamingFir> fir_;
+  unsigned int threads_;
   PhotocurrentBlock block_;
   std::vector<double> centred_;
   std::int64_t next_output_ = 0;

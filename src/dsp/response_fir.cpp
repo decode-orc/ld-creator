@@ -16,9 +16,21 @@
 #include <utility>
 
 #include "ld_creator/dsp/fft.h"
+#include "ld_creator/dsp/parallel_for.h"
 #include "ld_creator/dsp/portable_math.h"
 
 namespace ld_creator {
+
+namespace {
+
+// Input kept beyond what the FIR still needs before it is discarded;
+// affects memory only.
+constexpr std::int64_t kHistorySlack = std::int64_t{1} << 16U;
+
+// Below this many outputs the worker threads are not started.
+constexpr std::int64_t kOutputsPerThreadMinimum = 4096;
+
+}  // namespace
 
 ComplexValue FirFilter::ResponseAt(double frequency_hz, double rate_hz) const {
   ComplexValue sum;
@@ -89,7 +101,8 @@ FirFilter DesignResponseFir(const std::function<ComplexValue(double)>& response,
   return filter;
 }
 
-StreamingFir::StreamingFir(FirFilter filter) : filter_(std::move(filter)) {
+StreamingFir::StreamingFir(FirFilter filter, unsigned int threads)
+    : filter_(std::move(filter)), threads_(std::max(threads, 1U)) {
   assert(!filter_.taps.empty());
   // The oldest input the first output reads, x[−first − (taps − 1)].
   const auto taps = static_cast<std::int64_t>(filter_.taps.size());
@@ -116,31 +129,57 @@ void StreamingFir::Finish(std::vector<double>* output) {
 void StreamingFir::Emit(std::int64_t available_until,
                         std::vector<double>* output) {
   const std::int64_t last = std::min(available_until, received_ - 1);
-  const std::vector<double>& taps = filter_.taps;
-  const std::size_t count = taps.size();
-  const auto stored_end =
-      history_first_ + static_cast<std::int64_t>(history_.size());
-  for (; next_ <= last; ++next_) {
-    double y = 0.0;
-    for (std::size_t k = 0; k < count; ++k) {
-      // x[n − first − k]; zero before sample 0 is held in the history,
-      // and zero beyond the stored input (only reached after Finish()).
-      const std::int64_t index =
-          next_ - filter_.first_index - static_cast<std::int64_t>(k);
-      if (index >= history_first_ && index < stored_end) {
-        y += taps[k] *
-             history_[static_cast<std::size_t>(index - history_first_)];
-      }
-    }
-    output->push_back(y);
-  }
+  const std::int64_t first_output = next_;
+  const std::int64_t span = std::max<std::int64_t>(0, last - next_ + 1);
+  const std::size_t offset = output->size();
+  output->resize(offset + static_cast<std::size_t>(span));
+  const unsigned int workers = span < kOutputsPerThreadMinimum ? 1U : threads_;
+  ParallelForRanges(workers, static_cast<std::size_t>(span),
+                    [&](std::size_t first, std::size_t stop) {
+                      for (std::size_t i = first; i < stop; ++i) {
+                        (*output)[offset + i] = OutputAt(
+                            first_output + static_cast<std::int64_t>(i));
+                      }
+                    });
+  next_ = first_output + span;
   // Drop input the next output no longer reads.
   const std::int64_t oldest_needed =
-      next_ - filter_.first_index - static_cast<std::int64_t>(count - 1);
-  while (history_first_ < oldest_needed && !history_.empty()) {
-    history_.pop_front();
-    ++history_first_;
+      next_ - filter_.first_index -
+      static_cast<std::int64_t>(filter_.taps.size() - 1);
+  const std::int64_t unused =
+      std::min(oldest_needed - history_first_,
+               static_cast<std::int64_t>(history_.size()));
+  if (unused > kHistorySlack) {
+    history_.erase(history_.begin(),
+                   history_.begin() + static_cast<std::ptrdiff_t>(unused));
+    history_first_ += unused;
   }
+}
+
+double StreamingFir::OutputAt(std::int64_t n) const {
+  const std::vector<double>& taps = filter_.taps;
+  const std::size_t count = taps.size();
+  const std::int64_t newest = n - filter_.first_index;
+  const std::int64_t oldest = newest - static_cast<std::int64_t>(count - 1);
+  const auto stored_end =
+      history_first_ + static_cast<std::int64_t>(history_.size());
+  double y = 0.0;
+  if (oldest >= history_first_ && newest < stored_end) {
+    const auto at = static_cast<std::size_t>(newest - history_first_);
+    for (std::size_t k = 0; k < count; ++k) {
+      y += taps[k] * history_[at - k];
+    }
+    return y;
+  }
+  for (std::size_t k = 0; k < count; ++k) {
+    // x[n − first − k]; zero before sample 0 is held in the history, and
+    // zero beyond the stored input (only reached after Finish()).
+    const std::int64_t index = newest - static_cast<std::int64_t>(k);
+    if (index >= history_first_ && index < stored_end) {
+      y += taps[k] * history_[static_cast<std::size_t>(index - history_first_)];
+    }
+  }
+  return y;
 }
 
 }  // namespace ld_creator
