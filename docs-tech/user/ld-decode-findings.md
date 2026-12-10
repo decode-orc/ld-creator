@@ -640,14 +640,15 @@ differs because ld-decode re-equalises the MTF from the burst level
 (U7). A derivation that carries the lines through the actual pit train's
 transfer predicts the RF's C1 within 0.44 % for 0.6 and 0.8 µm pits.
 
-**Tilt.** The same runs settle the chroma–luma delay. With 10 mrad of
-tangential tilt the RF carries +2.3 ns (reference demodulator; +2.0 ns
-predicted), and with 7.07 + 7.07 mrad +0.1 ns. ld-decode reads +29.2 and
-+20.9 ns, so 27 and 21 ns of that arise in ld-decode. Its handling of a
-spot that is asymmetric along the track (a complex readout transfer) is
-the candidate: it equalises with a zero-phase inverse MTF. Phase 8
-classed this as a disc effect on the narrow-band estimate of +23 ns,
-which does not hold at the 12.5T pulse's modulation index.
+**Tilt.** The chroma–luma delay under tilt is the RF's, not
+ld-decode's. ld-decode reads +29.2 ns (10 mrad tangential) and +20.9 ns
+(7.07 + 7.07 mrad); the fitted reference demodulator reads +29.4 ns for
+the first from ld-creator's own pit edges, and the full-readout
+derivation +26.0 and +19.3 ns. The fit reads a known delay added to the
+FM within 0.01 ns through the tilted transfer. An instantaneous-frequency
+decode, which does not remove the pit train's harmonics, reads the tilt's
+delay differently ([HLD open-points plan](hld-open-points-plan.md)
+Task 5.2).
 
 The frame-by-frame scatter of C3p and C3a under every small RF change
 (up to 1.8° and 5 % in single frames, means below 0.2° and 1.4 %) is
@@ -1165,12 +1166,13 @@ read the same DG and DP from this RF (CAV 55 mm: 4.38 % and 3.42° against
 
 ld-decode restores C1 to +5.8 % at 55 mm with either decode. On CLV it
 restores C1 to −2.7 % with its defaults and to +18.5 % without them. The
-reference decoder that fits the FM's phase and amplitude restores C1 to
-+2.0 % on both from the carrier and the lower sideband, which determine
-the FM's phase, with DG 8.9 % and F1 at 4.2 MHz +0.04 dB
-([PAL metrics, "The fitted reference demodulator"](pal-round-trip-metrics.md#the-fitted-reference-demodulator-hld-open-points-plan-task-57)):
-the FM signal alone fixes the level to within a few percent, so
-ld-decode's +5.8 % at 55 mm is about 4 % above it. Its
+reference decoder that fits the FM's phase and amplitude, with the
+capture filter divided out, restores C1 to +0.06 % on both from the
+carrier and the lower sideband, which determine the FM's phase, with DG
+0.28 and 0.24 % and F1 at 4.2 MHz −0.01 dB
+([PAL metrics, "The capture filter's inverse"](pal-round-trip-metrics.md#the-capture-filters-inverse-hld-open-points-plan-task-52)):
+the FM signal alone fixes the level to within 0.1 %, so ld-decode's
++5.8 % at 55 mm is about 5.7 % above it. Its
 other rows there: F1 −0.30 to −0.56 dB at 1.3 and 2.3 MHz; at 4.2 and
 4.8 MHz F1 +0.43 and +0.34 dB at 55 mm, −0.13 and −0.67 dB on CLV; F2k +1.05 and +1.14 %, F2d −12.2
 and −10.7 ns, F3d −19.4 and −20.7 ns. On the pinned videosynth's truth,

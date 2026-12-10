@@ -278,7 +278,7 @@ def decode(photocurrent: np.ndarray, speed: float, nominal, capture: bool) -> np
         if capture:
             g = g.astype(complex)
             ok &= f != 0  # the capture is AC-coupled
-            g[ok] /= capture_filter(f[ok])
+            g[ok] /= rd.capture_response_undone(f[ok])
         return g
 
     video = rd.demodulate(rf, rate_hz, gain, rd.NTSC, pit_train=True)

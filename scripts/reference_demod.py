@@ -298,8 +298,21 @@ class ReadoutInverse:
         g[ok] = 1.0 / h[ok]
         if self.capture:
             ok &= np.asarray(f) != 0  # the capture is AC-coupled
-            g[ok] /= ddd.response(np.asarray(f)[ok])
+            g[ok] /= capture_response_undone(np.asarray(f)[ok])
         return g
+
+
+def capture_response_undone(f):
+    """The DdD's C(f) as the inverse divides by it: over the fit band, and
+    held at its value at the band's top above it.
+
+    Above 14 MHz C is the filter's stopband (0.16 at 16 MHz, 0.03 at
+    18 MHz). At 145 mm, where H passes the whole RF band, dividing by it
+    there raises the stopband's noise up to 87 times, and the decoded lines
+    click (HLD open-points plan Task 5.2).
+    """
+    top = FIT_BAND_HZ[1]
+    return ddd.response(np.clip(np.asarray(f, dtype=float), -top, top))
 
 
 def _instantaneous_frequency(z_spec, f):

@@ -635,7 +635,9 @@ These baselines are rerun at the pinned videosynth in
 [Baselines at videosynth `a7c0467`](#baselines-at-videosynth-a7c0467): no
 verdict changes, and F2a, reported here, is judged there. The reference
 decoder's results are restated with its fit of the FM in
-[The fitted reference demodulator](#the-fitted-reference-demodulator-hld-open-points-plan-task-57).
+[The fitted reference demodulator](#the-fitted-reference-demodulator-hld-open-points-plan-task-57),
+and with the capture filter divided out in
+[The capture filter's inverse](#the-capture-filters-inverse-hld-open-points-plan-task-52).
 
 **Tools.** ld-creator `cea9361` with the working tree, its DdD filter
 fitted to the measured board (S13 note, "The fit"); videosynth `cd9e698`
@@ -1162,7 +1164,7 @@ unchanged.
 
 | Refuted (A/B) | Runs | Class | Evidence |
 |---------------|------|-------|----------|
-| F3d | tangential tilt | Decoder (U6) | Reclassified by outliers plan Task 2.4. The RF carries +2.3 ns (10 mrad) and +0.1 ns (7.07 + 7.07 mrad), as the reference demodulator reads it and the full-readout derivation predicts (+2.0, +1.7 ns). The +23 and +17 ns first given here were the narrow-band estimate, which does not hold at this modulation index. ld-decode reads +29 and +21 ns, so the delay arises in the decoder ("Disc impairments through the full readout") |
+| F3d | tangential tilt | Disc effect | The RF carries the delay. The fitted reference reads the tilt's change +26.0 ns (10 mrad) and +19.3 ns (7.07 + 7.07 mrad) through the full-readout derivation with S13's filter, and +29.4 ns (10 mrad) fed ld-creator's own edges; ld-decode reads +29 and +21 ns. The fit reads a known delay through the tilt within 0.01 ns. The +2.3 ns once read here was the instantaneous frequency's, with the capture filter left in ([HLD open-points plan](hld-open-points-plan.md) Task 5.2) |
 | C1, C3a, F1 3.58 MHz, F3g | cutting exposure (0.6–0.8 µm spot; θ ≠ ½) | Unattributed (U5) | The edges are the model's. The chroma change at θ = ½ follows in sign from the cutting spot's MTF. Away from ½ the reference demodulator and ld-decode disagree in sign. Whether real recorders leave this in the cut (or correct it with an aperture corrector, Isailović §2.6) is not known |
 | C1, C3a, F3g | pit geometry; focus ±1.3 µm (C3a) | Unattributed (U6) | The RF carries the modelled geometry, but ld-decode's chroma change has the opposite sign to the narrow-band estimate. The geometry is itself the linear model's least certain part (S11 note, Assumptions; plan Task 10.1) |
 | C3p, C3a (single frames) | most | Unattributed (U4) | Frame-by-frame scatter of ld-decode's differential phase and gain under small RF changes, with means below 0.2° and 1.4 % |
@@ -1242,7 +1244,9 @@ The last is checked on the RF in the results below.
 
 **Results.** These are restated, with the prediction and the reference
 both fitting the FM and compared as ratios, in
-[The fitted reference demodulator](#the-fitted-reference-demodulator-hld-open-points-plan-task-57).
+[The fitted reference demodulator](#the-fitted-reference-demodulator-hld-open-points-plan-task-57),
+and with the capture filter divided out in
+[The capture filter's inverse](#the-capture-filters-inverse-hld-open-points-plan-task-52).
 `scripts/round_trip.py --reuse` decoded each Phase 8 RF with
 the reference demodulator. Its change from its own decode of the baseline
 is reported beside ld-decode's. The eccentric disc is left out: the
@@ -1281,12 +1285,14 @@ table compares that version.
 Against the outliers plan's acceptance (the reference demodulator's change
 predicted within 0.5 % in chroma and 2 ns in delay):
 
-- **Tilt (P6), the delay: met.** The RF carries a chroma–luma delay of
-  +2.3 ns (10 mrad tangential) and +0.1 ns (7.07 + 7.07 mrad), predicted
-  +2.0 and +1.7 ns. The narrow-band +23.2 and +16.6 ns were wrong: the
-  estimate does not hold at the VIRS chroma's and the 12.5T pulse's
-  modulation index. ld-decode's +29.2 and +20.9 ns are therefore not in
-  the RF. They are a decoder finding (U6, "Tilt").
+- **Tilt (P6), the delay: met by this decode, which does not read it.**
+  The instantaneous-frequency decode here read +2.3 ns (10 mrad
+  tangential) and +0.1 ns (7.07 + 7.07 mrad), predicted +2.0 and +1.7 ns.
+  The fitted reference, dividing by S13's filter, reads the same RFs'
+  change as +26.0 and +19.3 ns through this derivation, and +29.4 ns from
+  ld-creator's own edges, where ld-decode reads +29.2 and +20.9 ns: the
+  RF carries the delay ([HLD open-points plan](hld-open-points-plan.md)
+  Task 5.2).
 - **Focus at 55 and 145 mm, radial tilt, the 0.3 µm spot, θ 0.4 at 145 mm
   and pits of 0.6 and 0.8 µm: met in C1** (within 0.44 %).
 - **Not met.** Five cases are outside 0.5 % in C1:
@@ -2393,7 +2399,12 @@ carrier envelope):
   and the carrier does not fall on EFM peaks as it does on the model's
   ideal disc. Both point to one of two causes:
   - shallower slice levels on real discs (the EFM recorded low, above);
-  - a readout of the carrier's duty cycle unlike the linear model's.
+  - a readout of the carrier's duty cycle unlike the linear model's. Tested
+    since: 0.4 µm phase pits read the captures' carrier on EFM peaks
+    (−0.31 dB), but every phase-pit readout leaves the blank lines
+    noisier than the stripes (34.1 dB at 0.4 µm), so this one does not
+    explain the video ([HLD open-points plan](hld-open-points-plan.md)
+    Task 5.4).
 
 **Task 3.5: fit or explain.**
 
@@ -2911,10 +2922,10 @@ frame, drifting to −42 % by frame 60, where the baseline holds −15 to
 it, and the output does not clip there. ld-decode reads the same RF
 without it, so it arises in the reference demodulator. The VIRS chroma's
 upper sideband crosses the floor of the reference's inverse readout
-(a transfer of 0.005, 12.55 MHz at 55 mm) between 8.11 and 8.15 MHz; the
-fitted reference keeps it and reads +4.2 %, which depends on the same
-floor ([HLD open-points plan](hld-open-points-plan.md) Task 5.1,
-[outliers register](ntsc-model-outliers-plan.md#register) P12).
+(a transfer of 0.005, 12.55 MHz at 55 mm) between 8.11 and 8.15 MHz. The
+reference as it now is divides by S13's filter as well, with a floor of
+0.02, and reads the 8.15 MHz edge within 0.05 % of 8.10 MHz
+([HLD open-points plan](hld-open-points-plan.md) Tasks 5.1 and 5.2).
 
 ### Baselines at videosynth `a7c0467`
 
@@ -3068,7 +3079,120 @@ baselines). One verdict changes: on `sweep_surface_noise_clv`, L1 and L2
 are refuted (the worst frames 1.13 and 1.06 IRE, 3 and 7 frames outside
 ±1 IRE, against 0.94 and 0.90 IRE before), with no line diverging: the
 spread of the surface noise through the inverse readout at 10.1 m/s.
-HLD open-points plan Task 5.8 takes this up.
+HLD open-points plan Task 5.8 attributes both to the reference. L2's
+offset is the clamp of the decoded CVBS at code 4, 2.1 IRE below the
+sync tip: under this noise 16–23 % of the sync-tip samples are clamped,
+and the mean rises by +0.16 to +0.35 IRE, as Gaussian noise cut there
+predicts. ld-decode's output is clamped at the same level. L1's worst
+line is about 4σ of the noise at the §12.2.2 limit CNR, near 1 IRE for
+every decoder (ld-decode 1.18 IRE); the fit adds 11–16 % to σ, below
+0.5 MHz of video.
+
+### The capture filter's inverse (HLD open-points plan Task 5.2)
+
+**What is new.** For an RF captured through the Domesday Duplicator
+(`rf_capture.profile: domesday_duplicator`) the reference's inverse
+readout divides by the DdD's anti-alias filter and amplifier as well as
+by the readout's H, over the fit band (to 14 MHz; held at its value there
+above). The floor on H is 0.02, not 0.005. The capture filter weighted
+the chroma's upper sideband about 20 % below its lower, and was the
+"ideal-disc offset" of the sections above (HLD open-points plan
+Task 5.2).
+
+**Tools.** ld-creator `80c37d2` with the working tree. Every RF and
+truth is the one on disk from the run that reports it above; only the
+reference decode is new. ld-decode's decodes are not rerun. 44 NTSC runs
+are decoded again: those of "The fitted reference demodulator" but the
+three carrier diagnostics, which have no capture filter and no readout
+inverse.
+
+**Baselines** (the reference's mean, fitted → with the capture filter's
+inverse; "c" confirmed, "r" refuted; rows that move by 0.1 or more, or
+change verdict):
+
+| # | CAV 55 mm | CAV 145 mm | CLV |
+|---|---|---|---|
+| C1 (%) | −14.55 → −0.08, r → **c** | −14.95 → +0.12, r → **c** | −9.93 → +0.12, r → **c** |
+| C2 (°) | −2.78 → −0.02 (r) | −3.08 → +0.03, r → **c** | +3.29 → +0.01, r → **c** |
+| B1 (%) | −14.98 → −0.06 | −14.95 → +0.12 | −15.22 → +0.08 |
+| C1b (%) | +0.53 → −0.01 | — | +6.27 → +0.04 |
+| C3a (%) | −13.90 → −0.09, r → **c** | −15.07 → +0.11, r → **c** | −13.05 → +0.11, r → **c** |
+| C3p (°) | −0.62 → −0.06 (r) | −1.96 → +0.05, r → **c** | +1.14 → +0.03 (r) |
+| F1 1 (dB) | −0.27 → +0.01 (c) | −0.27 → +0.01 (c) | −0.27 → +0.01 (c) |
+| F1 2 (dB) | −0.89 → +0.01, r → **c** | −0.90 → +0.00, r → **c** | −0.90 → +0.01, r → **c** |
+| F1 3 (dB) | −1.43 → −0.02, r → **c** | −1.42 → +0.00, r → **c** | −1.39 → −0.03, r → **c** |
+| F1 3.58 (dB) | −1.46 → +0.02, r → **c** | −1.47 → +0.03, r → **c** | −1.06 → +0.03, r → **c** |
+| F1 4.2 (dB) | −0.71 → +0.06 | −1.18 → +0.06 | −0.69 → +0.06 |
+| F2a (%) | −4.04 → +0.00, r → **c** | −4.32 → −0.05, r → **c** | −3.90 → −0.04, r → **c** |
+| F2d (ns) | +3.14 → −1.13 | +4.17 → −0.90 | +2.49 → −1.01 |
+| F3g (%) | −14.27 → −0.11, r → **c** | −14.90 → +0.03, r → **c** | −11.03 → −0.04, r → **c** |
+| F3d (ns) | −22.93 → +2.75, r → **c** | −15.96 → +2.89, r → **c** | −62.06 → +2.73, r → **c** |
+| T1 (ns) | +58.58 → +0.53 | +59.38 → +0.57 | +58.48 → +0.59 |
+| T2 (ns) | +0.73 → −1.66 | +1.77 → −1.62 | +0.60 → −1.58 |
+| P1 (dB) | +12.53 → +0.92 | +12.56 → +0.84 | +12.28 → +0.90 |
+
+The 145 mm column is `build/round_trip_profiles`' `cav_outer`, the same RF
+and truth as the baseline's.
+
+- **The chroma, the frequency response, the 2T pulse and the
+  chroma–luma delay are confirmed on every disc baseline.** C1, C3a and
+  F3g read within 0.12 % of the truth, F1 within 0.06 dB, and F3d
+  +2.7 to +2.9 ns. Their offset was the capture filter's, not the disc's.
+- **T1 falls from about +59 ns to +0.5 ns**: the filter's group delay.
+- **Still refuted:** C2 and C3p at 55 mm (means −0.02° and −0.06°; 12 and
+  18 frames outside ±1° from frame-to-frame scatter of ±2°), and C3p on
+  CLV (one frame).
+- **The levels and codes** move by less than 0.1.
+
+**Impairments through the full readout.** Each run's change from the
+reference's decode of its baseline (A/B), as in "The fitted reference
+demodulator": C1 and C1b as (case / ideal) − 1, F3d as the difference.
+The prediction is `chroma_prediction.py --capture-filter`, which divides
+the capture filter out as the reference does.
+
+| Run | Prediction C1 % | Reference C1 % | Prediction C1b % | Reference C1b % | Prediction F3d ns | Reference F3d ns |
+|---|---|---|---|---|---|---|
+| Exposure 0.6 µm, θ ½ | +12.41 | +12.23 | +4.30 | +4.44 | −1.7 | −2.2 |
+| θ 0.4 | +26.70 | +26.18 | +17.01 | +16.54 | −6.5 | −6.0 |
+| θ 0.45 | +15.54 | +15.27 | +7.38 | +7.13 | −3.1 | −1.8 |
+| θ 0.55 | +15.47 | +15.26 | +6.17 | +6.91 | −2.3 | −2.1 |
+| θ 0.6 | +26.52 | +26.18 | +14.10 | +16.22 | −5.0 | −5.7 |
+| θ 0.4, CAV 145 mm | −0.14 | −0.15 | −0.54 | −0.06 | +0.5 | −0.1 |
+| Spot 0.3 µm | +0.01 | +0.01 | +0.01 | +0.00 | −0.0 | +0.0 |
+| Spot 0.8 µm | +58.43 | +57.75 | +11.68 | +11.80 | −5.2 | −3.7 |
+| Pit 0.8 µm, 45° | +11.16 | +11.04 | +19.67 | +20.77 | −9.0 | −6.9 |
+| Pit 0.6 µm | +12.86 | +12.73 | +21.47 | +22.76 | −9.7 | −7.1 |
+| Pit 0.7 µm | +11.81 | +11.69 | +20.43 | +21.80 | −9.3 | −7.4 |
+| Pit 1.0 µm | +8.18 | +8.08 | +16.59 | +17.43 | −7.7 | −6.7 |
+| Focus ±1.3 µm | −0.79 | −0.76 | −2.84 | −2.74 | +1.2 | +1.4 |
+| Focus 0.65 µm | −0.20 | −0.19 | −0.71 | −0.57 | +0.3 | +1.0 |
+| Focus 2.49 µm, 145 mm | +0.42 | +0.40 | +0.28 | +0.26 | −0.1 | −0.2 |
+| Focus 1.3 µm, CLV | −1.13 | −1.12 | −1.82 | −1.67 | +0.8 | +1.0 |
+| Radial tilt 10 mrad | −1.24 | −1.24 | −1.60 | −1.63 | +0.8 | +0.5 |
+| Tangential tilt 10 mrad | −2.85 | −2.84 | +2.69 | +2.91 | +26.0 | +41.8 |
+| Tilt 7.07 + 7.07 mrad | −2.02 | −2.01 | +0.56 | +0.65 | +19.3 | +31.3 |
+
+- **C1 is within 0.7 %** on every run, and within 0.5 % on every run but
+  θ 0.4 (0.52 %) and the 0.8 µm spot (0.68 %). Task 5.7's 3.3–4.5 % on
+  the pits was the capture filter.
+- **C1b** differs by more than 0.5 % on the pits (1.1–1.4 %), θ 0.55 and
+  θ 0.6 (0.7 and 2.1 %), through the burst: the reference reads B1's
+  change on the pits −8.1 to −8.2 % against the prediction's −7.1 %, and
+  on θ 0.6 +8.9 % against +10.9 %.
+- **F3d** is within 2.6 ns on every run but the tilts, which the
+  reference reads 12–16 ns longer than the derivation (the outliers
+  register's P6, HLD open-points plan Task 5.2).
+
+**Other runs.** Every run at 55 mm and on CLV moves as its baseline does.
+The Phase 8, 9 and 10 runs (`build/round_trip_ab`, `build/round_trip_p9`,
+`build/round_trip_p10`) were made at an earlier videosynth, whose truth
+has the gated 2T pulse: their F2a reads +4.4 to +4.7 % on every ideal
+disc, refuted, as the
+reference decoder read the carrier diagnostic before videosynth#39's fix
+("Baselines at videosynth `a7c0467`"). On `sweep_surface_noise_clv` and
+`sweep_surface_noise_145mm` L1 and L2 stay refuted (worst 1.26 and 1.30
+IRE, and 1.95 and 2.00 IRE): the noise at the §12.2.2 limit and the clamp
+(HLD open-points plan Task 5.8).
 
 ### Dropouts on real discs (HLD open-points plan Task 1.1)
 

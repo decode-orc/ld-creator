@@ -9,9 +9,10 @@
 
 #pragma once
 
-#include <deque>
+#include <cstddef>
 #include <limits>
 #include <memory>
+#include <vector>
 
 #include "ld_creator/disc_cutter/cutting_trajectory.h"
 #include "ld_creator/dsp/edge_response_table.h"
@@ -71,10 +72,14 @@ inline constexpr double kExposureTableSpacingM = 2.0e-9;
 //
 // O(1) per edge (O(edges within the reach) with gaussian_spot). Block-size
 // independent: an edge is resolved only once every laser edge that can
-// affect it is known. Thread safety: one thread at a time.
+// affect it is known. With gaussian_spot the crossings resolvable in one
+// call are found on up to `threads` threads: each reads only the laser
+// edges and the state its serial turn would see, so the edges do not
+// depend on the thread count. Thread safety: one thread at a time.
 class DiscCutter final : public IDiscCutter {
  public:
-  DiscCutter(const DiscCutterConfig& config, const StandardTiming& timing);
+  DiscCutter(const DiscCutterConfig& config, const StandardTiming& timing,
+             unsigned int threads);
 
   void Process(const RecordedEdgeBlock& input, PitEdgeBlock* output) override;
   void Finish(PitEdgeBlock* output) override;
@@ -93,20 +98,45 @@ class DiscCutter final : public IDiscCutter {
     double speed_m_s;
   };
 
+  // What the exposure of one laser edge's bracket reads: the laser edges
+  // from `front` on, the laser state `base` before them, and the corrector's
+  // d and k at that edge's speed (d = 0, k = 0 without it).
+  struct Window {
+    std::size_t front;
+    double base;
+    double tap_m;
+    double strength;
+  };
+
+  // One laser edge to resolve: its window and bracket, and the result.
+  struct Pending {
+    Window window;
+    std::size_t edge;
+    double low;
+    double high;
+    bool crosses = false;
+    double crossing_m = 0.0;
+  };
+
   // Resolves pending laser edges whose neighbourhood is complete up to
   // `known_until_m`; all of them when `final`.
   void Resolve(double known_until_m, bool final, PitEdgeBlock* output);
-  [[nodiscard]] double Exposure(double u) const;
-  [[nodiscard]] double ExposureSlope(double u) const;
+  // Finds whether and where E crosses the threshold in one bracket.
+  void Solve(Pending* pending) const;
+  [[nodiscard]] double Exposure(const Window& window, double u) const;
+  // E(u) and E'(u) together, as Exposure and its slope would give them.
+  void ExposureAndSlope(const Window& window, double u, double* value,
+                        double* slope) const;
   // The uncorrected exposure of the laser drive and its slope.
-  [[nodiscard]] double DriveExposure(double u) const;
-  [[nodiscard]] double DriveExposureSlope(double u) const;
+  [[nodiscard]] double DriveExposure(const Window& window, double u) const;
+  [[nodiscard]] double DriveExposureSlope(const Window& window, double u) const;
   // The laser drive P(x).
-  [[nodiscard]] double LaserState(double x) const;
+  [[nodiscard]] double LaserState(const Window& window, double x) const;
   // C(u) and C'(u) of the clipped set, within the reach of u.
-  void ClippedExposure(double u, double* value, double* slope) const;
-  [[nodiscard]] double Crossing(double low, double high, double start,
-                                bool rising) const;
+  void ClippedExposure(const Window& window, double u, double* value,
+                       double* slope) const;
+  [[nodiscard]] double Crossing(const Window& window, double low, double high,
+                                double start, bool rising) const;
   void Emit(double arc_length_m, EdgePolarity polarity, PitEdgeBlock* output);
 
   CuttingTrajectory trajectory_;
@@ -119,20 +149,21 @@ class DiscCutter final : public IDiscCutter {
   std::unique_ptr<EdgeResponseTable> cdf_;
   double rising_offset_m_ = 0.0;
   double complete_until_m_ = 0.0;
-  // Aperture corrector: τ, the spot's FWHM, and d and k of the laser edge
-  // being resolved (d = 0, k = 0 without it).
+  // Aperture corrector: τ and the spot's FWHM.
   bool corrector_ = false;
   double corrector_delay_s_ = 0.0;
   double spot_fwhm_um_ = 0.0;
-  double tap_m_ = 0.0;
-  double strength_ = 0.0;
+  unsigned int threads_;
 
   // gaussian_spot state. `laser_` holds laser edges from the first that
-  // can still reach a pending crossing; `next_` indexes the first pending
-  // one. `base_` is the laser state before laser_.front().
-  std::deque<LaserEdge> laser_;
+  // can still reach a pending crossing, from `front_` on (the ones before
+  // it are dropped at the end of each call); `next_` indexes the first
+  // pending one. `base_` is the laser state before laser_[front_].
+  std::vector<LaserEdge> laser_;
+  std::size_t front_ = 0;
   std::size_t next_ = 0;
   double base_ = 0.0;
+  std::vector<Pending> pending_;
   bool started_ = false;
   double previous_arc_m_ = -std::numeric_limits<double>::infinity();
   bool have_output_ = false;

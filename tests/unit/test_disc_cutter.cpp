@@ -119,7 +119,7 @@ std::vector<PitEdge> CutConstantCarrier(
     const StandardTiming& timing = NtscTiming()) {
   const RecordedEdgeBlock recorded =
       RecordConstantCarrier(frequency, 20000, timing);
-  DiscCutter cutter(config, timing);
+  DiscCutter cutter(config, timing, 1);
   PitEdgeBlock cut;
   cutter.Process(recorded, &cut);
   EXPECT_EQ(cut.edges.size(), recorded.edges.size());
@@ -133,13 +133,14 @@ std::vector<PitEdge> CutConstantCarrier(
   return cut.edges;
 }
 
-// Cuts `recorded` with `config` in blocks of `block_edges` edges, and
-// checks that every edge lies at or after the watermark of the block
-// before it.
+// Cuts `recorded` with `config` in blocks of `block_edges` edges on
+// `threads` threads, and checks that every edge lies at or after the
+// watermark of the block before it.
 std::vector<PitEdge> CutInBlocks(const DiscCutterConfig& config,
                                  const RecordedEdgeBlock& recorded,
-                                 std::size_t block_edges) {
-  DiscCutter cutter(config, NtscTiming());
+                                 std::size_t block_edges,
+                                 unsigned int threads = 1) {
+  DiscCutter cutter(config, NtscTiming(), threads);
   std::vector<PitEdge> edges;
   double watermark = -1.0;
   const auto take = [&](const PitEdgeBlock& block) {
@@ -540,6 +541,30 @@ TEST(DiscCutterTest, ApertureCorrectorIsBlockSizeIndependent) {
     for (std::size_t i = 0; i < whole.size(); ++i) {
       ASSERT_EQ(split[i].arc_length_m, whole[i].arc_length_m) << block;
       ASSERT_EQ(split[i].polarity, whole[i].polarity) << block;
+    }
+  }
+}
+
+// The crossings found on several threads are the serial ones, bit for bit,
+// whole and in blocks, with and without the corrector.
+TEST(DiscCutterTest, ExposureIsThreadCountIndependent) {
+  const RecordedEdgeBlock recorded = RecordFmCarrier();
+  for (const DiscCutterConfig& config :
+       {GaussianClv(0.45), CorrectedClv(0.45)}) {
+    for (const std::size_t block : {recorded.edges.size(), std::size_t{300}}) {
+      const std::vector<PitEdge> serial =
+          CutInBlocks(config, recorded, block, 1);
+      for (const unsigned int threads : {3U, 8U}) {
+        const std::vector<PitEdge> parallel =
+            CutInBlocks(config, recorded, block, threads);
+        ASSERT_EQ(parallel.size(), serial.size()) << threads;
+        for (std::size_t i = 0; i < serial.size(); ++i) {
+          ASSERT_EQ(parallel[i].arc_length_m, serial[i].arc_length_m)
+              << threads << " " << block;
+          ASSERT_EQ(parallel[i].radius_m, serial[i].radius_m);
+          ASSERT_EQ(parallel[i].polarity, serial[i].polarity);
+        }
+      }
     }
   }
 }

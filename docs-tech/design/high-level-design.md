@@ -585,6 +585,10 @@ The per-sample sums of S11 and S13 are spread over the run's worker
 threads (`--threads`, default every hardware thread) as well, and so is
 S12's FIR when a player profile is set (`dsp/parallel_for.h`):
 
+- S8's crossings with `gaussian_spot`: the laser edges whose
+  neighbourhood is known are resolved together, each in the window of
+  laser edges and the laser state its serial turn would see, and emitted
+  in order;
 - S11's renderers (edge sum, multi-track and phase-pit);
 - the spot's position at each readout sample (`SpotSamples`), which costs
   O(H + W) with a time-base spectrum;
@@ -612,7 +616,16 @@ S13's filter each on one thread:
 | PAL CLV | 13.4 | 3.2 | 39 |
 | PAL CAV, phase-pit readout | 10.1 | 6.3 | 120 |
 
-The phase-pit readout shares its samples in both columns. The share of CPU time by stage, from `perf` samples attributed by thread, is:
+The phase-pit readout shares its samples in both columns. S8's crossings
+are shared in every run of that table, and matter only with
+`gaussian_spot`. On the same ten frames, with S11–S13 shared:
+
+| Run | S8 on one thread (s) | S8 shared (s) | CPU (s) |
+|-----|---------------------:|--------------:|--------:|
+| NTSC CAV, Gaussian cutting spot | 10.8 | 3.3 | 51 |
+| NTSC CAV, Gaussian spot and aperture corrector | 111.8 | 7.5 | 167 |
+
+The share of CPU time by stage, from `perf` samples attributed by thread, is:
 
 | Run | S11 | S13 | S5 | S3 | S7 | Rest |
 |-----|----:|----:|---:|---:|---:|-----:|

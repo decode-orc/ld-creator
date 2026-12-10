@@ -826,7 +826,9 @@ With its servos off, ld-decode's chroma level moves on every baseline: C1
 levels and codes do not move. Through the DdD capture the
 reference decoder reads chroma 12 % low at 145 mm, and 48.7 % low at 55 mm
 and on CLV, where the RF carries one chroma sideband. The reference decoder
-that fits the FM reads −11.2 % and +2.0 % ([The fitted reference demodulator](#the-fitted-reference-demodulator-hld-open-points-plan-task-57)).
+that fits the FM reads −11.2 % and +2.0 % ([The fitted reference demodulator](#the-fitted-reference-demodulator-hld-open-points-plan-task-57)),
+and with the capture filter divided out +0.23 % and +0.06 %
+([The capture filter's inverse](#the-capture-filters-inverse-hld-open-points-plan-task-52)).
 
 ### Bisection runs (plan Task 7.5)
 
@@ -1222,12 +1224,10 @@ sets the chroma gain from the burst.
   the servos.
 - **Chroma–luma delay** (tilt). F3d +18.9 ns (7.07 + 7.07 mrad) and
   +26.4 ns (10 mrad tangential), against the narrow-band +17.2 and
-  +23.9 ns. NTSC's tilt runs read alike (+21, +29 ns), but there the full
-  readout showed the RF carries only about +2 ns, so the narrow-band
-  estimate does not hold at this modulation index and the delay arises in
-  the decoder (NTSC "Disc impairments through the full readout"). That
-  derivation is not made for PAL (open item 16). The 10 mrad tangential
-  tilt refutes F3d's ±20 ns.
+  +23.9 ns. The PAL full-readout derivation reads +17.3 and +24.2 ns on
+  the same pictures, where ld-decode reads +19.8 and +26.9 ns: the RF
+  carries the delay, as on NTSC (+21, +29 ns; open item 16). The 10 mrad
+  tangential tilt refutes F3d's ±20 ns.
 - **Cutting exposure.** No change was predicted at θ ½. The 0.6 µm spot
   moves C1 by −7.7 % (defaults) and +26.1 % (servos off), and the 0.8 µm
   spot by +21.1 % and +130 %; the 0.3 µm spot changes nothing. θ 0.45 and
@@ -1312,7 +1312,7 @@ sets the chroma gain from the burst.
 | C3a, C3p | every run but the 0.3 µm spot | Noise, at the comparator's floor | Single frames of about 1 % and 1° against a floor of 0.52 % and 0.24° (Baseline results); means below 0.3 % and 0.1° where nothing else changes |
 | Every row (single frames) | surface and detector noise | Noise | Mean changes within every threshold but the exceptions above; the RF's noise matches its prediction (S9 PAL) |
 | C1, C3m, C4, F1 4.2–4.8 MHz, F3g, F2k; C2 and F2d in single frames (phase pits) | pit geometry and widths, phase pits, focus at 1.3 µm, tilt, the player, the 0.4 µm phase pits on CLV | Disc effect (servos off); Unattributed (PAL-U4, defaults) | With the servos off ld-decode reads the narrow-band estimate's sign and size (table above). With the defaults the 55 mm chroma is ld-decode's own compensation of one sideband (PAL-U4), and its auto chroma reverses changes beyond about 2 % |
-| F3d | tangential tilt 10 mrad | Unattributed | Reads the narrow-band estimate within 2.5 ns, as NTSC's did; on NTSC the full readout showed the RF carries about +2 ns, which is not yet derived for PAL (open item 16) |
+| F3d | tangential tilt 10 mrad | Disc effect | The RF carries the delay: the PAL full-readout derivation reads +24.2 ns against ld-decode's +26.9 ns on pictures 1–10, and the reference decoder within 0.2 ns of ld-decode (open item 16) |
 | C1, C3m, C4, F1, F2k, F2d, F3g, L7, L8 | cutting exposure, the aperture corrector, `cav_inner_impaired` | Unattributed (as NTSC U5) | No change was predicted; the cutting spot's MTF moves the chroma, and the RF's share is not measured on the A/B runs |
 | C1, C4, F1, F2k | crosstalk at 1.4 µm and with tracking offsets | Disc effect | Neighbours at −44 dB and the offsets' added crosstalk (S11); no prediction of the decoded size was made |
 | F1, C1, C4, F3g, F2k, F3d | Figure 11 and Figure 12 edges, blanking 7.15 MHz | Disc effect | Read as the transfer functions predict (above), except F1 2.3 MHz under t₂ (open item 17) |
@@ -1885,6 +1885,73 @@ moves from −4.99 to +1.00 dB at 55 mm and on CLV, and C2e by up to
   capture PB1 is −0.7 and −1.8 % and T1 +1.0 and +0.3 ns. All are
   reported.
 
+### The capture filter's inverse (HLD open-points plan Task 5.2)
+
+**What is new.** For an RF captured through the Domesday Duplicator the
+reference's inverse readout divides by the DdD's anti-alias filter and
+amplifier as well as by the readout's H, over the fit band (to 14 MHz;
+held at its value there above), with the floor on H at 0.02 (NTSC
+metrics, "The capture filter's inverse"). The carrier diagnostic and the
+`ideal` capture have no capture filter and are not decoded again.
+
+**Tools.** ld-creator `80c37d2` with the working tree; the RFs and truths
+of "Baselines at videosynth `a7c0467`", unchanged; only the reference
+decode is new.
+
+**What moves** (the reference decoder's mean, fitted → with the capture
+filter's inverse; "c" confirmed, "r" refuted):
+
+| # | CAV 55 mm | CAV 145 mm | CLV |
+|---|---|---|---|
+| L1 (mV) | −0.23 → +0.04 (c) | — | — |
+| L2 (mV) | +295.17 → +5.67 | +291.40 → +2.15 | +290.01 → +5.77 |
+| PB1 (%) | −167.13 → −3.99 | −172.28 → −1.81 | −158.84 → −4.09 |
+| L3 (mV) | +0.16 → −0.03 (c) | +0.14 → −0.03 (c) | +0.17 → −0.02 (c) |
+| L5 (mV) | +0.17 → −0.01 (c) | +0.18 → −0.03 (c) | +0.21 → −0.01 (c) |
+| C1 (%) | +2.02 → +0.06, r → **c** | −11.16 → +0.23, r → **c** | +2.02 → +0.06, r → **c** |
+| C1b (%) | −4.14 → +0.14 | −3.38 → +0.12 | −4.40 → +0.11 |
+| C2 (°) | −1.81 → −0.16 (c) | −1.24 → −0.19 (c) | −1.79 → −0.16 (c) |
+| C2e (°) | −1.49 → −0.15 | −1.91 → −0.13 | −1.48 → −0.13 |
+| C3a (%) | +8.87 → +0.28 (r) | +5.56 → +0.57 (r) | +8.90 → +0.24, r → **c** |
+| C3p (°) | +3.43 → +0.15 (r) | +2.16 → +0.44 (r) | +3.42 → +0.15 (r) |
+| C3m (%) | +2.16 → +0.04 (c) | −11.09 → +0.13, r → **c** | +2.17 → +0.04 (c) |
+| C4 20 % (%) | +1.60 → +0.09 (c) | −12.09 → +0.17, r → **c** | +1.72 → +0.07 (c) |
+| C4 60 % (%) | +2.09 → +0.07, r → **c** | −11.11 → +0.28, r → **c** | +2.05 → +0.08, r → **c** |
+| C4 100 % (%) | +1.93 → +0.04, r → **c** | −9.83 → +0.46 (r) | +1.93 → +0.05, r → **c** |
+| C4n (%) | −0.32 → −0.01 | +0.18 → +0.03 | −0.22 → −0.02 |
+| B1 (%) | +6.62 → −0.05 | −8.06 → +0.01 | +6.73 → −0.05 |
+| F1 2.3 (dB) | −0.35 → −0.01, r → **c** | −0.36 → +0.00, r → **c** | −0.36 → −0.03, r → **c** |
+| F1 4.2 (dB) | — | −0.81 → +0.01, r → **c** | — |
+| F1 4.8 (dB) | +0.39 → +0.01, r → **c** | −0.96 → +0.00, r → **c** | +0.39 → +0.01, r → **c** |
+| F1h 5.8 (dB) | +1.00 → +0.02 | −0.15 → +0.00 | +1.00 → +0.02 |
+| F2k (%) | +0.86 → +0.02, r → **c** | +1.06 → +0.01, r → **c** | +0.80 → +0.04, r → **c** |
+| F2d (ns) | +5.01 → +0.22, r → **c** | +6.23 → +0.15, r → **c** | +5.07 → +0.37, r → **c** |
+| F3g (%) | +1.97 → +0.06, r → **c** | −9.64 → +0.17, r → **c** | +1.98 → +0.03, r → **c** |
+| F3d (ns) | −7.73 → −0.65 (c) | −15.11 → −1.19 (c) | −7.63 → −0.44 (c) |
+| T1 (ns) | −95.11 → −2.68 | −78.06 → +0.39 | −73.63 → −2.57 |
+| T2 (ns) | −71.52 → −2.94 | −87.24 → −2.98 | −71.58 → −2.94 |
+| N1 (dB) | +45.12 → +56.26 | — | +46.40 → +57.13 |
+
+"—": moved by less than 0.1. Every verdict not marked is unchanged; the
+codes do not move. The player profile's runs
+(`build/round_trip_pal_profiles`) decode the same RFs and read the same.
+
+- **The chroma is confirmed on every DdD run:** C1 within 0.23 %, C4
+  within 0.3 % but 100 % at 145 mm, F1 within 0.03 dB, the 2T pulse and
+  F3g. At 55 mm and on CLV the fit's +2.0 % and DG 8.9 % were the
+  capture filter's weighting of the one sideband the optics pass (open
+  item 5), not the restoration's: the chroma level is fixed by the
+  carrier and the lower sideband to within 0.1 %.
+- **Still refuted:** C3a and C3p against thresholds (0.5 %, 0.2°) inside
+  the comparator's floor (0.52 %, 0.24°), and C4 100 % at 145 mm (+0.46 %,
+  12 of 50 frames outside ±1 %), where the `ideal` capture reads +0.45 %
+  ("The fitted reference demodulator").
+- **L2, PB1 and T1** were the capture filter's: the pilot burst in the
+  sync tip reads PB1 −1.8 to −4.1 % (−159 to −172 % before), L2 +2 to
+  +6 mV, and T1 −2.7 to +0.4 ns. All are reported.
+- **N1** rises by 11 dB at 55 mm and on CLV, to 56–57 dB, against 61 dB
+  at 145 mm.
+
 ### Dropouts (HLD open-points plan Task 3.2)
 
 The runs of [Dropouts](#dropouts), against the predictions written before
@@ -2190,6 +2257,9 @@ the `sweep_time_base_profile_` prefix.
    level a decoder restores there is PAL-U4. The reference decoder that
    fits the FM restores C1 to +2.0 % and F1 at 4.2 MHz to +0.04 dB from
    the carrier and the lower sideband, with DG 8.9 % ([The fitted reference demodulator](#the-fitted-reference-demodulator-hld-open-points-plan-task-57)).
+   With the capture filter divided out it reads C1 +0.06 %, DG 0.28 and
+   0.24 % and F1 at 4.2 MHz −0.01 dB: the +2.0 % and the DG were the
+   capture filter's ([The capture filter's inverse](#the-capture-filters-inverse-hld-open-points-plan-task-52)).
 6. **N1 and the impairment predictions**: the ideal-disc floor and the noise
    runs' SNR from the S9, S11 and S12 PAL sections and the parameterised
    `rf_analysis.py` (plan Tasks 6.1, 8.1). `rf_analysis.py` is
@@ -2200,13 +2270,16 @@ the `sweep_time_base_profile_` prefix.
    them for the white detector noise and for surface noise at 145 mm, and
    is 5.9 dB (CAV 55 mm) and 7.0 dB (CLV) higher for surface noise
    (Disc impairments and tolerances). The RF carries the predicted noise
-   (S9 PAL), so ld-decode rejects part of it at the slower speeds, where
-   its density is highest at low RF frequencies. ld-decode's 2.3 MHz
-   high-pass in its RF band (PAL-U2) is a candidate; the share is not
-   derived. On GGV1011 (Phase 9) the prediction is 3–6 dB pessimistic at
-   55.5 mm in the IEC chain too, and right at 94.2 mm once the disc's
+   (S9 PAL). The gap is the decoders': S9's formula is a receiver's that
+   reads both sidebands from the raw RF, while ld-decode and the reference
+   divide by the readout's transfer and, at the slower speeds, read only
+   the lower sideband above about 3.5 MHz of video. A one-sideband model
+   gives the reference's SNR within 0.1 dB on all four runs. ld-decode
+   reads the same gap, so its 2.3 MHz RF high-pass (PAL-U2) is not the
+   cause ([HLD open-points plan](hld-open-points-plan.md), Task 5.3). On GGV1011 (Phase 9) the prediction is 3–6 dB pessimistic
+   at 55.5 mm in the IEC chain too, and right at 94.2 mm once the disc's
    phase-only noise is counted ([GGV1011](#ggv1011-plan-task-93), Surface
-   noise; outliers PAL-P4).
+   noise).
 7. **CLV baseline speed**: resolved. `pal_round_trip_clv.yaml` runs at
    8.4 m/s, §4.7.2's lower limit, the PAL counterpart of NTSC's 10.1 m/s
    (plan Task 7.3).
@@ -2233,27 +2306,36 @@ the `sweep_time_base_profile_` prefix.
     reference decoder confirms F2k and F2d against the narrow pulse. The
     sixth pulse misled only the frame locking of the model's RF, which now
     finds field 1 from the broad pulses.
-14. **AV2's derivation**: PAL's EFM band (to about 1.75 MHz) meets the
-    video carrier's lower sideband, so the EFM's products with the carrier
-    fall in the 5.5 MHz video band, by an amount set by the decoder's RF
-    band (Audio and EFM results). The prediction is to be derived from the
-    EFM spectrum, the carrier's deviation and a decoder's band, as the S6
-    note derives NTSC's pit-pattern products, and checked against
-    Amendment 2's video requirements with EFM.
+14. **AV2's derivation**: resolved. The EFM's top (1.6–2.3 MHz) lies in
+    every decoder's RF band as an unbalanced lower sideband of 4.8–5.5 MHz
+    video. From the EFM in the RF (−26.9 dB in 30 kHz at 450 kHz against
+    the carrier, Amendment 2's −27 dB) and each decoder's band and
+    weighing of the sidebands, the derivation gives N1 with EFM within
+    1.2 dB for the fitted reference (32.9 dB from 1.5 MHz, 55.7 dB from
+    2.5 MHz; predicted 33.0 and 56.8 dB) and within 0.6 dB of
+    ld-decode's change (−24.5 dB). Every decoder stays above §12.2.2's
+    30 dB, and Amendment 2 sets no other video requirement with EFM
+    ([HLD open-points plan](hld-open-points-plan.md) Task 5.4).
 15. **EF4 and the run-out**: resolved. EF4 lists, and does not score, the
     sectors within the CIRC interleave's reach of a stop, 111 EFM frames
     (Audio and EFM results). NTSC's counts are unchanged: its sectors in
     reach are not recovered from the truth either.
-16. **The tilt's chroma–luma delay through the full readout**: ld-decode
-    reads F3d +18.9 and +26.4 ns under 7.07 + 7.07 and 10 mrad tangential
-    tilt, as the narrow-band estimate gives (+17.2, +23.9 ns). On NTSC the
-    full-readout derivation showed the RF carries about +2 ns, and the rest
-    arises in the decoder (NTSC "Disc impairments through the full
-    readout"). The PAL derivation, and the reference decoder's reading of
-    the tilted RF at 145 mm (at 55 mm it reads one sideband), are not made.
-17. **F1 at 2.3 MHz**: the one packet that departs from its prediction. Under
-    t₂ 98 ns it reads −0.16 dB against +0.12 dB, and under 102 ns −0.07 dB
-    against −0.12 dB, with both decodes; surface noise at 145 mm and on
+16. **The tilt's chroma–luma delay through the full readout**: resolved.
+    ld-decode reads F3d +18.9 and +26.4 ns under 7.07 + 7.07 and 10 mrad
+    tangential tilt. The PAL full-readout derivation (the model RF's
+    20T pulse through `demodulate`, pictures 1–10) reads +17.3 and
+    +24.2 ns at 55 mm against ld-decode's +19.8 and +26.9 ns on the same
+    pictures, so the RF carries all but 2.5–2.7 ns of it. At 145 mm it is
+    about −1 ns:
+    the chroma's sidebands lie at low spatial frequencies there, where the
+    tilt is close to a pure displacement. The reference's frame decode
+    reads within 0.2 ns of ld-decode at 55 mm, so the remaining 2.6 ns
+    lies between the periodic-line derivation and a frame decode, not in
+    either decoder (HLD open-points plan Task 5.2; outliers P6).
+17. **F1 at 2.3 MHz**: resolved, ld-decode's. Under t₂ 98 ns ld-decode
+    reads −0.16 dB against +0.12 dB, and surface noise at 145 mm and on
     CLV raises its mean by 0.31 and 0.27 dB, where every other packet's
-    mean stays within 0.1 dB. Not explained. Which part lies in the RF
-    could be read by the reference decoder at 145 mm.
+    mean stays within 0.1 dB. The reference decoder on the same RFs at
+    145 mm reads +0.114 dB under t₂ 98 ns, S4's prediction, and moves by
+    −0.007 dB under surface noise: the RF carries S4's response and no
+    rise (HLD open-points plan Task 5.3).

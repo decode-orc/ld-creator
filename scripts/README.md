@@ -403,7 +403,9 @@ the PAL projects and `ld-decode --PAL`, below):
    DdD's anti-alias filter and amplifier, from the netlist
    `fit_ddd_filter.py` fits to the board's measured response (register
    S13.filter_fit). Both inverses apply where the readout transfer H is
-   at least 0.02 (`MIN_TRANSFER`).
+   at least 0.02 (`MIN_TRANSFER`); the filter's is taken up to 14 MHz,
+   the top of the fit band, and held at its value there above, where the
+   filter's stopband would otherwise raise the noise.
 
 The results go to `<output-dir>/results.md` and `results.json`, and the tool
 commands, their output and their run times to `runs.log`. The exit status is

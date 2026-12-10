@@ -598,7 +598,11 @@ and in a carrier-diagnostic run.
   0.0–0.4 dB on EFM peaks, against 2.7 dB. Either real discs' slice levels
   are shallower (their EFM reads 1.7–4.2 dB low against their
   subcarriers), or their readout of the duty cycle is unlike the linear
-  model's.
+  model's. The second is tested: 0.4 µm phase pits match the carrier on
+  EFM peaks (−0.31 dB), but every phase-pit readout leaves the blank
+  lines noisier than the stripes, so the video effect is not the
+  readout's ([HLD open-points plan](../hld-open-points-plan.md)
+  Task 5.4).
 - The analyser detector behind Figure 25 is not stated. rms power is
   declared (decision 6), and the user kept it after the sources below were
   read: the source paper's "approximately -22 dB" lies nearer the rms

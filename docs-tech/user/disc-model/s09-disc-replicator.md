@@ -920,8 +920,10 @@ As NTSC.
   a phase-only part 2–6 dB above it. Yet it reads 30.9 dB video SNR at
   55.5 mm in the IEC chain, 3–6 dB above this note's prediction at that
   key, while at 94.2 mm the prediction holds once the phase part is
-  counted. So the prediction of video SNR at the slower speeds is in
-  question, not the disc ([PAL metrics](../pal-round-trip-metrics.md#ggv1011-plan-task-93); outliers PAL-P4).
+  counted. The gap is the decoders' reading of one sideband, not the
+  disc: this note's prediction is a two-sideband receiver's
+  ([PAL metrics](../pal-round-trip-metrics.md#ggv1011-plan-task-93);
+  [HLD open-points plan](../hld-open-points-plan.md) Task 5.3).
 - IEC 60856 Figures 15–17 (RMI set-up and RMI and RRI limits) are not in
   the specification submodule's transcription or its images; that they
   equal IEC 60857 Figures 14–16 is assumed. The model does not use them.

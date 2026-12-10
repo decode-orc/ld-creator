@@ -323,6 +323,18 @@ rf_capture:
     def test_without_its_inverse_the_chroma_reads_low(self):
         self.assertLess(self.chroma_gain(self.plain, 70.0), -0.02)
 
+    def test_the_stopband_above_the_fit_band_is_not_raised(self):
+        # At 145 mm the readout passes the whole RF band; the filter's
+        # stopband above 14 MHz is left at the gain the band's top has.
+        outer = rd.ReadoutInverse(self.PROJECT.format(profile="domesday_duplicator")
+                                  .replace("start_radius_mm: 55", "start_radius_mm: 145"))
+        f = np.array([14.0e6, 16.0e6, 18.0e6, -18.0e6])
+        h = np.interp(np.abs(f) / outer.speed(0.0) * ra.READOUT_WAVELENGTH_M / outer.na,
+                      outer.nu, outer.h)
+        expected = 1 / (h * fit_ddd_filter.response(np.sign(f) * 14.0e6))
+        np.testing.assert_allclose(outer.gain(f, 0.0), expected, rtol=1e-12)
+        self.assertLess(np.max(np.abs(outer.gain(f, 0.0))), 4.0)
+
 
 class ReferenceAudioTest(unittest.TestCase):
     """The §8 audio demodulator on synthetic subcarriers (plan Task 5.3)."""

@@ -16,6 +16,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "ld_creator/dsp/parallel_for.h"
 #include "ld_creator/dsp/portable_math.h"
 
 namespace ld_creator {
@@ -41,6 +42,10 @@ constexpr int kInverseSteps = 60;
 // The laser drive is 0 or 1; compare against the midpoint.
 constexpr double kDriveOn = 0.5;
 
+// Pending crossings per thread below which another thread costs more to
+// start than it saves.
+constexpr std::size_t kCrossingsPerThread = 64;
+
 }  // namespace
 
 double ApertureCorrectorStrength(double spot_fwhm_um, double delay_ns,
@@ -52,12 +57,13 @@ double ApertureCorrectorStrength(double spot_fwhm_um, double delay_ns,
 }
 
 DiscCutter::DiscCutter(const DiscCutterConfig& config,
-                       const StandardTiming& timing)
+                       const StandardTiming& timing, unsigned int threads)
     : trajectory_(config, timing),
       model_(config.exposure_model),
       sigma_m_(config.cutting_spot_fwhm_um * kMetresPerUm / kFwhmPerSigma),
       reach_m_(kExposureReachSigmas * sigma_m_),
-      threshold_(config.exposure_threshold) {
+      threshold_(config.exposure_threshold),
+      threads_(threads) {
   if (model_ != ExposureModel::kGaussianSpot) {
     return;
   }
@@ -138,6 +144,9 @@ void DiscCutter::Finish(PitEdgeBlock* output) {
 
 void DiscCutter::Resolve(double known_until_m, bool final,
                          PitEdgeBlock* output) {
+  // The brackets and windows follow serially; the crossings are independent
+  // of each other and are found in parallel, then emitted in order.
+  pending_.clear();
   while (next_ < laser_.size()) {
     const LaserEdge& edge = laser_[next_];
     const bool have_next = next_ + 1 < laser_.size();
@@ -152,89 +161,131 @@ void DiscCutter::Resolve(double known_until_m, bool final,
     if (!final && known_until_m < high + reach_m_ + tap) {
       break;
     }
-    tap_m_ = tap;
-    strength_ = corrector_
-                    ? ApertureCorrectorStrength(
-                          spot_fwhm_um_, corrector_delay_s_ / kSecondsPerNs,
-                          edge.speed_m_s)
-                    : 0.0;
+    const double strength =
+        corrector_ ? ApertureCorrectorStrength(
+                         spot_fwhm_um_, corrector_delay_s_ / kSecondsPerNs,
+                         edge.speed_m_s)
+                   : 0.0;
     const double low = std::isfinite(previous_arc_m_)
                            ? 0.5 * (previous_arc_m_ + edge.arc_length_m)
                            : edge.arc_length_m - reach_m_;
-    const bool rising = edge.sign > 0.0;
-    const double at_low = Exposure(low) - threshold_;
-    const double at_high = Exposure(high) - threshold_;
-    const bool crosses = rising ? (at_low < 0.0 && at_high >= 0.0)
-                                : (at_low > 0.0 && at_high <= 0.0);
-    if (crosses) {
-      // An isolated falling edge crosses where 1 − Φ = threshold.
-      const double start =
-          edge.arc_length_m + (rising ? rising_offset_m_ : -rising_offset_m_);
-      Emit(Crossing(low, high, start, rising),
-           rising ? EdgePolarity::kPitStart : EdgePolarity::kPitEnd, output);
-    }
+    pending_.push_back(Pending{.window = {.front = front_,
+                                          .base = base_,
+                                          .tap_m = tap,
+                                          .strength = strength},
+                               .edge = next_,
+                               .low = low,
+                               .high = high});
     previous_arc_m_ = edge.arc_length_m;
     ++next_;
     // Laser edges more than the reach behind every later bracket no longer
     // affect E there: fold them into the base state.
-    while (next_ > 0 &&
-           laser_.front().arc_length_m < previous_arc_m_ - reach_m_ - tap) {
-      base_ += laser_.front().sign;
-      laser_.pop_front();
-      --next_;
+    while (next_ > front_ &&
+           laser_[front_].arc_length_m < previous_arc_m_ - reach_m_ - tap) {
+      base_ += laser_[front_].sign;
+      ++front_;
     }
   }
+
+  const unsigned int threads = static_cast<unsigned int>(std::min<std::size_t>(
+      threads_,
+      std::max<std::size_t>(pending_.size() / kCrossingsPerThread, 1)));
+  ParallelForRanges(threads, pending_.size(),
+                    [this](std::size_t first, std::size_t end) {
+                      for (std::size_t i = first; i < end; ++i) {
+                        Solve(&pending_[i]);
+                      }
+                    });
+  for (const Pending& pending : pending_) {
+    if (pending.crosses) {
+      Emit(pending.crossing_m,
+           laser_[pending.edge].sign > 0.0 ? EdgePolarity::kPitStart
+                                           : EdgePolarity::kPitEnd,
+           output);
+    }
+  }
+
+  laser_.erase(laser_.begin(),
+               laser_.begin() + static_cast<std::ptrdiff_t>(front_));
+  next_ -= front_;
+  front_ = 0;
 }
 
-double DiscCutter::Exposure(double u) const {
+void DiscCutter::Solve(Pending* pending) const {
+  const LaserEdge& edge = laser_[pending->edge];
+  const Window& window = pending->window;
+  const bool rising = edge.sign > 0.0;
+  const double at_low = Exposure(window, pending->low) - threshold_;
+  const double at_high = Exposure(window, pending->high) - threshold_;
+  pending->crosses = rising ? (at_low < 0.0 && at_high >= 0.0)
+                            : (at_low > 0.0 && at_high <= 0.0);
+  if (pending->crosses) {
+    // An isolated falling edge crosses where 1 − Φ = threshold.
+    const double start =
+        edge.arc_length_m + (rising ? rising_offset_m_ : -rising_offset_m_);
+    pending->crossing_m =
+        Crossing(window, pending->low, pending->high, start, rising);
+  }
+}
+
+double DiscCutter::Exposure(const Window& window, double u) const {
   if (!corrector_) {
-    return DriveExposure(u);
+    return DriveExposure(window, u);
   }
   double clipped = 0.0;
   double clipped_slope = 0.0;
-  ClippedExposure(u, &clipped, &clipped_slope);
-  return DriveExposure(u) -
-         (strength_ *
-          (DriveExposure(u - tap_m_) + DriveExposure(u + tap_m_) - 1.0)) +
-         (strength_ * clipped);
+  ClippedExposure(window, u, &clipped, &clipped_slope);
+  return DriveExposure(window, u) -
+         (window.strength * (DriveExposure(window, u - window.tap_m) +
+                             DriveExposure(window, u + window.tap_m) - 1.0)) +
+         (window.strength * clipped);
 }
 
-double DiscCutter::ExposureSlope(double u) const {
+void DiscCutter::ExposureAndSlope(const Window& window, double u, double* value,
+                                  double* slope) const {
   if (!corrector_) {
-    return DriveExposureSlope(u);
+    *value = DriveExposure(window, u);
+    *slope = DriveExposureSlope(window, u);
+    return;
   }
   double clipped = 0.0;
   double clipped_slope = 0.0;
-  ClippedExposure(u, &clipped, &clipped_slope);
-  return DriveExposureSlope(u) -
-         (strength_ *
-          (DriveExposureSlope(u - tap_m_) + DriveExposureSlope(u + tap_m_))) +
-         (strength_ * clipped_slope);
+  ClippedExposure(window, u, &clipped, &clipped_slope);
+  *value = DriveExposure(window, u) -
+           (window.strength * (DriveExposure(window, u - window.tap_m) +
+                               DriveExposure(window, u + window.tap_m) - 1.0)) +
+           (window.strength * clipped);
+  *slope = DriveExposureSlope(window, u) -
+           (window.strength * (DriveExposureSlope(window, u - window.tap_m) +
+                               DriveExposureSlope(window, u + window.tap_m))) +
+           (window.strength * clipped_slope);
 }
 
-double DiscCutter::LaserState(double x) const {
-  double state = base_;
-  for (const LaserEdge& edge : laser_) {
-    if (edge.arc_length_m > x) {
+double DiscCutter::LaserState(const Window& window, double x) const {
+  double state = window.base;
+  for (std::size_t i = window.front; i < laser_.size(); ++i) {
+    if (laser_[i].arc_length_m > x) {
       break;
     }
-    state += edge.sign;
+    state += laser_[i].sign;
   }
   return state;
 }
 
-void DiscCutter::ClippedExposure(double u, double* value, double* slope) const {
+void DiscCutter::ClippedExposure(const Window& window, double u, double* value,
+                                 double* slope) const {
   // The clipped set is bounded by the laser edges and the edges shifted by
   // ±d; beyond the reach of u its exposure is below 7e-16 and is dropped.
+  const double tap = window.tap_m;
   const double low = u - reach_m_;
   const double high = u + reach_m_;
   std::vector<double> breaks{low, high};
-  for (const LaserEdge& edge : laser_) {
-    if (edge.arc_length_m > high + tap_m_) {
+  for (std::size_t i = window.front; i < laser_.size(); ++i) {
+    const double arc = laser_[i].arc_length_m;
+    if (arc > high + tap) {
       break;
     }
-    for (const double x : {edge.arc_length_m - tap_m_, edge.arc_length_m,
-                           edge.arc_length_m + tap_m_}) {
+    for (const double x : {arc - tap, arc, arc + tap}) {
       if (x > low && x < high) {
         breaks.push_back(x);
       }
@@ -250,17 +301,19 @@ void DiscCutter::ClippedExposure(double u, double* value, double* slope) const {
       continue;
     }
     const double mid = 0.5 * (a + b);
-    if (LaserState(mid) < kDriveOn && LaserState(mid - tap_m_) > kDriveOn &&
-        LaserState(mid + tap_m_) > kDriveOn) {
+    if (LaserState(window, mid) < kDriveOn &&
+        LaserState(window, mid - tap) > kDriveOn &&
+        LaserState(window, mid + tap) > kDriveOn) {
       *value += (*cdf_)(u - a) - (*cdf_)(u - b);
       *slope += cdf_->Slope(u - a) - cdf_->Slope(u - b);
     }
   }
 }
 
-double DiscCutter::DriveExposure(double u) const {
-  double exposure = base_;
-  for (const LaserEdge& edge : laser_) {
+double DiscCutter::DriveExposure(const Window& window, double u) const {
+  double exposure = window.base;
+  for (std::size_t i = window.front; i < laser_.size(); ++i) {
+    const LaserEdge& edge = laser_[i];
     const double z = u - edge.arc_length_m;
     if (z >= reach_m_) {
       exposure += edge.sign;
@@ -273,9 +326,10 @@ double DiscCutter::DriveExposure(double u) const {
   return exposure;
 }
 
-double DiscCutter::DriveExposureSlope(double u) const {
+double DiscCutter::DriveExposureSlope(const Window& window, double u) const {
   double slope = 0.0;
-  for (const LaserEdge& edge : laser_) {
+  for (std::size_t i = window.front; i < laser_.size(); ++i) {
+    const LaserEdge& edge = laser_[i];
     const double z = u - edge.arc_length_m;
     if (z <= -reach_m_) {
       break;
@@ -285,19 +339,22 @@ double DiscCutter::DriveExposureSlope(double u) const {
   return slope;
 }
 
-double DiscCutter::Crossing(double low, double high, double start,
-                            bool rising) const {
+double DiscCutter::Crossing(const Window& window, double low, double high,
+                            double start, bool rising) const {
   // g < 0 below the crossing and ≥ 0 above it, for either direction.
   const double direction = rising ? 1.0 : -1.0;
   double u = (start > low && start < high) ? start : 0.5 * (low + high);
   for (int iteration = 0; iteration < kCrossingIterations; ++iteration) {
-    const double g = direction * (Exposure(u) - threshold_);
+    double exposure = 0.0;
+    double exposure_slope = 0.0;
+    ExposureAndSlope(window, u, &exposure, &exposure_slope);
+    const double g = direction * (exposure - threshold_);
     if (g < 0.0) {
       low = u;
     } else {
       high = u;
     }
-    const double slope = direction * ExposureSlope(u);
+    const double slope = direction * exposure_slope;
     double next = slope > 0.0 ? u - (g / slope) : 0.5 * (low + high);
     if (!(next > low && next < high)) {
       next = 0.5 * (low + high);

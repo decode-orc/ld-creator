@@ -180,7 +180,7 @@ ChainResult RunDiscChain(
                                       services.byte_sinks);
   // S7–S10.
   RecordingLimiter limiter(timing);
-  DiscCutter cutter(config.disc_cutter, timing);
+  DiscCutter cutter(config.disc_cutter, timing, threads);
   const CuttingTrajectory& cutting = cutter.Trajectory();
   std::unique_ptr<IDiscReplicator> replicator;
   const DefectReflectivity* reflectivity = nullptr;

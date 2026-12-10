@@ -194,8 +194,10 @@ Phase 8.
   value scaled to the 7.1 MHz blanking carrier.
 - **Missing:** a second PAL disc on the same player, or that player's
   identity (separates the readout's gain from the player's RF path, G3);
-  the noise's shape against RF frequency on a PAL disc (settles the video
-  SNR prediction, outliers PAL-P4); and any PAL recorder's documentation
+  the noise's shape against RF frequency on a PAL disc (checks S9's noise
+  shape on a real disc; the video SNR the decoders read is placed in
+  [HLD open-points plan](../hld-open-points-plan.md) Task 5.3); and any
+  PAL recorder's documentation
   of its aperture corrector.
 - **Get:** DdD captures of further PAL discs on a recorded player, and a
   PAL laser beam recorder's service documentation
