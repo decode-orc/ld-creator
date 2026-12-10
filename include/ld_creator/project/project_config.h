@@ -237,6 +237,12 @@ struct DiscCutterConfig {
   ApertureCorrector aperture_corrector = ApertureCorrector::kNone;
   // Register S8.corrector_delay: τ of the cosine equaliser.
   double aperture_corrector_delay_ns = kOdcCorrectorDelayNs;
+  // Register S8.programme_area: the input's first and last programme
+  // frames (counted from input.first_frame). The frames before the first
+  // are lead-in and those after the last are lead-out (IEC 60857-1986 and
+  // IEC 60856-1986 4.9–4.14). Absent, every frame is programme.
+  std::optional<std::int64_t> first_programme_frame;
+  std::optional<std::int64_t> last_programme_frame;
 };
 
 // Defaults of the defect keys (S9 note, "Disc defects"; HLD open-points
@@ -436,6 +442,49 @@ struct TimeBaseConfig {
   }
 };
 
+// A track jump of playback_mechanics.playback (S10 note, "Playback
+// events"; register S10.playback).
+enum class TrackJumpKind {
+  // Commanded by the player for a mode of play: CAV only, at the start of
+  // a playback field, which lies in the field blanking (BBC RD 1986/01
+  // §1.1).
+  kCommanded,
+  // Not commanded: at any playback time, on CAV or CLV (BBC RD 1986/01
+  // §5.1.1).
+  kUnintended,
+};
+
+struct TrackJumpConfig {
+  TrackJumpKind kind = TrackJumpKind::kCommanded;
+  // Commanded: the playback field at whose start the spot jumps, counted
+  // from 0.
+  std::int64_t field = 0;
+  // Unintended: the playback time of the jump, in seconds.
+  double time_s = 0.0;
+  // Revolutions outward (+) or inward (−).
+  std::int64_t tracks = 0;
+  // Further jumps after the first, each `every_fields` fields (commanded)
+  // or `every_s` seconds (unintended) after the one before.
+  std::int64_t repeat = 0;
+  std::int64_t every_fields = 0;
+  double every_s = 0.0;
+};
+
+// Register S10.playback: where the spot starts, how long it plays and the
+// track jumps on the way. Absent, the spot reads the run's frames once,
+// forward, from the start of the first.
+struct PlaybackConfig {
+  // The disc field the spot starts on: input frame (counted from
+  // input.first_frame) and field 1 or 2, plus a further time along the
+  // track for a start at any disc angle.
+  std::int64_t start_frame = 0;
+  std::int64_t start_field = 1;
+  double start_offset_us = 0.0;
+  // The playback's length in fields: the RF's length.
+  std::int64_t field_count = 0;
+  std::vector<TrackJumpConfig> jumps;
+};
+
 struct PlaybackMechanicsConfig {
   // Register S10.eccentricity: offset of the track centre from the spindle
   // axis (half the IEC 60857-1986 4.18.1 radial deviation per revolution).
@@ -456,6 +505,8 @@ struct PlaybackMechanicsConfig {
   // Register S10.tracking_offset: the spot's static offset from the track
   // centre, positive outward (S10 note, "Tracking offset").
   double tracking_offset_um = 0.0;
+  // Register S10.playback: absent for one forward read of the run.
+  std::optional<PlaybackConfig> playback;
 
   [[nodiscard]] bool HasTimingError() const {
     return eccentricity_um != 0.0 || time_base.HasError();

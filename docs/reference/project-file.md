@@ -220,7 +220,7 @@ The subcarrier amplitude that gives `analogue_level_db`, and with EFM the EFM ga
 | Key | Type | Required | Range | IEC tolerance | Source |
 |-----|------|----------|-------|---------------|--------|
 | `format` | string | Yes | `cav`, `clv` | — | §4.7.1 (CAV), §4.7.2 (CLV) |
-| `start_radius_mm` | float | Yes | 41.5–150 | the run must end at a radius of 145 mm or less (IEC 60857 §4.12; IEC 60856 §4.12) | Range: §4.5.2 (outer radius of the clamping area, 41.5 mm) to §4.2 (outer radius of the disc, 150 mm) |
+| `start_radius_mm` | float | Yes | 41.5–150 | the programme must end at a radius of 145 mm or less (IEC 60857 §4.12; IEC 60856 §4.12) | Range: §4.5.2 (outer radius of the clamping area, 41.5 mm) to §4.2 (outer radius of the disc, 150 mm) |
 | `track_pitch_um` | float | Yes | 0.5–5.0 | 1.4–2.0 (IEC 60857 §4.15; IEC 60856 §4.15) | §4.15 |
 | `linear_velocity_m_s` | float | CLV only | 5–20 | NTSC 10.1–11.4 (IEC 60857 §4.7.2); PAL 8.4–9.5 (IEC 60856 §4.7.2) | §4.7.2 |
 
@@ -232,6 +232,15 @@ The subcarrier amplitude that gives `analogue_level_db`, and with EFM the EFM ga
 | `clv` | \( \sqrt{r_0^2 + p v t / \pi} \), with \( t = N / f_\text{frame} \), \( f_\text{frame} \) = 30000/1001 Hz (NTSC, SMPTE 170M-2004) or 25 Hz (PAL) (**Derived**: the area \( p v t \) swept at constant speed \( v \), §4.7.2) |
 
 `linear_velocity_m_s` is required for `clv` and is an error for `cav`.
+
+The programme area:
+
+| Key | Type | Default | Range | IEC tolerance | Source |
+|-----|------|---------|-------|---------------|--------|
+| `first_programme_frame` | integer | 0 | a frame of the run, counted from `input.first_frame`, at or before `last_programme_frame` | the programme starts at a radius of 55 mm or more (§4.11) | §4.10–4.11 |
+| `last_programme_frame` | integer | the run's last frame | a frame of the run | the lead-out after it is 2 mm wide or more (§4.14) | §4.14 |
+
+A run can hold the end of a lead-in before its programme and the start of a lead-out after it, so that a player can read across them. The frames before `first_programme_frame` are lead-in and those after `last_programme_frame` lead-out; the input carries each area's codes. With the keys the §4.12 limit applies to the end of the programme, not of the run. Without them every frame is programme. A run with only a few frames of lead-out is out of tolerance under §4.14 and needs `disc_cutter.last_programme_frame` in `allow_out_of_tolerance`.
 
 The cutting exposure:
 
@@ -378,7 +387,46 @@ The focus error and tilt are static. Changing focus during playback, the vertica
 
 `tracking_offset_um` is a static offset of the spot from the track's centre, positive outward. It lowers the signal and changes the crosstalk from the neighbouring tracks (`optical_readout.adjacent_tracks`). Pits read as stripes span every track, so it needs `disc_replicator.pit_width_um`. Neither IEC 60857 nor IEC 60856 sets a limit on it.
 
-None of focus error, tilt, tracking offset, pit geometry or noise can be combined with `player_front_end.mtf_equaliser: inverse`. That diagnostic equaliser inverts the nominal, noiseless readout only.
+None of focus error, tilt, tracking offset, pit geometry, noise or a playback can be combined with `player_front_end.mtf_equaliser: inverse`. That diagnostic equaliser inverts the nominal, noiseless readout of one forward read only.
+
+### `playback_mechanics.playback`
+
+Where the spot starts and the track jumps on the way ([playback mechanics](../mastering-process/playback-mechanics.md#playback-events)). Without it the spot reads the run's frames once, forward, from the start of the first.
+
+| Key | Type | Default | Range | Description |
+|-----|------|---------|-------|-------------|
+| `start_frame` | integer | 0 | 0 or more | The input frame the spot starts on, counted from `input.first_frame` |
+| `start_field` | integer | 1 | 1 or 2 | The field of that frame |
+| `start_offset_us` | float | 0 | 0 to less than a field period | A further time along the track, for a start at any disc angle |
+| `field_count` | integer | required | 1 or more | The fields played: the RF's length |
+| `jumps` | list | empty | — | The track jumps, in any order |
+| `jumps[].kind` | string | required | `commanded`, `unintended` | `commanded`: a jump of the modes of play, at the start of a field, CAV only. `unintended`: at any time, CAV or CLV |
+| `jumps[].field` | integer | required for `commanded` | after the start, before the end | The field of the playback, counted from 0 at the start, at whose start the spot jumps |
+| `jumps[].time_s` | float | required for `unintended` | after the start, before the end | The playback time of the jump |
+| `jumps[].tracks` | integer | required | any | Revolutions to jump, outward positive |
+| `jumps[].repeat` | integer | 0 | 0 or more | Further jumps after the first |
+| `jumps[].every_fields` | integer | required when a `commanded` jump repeats | 1 or more | Fields between a jump and its next repeat |
+| `jumps[].every_s` | float | required when an `unintended` jump repeats | more than 0 | Seconds between a jump and its next repeat |
+
+A `commanded` jump takes `field` and `every_fields`, and an `unintended` one `time_s` and `every_s`; the other kind's keys are an error. Jumps at the same instant are applied in the order listed. Every jump, with its repeats, must fall after the playback's start and before its end. A jump of *n* tracks moves the spot by exactly *n* frames on CAV, and by *n* track pitches at the same disc angle on CLV.
+
+The checks against the run:
+
+- every field the spot reads must lie within the run's frames;
+- the pit edges held for reads back must fit in 4 GB (about 8.5 s of recording on NTSC, 9.6 s on PAL; **Model choice**);
+- taps of `playback_mechanics` and later stages count frames from the playback's start, and must lie within its fields.
+
+For example, a still frame of input frame 40 for 120 fields (about two seconds of NTSC), then 60 fields of reverse play through frames 39 down to 10:
+
+```yaml
+playback_mechanics:
+  playback:
+    start_frame: 40
+    field_count: 180
+    jumps:
+      - {kind: commanded, field: 2, tracks: -1, repeat: 58, every_fields: 2}
+      - {kind: commanded, field: 120, tracks: -2, repeat: 29, every_fields: 2}
+```
 
 ## `optical_readout`
 

@@ -53,6 +53,31 @@ The tracking servo keeps the spot on the track, but a real player holds it sligh
 
 Pits read as stripes span every track, so the offset needs [pit geometry](replication.md#pit-geometry). Neither IEC 60857 nor IEC 60856 sets a limit on it (Amendment 1 §12.1.4.5 of each bounds only the servo's noise during a measurement); the range is ±0.5 µm (**Model choice**: it keeps the spot nearer its own track than a neighbour at the smallest pitch).
 
+### Playback events
+
+A player does not always read the disc once from start to end. It can hold a still frame, step, play slowly, fast or in reverse, and a player with a fault skips or sticks. Each of these is a **track jump**: the spot leaves its track and lands on another, the same disc angle some revolutions further in or out. The `playback` block sets where the spot starts and its jumps (**Model choice**: an explicit list of jumps, not named modes).
+
+- **Start.** `start_frame` and `start_field` choose the disc field the spot starts on, and `start_offset_us` moves the start further along the track, for a start at any disc angle. `field_count` sets how many fields are played; that is the length of the RF.
+- **Commanded jumps** are the jumps of the modes of play. Each is placed at the start of a field of the playback, inside the field blanking, as a player does (BBC Research Report RD 1986/01 §1.1). They are allowed on CAV only: IEC 60857 and IEC 60856 say CLV does not allow still pictures.
+- **Unintended jumps** happen at any time, given in seconds, on CAV or CLV.
+- Either kind can **repeat**, every so many fields or seconds.
+
+On CAV a revolution is a frame, so a jump of *n* tracks moves the spot exactly *n* frames. On CLV the revolutions grow longer with radius, so a jump lands *n* track pitches further out at the same disc angle, which is not a whole number of frames.
+
+| Play (CAV) | Jumps |
+|------------|-------|
+| Still frame | back 1 track at field 2, repeated every 2 fields |
+| Slow, half speed | back 1 track every 4 fields |
+| Fast, 3× | on 2 tracks every 2 fields |
+| Reverse | back 2 tracks every 2 fields |
+| A sticking player | an unintended jump back 1 track, repeated every revolution |
+
+The jump itself is instantaneous: the spot crosses no tracks between and the servos do not settle (**Model choice**: no source gives the RF during a jump). The spindle keeps turning through a jump, so the eccentricity and time-base error carry on at the disc's angle.
+
+A read back needs the pits already read, so ld-creator holds the cut pit edges of every stretch of disc that is read again. The project is refused if that would take more than 4 GB, about 8.5 s of recording on NTSC and 9.6 s on PAL (**Model choice**): a reverse play over 100 frames holds about 1.3 GB.
+
+With a playback, ld-creator writes what was played beside the RF: the fields in playback order, each splice, the dropouts as read, and the audio as played ([RF output](../reference/rf-output.md#the-playback-truth)).
+
 ### The equations
 
 **Where the spot is.** At playback time \(\tau\) the spot reads the point of the track that was cut at recording time \(t'\), shifted along the track by the eccentricity. The time-base error moves \(t'\) (**Model choice**, as above):
@@ -173,14 +198,14 @@ For pits read as stripes the integral is \(H_2(\nu, 0)\) and \(y_0\) has no effe
 
 | Block | Keys |
 |-------|------|
-| [`playback_mechanics`](../reference/project-file.md#playback_mechanics) | `eccentricity_um`, `eccentricity_phase_deg`, `time_base` (`sinusoid`, `rotation_harmonics`, `wander`, `speed_offset_ppm`, `speed_drift_ppm_per_s`), `focus_error_um`, `radial_tilt_mrad`, `tangential_tilt_mrad`, `tracking_offset_um`. All 0 or empty by default, except `time_base.sinusoid.hz` (30 Hz on NTSC, 25 Hz on PAL; it matters only when `time_base.sinusoid.us_pp` is set) and the wander's band and slope (0.5–30 Hz, 2; they matter only when `time_base.wander.ns_rms` is set) |
+| [`playback_mechanics`](../reference/project-file.md#playback_mechanics) | `eccentricity_um`, `eccentricity_phase_deg`, `time_base` (`sinusoid`, `rotation_harmonics`, `wander`, `speed_offset_ppm`, `speed_drift_ppm_per_s`), `focus_error_um`, `radial_tilt_mrad`, `tangential_tilt_mrad`, `tracking_offset_um`, `playback` (`start_frame`, `start_field`, `start_offset_us`, `field_count`, `jumps`). All 0 or empty by default, with no `playback` (one forward read of the run), except `time_base.sinusoid.hz` (30 Hz on NTSC, 25 Hz on PAL; it matters only when `time_base.sinusoid.us_pp` is set) and the wander's band and slope (0.5–30 Hz, 2; they matter only when `time_base.wander.ns_rms` is set) |
 
-Focus error, tilt and tracking offset cannot be combined with the diagnostic `player_front_end.mtf_equaliser: inverse`, which inverts the nominal readout only.
+Focus error, tilt, tracking offset and a playback cannot be combined with the diagnostic `player_front_end.mtf_equaliser: inverse`, which inverts the nominal readout of one forward read only.
 
 ## Checking it
 
-The `playback_mechanics` [diagnostic tap](../reference/diagnostic-taps.md) writes the playback time at which the spot reaches each pit edge.
+The `playback_mechanics` [diagnostic tap](../reference/diagnostic-taps.md) writes the playback time at which the spot reaches each pit edge. With a playback, the [playback truth](../reference/rf-output.md#the-playback-truth) lists the fields played and each splice, and `scripts/verify_stages.py` checks the RF's carrier against the frames it names.
 
 ## Technical detail
 
-[S10 developer note](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/s10-playback-mechanics.md){target="_blank"}: the eccentric geometry, the reading of §4.19.1, the limits and the tracking offset.
+[S10 developer note](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/s10-playback-mechanics.md){target="_blank"}: the eccentric geometry, the reading of §4.19.1, the limits, the tracking offset and the playback events.

@@ -113,4 +113,15 @@ double CuttingTrajectory::NeighbourArcLength(double arc_length_m,
   return linear_velocity_m_s_ * neighbour_time_s;
 }
 
+double CuttingTrajectory::NeighbourTime(double time_s,
+                                        std::int64_t turns) const {
+  if (format_ == DiscFormat::kCav) {
+    return time_s + (static_cast<double>(turns) / frame_rate_hz_);
+  }
+  const double radius =
+      RadiusAt(time_s) + (static_cast<double>(turns) * track_pitch_m_);
+  return std::numbers::pi * (radius - start_radius_m_) *
+         (radius + start_radius_m_) / (track_pitch_m_ * linear_velocity_m_s_);
+}
+
 }  // namespace ld_creator

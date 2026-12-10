@@ -27,7 +27,9 @@
 #include "ld_creator/optical_readout/readout_kernel.h"
 #include "ld_creator/pipeline/audio_chain.h"
 #include "ld_creator/pipeline/dropout_truth.h"
+#include "ld_creator/pipeline/playback_truth.h"
 #include "ld_creator/playback_mechanics/playback_mechanics.h"
+#include "ld_creator/playback_mechanics/playback_schedule.h"
 #include "ld_creator/player_front_end/player_front_end.h"
 #include "ld_creator/recording_limiter/recording_limiter.h"
 #include "ld_creator/recording_signal_combiner/recording_signal_combiner.h"
@@ -81,6 +83,18 @@ std::int64_t CeilRatio(const StandardTiming& timing, std::int64_t samples,
          ratio.denominator;
 }
 
+// ⌈field_count·Fm/2 samples × rate/Fm⌉: the samples at `rate_hz` that
+// cover `field_count` field periods.
+std::int64_t CeilFieldRatio(const StandardTiming& timing,
+                            std::int64_t field_count, std::int64_t rate_hz) {
+  const Rational ratio = timing.ModellingRatioOf(rate_hz);
+  const std::int64_t numerator = CheckedMultiply(
+      CheckedMultiply(field_count, timing.modelling_samples_per_frame),
+      ratio.numerator);
+  const std::int64_t denominator = 2 * ratio.denominator;
+  return (numerator + denominator - 1) / denominator;
+}
+
 // The readout clock's samples per frame, as numerator/denominator frames:
 // 80 MHz / frame rate (NTSC 8 008 000/3, PAL 3 200 000/1).
 Rational ReadoutSamplesPerFrame(const StandardTiming& timing) {
@@ -93,6 +107,31 @@ Rational ReadoutSamplesPerFrame(const StandardTiming& timing) {
 // excursion under the largest eccentricity (200 µm) and time-base error
 // (50 µs at 11.4 m/s) the validator allows, and the reflectivity's reach.
 constexpr double kDefectMapMarginM = 2.0e-3;
+
+// The spot's excursion from the locked track under the time-base error and
+// the eccentricity, as kDefectMapMarginM: S10 passes the edges this far
+// beyond the arc spans a playback reads (S10 note, "Playback events").
+constexpr double kReadMarginM = kDefectMapMarginM;
+
+// The readout samples of `run`: its frames, or its playback's fields.
+std::int64_t RunReadoutSampleCount(const PreparedRun& run) {
+  const StandardTiming& timing = TimingFor(run.standard);
+  if (const std::optional<PlaybackConfig>& playback =
+          run.config.playback_mechanics.playback) {
+    return PlaybackReadoutSampleCount(timing, playback->field_count);
+  }
+  return ReadoutSampleCount(timing, run.frame_count);
+}
+
+// The capture samples of `run`: its frames, or its playback's fields.
+std::int64_t RunCaptureSampleCount(const PreparedRun& run) {
+  const StandardTiming& timing = TimingFor(run.standard);
+  if (const std::optional<PlaybackConfig>& playback =
+          run.config.playback_mechanics.playback) {
+    return PlaybackCaptureSampleCount(timing, playback->field_count);
+  }
+  return CaptureSampleCount(timing, run.frame_count);
+}
 
 // The run's disc defects, built once and shared by both passes.
 struct RunDefects {
@@ -193,11 +232,23 @@ ChainResult RunDiscChain(
   } else {
     replicator = std::make_unique<ExactCopyReplicator>();
   }
-  PlaybackMechanics mechanics(cutting, config.playback_mechanics);
+  // S10: one forward read, or the playback's schedule of track jumps.
+  std::optional<PlaybackSchedule> schedule;
+  std::optional<PlaybackMechanics> mechanics_storage;
+  if (const std::optional<PlaybackConfig>& playback =
+          config.playback_mechanics.playback) {
+    schedule.emplace(*playback, cutting, timing);
+    mechanics_storage.emplace(cutting, config.playback_mechanics, *schedule,
+                              schedule->ReadIntervals(cutting, kReadMarginM));
+  } else {
+    mechanics_storage.emplace(cutting, config.playback_mechanics);
+  }
+  PlaybackMechanics& mechanics = *mechanics_storage;
   const ISpotTrajectory& spot = mechanics.Trajectory();
-  // S11–S13.
+  // S11–S13: as long as the playback; the record ends with the run's
+  // frames.
   const ReadoutExtent extent{
-      .sample_count = ReadoutSampleCount(timing, run.frame_count),
+      .sample_count = RunReadoutSampleCount(run),
       .end_arc_length_m = cutting.ArcLengthAt(frame_time(run.frame_count))};
   std::unique_ptr<IOpticalReadout> readout;
   double contrast = 0.0;
@@ -361,13 +412,21 @@ ChainResult RunDiscChain(
 }
 
 // The dropout truth, the defect taps and the summary of a run with defects.
+//
+// With a playback schedule, the truth is of the RF as played: each dropout
+// once for every read of it, in playback time, and frame_id counts the
+// playback's frames from 0 (RF output, "Dropout truth").
 void WriteDefectOutputs(const PreparedRun& run, const RunDefects& defects,
+                        const PlaybackSchedule* schedule,
                         IByteSinkFactory* sinks, ResolvedRecord* record,
                         RfRunResult* result) {
   const StandardTiming& timing = TimingFor(run.standard);
   const ProjectConfig& config = run.config;
-  const std::vector<DropoutRunRow> rows =
-      DropoutTruthRows(defects.dropouts, timing, config.input.first_frame);
+  const std::vector<RunDropout> played =
+      schedule != nullptr ? PlayedDropouts(defects.dropouts, *schedule)
+                          : defects.dropouts;
+  const std::vector<DropoutRunRow> rows = DropoutTruthRows(
+      played, timing, schedule != nullptr ? 0 : config.input.first_frame);
   const std::vector<std::byte> truth =
       SerializeDropoutTruth(run.cvbs_file_id, rows);
   result->dropouts_path = DropoutTruthPath(config.output.rf_path);
@@ -387,8 +446,47 @@ void WriteDefectOutputs(const PreparedRun& run, const RunDefects& defects,
     sink->Write(std::as_bytes(std::span(text.data(), text.size())));
     sink->Close();
   }
-  result->defects =
-      SummariseDefects(defects.dropouts, FrameTime(timing, run.frame_count));
+  result->defects = SummariseDefects(
+      played, schedule != nullptr ? schedule->Duration()
+                                  : FrameTime(timing, run.frame_count));
+}
+
+// The playback truth, and with analogue audio the played audio (RF output,
+// "The playback truth").
+void WritePlaybackOutputs(const PreparedRun& run,
+                          const PlaybackSchedule& schedule,
+                          std::int64_t rf_samples,
+                          const RunOutputServices& services,
+                          RfRunResult* result) {
+  const ProjectConfig& config = run.config;
+  const StandardTiming& timing = TimingFor(run.standard);
+  std::optional<std::vector<PlayedEfmSegment>> efm;
+  if (config.HasEfm()) {
+    const std::unique_ptr<IByteSource> source =
+        services.byte_sources->Open(config.input.efm_path.value_or(""));
+    EfmInput input(source.get(), &run.efm_index, timing,
+                   config.input.first_frame, run.frame_count);
+    const std::unique_ptr<IByteSink> played =
+        services.byte_sinks->Create(PlayedEfmPath(config.output.rf_path));
+    efm = WritePlayedEfm(
+        PlayedEfmBits(schedule, timing, config.input.first_frame), &input,
+        played.get());
+  }
+  const std::string text =
+      SerializePlaybackTruth(run, schedule, rf_samples,
+                             config.HasAnalogueAudio(), efm ? &*efm : nullptr);
+  result->playback_path = PlaybackTruthPath(config.output.rf_path);
+  const std::unique_ptr<IByteSink> sink =
+      services.byte_sinks->Create(result->playback_path);
+  sink->Write(std::as_bytes(std::span(text.data(), text.size())));
+  sink->Close();
+  if (config.HasAnalogueAudio()) {
+    const std::unique_ptr<IByteSource> wav =
+        services.byte_sources->Open(run.audio_path);
+    const std::unique_ptr<IByteSink> audio =
+        services.byte_sinks->Create(PlayedAudioPath(config.output.rf_path));
+    WritePlayedAudio(run, schedule, wav.get(), audio.get());
+  }
 }
 
 }  // namespace
@@ -403,6 +501,17 @@ std::int64_t CaptureSampleCount(const StandardTiming& timing,
                                 std::int64_t frame_count) {
   return CeilRatio(timing, frame_count * timing.modelling_samples_per_frame,
                    kCaptureRateHz);
+}
+
+std::int64_t PlaybackReadoutSampleCount(const StandardTiming& timing,
+                                        std::int64_t field_count) {
+  return CeilFieldRatio(timing, field_count,
+                        static_cast<std::int64_t>(kReadoutRateHz));
+}
+
+std::int64_t PlaybackCaptureSampleCount(const StandardTiming& timing,
+                                        std::int64_t field_count) {
+  return CeilFieldRatio(timing, field_count, kCaptureRateHz);
 }
 
 RfRunResult RunDisc(const PreparedRun& run,
@@ -433,12 +542,12 @@ RfRunResult RunDisc(const PreparedRun& run,
   auto rf_bytes = std::make_unique<HashingByteSink>(
       services.byte_sinks->Create(config.output.rf_path));
   HashingByteSink* rf_hash = rf_bytes.get();
-  const std::unique_ptr<IRfWordSink> rf_words = MakeRfWordSink(
-      config.output.format,
-      {.total_samples = CaptureSampleCount(timing, run.frame_count),
-       .threads = threads,
-       .encoder = "ld-creator " + ld_creator_version},
-      rf_bytes.get());
+  const std::unique_ptr<IRfWordSink> rf_words =
+      MakeRfWordSink(config.output.format,
+                     {.total_samples = RunCaptureSampleCount(run),
+                      .threads = threads,
+                      .encoder = "ld-creator " + ld_creator_version},
+                     rf_bytes.get());
   RfSampleWriter writer(config.rf_capture.profile, rf_words.get());
   CaptureLevel level;
   const ChainResult written = RunDiscChain(
@@ -461,8 +570,16 @@ RfRunResult RunDisc(const PreparedRun& run,
   result.rf_samples_sha256 = writer.SamplesSha256();
   record.rf_sha256 = result.rf_sha256;
   record.rf_samples_sha256 = result.rf_samples_sha256;
+  std::optional<PlaybackSchedule> schedule;
+  if (const std::optional<PlaybackConfig>& playback =
+          config.playback_mechanics.playback) {
+    schedule.emplace(*playback, CuttingTrajectory(config.disc_cutter, timing),
+                     timing);
+    WritePlaybackOutputs(run, *schedule, result.rf_samples, services, &result);
+  }
   if (defects != nullptr) {
-    WriteDefectOutputs(run, *defects, services.byte_sinks, &record, &result);
+    WriteDefectOutputs(run, *defects, schedule ? &*schedule : nullptr,
+                       services.byte_sinks, &record, &result);
   }
   result.resolved_path =
       WriteResolvedProjectFile(run, record, services.byte_sinks);

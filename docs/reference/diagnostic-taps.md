@@ -78,7 +78,7 @@ Data file `<path>.edges`: packed fixed-size records, no header and no padding.
 
 `polarity` is +1 at a pit start and −1 at a pit end. Times are seconds from the origin above; arc length is metres along the spiral from the cutting position at time 0.
 
-D4 times are recording times; D7 times are playback times. On the ideal disc they are equal. With eccentricity or a time-base error, the difference between a D7 edge's time and the D4 time of the same edge is the time-base error at that edge. The D7 frame range is selected by playback time.
+D4 times are recording times; D7 times are playback times. On the ideal disc they are equal. With eccentricity or a time-base error, the difference between a D7 edge's time and the D4 time of the same edge is the time-base error at that edge. The D7 frame range is selected by playback time. With a [playback](project-file.md#playback_mechanicsplayback), the taps of `playback_mechanics` and the stages after it count frames from the playback's start, by playback time, and must lie within its fields; the taps of the stages before it count the run's frames.
 
 The descriptor has the same identity keys as a sampled tap, with `kind: edges`, plus:
 

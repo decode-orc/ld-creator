@@ -526,7 +526,8 @@ void ParseDiscCutter(const YAML::Node& node, NodeReader* reader,
           node, path,
           {"format", "start_radius_mm", "track_pitch_um", "linear_velocity_m_s",
            "exposure_model", "cutting_spot_fwhm_um", "exposure_threshold",
-           "aperture_corrector", "aperture_corrector_delay_ns"})) {
+           "aperture_corrector", "aperture_corrector_delay_ns",
+           "first_programme_frame", "last_programme_frame"})) {
     return;
   }
   reader->Require(node, path, "format");
@@ -561,6 +562,15 @@ void ParseDiscCutter(const YAML::Node& node, NodeReader* reader,
       &config->aperture_corrector);
   reader->ReadDouble(node, path, "aperture_corrector_delay_ns",
                      &config->aperture_corrector_delay_ns);
+  for (const auto& [key, target] :
+       {std::pair{"first_programme_frame", &config->first_programme_frame},
+        std::pair{"last_programme_frame", &config->last_programme_frame}}) {
+    if (node[key]) {
+      std::int64_t frame = 0;
+      reader->ReadInteger(node, path, key, &frame);
+      *target = frame;
+    }
+  }
 }
 
 // A [low, high] pair of numbers.
@@ -775,15 +785,94 @@ void ParseTimeBase(const YAML::Node& node, NodeReader* reader,
                      &config->speed_drift_ppm_per_s);
 }
 
+void ParseTrackJumps(const YAML::Node& node, NodeReader* reader,
+                     std::vector<TrackJumpConfig>* jumps) {
+  const std::string list_path = "playback_mechanics.playback.jumps";
+  if (node.IsNull()) {
+    return;
+  }
+  if (!node.IsSequence()) {
+    reader->Error(list_path + " must be a list");
+    return;
+  }
+  for (std::size_t index = 0; index < node.size(); ++index) {
+    const std::string path = list_path + "[" + std::to_string(index) + "]";
+    const YAML::Node entry = node[index];
+    if (entry.IsNull() || !entry.IsMap()) {
+      reader->Error(path + " must be a mapping");
+      continue;
+    }
+    if (!reader->CheckMap(entry, path,
+                          {"kind", "field", "time_s", "tracks", "repeat",
+                           "every_fields", "every_s"})) {
+      continue;
+    }
+    reader->Require(entry, path, "kind");
+    reader->Require(entry, path, "tracks");
+    TrackJumpConfig jump;
+    reader->ReadChoice<TrackJumpKind>(
+        entry, path, "kind",
+        {{"commanded", TrackJumpKind::kCommanded},
+         {"unintended", TrackJumpKind::kUnintended}},
+        &jump.kind);
+    // A commanded jump is placed by field, an unintended one by time.
+    const bool commanded = jump.kind == TrackJumpKind::kCommanded;
+    reader->Require(entry, path, commanded ? "field" : "time_s");
+    const char* other_place = commanded ? "time_s" : "field";
+    const char* other_interval = commanded ? "every_s" : "every_fields";
+    for (const char* key : {other_place, other_interval}) {
+      if (entry[key]) {
+        reader->Error(NodeReader::Join(path, key) + " is not a key of a " +
+                      (commanded ? "commanded" : "unintended") + " jump");
+      }
+    }
+    reader->ReadInteger(entry, path, "field", &jump.field);
+    reader->ReadDouble(entry, path, "time_s", &jump.time_s);
+    reader->ReadInteger(entry, path, "tracks", &jump.tracks);
+    reader->ReadInteger(entry, path, "repeat", &jump.repeat);
+    if (entry["repeat"] && jump.repeat > 0) {
+      reader->Require(entry, path, commanded ? "every_fields" : "every_s");
+    }
+    reader->ReadInteger(entry, path, "every_fields", &jump.every_fields);
+    reader->ReadDouble(entry, path, "every_s", &jump.every_s);
+    jumps->push_back(jump);
+  }
+}
+
+void ParsePlayback(const YAML::Node& node, NodeReader* reader,
+                   PlaybackConfig* config) {
+  const std::string path = "playback_mechanics.playback";
+  if (!reader->CheckMap(node, path,
+                        {"start_frame", "start_field", "start_offset_us",
+                         "field_count", "jumps"})) {
+    return;
+  }
+  reader->Require(node, path, "field_count");
+  if (node.IsNull()) {
+    return;
+  }
+  reader->ReadInteger(node, path, "start_frame", &config->start_frame);
+  reader->ReadInteger(node, path, "start_field", &config->start_field);
+  reader->ReadDouble(node, path, "start_offset_us", &config->start_offset_us);
+  reader->ReadInteger(node, path, "field_count", &config->field_count);
+  if (const YAML::Node jumps = node["jumps"]) {
+    ParseTrackJumps(jumps, reader, &config->jumps);
+  }
+}
+
 void ParsePlaybackMechanics(const YAML::Node& node, NodeReader* reader,
                             PlaybackMechanicsConfig* config) {
   const std::string path = "playback_mechanics";
-  if (!reader->CheckMap(node, path,
-                        {"eccentricity_um", "eccentricity_phase_deg",
-                         "time_base", "focus_error_um", "radial_tilt_mrad",
-                         "tangential_tilt_mrad", "tracking_offset_um"}) ||
+  if (!reader->CheckMap(
+          node, path,
+          {"eccentricity_um", "eccentricity_phase_deg", "time_base",
+           "focus_error_um", "radial_tilt_mrad", "tangential_tilt_mrad",
+           "tracking_offset_um", "playback"}) ||
       node.IsNull()) {
     return;
+  }
+  if (const YAML::Node playback = node["playback"]) {
+    ParsePlayback(playback, reader, &config->playback.emplace());
   }
   reader->ReadDouble(node, path, "eccentricity_um", &config->eccentricity_um);
   reader->ReadDouble(node, path, "eccentricity_phase_deg",

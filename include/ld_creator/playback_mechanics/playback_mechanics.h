@@ -14,6 +14,7 @@
 
 #include "ld_creator/disc_cutter/cutting_trajectory.h"
 #include "ld_creator/pipeline/stage_interfaces.h"
+#include "ld_creator/playback_mechanics/playback_schedule.h"
 #include "ld_creator/playback_mechanics/spot_trajectory.h"
 #include "ld_creator/playback_mechanics/time_base_spectrum.h"
 #include "ld_creator/project/project_config.h"
@@ -23,23 +24,28 @@ namespace ld_creator {
 // The ideal player's spot trajectory: locked to the disc and tracking
 // perfectly, so x_s(τ) = x(τ), the S8 cutting trajectory evaluated at the
 // playback time, and ρ = 0 (S10 note; register S10.lock).
+//
+// `disc_offset_s` is a forward read of a PlaybackSchedule: the spot reads
+// recording time τ + offset (0 without track jumps).
 class LockedSpotTrajectory final : public ISpotTrajectory {
  public:
-  explicit LockedSpotTrajectory(CuttingTrajectory cutting)
-      : cutting_(cutting) {}
+  explicit LockedSpotTrajectory(CuttingTrajectory cutting,
+                                double disc_offset_s = 0.0)
+      : cutting_(cutting), disc_offset_s_(disc_offset_s) {}
 
   [[nodiscard]] double ArcLengthAt(double playback_time_s) const override {
-    return cutting_.ArcLengthAt(playback_time_s);
+    return cutting_.ArcLengthAt(playback_time_s + disc_offset_s_);
   }
   [[nodiscard]] double SpeedAt(double playback_time_s) const override {
-    return cutting_.SpeedAt(playback_time_s);
+    return cutting_.SpeedAt(playback_time_s + disc_offset_s_);
   }
   [[nodiscard]] double TimeAtArcLength(double arc_length_m) const override {
-    return cutting_.TimeAtArcLength(arc_length_m);
+    return cutting_.TimeAtArcLength(arc_length_m) - disc_offset_s_;
   }
 
  private:
   CuttingTrajectory cutting_;
+  double disc_offset_s_;
 };
 
 // The spot trajectory of a disc with eccentricity and a time-base error,
@@ -65,13 +71,19 @@ class LockedSpotTrajectory final : public ISpotTrajectory {
 // spindle–track centre–spot). t′ is explicit in τ, so the inverse is
 // solved by Newton's method.
 //
+// `disc_offset_s` Δ is a forward read of a PlaybackSchedule (S10 note,
+// "Playback events"): t′ gains Δ, and the rotation harmonics' radius and
+// angle are taken at τ + Δ, the disc's, while the sinusoid, the wander and
+// the speed error stay functions of τ, the player's.
+//
 // Every transcendental function is from dsp/portable_math.h. Immutable;
 // safe to share between threads. O(H + W) per call, with H harmonics and
 // W wander lines (Newton: ≤ 8 iterations).
 class ImpairedSpotTrajectory final : public ISpotTrajectory {
  public:
   ImpairedSpotTrajectory(CuttingTrajectory cutting,
-                         const PlaybackMechanicsConfig& config);
+                         const PlaybackMechanicsConfig& config,
+                         double disc_offset_s = 0.0);
 
   [[nodiscard]] double ArcLengthAt(double playback_time_s) const override;
   [[nodiscard]] double SpeedAt(double playback_time_s) const override;
@@ -107,13 +119,50 @@ class ImpairedSpotTrajectory final : public ISpotTrajectory {
   std::vector<WanderLine> wander_;
   double speed_offset_;
   double speed_drift_per_s_;
+  double disc_offset_s_;
 };
 
 // A spot trajectory for the project's playback_mechanics block: the
 // locked trajectory when it has no timing error, otherwise
-// ImpairedSpotTrajectory.
+// ImpairedSpotTrajectory, reading recording time τ + `disc_offset_s`.
 std::unique_ptr<ISpotTrajectory> MakeSpotTrajectory(
-    const CuttingTrajectory& cutting, const PlaybackMechanicsConfig& config);
+    const CuttingTrajectory& cutting, const PlaybackMechanicsConfig& config,
+    double disc_offset_s = 0.0);
+
+// The spot trajectory of a playback with track jumps (S10 note, "Playback
+// events"): segment k of `schedule` is MakeSpotTrajectory with its offset,
+// so x_s is strictly increasing within a segment and steps at each jump.
+//
+// TimeAtArcLength(x) is the first playback time at which the spot reads x
+// or beyond: inside the first segment whose span reaches x, its inverse;
+// at a segment that starts beyond x (a jump over it), the instant before
+// that segment starts. LowestArcFrom(τ) is the lowest of x_s(τ) and every
+// later segment's start.
+//
+// Immutable; safe to share between threads. O(log S) per call with S
+// segments, O(S) for TimeAtArcLength.
+class ScheduledSpotTrajectory final : public ISpotTrajectory {
+ public:
+  ScheduledSpotTrajectory(const CuttingTrajectory& cutting,
+                          const PlaybackMechanicsConfig& config,
+                          const PlaybackSchedule& schedule);
+
+  [[nodiscard]] double ArcLengthAt(double playback_time_s) const override;
+  [[nodiscard]] double SpeedAt(double playback_time_s) const override;
+  [[nodiscard]] double TimeAtArcLength(double arc_length_m) const override;
+  [[nodiscard]] double LowestArcFrom(double playback_time_s) const override;
+
+ private:
+  [[nodiscard]] std::size_t IndexAt(double playback_time_s) const;
+
+  std::vector<double> starts_;
+  std::vector<std::unique_ptr<ISpotTrajectory>> segments_;
+  // x_s at each segment's start and end.
+  std::vector<double> start_arcs_;
+  std::vector<double> end_arcs_;
+  // The lowest start arc of segments k + 1 onward (∞ past the last).
+  std::vector<double> later_low_;
+};
 
 // S10 playback_mechanics: D6 → D7 for any spot trajectory. The edges pass
 // unchanged; the D6 arc-length watermark becomes the playback time at
@@ -121,11 +170,23 @@ std::unique_ptr<ISpotTrajectory> MakeSpotTrajectory(
 //
 // O(1) per edge. Block-size independent. Thread safety: one thread at a
 // time; Trajectory() may be shared.
+//
+// With a PlaybackSchedule of track jumps, the trajectory is a
+// ScheduledSpotTrajectory, and only the edges inside the schedule's read
+// intervals pass: the spot never reaches the others (S10 note, "Playback
+// events"). The arc-length watermark passes on as `complete_until_m`.
 class PlaybackMechanics final : public IPlaybackMechanics {
  public:
   PlaybackMechanics(const CuttingTrajectory& cutting,
                     const PlaybackMechanicsConfig& config)
       : trajectory_(MakeSpotTrajectory(cutting, config)) {}
+
+  // `schedule`, passing the edges inside `read_intervals` (its
+  // ReadIntervals).
+  PlaybackMechanics(const CuttingTrajectory& cutting,
+                    const PlaybackMechanicsConfig& config,
+                    const PlaybackSchedule& schedule,
+                    std::vector<ReadArcInterval> read_intervals);
 
   void Process(const PitEdgeBlock& input, ScanBlock* output) override;
   void Finish(ScanBlock* output) override;
@@ -136,7 +197,11 @@ class PlaybackMechanics final : public IPlaybackMechanics {
 
  private:
   std::unique_ptr<ISpotTrajectory> trajectory_;
+  // Empty: every edge passes.
+  std::vector<ReadArcInterval> read_intervals_;
+  std::size_t next_interval_ = 0;
   double complete_until_s_ = 0.0;
+  double complete_until_m_ = 0.0;
 };
 
 // S10 playback_mechanics at its ideal setting: D6 → D7. The edges pass
@@ -162,6 +227,7 @@ class LockedPlaybackMechanics final : public IPlaybackMechanics {
  private:
   LockedSpotTrajectory trajectory_;
   double complete_until_s_ = 0.0;
+  double complete_until_m_ = 0.0;
 };
 
 }  // namespace ld_creator

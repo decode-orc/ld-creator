@@ -147,6 +147,8 @@ class PhasePitRenderer {
 
   void Process(const ScanBlock& scan, PhotocurrentBlock* output);
   void Finish(PhotocurrentBlock* output);
+  // As EdgeSumRenderer::Drain.
+  bool Drain(PhotocurrentBlock* output);
 
  private:
   struct Step {
@@ -194,6 +196,9 @@ class PhasePitRenderer {
   bool started_ = false;
   double watermark_m_ = 0.0;
   std::int64_t next_sample_ = 0;
+  // The limit of the latest Process() or Finish(), for Drain().
+  double limit_m_ = 0.0;
+  bool finished_ = false;
 };
 
 }  // namespace ld_creator

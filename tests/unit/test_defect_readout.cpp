@@ -161,6 +161,7 @@ std::vector<double> RenderLinear(const ISpotTrajectory& spot, double length_m,
     all.edges.insert(all.edges.end(), block.edges.begin(), block.edges.end());
   }
   all.complete_until_s = spot.TimeAtArcLength(length_m);
+  all.complete_until_m = length_m;
   std::vector<double> levels;
   PhotocurrentBlock out;
   renderer.Process(all, &out);

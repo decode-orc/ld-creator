@@ -15,6 +15,7 @@
 #include <limits>
 
 #include "ld_creator/dsp/parallel_for.h"
+#include "ld_creator/optical_readout/readout_kernel.h"
 
 namespace ld_creator {
 
@@ -60,17 +61,21 @@ void EdgeSumRenderer::Accept(const ScanBlock& scan) {
       // The record starts at arc length 0 (or at the first edge, if the
       // cutting exposure moves that edge before it).
       window_.push_back({.arc_length_m = std::min(0.0, edge.arc_length_m),
-                         .delta = first_state - kPatternMean});
+                         .delta = first_state - kPatternMean,
+                         .after = first_state - kPatternMean});
       pattern_ = first_state;
       started_ = true;
     }
-    const double delta = edge.polarity == EdgePolarity::kPitStart ? 1.0 : -1.0;
+    const bool pit = edge.polarity == EdgePolarity::kPitStart;
     assert(window_.empty() || edge.arc_length_m >= window_.back().arc_length_m);
-    window_.push_back({.arc_length_m = edge.arc_length_m, .delta = delta});
-    pattern_ += delta;
+    // p after an edge is its polarity's: the edges alternate, and S10 drops
+    // only whole spans the spot never reads.
+    pattern_ = pit ? 1.0 : 0.0;
+    window_.push_back({.arc_length_m = edge.arc_length_m,
+                       .delta = pit ? 1.0 : -1.0,
+                       .after = pattern_ - kPatternMean});
   }
-  watermark_m_ =
-      std::max(watermark_m_, trajectory_->ArcLengthAt(scan.complete_until_s));
+  watermark_m_ = std::max(watermark_m_, scan.complete_until_m);
 }
 
 void EdgeSumRenderer::Process(const ScanBlock& scan,
@@ -83,8 +88,9 @@ void EdgeSumRenderer::Process(const ScanBlock& scan,
   }
   // Windows that reach the end of the record wait for Finish(), which adds
   // the closing step.
-  Render(std::min(watermark_m_, extent_.end_arc_length_m) - kWatermarkMarginM,
-         output);
+  limit_m_ =
+      std::min(watermark_m_, extent_.end_arc_length_m) - kWatermarkMarginM;
+  Render(limit_m_, output);
 }
 
 void EdgeSumRenderer::Finish(PhotocurrentBlock* output) {
@@ -92,24 +98,53 @@ void EdgeSumRenderer::Finish(PhotocurrentBlock* output) {
   output->level.clear();
   if (started_) {
     window_.push_back({.arc_length_m = extent_.end_arc_length_m,
-                       .delta = kPatternMean - pattern_});
+                       .delta = kPatternMean - pattern_,
+                       .after = 0.0});
   }
   // With no edges at all, d = 0 everywhere: the mean level.
-  Render(std::numeric_limits<double>::infinity(), output);
+  finished_ = true;
+  limit_m_ = std::numeric_limits<double>::infinity();
+  Render(limit_m_, output);
+}
+
+bool EdgeSumRenderer::Drain(PhotocurrentBlock* output) {
+  output->first_sample = next_sample_;
+  output->level.clear();
+  if (started_ || finished_) {
+    Render(limit_m_, output);
+  }
+  return !output->level.empty();
+}
+
+std::size_t EdgeSumRenderer::StepAfter(double position_m) const {
+  const auto it = std::upper_bound(
+      window_.begin(), window_.end(), position_m,
+      [](double value, const Step& step) { return value < step.arc_length_m; });
+  return static_cast<std::size_t>(it - window_.begin());
 }
 
 void EdgeSumRenderer::Render(double limit_m, PhotocurrentBlock* output) {
   const double reach = response_->HalfWidth();
-  // The ready samples in order, and the first step of each one's window: a
-  // step leaves the window for good once a sample has passed it.
+  // The ready samples in order, and the first step of each one's window.
   spots_.clear();
   firsts_.clear();
-  std::size_t first = window_first_;
+  std::size_t first = first_;
+  double previous = last_spot_;
+  bool has_previous = has_last_;
   std::int64_t sample = next_sample_;
-  while (sample < extent_.sample_count) {
+  while (sample < extent_.sample_count &&
+         spots_.size() < kMaxSamplesPerRender) {
     const double spot = spot_samples_.At(sample);
     if (!(spot + reach < limit_m)) {
       break;
+    }
+    if (has_previous &&
+        (spot < previous || spot - previous > kTrackJumpStepM)) {
+      // A track jump: it starts a new batch, and the window is found anew.
+      if (!spots_.empty()) {
+        break;
+      }
+      first = StepAfter(spot - reach);
     }
     while (first < window_.size() &&
            window_[first].arc_length_m <= spot - reach) {
@@ -117,18 +152,13 @@ void EdgeSumRenderer::Render(double limit_m, PhotocurrentBlock* output) {
     }
     spots_.push_back(spot);
     firsts_.push_back(first);
+    previous = spot;
+    has_previous = true;
     ++sample;
   }
   const std::size_t count = spots_.size();
   if (count == 0) {
     return;
-  }
-  // d_left as each step passes, summed in the order the steps pass.
-  folded_.resize(first - window_first_ + 1);
-  folded_[0] = left_;
-  for (std::size_t k = window_first_; k < first; ++k) {
-    folded_[k - window_first_ + 1] =
-        folded_[k - window_first_] + window_[k].delta;
   }
   const std::size_t offset = output->level.size();
   output->level.resize(offset + count);
@@ -139,20 +169,31 @@ void EdgeSumRenderer::Render(double limit_m, PhotocurrentBlock* output) {
     }
   });
   next_sample_ = sample;
-  left_ = folded_.back();
-  window_first_ = first;
+  first_ = first;
+  last_spot_ = previous;
+  has_last_ = true;
+  // Keep the steps the latest sample's window starts at, and every step a
+  // later sample can read.
+  std::size_t keep = first;
+  if (next_sample_ < extent_.sample_count) {
+    const double lowest = trajectory_->LowestArcFrom(
+        static_cast<double>(next_sample_) / kReadoutRateHz);
+    keep = std::min(keep, StepAfter(lowest - reach));
+  }
   // Drop the passed steps once they are half of those kept.
-  if (window_first_ > window_.size() / 2) {
+  if (keep > window_.size() / 2) {
+    before_ = window_[keep - 1].after;
     window_.erase(window_.begin(),
-                  window_.begin() + static_cast<std::ptrdiff_t>(window_first_));
-    window_first_ = 0;
+                  window_.begin() + static_cast<std::ptrdiff_t>(keep));
+    first_ -= keep;
   }
 }
 
 double EdgeSumRenderer::SampleAt(double spot_m, std::size_t first) const {
   const EdgeResponseTable& response = *response_;
   const double reach = response.HalfWidth();
-  double sum = response.Mass() * folded_[first - window_first_];
+  const double left = first > 0 ? window_[first - 1].after : before_;
+  double sum = response.Mass() * left;
   for (std::size_t k = first; k < window_.size(); ++k) {
     const Step& step = window_[k];
     const double offset = spot_m - step.arc_length_m;

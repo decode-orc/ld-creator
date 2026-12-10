@@ -49,6 +49,8 @@ struct RfRunResult {
   // With disc_replicator.defects: the dropout truth and the summary.
   std::string dropouts_path;
   std::optional<DefectRunSummary> defects;
+  // With playback_mechanics.playback: the playback truth.
+  std::string playback_path;
 };
 
 // Blocks queued at each thread handoff; affects memory and speed only.

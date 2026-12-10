@@ -162,9 +162,11 @@ add_library(ld_creator_core
     src/pipeline/carrier_diagnostic_run.cpp
     src/pipeline/disc_run.cpp
     src/pipeline/dropout_truth.cpp
+    src/pipeline/playback_truth.cpp
     src/pipeline/run_chain.cpp
     src/pipeline/run_setup.cpp
     src/playback_mechanics/playback_mechanics.cpp
+    src/playback_mechanics/playback_schedule.cpp
     src/playback_mechanics/time_base_spectrum.cpp
     src/player_front_end/player_front_end.cpp
     src/project/number_format.cpp

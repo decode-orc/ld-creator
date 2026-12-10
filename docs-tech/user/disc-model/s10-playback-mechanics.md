@@ -260,6 +260,104 @@ limit on a static offset; Amendment 1 §12.1.4.5 bounds the servo's noise
 a static offset. The range, ±0.5 µm, keeps the spot nearer its own track
 than a neighbour at the smallest pitch.
 
+### Playback events
+
+Without `playback`, the spot reads the run's frames once, forward, from
+the start of the first. With it, the player starts on a given field and
+jumps between tracks: still and step frames, slow, fast and reverse play,
+and the unintended jumps of a player that skips or sticks (register
+`S10.playback`; [playback-events plan](../playback-events-plan.md), D1–D4).
+
+**Start.** The spot starts at recording time
+
+```
+t₀ = F·T_frame + (f − 1)·T_field + Δt
+```
+
+for input frame `F` (counted from `input.first_frame`), field `f` (1 or 2)
+and a further `Δt` (`start_offset_us`, less than a field) for a start at any
+disc angle. The playback lasts `field_count` fields; that is the RF's
+length. Its fields are counted from the playback's start, so a commanded
+jump at field `N` is at playback time
+
+```
+τ_N = N·T_field − Δt
+```
+
+where `T_field = 1/(2·fr)` is formed from the exact frame rate.
+
+**Jumps.** A jump of `n` tracks (outward positive) moves the spot to the
+same disc angle `n` revolutions away, instantaneously (D4). The playback is
+then a set of forward reads, the segments: segment `k` covers playback
+times `[τ_k, τ_{k+1})` and reads recording time `τ + Δ_k`, with `Δ_0 = t₀`.
+At a jump at `τ`:
+
+- **CAV.** A revolution is a frame, so `Δ ← Δ + n/fr`, exact.
+- **CLV.** The spiral's radius grows by one pitch per revolution, so the
+  spot lands where it is `n·p` further out:
+  `t′ = π((r(t) + n·p)² − r₀²)/(p·v)` with `t = τ + Δ`, and `Δ ← t′ − τ`
+  (`CuttingTrajectory::NeighbourTime`).
+
+A **commanded** jump is placed at the start of field `N` of the playback,
+inside its field blanking (BBC RD 1986/01 §1.1): these are the modes of
+play, and the validator refuses them on CLV, which IEC 60857 and IEC 60856
+say does not allow still pictures (D3). An **unintended** jump gives its
+playback time in seconds, at any instant, on either format. Either may
+repeat, every `every_fields` fields or every `every_s` seconds. Jumps at
+the same instant are applied in the order listed, as one splice whose
+track count is their sum. Jumps at or before the start, or at or after the
+end, are ignored, and the validator refuses them.
+
+Examples, with `T_frame` a revolution on CAV:
+
+| Play | Jumps |
+|------|-------|
+| Still frame | back 1 track at field 2, repeated every 2 fields |
+| Step forward | none: one frame, then the next |
+| Slow, ×½ | back 1 track every 4 fields |
+| Fast, ×3 | on 2 tracks every 2 fields |
+| Reverse, ×1 | back 2 tracks every 2 fields |
+| Sticking | an unintended jump back 1 track, repeated every revolution |
+
+**Trajectory.** Each segment is the trajectory of the sections above
+(locked, or with eccentricity, time-base error and the rest) with its
+offset: `x_s(τ) = x(t′(τ + Δ_k))` within the segment. The eccentricity and
+the time-base terms are evaluated at the disc time `τ + Δ_k`, so the disc's
+rotation phase carries across a jump, as it does on a player whose spindle
+keeps turning. Within a segment the trajectory is strictly increasing, so
+the Newton inverse applies unchanged. Over the whole playback the spot's
+arc length steps at each jump, and two functions replace the inverse's
+role:
+
+- the first playback time at which the spot reads at or beyond an arc
+  length (S11 renders a sample once the edges up to it have arrived); a
+  jump over the arc length returns the instant just before the jump;
+- the lowest arc length the spot reads at or after a playback time, which
+  is the lowest of its own position and every later segment's start (S11
+  keeps every edge from there on).
+
+**Read intervals.** The schedule is known before the run, so S10 passes on
+only the edges within the arc intervals the spot reads. Each segment's
+span is widened by a revolution either side, for the neighbours the
+crosstalk reads, and by the 2 mm the defect map is widened by; overlapping
+intervals merge. S1–S9 still process every frame of the run, so a jump far
+ahead costs their time over the frames between.
+
+**What the validator checks** (besides the ranges in the YAML block below):
+
+- every read lies within the run's frames;
+- the edges held for reads back stay within their bound (S11 note,
+  "Playback events");
+- taps of S10 and later stages lie within the playback's frames, which are
+  counted from the playback's start;
+- `player_front_end.mtf_equaliser: inverse` is refused, because the
+  diagnostic equaliser rebuilds the RF from the edges along one forward
+  read.
+
+The truths of a playback (the played fields and splices, the dropouts as
+read, the played audio and EFM) are written beside the RF
+([RF output](../../../docs/reference/rf-output.md#the-playback-truth)).
+
 ## Parameters
 
 | Register row | Value |
@@ -277,6 +375,7 @@ than a neighbour at the smallest pitch.
 | `S10.focus_error` | 0 (ideal); within §11.3.2 |
 | `S10.tilt` | 0 radial, 0 tangential (ideal); total ≤ 10 mrad (§11.3.1) |
 | `S10.tracking_offset` | 0 (ideal); no IEC limit (declared range ±0.5 µm) |
+| `S10.playback` | none: one forward read of the run (ideal) |
 | `S10.radial_deviation_limit` | 160 µm per revolution (§4.18.1) |
 | `S10.adjacent_track_shift_limit` | ±25 ns (§4.19.2, CAV) |
 
@@ -292,6 +391,9 @@ than a neighbour at the smallest pitch.
   consecutive tracks have the same phase, so §4.19.2's adjacent-track shift
   is zero: `x_s` is continuous.
 - Focus and tilt are static over the run.
+- A track jump is instantaneous: the spot leaves one track and reads the
+  same disc angle on the other. The crossing of the tracks between and the
+  servo's settling are not modelled ([playback-events plan](../playback-events-plan.md#not-scheduled-the-jump-crossing-d4)).
 - The rotation harmonics' phases are fixed to the disc angle `n(τ)` of the
   playback time, not of `t′`. The two differ by at most the time-base
   error times the rotation rate, 50 µs × 30 Hz = 1.5·10⁻³ turns, so `t′`
@@ -336,6 +438,21 @@ than a neighbour at the smallest pitch.
 | `time_base.wander.seed` | int | 0 | any | — |
 | `time_base.speed_offset_ppm` | float | 0 | −100–100 (`ε`) | — |
 | `time_base.speed_drift_ppm_per_s` | float | 0 | −10–10 (`d`); `\|ε\| + \|d\|·T` ≤ 100 ppm over the run | — |
+| `playback.start_frame` | int | 0 | 0 or more; every read within the run | — |
+| `playback.start_field` | int | 1 | 1 or 2 | — |
+| `playback.start_offset_us` | float | 0 | 0 to below a field period | — |
+| `playback.field_count` | int | required | 1 or more | — |
+| `playback.jumps` | list of maps | empty | see below | — |
+| `playback.jumps[].kind` | string | required | `commanded` (CAV only), `unintended` | — |
+| `playback.jumps[].field` | int | required for `commanded` | after the start, before the end | — |
+| `playback.jumps[].time_s` | float | required for `unintended` | after the start, before the end | — |
+| `playback.jumps[].tracks` | int | required | any; outward positive | — |
+| `playback.jumps[].repeat` | int | 0 | 0 or more; every repeat before the end | — |
+| `playback.jumps[].every_fields` | int | required when a `commanded` jump repeats | 1 or more | — |
+| `playback.jumps[].every_s` | float | required when an `unintended` jump repeats | more than 0 | — |
+
+A `commanded` jump takes `field` and `every_fields`, and an `unintended`
+one `time_s` and `every_s`; the keys of the other kind are refused.
 
 The ranges keep `x_s` strictly increasing:
 - the sinusoid's rate modulation is at most `π·2000 Hz·50 µs` = 0.31;
@@ -450,6 +567,67 @@ pits and a 0.1 µm offset and compares the fundamental and 3rd harmonic with
 `rf_analysis.readout_transfer_pit` at that offset: within 2·10⁻⁸; the
 blanking fundamental falls from 0.10290 on the track to 0.10070.
 
+### Playback-event checks
+
+Unit tests (`tests/unit/test_playback_schedule.cpp`):
+
+- A still frame reads the same recording interval in each segment, to
+  10⁻¹⁵ s; commanded jumps fall at their fields' starts to 10⁻¹⁵ s, and
+  `start_offset_us` moves them.
+- A CAV jump of `n` tracks changes `TurnsAt` by exactly `n` and the radius
+  by `n` pitches; a CLV jump changes them by `n` (10⁻⁹) and `n` pitches
+  (10⁻¹⁵ m).
+- Jumps at one instant make one splice, in list order; jumps outside the
+  playback are ignored.
+- The read intervals merge and are widened by a revolution; a reverse play
+  holds the frames it reads back, a forward read two revolutions.
+- The scheduled trajectory is each segment's locked trajectory at its
+  offset; with one segment it equals the trajectory without a schedule;
+  its first-reach inverse and lowest-arc function behave as above.
+
+Runs (Task 1.3 of the [plan](../playback-events-plan.md)):
+
+- With a `playback` of the whole run and no jumps, and with a jump of 0
+  tracks at a field's blanking, the RF is byte-identical to the run
+  without `playback` (NTSC CAV, PAL CLV, NTSC phase-pit readout with
+  crosstalk).
+- A PAL still frame of one revolution read twice gives two spans of
+  photocurrent equal to 2.1·10⁻¹⁰ (linear readout), 2.7·10⁻¹⁰ (phase-pit
+  with crosstalk) and 2.8·10⁻¹⁰ (with surface noise). Not 0: the segments'
+  arc lengths differ by about 10⁻¹⁶ m of rounding, times the edge response's
+  slope of about 10⁶ per metre.
+
+`scripts/verify_stages.py` (`playback_checks.py`, sharing no code with
+ld-creator) runs a CAV disc with commanded and unintended jumps and a CLV
+disc with unintended ones, and checks:
+
+- the truth's segment offsets against the geometry: CAV exact, CLV within
+  1.4·10⁻¹³ s;
+- the RF carrier's phase against the S5 phase at the recording time the
+  truth names, sample by sample: coherence 0.96–1.000 in every segment
+  (lowest on the colour bars, where the MTF passes the FM sidebands
+  unequally, the same on a forward read), the same mean in every segment
+  within 3·10⁻⁵ rad, and 0.01–0.06 with the previous segment's offset in
+  its place;
+- the splices' frames, fields and lines, from the segments.
+
+Its audio and EFM section (`audio_efm_checks.py`) runs the EFM data disc
+with a playback on each standard: a still frame in the first data, a step
+on a track, and an unintended jump that lands in the gap in the stream
+(PAL) or reads out of it into the second data (NTSC). It places the input
+`.efm` and its index by the E1 timing contract (`efm_measure.read_truth`)
+and checks:
+
+- each segment's channel bits against the geometry's offsets: exact;
+- the played t-values, segment by segment, against the input's runs that
+  lie wholly within those bits: all equal, on NTSC (129 620 t-values) and
+  PAL (182 030, with no t-values in the segment within the gap).
+
+Unit tests (`tests/unit/test_playback_truth.cpp`): a PAL still frame reads
+one frame's 172 872 channel bits three times and writes the same t-values
+each time; a forward jump of one track leaves out the frame's bits it
+skips and the runs it cuts; a gap writes no t-values.
+
 ## Implementation
 
 `LockedPlaybackMechanics` and `PlaybackMechanics` (`src/playback_mechanics/`)
@@ -479,6 +657,17 @@ inverse).
 - **Choice of trajectory.** `MakeSpotTrajectory` chooses the locked
   trajectory when there is no timing error, so the ideal disc's RF is
   byte-identical to before.
+- **Playback events.** `PlaybackSchedule`
+  (`playback_mechanics/playback_schedule.h`) resolves the start and the
+  jumps into segments, with their offsets, read intervals and the
+  recording time held for reads back. `ScheduledSpotTrajectory` holds one
+  trajectory per segment, made by `MakeSpotTrajectory` with the segment's
+  offset, and finds the segment by binary search. A schedule of one
+  segment from recording time 0 gives the same trajectory as no schedule,
+  and a jump of 0 tracks gives the same RF, byte for byte.
+- **Watermark.** Both stages pass on the D6 arc-length watermark beside the
+  playback time (`ScanBlock.complete_until_m`); after a jump the time no
+  longer orders the edges, and S11 waits on the arc length.
 
 ## Diagnostic tap
 

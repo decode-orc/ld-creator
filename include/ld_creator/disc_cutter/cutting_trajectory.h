@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <cstdint>
+
 #include "ld_creator/project/project_config.h"
 #include "ld_creator/standards/standard_timing.h"
 
@@ -49,6 +51,7 @@ class CuttingTrajectory {
   // dr/dt in m/s: p·fr for CAV, p·v/(2π·r(t)) for CLV.
   [[nodiscard]] double RadialSpeedAt(double time_s) const;
 
+  [[nodiscard]] DiscFormat Format() const { return format_; }
   [[nodiscard]] double StartRadius() const { return start_radius_m_; }
   [[nodiscard]] double TrackPitch() const { return track_pitch_m_; }
 
@@ -70,6 +73,13 @@ class CuttingTrajectory {
   // that does not cancel, then x = v·t′. Before the start of the spiral the
   // result is negative. O(1).
   [[nodiscard]] double NeighbourArcLength(double arc_length_m, int turns) const;
+
+  // The recording time of the point at the same disc angle as time `time_s`,
+  // `turns` revolutions further out (negative: further in): the time
+  // NeighbourArcLength reaches. CAV: t + turns/fr, exact to the rounding of
+  // turns/fr. CLV: π·(r′ − r₀)·(r′ + r₀)/(p·v) with r′ = r(t) + turns·p.
+  // Before the start of the spiral the result is negative. O(1).
+  [[nodiscard]] double NeighbourTime(double time_s, std::int64_t turns) const;
 
  private:
   DiscFormat format_;

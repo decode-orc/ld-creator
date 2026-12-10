@@ -189,11 +189,13 @@ std::vector<ScanBlock> PitTrain(double period, double length, double speed) {
                                                  : EdgePolarity::kPitEnd;
     if (block.edges.size() == 50) {
       block.complete_until_s = x / speed;
+      block.complete_until_m = x;
       blocks.push_back(block);
       block = ScanBlock{};
     }
   }
   block.complete_until_s = length / speed;
+  block.complete_until_m = length;
   blocks.push_back(block);
   return blocks;
 }
@@ -316,12 +318,14 @@ void Neighbours(const PhasePitOptics& optics, const Settings& s) {
                                                    : EdgePolarity::kPitEnd;
       if (block.edges.size() == 97) {
         block.complete_until_s = block.edges.back().arc_length_m / kSpeed;
+        block.complete_until_m = block.edges.back().arc_length_m;
         blocks.push_back(block);
         block = ScanBlock{};
       }
     }
     block.complete_until_s =
         cutting.ArcLengthAt(turns / ntsc::kFrameRateHz) / kSpeed;
+    block.complete_until_m = cutting.ArcLengthAt(turns / ntsc::kFrameRateHz);
     blocks.push_back(block);
   }
   const double length = cutting.ArcLengthAt(turns / ntsc::kFrameRateHz);

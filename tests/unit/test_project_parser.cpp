@@ -623,5 +623,73 @@ TEST(ProjectParserTest, ReportsDefectKeyErrorsWithTheirPaths) {
                        "'stains'"));
 }
 
+TEST(ProjectParserTest, ReadsThePlaybackAndItsJumps) {
+  const ProjectConfig config =
+      ParseValid(kRequired +
+                 "playback_mechanics:\n"
+                 "  playback:\n"
+                 "    start_frame: 4\n"
+                 "    start_field: 2\n"
+                 "    start_offset_us: 120.5\n"
+                 "    field_count: 30\n"
+                 "    jumps:\n"
+                 "      - {kind: commanded, field: 2, tracks: -1, repeat: 3,"
+                 " every_fields: 2}\n"
+                 "      - {kind: unintended, time_s: 0.25, tracks: 7}\n");
+  if (!config.playback_mechanics.playback.has_value()) {
+    FAIL();
+  }
+  const PlaybackConfig& playback = config.playback_mechanics.playback.value();
+  EXPECT_EQ(playback.start_frame, 4);
+  EXPECT_EQ(playback.start_field, 2);
+  EXPECT_EQ(playback.start_offset_us, 120.5);
+  EXPECT_EQ(playback.field_count, 30);
+  ASSERT_EQ(playback.jumps.size(), 2U);
+  EXPECT_EQ(playback.jumps[0].kind, TrackJumpKind::kCommanded);
+  EXPECT_EQ(playback.jumps[0].field, 2);
+  EXPECT_EQ(playback.jumps[0].tracks, -1);
+  EXPECT_EQ(playback.jumps[0].repeat, 3);
+  EXPECT_EQ(playback.jumps[0].every_fields, 2);
+  EXPECT_EQ(playback.jumps[1].kind, TrackJumpKind::kUnintended);
+  EXPECT_EQ(playback.jumps[1].time_s, 0.25);
+  EXPECT_EQ(playback.jumps[1].tracks, 7);
+
+  EXPECT_FALSE(ParseValid(kRequired).playback_mechanics.playback.has_value());
+}
+
+TEST(ProjectParserTest, RefusesPlaybackKeysOfTheOtherJumpKind) {
+  const std::string head = kRequired +
+                           "playback_mechanics:\n"
+                           "  playback:\n";
+  EXPECT_TRUE(HasError(ParseProjectText(head + "    start_frame: 1\n"),
+                       "playback_mechanics.playback.field_count is required"));
+  EXPECT_TRUE(HasError(
+      ParseProjectText(head + "    field_count: 4\n"
+                              "    jumps: [{kind: commanded, time_s: 0.1, "
+                              "tracks: 1}]\n"),
+      "playback_mechanics.playback.jumps[0].time_s is not a key of a "
+      "commanded jump"));
+  EXPECT_TRUE(HasError(
+      ParseProjectText(head + "    field_count: 4\n"
+                              "    jumps: [{kind: unintended, time_s: 0.01, "
+                              "tracks: 1, repeat: 2}]\n"),
+      "playback_mechanics.playback.jumps[0].every_s is required"));
+  EXPECT_TRUE(HasError(
+      ParseProjectText(head +
+                       "    field_count: 4\n"
+                       "    jumps: [{kind: sideways, field: 1, tracks: 1}]\n"),
+      "playback_mechanics.playback.jumps[0].kind"));
+}
+
+TEST(ProjectParserTest, ReadsTheProgrammeArea) {
+  std::string text = kRequired;
+  const std::string pitch = "  track_pitch_um: 1.6667\n";
+  text.insert(text.find(pitch) + pitch.size(),
+              "  first_programme_frame: 10\n  last_programme_frame: 90\n");
+  const ProjectConfig config = ParseValid(text);
+  EXPECT_EQ(config.disc_cutter.first_programme_frame, 10);
+  EXPECT_EQ(config.disc_cutter.last_programme_frame, 90);
+}
+
 }  // namespace
 }  // namespace ld_creator

@@ -29,6 +29,14 @@ std::int64_t ReadoutSampleCount(const StandardTiming& timing,
 std::int64_t CaptureSampleCount(const StandardTiming& timing,
                                 std::int64_t frame_count);
 
+// The same for a playback of `field_count` field periods (S10 note,
+// "Playback events"): ⌈field_count·Fm·rate/(2·Fm)⌉, equal to the frame
+// forms for an even count.
+std::int64_t PlaybackReadoutSampleCount(const StandardTiming& timing,
+                                        std::int64_t field_count);
+std::int64_t PlaybackCaptureSampleCount(const StandardTiming& timing,
+                                        std::int64_t field_count);
+
 // Runs a project whose output.mode is disc: S1 → S2 → … → S13 → S14, with
 // the disc type and start radius from disc_cutter. Writes the RF to
 // output.rf_path, every declared tap, and the resolved project beside the

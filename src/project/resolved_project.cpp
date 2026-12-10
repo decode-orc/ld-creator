@@ -82,6 +82,38 @@ std::string Range(DefectRange range) {
   return "[" + FormatDouble(range.low) + ", " + FormatDouble(range.high) + "]";
 }
 
+// playback_mechanics.playback, every key with its effective value. The
+// jumps' list is written only when it has entries, and each jump writes
+// the keys of its kind.
+void EmitPlayback(const PlaybackConfig& playback, YamlText* yaml) {
+  yaml->Line("  playback:");
+  yaml->Line("    start_frame: " + std::to_string(playback.start_frame));
+  yaml->Line("    start_field: " + std::to_string(playback.start_field));
+  yaml->Line("    start_offset_us: " + FormatDouble(playback.start_offset_us));
+  yaml->Line("    field_count: " + std::to_string(playback.field_count));
+  if (playback.jumps.empty()) {
+    return;
+  }
+  yaml->Line("    jumps:");
+  for (const TrackJumpConfig& jump : playback.jumps) {
+    const bool commanded = jump.kind == TrackJumpKind::kCommanded;
+    yaml->Line(std::string("      - kind: ") +
+               (commanded ? "commanded" : "unintended"));
+    if (commanded) {
+      yaml->Line("        field: " + std::to_string(jump.field));
+    } else {
+      yaml->Line("        time_s: " + FormatDouble(jump.time_s));
+    }
+    yaml->Line("        tracks: " + std::to_string(jump.tracks));
+    yaml->Line("        repeat: " + std::to_string(jump.repeat));
+    if (commanded) {
+      yaml->Line("        every_fields: " + std::to_string(jump.every_fields));
+    } else {
+      yaml->Line("        every_s: " + FormatDouble(jump.every_s));
+    }
+  }
+}
+
 // playback_mechanics.time_base, every key with its effective value. The
 // rotation harmonics' list is written only when it has entries.
 void EmitTimeBase(const TimeBaseConfig& time_base, YamlText* yaml) {
@@ -281,6 +313,16 @@ std::string EmitResolvedProject(const ProjectConfig& config,
            ToString(config.disc_cutter.aperture_corrector));
   yaml.Key("aperture_corrector_delay_ns",
            FormatDouble(config.disc_cutter.aperture_corrector_delay_ns));
+  // Absent, every frame is programme; nothing is written, so a run without
+  // them is unchanged.
+  if (config.disc_cutter.first_programme_frame) {
+    yaml.Key("first_programme_frame",
+             std::to_string(*config.disc_cutter.first_programme_frame));
+  }
+  if (config.disc_cutter.last_programme_frame) {
+    yaml.Key("last_programme_frame",
+             std::to_string(*config.disc_cutter.last_programme_frame));
+  }
   yaml.Line("");
 
   const DiscReplicatorConfig& replicator = config.disc_replicator;
@@ -318,6 +360,10 @@ std::string EmitResolvedProject(const ProjectConfig& config,
   yaml.Key("tangential_tilt_mrad",
            FormatDouble(mechanics.tangential_tilt_mrad));
   yaml.Key("tracking_offset_um", FormatDouble(mechanics.tracking_offset_um));
+  // Absent playback writes nothing, so a run without one is unchanged.
+  if (mechanics.playback) {
+    EmitPlayback(*mechanics.playback, &yaml);
+  }
   yaml.Line("");
 
   yaml.Block("optical_readout");

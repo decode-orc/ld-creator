@@ -207,12 +207,14 @@ std::vector<ScanBlock> LockedEdges(const CuttingTrajectory& cutting,
     if (block.edges.size() == 97) {
       block.complete_until_s =
           block.edges.back().arc_length_m / LockedSpiral::kSpeed;
+      block.complete_until_m = block.edges.back().arc_length_m;
       blocks.push_back(block);
       block = ScanBlock{};
     }
   }
   block.complete_until_s =
       cutting.ArcLengthAt(turns / ntsc::kFrameRateHz) / LockedSpiral::kSpeed;
+  block.complete_until_m = cutting.ArcLengthAt(turns / ntsc::kFrameRateHz);
   blocks.push_back(block);
   return blocks;
 }

@@ -72,21 +72,31 @@ class StageNode final : public IBlockConsumer<In> {
   void Consume(In&& block) override {
     Out output;
     stage_->Process(block, &output);
-    if (!IsEmptyBlock(output)) {
-      downstream_->Consume(std::move(output));
-    }
+    Pass(std::move(output));
   }
 
   void Close() override {
     Out output;
     stage_->Finish(&output);
-    if (!IsEmptyBlock(output)) {
-      downstream_->Consume(std::move(output));
-    }
+    Pass(std::move(output));
     downstream_->Close();
   }
 
  private:
+  // Passes `output` on, then whatever the stage drains after it.
+  void Pass(Out&& output) {
+    if (!IsEmptyBlock(output)) {
+      downstream_->Consume(std::move(output));
+    }
+    Out more;
+    while (stage_->Drain(&more)) {
+      if (!IsEmptyBlock(more)) {
+        downstream_->Consume(std::move(more));
+      }
+      more = Out{};
+    }
+  }
+
   IBlockStage<In, Out>* stage_;
   IBlockConsumer<Out>* downstream_;
 };

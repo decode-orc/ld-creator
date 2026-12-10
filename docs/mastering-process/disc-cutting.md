@@ -148,9 +148,9 @@ The drive is biased at half power, and clipped at zero where a land is flanked b
 
 | Block | Keys |
 |-------|------|
-| [`disc_cutter`](../reference/project-file.md#disc_cutter) | `format`, `start_radius_mm`, `track_pitch_um` (1.4–2.0 µm in tolerance, §4.15), `linear_velocity_m_s` (CLV only; 10.1–11.4 m/s in tolerance on NTSC, 8.4–9.5 m/s on PAL), `exposure_model`, `cutting_spot_fwhm_um`, `exposure_threshold`, `aperture_corrector`, `aperture_corrector_delay_ns` (default 33 ns on NTSC, 37.65 ns on PAL) |
+| [`disc_cutter`](../reference/project-file.md#disc_cutter) | `format`, `start_radius_mm`, `track_pitch_um` (1.4–2.0 µm in tolerance, §4.15), `linear_velocity_m_s` (CLV only; 10.1–11.4 m/s in tolerance on NTSC, 8.4–9.5 m/s on PAL), `exposure_model`, `cutting_spot_fwhm_um`, `exposure_threshold`, `aperture_corrector`, `aperture_corrector_delay_ns` (default 33 ns on NTSC, 37.65 ns on PAL), `first_programme_frame`, `last_programme_frame` |
 
-The run must end at or inside 145 mm (§4.12); ld-creator checks this against the input's length before it starts.
+The programme must end at or inside 145 mm (§4.12); ld-creator checks this against the input's length before it starts. A run can also hold the end of a lead-in and the start of a lead-out around its programme: `first_programme_frame` and `last_programme_frame` name the programme's frames, and ld-creator then checks that the programme starts at 55 mm or further out (§4.11), ends at or inside 145 mm, and that the lead-out is at least 2 mm wide (§4.14). The cutter cuts every area the same way; the areas differ in the codes the input carries ([project file](../reference/project-file.md#disc_cutter)).
 
 The exposure model adds about 10–15 % to a run's time.
 

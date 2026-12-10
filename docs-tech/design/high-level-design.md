@@ -47,12 +47,23 @@ In scope:
   ld-creator as an RF-domain impairment so that a decoder's RF dropout
   detection can be measured. S9 draws them in disc space, S9 and S11
   render them, and the run writes their truth (§2.3, §3.1).
+- **Playback events**: where the player starts, and the track jumps of
+  still, step, slow, fast and reverse play (commanded, CAV only) and of a
+  player that skips or sticks (unintended, CAV or CLV), each an
+  instantaneous jump to the same disc angle on another track. S10 resolves
+  them into forward reads before the run; S11 reads across the jumps from
+  the edges it holds, and the run writes the played sequence as a truth
+  (§2.3; [S10](../user/disc-model/s10-playback-mechanics.md), "Playback
+  events"). A run may hold the end of a lead-in and the start of a
+  lead-out around its programme, with the clause 10 codes the input
+  carries, so that a player can read across them.
 
 Non-goals:
 
 - Modelling a specific player's servo or tracking dynamics. Only their
   residual effects within the limits of IEC 60856/60857 §4 and §12 are in
-  scope.
+  scope. A track jump's crossing and the servo's settling are not modelled,
+  nor scan and search across many tracks, nor spin-up and spin-down.
 - **CVBS-domain impairments.** These stay in videosynth, which puts them in
   the truth. Round-trip inputs do not use videosynth's `laserdisc.channel`
   impairments or its CVBS dropouts, so that disc effects come only from
@@ -78,8 +89,9 @@ range, tolerance and allow-list checks (`project_validator.cpp`), path roots
 and loading through an injected `ITextFileReader` (`project_loader.cpp`), and
 the resolved-project writer (`resolved_project.cpp`, with `sha256.cpp`).
 `src/pipeline/run_setup.cpp` checks a loaded project against its input
-media (frame ranges, the §4.12 end radius, resolved-project hashes, and the
-audio and EFM inputs of §2.2).
+media (frame ranges, the programme area's §4.11, §4.12 and §4.14 radii,
+the playback's fit to the run, resolved-project hashes, and the audio and
+EFM inputs of §2.2).
 
 The audio and EFM keys (`input.audio_pair`, `input.efm_path`, and the
 `audio_pre_emphasis`, `audio_subcarrier_modulator`, `efm_signal_shaper` and
@@ -177,6 +189,9 @@ All inputs follow the CVBS file format specification
 | `<name>.s16` (`output.format: s16`) | The same words with no header: signed 16-bit little-endian mono RF at 40 MHz, ld-decode's default rate |
 | `<name>.resolved.yaml` | The **resolved project**: every key with its effective value, the ld-creator version, and SHA-256 hashes of the input media, the RF file (`rf_sha256`) and the RF's samples (`rf_samples_sha256`) |
 | `<name>.dropouts.meta` | With `disc_replicator.defects`: the dropout truth, in the CVBS dropout extension's schema (`dropout_run`, user_version 5), in the input's frames and 4fsc samples ([S9](../user/disc-model/s09-disc-replicator.md), Disc defects). Its SHA-256 is in the resolved project |
+| `<name>.playback.json` | With `playback_mechanics.playback`: the playback truth, the forward reads with their recording-time offsets, the input fields read in playback order (whole or cut by a jump) and each splice with the frame, field and line on either side ([RF output](../../docs/reference/rf-output.md#the-playback-truth)). The dropout truth is then in the playback's frames, one row for every read of a dropout |
+| `<name>.played.wav` | With a playback and analogue audio: the input's audio as played, the nearest input sample to the recording time read at each 48 kHz sample |
+| `<name>.played.efm` | With a playback and EFM: the input's t-values as played, those of the runs wholly within each segment's channel bits, in playback order; the playback truth gives each segment's part |
 | Diagnostic taps | Optional per-stage data declared in the project's `diagnostics:` block. They never change the RF |
 
 With the default DomesdayDuplicator capture profile, each word is a 10-bit
@@ -210,7 +225,7 @@ is marked as not a disc. A disc run (`output.mode: disc`,
 `src/pipeline/disc_run.cpp`) runs S1–S14 and can write every tap. Both runs
 share the chain plumbing in `include/ld_creator/pipeline/run_chain.h` and
 give the same number of samples: every n with n / 40 MHz before the end of
-the last frame.
+the last frame, or with a playback, before the end of its last field.
 
 **Host independence.** The same project and media are to give the same RF samples
 on every host. Two rules serve this in the model's code: `ld_creator_core`
@@ -266,7 +281,7 @@ parameter.
 | S7 | `recording_limiter` | Binary cut: pit-edge times at cos φ = s | implemented | implemented |
 | S8 | `disc_cutter` | Laser beam recorder: time → track position (§4.7, §4.15); cutting exposure; aperture corrector | implemented (perfect step; Gaussian-spot exposure; US 4,616,356 aperture corrector) | implemented |
 | S9 | `disc_replicator` | Master → stamper → pressed disc | implemented (exact copy; optional pit cross-section, surface noise and disc defects) | implemented |
-| S10 | `playback_mechanics` | Spindle and tracking: playback time → track position; focus and tilt | implemented (locked; eccentricity, a time-base error with a sinusoid, rotation harmonics, servo wander and a speed offset and drift, static focus error, tilt and tracking offset) | implemented |
+| S10 | `playback_mechanics` | Spindle and tracking: playback time → track position; focus and tilt | implemented (locked; eccentricity, a time-base error with a sinusoid, rotation harmonics, servo wander and a speed offset and drift, static focus error, tilt and tracking offset; playback events: a start at any field or angle and track jumps) | implemented |
 | S11 | `optical_readout` | §11.1 reference optics: pits → photocurrent | implemented (linear model; phase-pit model with pit geometry; aberrated pupil; pit cross-section; crosstalk; surface noise; disc defects' reflectivity loss) | implemented |
 | S12 | `player_front_end` | Photodiode, preamplifier (§11.2); diagnostic MTF equaliser | implemented (with detector noise and the `bbc_vlp830` profile) | implemented |
 | S13 | `rf_capture` | Capture device (DomesdayDuplicator by default) | implemented | implemented |
@@ -593,6 +608,17 @@ The stages after the cut, from the S9–S14 notes:
   drift are not counted. The arc-length watermark becomes a playback-time watermark through the
   trajectory's inverse (Newton's method for the impaired trajectory). The
   `playback_mechanics` tap writes each edge's playback time.
+  With `playback_mechanics.playback`, `PlaybackSchedule` resolves the start
+  and the track jumps into forward reads, each with its recording-time
+  offset (CAV: whole revolutions; CLV: the same angle n pitches out), and
+  `ScheduledSpotTrajectory` joins one trajectory per read. S10 passes on
+  only the edges of the arc intervals the schedule reads, and the arc
+  watermark beside the time; the S11 renderers hold every edge from the
+  lowest arc still to be read, each with the level after it, so they find
+  their window again after a jump, and render at most 2²¹ samples a call,
+  draining the rest (`IBlockStage::Drain`). The validator bounds the held
+  edges at 4 GB ([S11 note](../user/disc-model/s11-optical-readout.md),
+  "Playback events").
   **Declared choice: the limits between 55 and 145 mm.** IEC 60856 and
   IEC 60857 state the §4.19.1 time-base limit, its roll-off corner on CLV,
   and the §11.3.2 depth of focus at those two radii only. Between them the

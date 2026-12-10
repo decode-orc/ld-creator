@@ -86,7 +86,73 @@ sqlite3 disc.dropouts.meta \
   "SELECT frame_id, sample_start, sample_count, severity FROM dropout_run ORDER BY frame_id, sample_start"
 ```
 
-Since the rows are in the input's coordinates, a tool that reads the CVBS dropout extension takes the file as the input's own sidecar: copy it beside a copy of the input as `<cvbs name>.dropouts.meta`. decode-orc's CVBS source reads it so (a symbolic link to the `.cvbs` is resolved to its target's name, so copy the `.cvbs` rather than link it).
+**Under a playback** ([`playback_mechanics.playback`](project-file.md#playback_mechanicsplayback)), the truth is of the RF as played: a dropout appears once for every read of it, clipped to that read, at its playback time, and a dropout on a stretch the spot jumps over does not appear. `frame_id` then counts the playback's frames from 0, and `sample_start` the 4fsc samples from 0H of that playback frame, so the rows are in the RF's coordinates rather than the input's. The [playback truth](#the-playback-truth) maps each playback field to the input frame read.
+
+Without a playback, since the rows are in the input's coordinates, a tool that reads the CVBS dropout extension takes the file as the input's own sidecar: copy it beside a copy of the input as `<cvbs name>.dropouts.meta`. decode-orc's CVBS source reads it so (a symbolic link to the `.cvbs` is resolved to its target's name, so copy the `.cvbs` rather than link it).
+
+## The playback truth
+
+A disc run with [`playback_mechanics.playback`](project-file.md#playback_mechanicsplayback) writes `<name>.playback.json` beside the RF. It says which input field each stretch of RF reads, and where the spot jumped:
+
+| Key | Description |
+|-----|-------------|
+| `format`, `format_version` | `ld-creator-playback`, 1 |
+| `video_standard`, `disc_format` | `ntsc` or `pal`; `cav` or `clv` |
+| `input_first_frame` | `input.first_frame` |
+| `field_period_s` | The field period, \( 1/(2 f_\text{frame}) \) |
+| `rf_sample_rate_hz`, `rf_sample_count`, `duration_s` | The RF's rate (40 MHz), its length and the playback's length |
+| `segments` | The forward reads between jumps, in playback order (below) |
+| `fields` | The disc fields read, in playback order (below) |
+| `splices` | The jumps, in playback order (below) |
+
+Each **segment** is a stretch of playback between two jumps, over which the spot reads recording time \( \tau + \) `disc_offset_s` at playback time \( \tau \) (recording time counts from 0H of the run's first frame):
+
+| Key | Description |
+|-----|-------------|
+| `start_s`, `end_s` | Its playback times |
+| `disc_offset_s` | Recording time less playback time |
+| `first_rf_sample`, `end_rf_sample` | Its RF samples: the first at or after `start_s`, and the first at or after `end_s` |
+| `first_played_audio_sample`, `end_played_audio_sample` | With analogue audio: its samples in the [played audio](#the-played-audio) |
+| `first_input_audio_sample` | With analogue audio: the input WAV's sample that the first of them plays |
+| `first_efm_bit`, `end_efm_bit` | With EFM: the EFM channel bits it reads, counted as the input `.efm`'s placement counts them, from channel bit 0 of the file's frame 0 (a CD decoder's input splices from one segment's span to the next) |
+| `first_played_t_value`, `end_played_t_value` | With EFM: its t-values in the [played EFM](#the-played-efm) |
+| `first_whole_run_bit`, `end_whole_run_bit` | With EFM: the channel bits of those t-values, from the start of the first to the end of the last. The bits of the segment outside them belong to runs a jump cuts. With no whole run, the segment's own span |
+
+Each **field** is one field of one input frame, as read by one segment. It is `whole` when the segment reads it from its start to its end, and partial when a jump cuts it:
+
+| Key | Description |
+|-----|-------------|
+| `first_rf_sample`, `end_rf_sample` | Its RF samples |
+| `frame` | The input file's frame (`input_first_frame` + the frame of the run) |
+| `field` | 1 or 2 |
+| `whole` | `true` when read whole |
+
+Each **splice** is a jump in the RF:
+
+| Key | Description |
+|-----|-------------|
+| `rf_sample`, `playback_time_s` | Where it is: the first RF sample after the jump |
+| `kind` | `commanded` or `unintended` |
+| `tracks` | Revolutions jumped, outward positive; jumps at one instant are one splice |
+| `from`, `to` | The disc position on either side: `frame`, `field`, `line` (1 to the lines of a frame) and `line_time_s` (the time from that line's 0H) |
+
+A commanded jump falls at the start of a field, so its fields are whole; an unintended one may cut a field in two. Positions are those of the locked player: the truth holds no time-base error, like the dropout truth. On CAV a jump keeps the line and its time; on CLV it moves them.
+
+```sh
+python3 -c 'import json; t = json.load(open("disc.playback.json")); print([(f["frame"], f["field"], f["whole"]) for f in t["fields"]])'
+```
+
+## The played audio
+
+A disc run with a playback and analogue audio also writes `<name>.played.wav`: the input's audio as the player read it, cut and joined at the same jumps. Each 48 kHz sample is the input WAV's sample nearest the recording time the spot reads at that sample's time; past the input's ends it is silence. It is RIFF, 24-bit stereo at 48 kHz, as the input, so an audio decode of the RF can be compared with it directly.
+
+## The played EFM
+
+A disc run with a playback and EFM also writes `<name>.played.efm`: the input's EFM t-values as the player read them. For each segment in turn, it holds the t-values of the runs that lie wholly within the segment's channel bits, one byte each as in the input (the t-value in bits 3–0, doubt 0). The runs that a jump cuts are left out, since the player reads only part of them; a gap in the stream, where the disc carries no EFM, has no t-values, as in the input. Each segment's `first_played_t_value` and `end_played_t_value` give its part of the file, so a decode's t-values can be compared with it segment by segment, away from the splices.
+
+```sh
+python3 -c 'import json; t = json.load(open("disc.playback.json")); print([(s["first_played_t_value"], s["end_played_t_value"]) for s in t["segments"]])'
+```
 
 ## Carrier-diagnostic RF
 

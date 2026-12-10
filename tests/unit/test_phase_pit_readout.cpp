@@ -427,12 +427,14 @@ TEST(PhasePitReadoutTest, RenderedCrosstalkFollowsTheThreeTrackResponse) {
                                                    : EdgePolarity::kPitEnd;
       if (block.edges.size() == 97) {
         block.complete_until_s = block.edges.back().arc_length_m / kSpeed;
+        block.complete_until_m = block.edges.back().arc_length_m;
         blocks.push_back(block);
         block = ScanBlock{};
       }
     }
     block.complete_until_s =
         cutting.ArcLengthAt(turns / ntsc::kFrameRateHz) / kSpeed;
+    block.complete_until_m = cutting.ArcLengthAt(turns / ntsc::kFrameRateHz);
     blocks.push_back(block);
   }
   const double length = cutting.ArcLengthAt(turns / ntsc::kFrameRateHz);

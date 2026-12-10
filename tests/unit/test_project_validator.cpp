@@ -1612,5 +1612,159 @@ TEST(TimeBaseSpectrumValidationTest, PalHarmonicUsesThePalLimit) {
                        "IEC 60856 §4.19.1 limit of 11.9998"));
 }
 
+// The S10 playback of a CAV run: `field_count` fields from `start_frame`.
+ProjectConfig WithPlayback(std::int64_t start_frame, std::int64_t field_count,
+                           std::vector<TrackJumpConfig> jumps = {}) {
+  ProjectConfig config = IdealCav();
+  config.playback_mechanics.playback =
+      PlaybackConfig{.start_frame = start_frame,
+                     .field_count = field_count,
+                     .jumps = std::move(jumps)};
+  return config;
+}
+
+TrackJumpConfig CommandedJump(std::int64_t field, std::int64_t tracks,
+                              std::int64_t repeat = 0,
+                              std::int64_t every_fields = 0) {
+  return {.kind = TrackJumpKind::kCommanded,
+          .field = field,
+          .tracks = tracks,
+          .repeat = repeat,
+          .every_fields = every_fields};
+}
+
+TEST(ProjectValidatorTest, AcceptsAStillFramePlayback) {
+  const ProjectDiagnostics diagnostics =
+      Validate(WithPlayback(2, 6, {CommandedJump(2, -1, 1, 2)}));
+  EXPECT_TRUE(diagnostics.errors.empty());
+}
+
+TEST(ProjectValidatorTest, ChecksThePlaybacksStartAndLength) {
+  ProjectConfig config = IdealCav();
+  config.playback_mechanics.playback = PlaybackConfig{
+      .start_frame = -1, .start_field = 3, .start_offset_us = 20000.0};
+  const ProjectDiagnostics diagnostics = Validate(config);
+  EXPECT_TRUE(Contains(diagnostics.errors,
+                       "playback.field_count = 0 must be at least 1"));
+  EXPECT_TRUE(Contains(diagnostics.errors,
+                       "playback.start_frame = -1 must be 0 or more"));
+  EXPECT_TRUE(
+      Contains(diagnostics.errors, "playback.start_field = 3 must be 1 or 2"));
+  EXPECT_TRUE(
+      Contains(diagnostics.errors, "less than a field period, 16683.33"));
+}
+
+TEST(ProjectValidatorTest, ChecksEachJumpFallsInsideThePlayback) {
+  EXPECT_TRUE(
+      Contains(Validate(WithPlayback(0, 4, {CommandedJump(0, 1)})).errors,
+               "jumps[0] (field 0, with its repeats) must fall after "
+               "the playback's start"));
+  EXPECT_TRUE(
+      Contains(Validate(WithPlayback(0, 4, {CommandedJump(1, 1, 3, 1)})).errors,
+               "jumps[0] (field 1, with its repeats) must fall after"));
+  EXPECT_TRUE(
+      Contains(Validate(WithPlayback(0, 4, {CommandedJump(1, 1, 2, 0)})).errors,
+               "jumps[0].every_fields = 0 must be at least 1"));
+  EXPECT_TRUE(
+      Contains(Validate(WithPlayback(0, 4,
+                                     {{.kind = TrackJumpKind::kUnintended,
+                                       .time_s = 0.01,
+                                       .tracks = 1,
+                                       .repeat = 1}}))
+                   .errors,
+               "jumps[0].every_s = 0 must be more than 0"));
+}
+
+TEST(ProjectValidatorTest, RefusesCommandedJumpsOnClv) {
+  ProjectConfig config = WithPlayback(0, 8, {CommandedJump(2, -1)});
+  config.disc_cutter.format = DiscFormat::kClv;
+  config.disc_cutter.linear_velocity_m_s = 10.1;
+  EXPECT_TRUE(Contains(Validate(config).errors,
+                       "jumps[0] is a commanded jump on a CLV disc"));
+  config.playback_mechanics.playback = PlaybackConfig{
+      .field_count = 8,
+      .jumps = {
+          {.kind = TrackJumpKind::kUnintended, .time_s = 0.05, .tracks = -1}}};
+  EXPECT_TRUE(Validate(config).errors.empty());
+}
+
+TEST(ProjectValidatorTest, RefusesThePlaybackWithTheInverseEqualiser) {
+  ProjectConfig config = WithPlayback(0, 4);
+  config.player_front_end.mtf_equaliser = MtfEqualiser::kInverse;
+  EXPECT_TRUE(Contains(Validate(config).errors,
+                       "cannot be combined with playback_mechanics.playback"));
+}
+
+TEST(ProjectValidatorTest, ChecksThePlaybackReadsTheRunsRecord) {
+  ProjectDiagnostics diagnostics;
+  // Frames 8–12 of a 10-frame run.
+  ValidateAgainstInput(WithPlayback(8, 10), VideoStandard::kNtsc, 10,
+                       &diagnostics);
+  EXPECT_TRUE(Contains(diagnostics.errors, "beyond the run's 10 frames"));
+  // Back past the record's start.
+  diagnostics = {};
+  ValidateAgainstInput(WithPlayback(0, 4, {CommandedJump(2, -2)}),
+                       VideoStandard::kNtsc, 10, &diagnostics);
+  EXPECT_TRUE(Contains(diagnostics.errors, "beyond the run's 10 frames"));
+  diagnostics = {};
+  ValidateAgainstInput(WithPlayback(2, 4, {CommandedJump(2, -2)}),
+                       VideoStandard::kNtsc, 10, &diagnostics);
+  EXPECT_TRUE(diagnostics.errors.empty());
+}
+
+TEST(ProjectValidatorTest, BoundsTheEdgesHeldForReadsBack) {
+  // Reverse at ×1 over 300 frames holds about 10 s of recording, some
+  // 4.7 GB of pit edges; over 100 frames, a third of that.
+  ProjectDiagnostics diagnostics;
+  ValidateAgainstInput(WithPlayback(400, 600, {CommandedJump(2, -2, 298, 2)}),
+                       VideoStandard::kNtsc, 500, &diagnostics);
+  EXPECT_TRUE(Contains(diagnostics.errors, "more than the limit of 4000 MB"));
+  diagnostics = {};
+  ValidateAgainstInput(WithPlayback(200, 200, {CommandedJump(2, -2, 98, 2)}),
+                       VideoStandard::kNtsc, 500, &diagnostics);
+  EXPECT_TRUE(diagnostics.errors.empty());
+}
+
+TEST(ProjectValidatorTest, ChecksPlayedTapsAgainstThePlayback) {
+  ProjectConfig config = WithPlayback(0, 4);
+  config.taps = {
+      {.stage = "rf_capture", .path = "/t", .first_frame = 1, .frame_count = 2},
+      {.stage = "disc_cutter",
+       .path = "/u",
+       .first_frame = 5,
+       .frame_count = 2}};
+  ProjectDiagnostics diagnostics;
+  ValidateAgainstInput(config, VideoStandard::kNtsc, 10, &diagnostics);
+  EXPECT_TRUE(Contains(diagnostics.errors,
+                       "diagnostics.taps[0] frames 1–2 are beyond the "
+                       "playback's 2 frames"));
+  EXPECT_EQ(diagnostics.errors.size(), 1U);
+}
+
+TEST(ProjectValidatorTest, ChecksTheProgrammeArea) {
+  ProjectConfig config = IdealCav();
+  config.disc_cutter.start_radius_mm = 50.0;
+  // 3000 frames of lead-in at 1.6667 µm reach 55.0 mm; 1301 frames of
+  // lead-out are 2.17 mm.
+  config.disc_cutter.first_programme_frame = 3000;
+  config.disc_cutter.last_programme_frame = 2999 + 100;
+  ProjectDiagnostics diagnostics;
+  ValidateAgainstInput(config, VideoStandard::kNtsc, 4400, &diagnostics);
+  EXPECT_TRUE(diagnostics.errors.empty());
+
+  config.disc_cutter.first_programme_frame = 100;
+  config.disc_cutter.last_programme_frame = 4000;
+  diagnostics = {};
+  ValidateAgainstInput(config, VideoStandard::kNtsc, 4400, &diagnostics);
+  EXPECT_TRUE(Contains(diagnostics.errors, "§4.11 limit of 55 mm"));
+  EXPECT_TRUE(Contains(diagnostics.errors, "§4.14 minimum of 2 mm"));
+
+  config.disc_cutter.first_programme_frame = 4000;
+  config.disc_cutter.last_programme_frame = 3000;
+  diagnostics = {};
+  ValidateAgainstInput(config, VideoStandard::kNtsc, 4400, &diagnostics);
+  EXPECT_TRUE(Contains(diagnostics.errors, "the first at or before the last"));
+}
+
 }  // namespace
 }  // namespace ld_creator

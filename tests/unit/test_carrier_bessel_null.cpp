@@ -218,6 +218,7 @@ std::vector<double> DiscLines(double amplitude_ire, double speed, int top) {
   const double end_s =
       static_cast<double>((2 * kReadoutPeriods) + 2) / ToneHz();
   scan.complete_until_s = end_s;
+  scan.complete_until_m = speed * end_s;
   const test::ConstantSpeedTrajectory spot(speed);
   LinearOpticalReadout readout(
       {.numerical_aperture = kNa,

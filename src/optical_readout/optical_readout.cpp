@@ -96,6 +96,11 @@ void LinearOpticalReadout::Finish(ReadoutBlock* output) {
   output->scan = ScanBlock{};
 }
 
+bool LinearOpticalReadout::Drain(ReadoutBlock* output) {
+  output->scan = ScanBlock{};
+  return renderer_.Drain(&output->photocurrent);
+}
+
 MultiTrackOpticalReadout::MultiTrackOpticalReadout(
     const ProjectConfig& config, const CuttingTrajectory* cutting,
     const ISpotTrajectory* trajectory, ReadoutExtent extent,
@@ -232,6 +237,11 @@ void PhasePitOpticalReadout::Finish(ReadoutBlock* output) {
   output->scan = ScanBlock{};
 }
 
+bool PhasePitOpticalReadout::Drain(ReadoutBlock* output) {
+  output->scan = ScanBlock{};
+  return renderer_.Drain(&output->photocurrent);
+}
+
 void MultiTrackOpticalReadout::Process(const ScanBlock& input,
                                        ReadoutBlock* output) {
   renderer_.Process(input, &output->photocurrent);
@@ -241,6 +251,11 @@ void MultiTrackOpticalReadout::Process(const ScanBlock& input,
 void MultiTrackOpticalReadout::Finish(ReadoutBlock* output) {
   renderer_.Finish(&output->photocurrent);
   output->scan = ScanBlock{};
+}
+
+bool MultiTrackOpticalReadout::Drain(ReadoutBlock* output) {
+  output->scan = ScanBlock{};
+  return renderer_.Drain(&output->photocurrent);
 }
 
 }  // namespace ld_creator

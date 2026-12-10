@@ -38,6 +38,12 @@ class IBlockStage {
   // Called once after the last input block: replaces `*output` with the
   // remaining output. No Process() call follows.
   virtual void Finish(Out* output) = 0;
+
+  // Called after Process() and Finish() until it returns false: replaces
+  // `*output` with more output that is now final, for a stage that bounds
+  // the output of one call (S11 after a track jump back, which may make
+  // many frames ready at once). The default has none.
+  virtual bool Drain(Out* /*output*/) { return false; }
 };
 
 // Stream properties of the S1 output, known once the input is opened.

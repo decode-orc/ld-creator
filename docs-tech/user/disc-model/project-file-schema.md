@@ -29,9 +29,15 @@ relates to the model, and the keys reserved for later phases.
 - The Figure 18 HFMI band is read from the figure at 1.4 and 2.0 µm and
   taken as linear in pitch between (register `S11.hfmi_limits`). Outside
   1.4–2.0 µm the figure gives no band, so `hfmi` is out of tolerance there.
-- The disc-cutter tolerance on `start_radius_mm` (§4.12, the run ends at
-  ≤ 145 mm) depends on the input's frame count, so it is checked when the
-  input is opened, with the S8 radius equations. So are the S10 tolerances
+- The disc-cutter tolerance on `start_radius_mm` (§4.12, the programme
+  ends at ≤ 145 mm) depends on the input's frame count, so it is checked
+  when the input is opened, with the S8 radius equations. So are the
+  programme area's limits under `disc_cutter.first_programme_frame` (§4.11)
+  and `last_programme_frame` (§4.14), and the fit of
+  `playback_mechanics.playback` to the run: every read on the record, the
+  edges held for reads back within their bound, and taps of S10 and later
+  within the playback's frames ([S8](s08-disc-cutter.md#programme-area),
+  [S10](s10-playback-mechanics.md#playback-events)). So are the S10 tolerances
   that depend on radius (§4.18.1 with §4.19.1 for the eccentricity and
   time-base error, §11.3.2 for the focus error), at the run's first and
   last radius, and for the time-base error at every whole mm between when
@@ -57,8 +63,11 @@ relates to the model, and the keys reserved for later phases.
 - `optical_readout.adjacent_tracks: recorded` and a non-zero
   `playback_mechanics.tracking_offset_um` need
   `disc_replicator.pit_width_um`: pits read as stripes span every track.
-  The diagnostic inverse equaliser cannot be combined with either noise key
-  or a tracking offset.
+  The diagnostic inverse equaliser cannot be combined with either noise key,
+  a tracking offset or a playback.
+- A commanded track jump (`playback_mechanics.playback.jumps[].kind:
+  commanded`) is refused on CLV, which IEC 60857 and IEC 60856 say does not
+  allow still pictures.
 - Each stage with a random process has its own `seed` (default 0), so
   turning one effect on or off does not change another's noise:
   `disc_replicator.seed` and `player_front_end.seed`.
@@ -110,7 +119,7 @@ The keys whose default, range or tolerance depends on the standard:
 | `audio_subcarrier_modulator.polarity` | default `positive`; `negative` out of tolerance with EFM (Amd 2 §13.5) | default `positive`; `negative` within tolerance (§8.2; no EFM with analogue audio) | [A4](a04-audio-subcarrier-modulator.md#pal-iec-60856) |
 | `recording_signal_combiner.analogue_level_db` | default −30 with `input.efm_path` (Amd 2 §13.4), −26 without (§7.2.2); ±1 dB about the default | default −26, tolerance −27 to −25 (§7.2.2); never with EFM | [S6](s06-recording-signal-combiner.md#pal-iec-60856) |
 | `disc_cutter.linear_velocity_m_s` | tolerance 10.1–11.4 (§4.7.2) | tolerance 8.4–9.5 (§4.7.2) | range 5–20 on both; [S8](s08-disc-cutter.md#pal-iec-60856) |
-| `disc_cutter.start_radius_mm` | run ends ≤ 145 mm (§4.12), frame rate 30000/1001 Hz in the CLV end radius | the same limit, frame rate 25 Hz | [S8](s08-disc-cutter.md#pal-iec-60856) |
+| `disc_cutter.start_radius_mm` | programme ends ≤ 145 mm (§4.12), frame rate 30000/1001 Hz in the CLV end radius | the same limit, frame rate 25 Hz | [S8](s08-disc-cutter.md#pal-iec-60856) |
 | `disc_cutter.aperture_corrector_delay_ns` | default 33 (US 4,616,356) | default 37.65 (33 × 81/71, declared) | range 10–100 on both; the k < θ < 1 − k, k < ½ check uses the standard's speeds |
 | `disc_replicator.noise_cnr_db` | predicted video SNR ≥ 30 dB at the run's slower end (§12.2.2): 8.1 MHz carrier, 1.214 MHz (100 IRE) signal, Figure 9 de-emphasis, 4.2 MHz band | the same limit (§12.2.2): 7.1 MHz carrier, 800 kHz (700 mV) signal, Figure 12 de-emphasis, 5.5 MHz band | the key's reference (802 pits/mm at 10.1 m/s, 30 kHz) is standard-neutral; [S9](s09-disc-replicator.md#pal-iec-60856) |
 | `disc_replicator.pit_width_um`, `optical_readout.hfmi` | HFMI inside Amd 2 Figure 18 | inside Amd 2 Figure 19: the same limits | [S9](s09-disc-replicator.md#pal-iec-60856), [S11](s11-optical-readout.md#pal-iec-60856) |

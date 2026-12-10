@@ -68,6 +68,7 @@ class LinearOpticalReadout final : public IOpticalReadout {
 
   void Process(const ScanBlock& input, ReadoutBlock* output) override;
   void Finish(ReadoutBlock* output) override;
+  bool Drain(ReadoutBlock* output) override;
 
   [[nodiscard]] double Contrast() const { return contrast_; }
   [[nodiscard]] const EdgeResponseTable& Response() const { return response_; }
@@ -103,6 +104,7 @@ class MultiTrackOpticalReadout final : public IOpticalReadout {
 
   void Process(const ScanBlock& input, ReadoutBlock* output) override;
   void Finish(ReadoutBlock* output) override;
+  bool Drain(ReadoutBlock* output) override;
 
   [[nodiscard]] double Contrast() const { return contrast_; }
   [[nodiscard]] double DcGain() const { return dc_gain_; }
@@ -146,6 +148,7 @@ class PhasePitOpticalReadout final : public IOpticalReadout {
 
   void Process(const ScanBlock& input, ReadoutBlock* output) override;
   void Finish(ReadoutBlock* output) override;
+  bool Drain(ReadoutBlock* output) override;
 
   // The photocurrent's mean for S13 (register S13.capture_mean): that of
   // 50 %-duty trains at 802 pits/mm on every track read.

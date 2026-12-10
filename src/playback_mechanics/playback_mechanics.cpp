@@ -11,6 +11,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <utility>
 
 #include "ld_creator/dsp/portable_math.h"
 
@@ -42,7 +44,8 @@ double PortableAsin(double q) {
 }  // namespace
 
 ImpairedSpotTrajectory::ImpairedSpotTrajectory(
-    CuttingTrajectory cutting, const PlaybackMechanicsConfig& config)
+    CuttingTrajectory cutting, const PlaybackMechanicsConfig& config,
+    double disc_offset_s)
     : cutting_(cutting),
       eccentricity_m_(config.eccentricity_um * kMetresPerUm),
       eccentricity_phase_turns_(config.eccentricity_phase_deg /
@@ -54,7 +57,8 @@ ImpairedSpotTrajectory::ImpairedSpotTrajectory(
                                    kDegreesPerTurn),
       wander_(WanderLines(config.time_base.wander)),
       speed_offset_(config.time_base.speed_offset_ppm * kPerPpm),
-      speed_drift_per_s_(config.time_base.speed_drift_ppm_per_s * kPerPpm) {
+      speed_drift_per_s_(config.time_base.speed_drift_ppm_per_s * kPerPpm),
+      disc_offset_s_(disc_offset_s) {
   for (const RotationHarmonicConfig& harmonic :
        config.time_base.rotation_harmonics) {
     if (harmonic.us_pp == 0.0 && harmonic.us_pp_per_mm == 0.0) {
@@ -75,9 +79,11 @@ double ImpairedSpotTrajectory::DiscTimeAt(double playback_time_s) const {
               SinTurns((time_base_error_hz_ * playback_time_s) +
                        time_base_error_phase_turns_);
   }
+  // The disc's angle and radius: at τ + Δ.
+  const double disc_time_s = playback_time_s + disc_offset_s_;
   if (!harmonics_.empty()) {
-    const double radius = cutting_.RadiusAt(playback_time_s);
-    const double turns = cutting_.TurnsAt(playback_time_s);
+    const double radius = cutting_.RadiusAt(disc_time_s);
+    const double turns = cutting_.TurnsAt(disc_time_s);
     for (const Harmonic& harmonic : harmonics_) {
       const double half =
           harmonic.half_s +
@@ -94,7 +100,7 @@ double ImpairedSpotTrajectory::DiscTimeAt(double playback_time_s) const {
     offset += playback_time_s *
               (speed_offset_ + (0.5 * speed_drift_per_s_ * playback_time_s));
   }
-  return playback_time_s + offset;
+  return disc_time_s + offset;
 }
 
 double ImpairedSpotTrajectory::DiscTimeRateAt(double playback_time_s) const {
@@ -105,12 +111,13 @@ double ImpairedSpotTrajectory::DiscTimeRateAt(double playback_time_s) const {
                      time_base_error_phase_turns_);
   }
   if (!harmonics_.empty()) {
-    const double radius = cutting_.RadiusAt(playback_time_s);
-    const double radial_speed = cutting_.RadialSpeedAt(playback_time_s);
-    const double turns = cutting_.TurnsAt(playback_time_s);
+    // The disc's angle and radius: at τ + Δ.
+    const double disc_time_s = playback_time_s + disc_offset_s_;
+    const double radius = cutting_.RadiusAt(disc_time_s);
+    const double radial_speed = cutting_.RadialSpeedAt(disc_time_s);
+    const double turns = cutting_.TurnsAt(disc_time_s);
     // Revolutions per second: v/(2πr) for CAV and CLV alike.
-    const double turn_rate =
-        cutting_.SpeedAt(playback_time_s) / (kTwoPi * radius);
+    const double turn_rate = cutting_.SpeedAt(disc_time_s) / (kTwoPi * radius);
     for (const Harmonic& harmonic : harmonics_) {
       const double half =
           harmonic.half_s +
@@ -171,7 +178,7 @@ double ImpairedSpotTrajectory::SpeedAt(double playback_time_s) const {
 }
 
 double ImpairedSpotTrajectory::TimeAtArcLength(double arc_length_m) const {
-  double tau = cutting_.TimeAtArcLength(arc_length_m);
+  double tau = cutting_.TimeAtArcLength(arc_length_m) - disc_offset_s_;
   for (int iteration = 0; iteration < kNewtonIterations; ++iteration) {
     const double step = (ArcLengthAt(tau) - arc_length_m) / SpeedAt(tau);
     tau -= step;
@@ -183,24 +190,106 @@ double ImpairedSpotTrajectory::TimeAtArcLength(double arc_length_m) const {
 }
 
 std::unique_ptr<ISpotTrajectory> MakeSpotTrajectory(
-    const CuttingTrajectory& cutting, const PlaybackMechanicsConfig& config) {
+    const CuttingTrajectory& cutting, const PlaybackMechanicsConfig& config,
+    double disc_offset_s) {
   if (!config.HasTimingError()) {
-    return std::make_unique<LockedSpotTrajectory>(cutting);
+    return std::make_unique<LockedSpotTrajectory>(cutting, disc_offset_s);
   }
-  return std::make_unique<ImpairedSpotTrajectory>(cutting, config);
+  return std::make_unique<ImpairedSpotTrajectory>(cutting, config,
+                                                  disc_offset_s);
 }
 
+ScheduledSpotTrajectory::ScheduledSpotTrajectory(
+    const CuttingTrajectory& cutting, const PlaybackMechanicsConfig& config,
+    const PlaybackSchedule& schedule) {
+  for (const PlaybackSegment& segment : schedule.Segments()) {
+    starts_.push_back(segment.start_s);
+    segments_.push_back(
+        MakeSpotTrajectory(cutting, config, segment.disc_offset_s));
+    start_arcs_.push_back(segments_.back()->ArcLengthAt(segment.start_s));
+    end_arcs_.push_back(segments_.back()->ArcLengthAt(segment.end_s));
+  }
+  later_low_.assign(segments_.size(), std::numeric_limits<double>::infinity());
+  for (std::size_t k = segments_.size(); k-- > 1;) {
+    later_low_[k - 1] = std::min(later_low_[k], start_arcs_[k]);
+  }
+}
+
+std::size_t ScheduledSpotTrajectory::IndexAt(double playback_time_s) const {
+  const auto it =
+      std::upper_bound(starts_.begin(), starts_.end(), playback_time_s);
+  return it == starts_.begin()
+             ? 0
+             : static_cast<std::size_t>(it - starts_.begin()) - 1;
+}
+
+double ScheduledSpotTrajectory::ArcLengthAt(double playback_time_s) const {
+  return segments_[IndexAt(playback_time_s)]->ArcLengthAt(playback_time_s);
+}
+
+double ScheduledSpotTrajectory::SpeedAt(double playback_time_s) const {
+  return segments_[IndexAt(playback_time_s)]->SpeedAt(playback_time_s);
+}
+
+double ScheduledSpotTrajectory::TimeAtArcLength(double arc_length_m) const {
+  for (std::size_t k = 0; k < segments_.size(); ++k) {
+    if (start_arcs_[k] >= arc_length_m) {
+      // A segment that starts at or beyond x: the spot reaches x as it
+      // starts, and every earlier instant reads below x.
+      return k == 0 ? starts_[0]
+                    : std::nextafter(starts_[k],
+                                     -std::numeric_limits<double>::infinity());
+    }
+    if (end_arcs_[k] >= arc_length_m) {
+      return segments_[k]->TimeAtArcLength(arc_length_m);
+    }
+  }
+  // The spot never reaches x: every instant reads below it.
+  return std::numeric_limits<double>::infinity();
+}
+
+double ScheduledSpotTrajectory::LowestArcFrom(double playback_time_s) const {
+  const std::size_t k = IndexAt(playback_time_s);
+  return std::min(segments_[k]->ArcLengthAt(playback_time_s), later_low_[k]);
+}
+
+PlaybackMechanics::PlaybackMechanics(
+    const CuttingTrajectory& cutting, const PlaybackMechanicsConfig& config,
+    const PlaybackSchedule& schedule,
+    std::vector<ReadArcInterval> read_intervals)
+    : trajectory_(
+          std::make_unique<ScheduledSpotTrajectory>(cutting, config, schedule)),
+      read_intervals_(std::move(read_intervals)) {}
+
 void PlaybackMechanics::Process(const PitEdgeBlock& input, ScanBlock* output) {
-  output->edges = input.edges;
+  if (read_intervals_.empty()) {
+    output->edges = input.edges;
+  } else {
+    // Edges arrive in arc order, so the intervals are passed in order.
+    output->edges.clear();
+    for (const PitEdge& edge : input.edges) {
+      while (next_interval_ < read_intervals_.size() &&
+             read_intervals_[next_interval_].end_m < edge.arc_length_m) {
+        ++next_interval_;
+      }
+      if (next_interval_ < read_intervals_.size() &&
+          read_intervals_[next_interval_].start_m <= edge.arc_length_m) {
+        output->edges.push_back(edge);
+      }
+    }
+  }
   complete_until_s_ = std::max(
       complete_until_s_,
       std::max(0.0, trajectory_->TimeAtArcLength(input.complete_until_m)));
+  complete_until_m_ = std::max(complete_until_m_, input.complete_until_m);
   output->complete_until_s = complete_until_s_;
+  output->complete_until_m = complete_until_m_;
 }
 
 void PlaybackMechanics::Finish(ScanBlock* output) {
   output->edges.clear();
   output->complete_until_s = complete_until_s_;
+  output->complete_until_m = complete_until_m_;
 }
 
 void LockedPlaybackMechanics::Process(const PitEdgeBlock& input,
@@ -211,12 +300,15 @@ void LockedPlaybackMechanics::Process(const PitEdgeBlock& input,
   complete_until_s_ = std::max(
       complete_until_s_,
       std::max(0.0, trajectory_.TimeAtArcLength(input.complete_until_m)));
+  complete_until_m_ = std::max(complete_until_m_, input.complete_until_m);
   output->complete_until_s = complete_until_s_;
+  output->complete_until_m = complete_until_m_;
 }
 
 void LockedPlaybackMechanics::Finish(ScanBlock* output) {
   output->edges.clear();
   output->complete_until_s = complete_until_s_;
+  output->complete_until_m = complete_until_m_;
 }
 
 }  // namespace ld_creator

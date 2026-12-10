@@ -48,9 +48,16 @@ struct ReadoutExtent {
 // frequencies where the tail matters).
 //
 // Streaming: sample n is produced once every edge up to x_s(τ_n) + W is
-// known, from the D7 watermark; the rest in Finish(). Block-size
+// known, from the D7 arc-length watermark; the rest in Finish(). Block-size
 // independent: a sample's value depends only on the steps, never on when it
 // is produced. O(edges within ±W) per sample.
+//
+// Track jumps (S11 note, "Playback events"): a step is kept while any later
+// sample can read it (ISpotTrajectory::LowestArcFrom), and d just after each
+// step is kept with it, so a sample after a jump back finds its window by
+// binary search and its d_left from the step before. A batch of samples
+// ends at a jump, and one call renders at most kMaxSamplesPerRender
+// samples; Drain() renders the rest.
 //
 // With the disc's defects (S11 note, "Disc defects") the sample is scaled
 // by the reflectivity g(x_s(τ)) the track keeps there (DefectReflectivity).
@@ -68,18 +75,25 @@ class EdgeSumRenderer {
 
   void Process(const ScanBlock& scan, PhotocurrentBlock* output);
   void Finish(PhotocurrentBlock* output);
+  // More samples that are ready, after Process() or Finish() reached
+  // kMaxSamplesPerRender. Returns false when there are none.
+  bool Drain(PhotocurrentBlock* output);
 
  private:
   struct Step {
     double arc_length_m;
     double delta;
+    // d just after this step.
+    double after;
   };
 
   void Accept(const ScanBlock& scan);
-  // Renders every sample whose window lies below `limit_m`.
+  // Renders the samples whose window lies below `limit_m`, up to a jump or
+  // kMaxSamplesPerRender.
   void Render(double limit_m, PhotocurrentBlock* output);
-  // The sample at `spot_m`, whose window starts at window_[first], with
-  // d_left = folded_[first − window_first_].
+  // The index of the first step beyond `position_m`.
+  [[nodiscard]] std::size_t StepAfter(double position_m) const;
+  // The sample at `spot_m`, whose window starts at window_[first].
   [[nodiscard]] double SampleAt(double spot_m, std::size_t first) const;
 
   const EdgeResponseTable* response_;
@@ -91,17 +105,20 @@ class EdgeSumRenderer {
   unsigned int threads_;
   // x_s at each readout sample.
   SpotSamples spot_samples_;
-  // The steps from window_[window_first_] on are those no sample has
-  // passed yet; the ones before it are folded into left_.
+  // The steps a later sample can read; d before window_[0] is before_.
   std::vector<Step> window_;
-  std::size_t window_first_ = 0;
-  double left_ = 0.0;
-  // Per block: the ready samples' spots, the index of each one's first
-  // window step, and d_left after folding each step from window_first_ in
-  // turn (folded_[0] = left_).
+  double before_ = 0.0;
+  // The first window step of the latest sample, and its spot.
+  std::size_t first_ = 0;
+  double last_spot_ = 0.0;
+  bool has_last_ = false;
+  // Per batch: the ready samples' spots and the index of each one's first
+  // window step.
   std::vector<double> spots_;
   std::vector<std::size_t> firsts_;
-  std::vector<double> folded_;
+  // The limit of the latest Process() or Finish(), for Drain().
+  double limit_m_ = 0.0;
+  bool finished_ = false;
   // The pit pattern p after the latest step: its mean, ½ (d = 0), until
   // the record starts.
   double pattern_ = 0.5;

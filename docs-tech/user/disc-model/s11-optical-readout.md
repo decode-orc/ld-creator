@@ -292,6 +292,55 @@ arccos, sine and cosine of `src/dsp/portable_math.cpp`, and the
 Gauss–Legendre rules with portable cosine, so the tables, and the RF, are
 the same on every host (HLD §2.3).
 
+### Playback events
+
+With S10's playback events the spot's arc length steps at each jump: back
+over pits it has read, or forward past pits it has not (S10 note, "Playback
+events"). The renderers read across a jump from a retained store of edges
+(register `S11.retained_edges`; [playback-events plan](../playback-events-plan.md), D7).
+
+**Each step carries its level.** A step holds, beside its arc length and
+its Δ, the value of d just after it, `d_after`, set by the edge's polarity
+(½ after a pit start, −½ after a pit end). `d_left` for any window is then
+the `d_after` of the step before it, found by binary search; after a jump
+the window is found again the same way. Steps need not be contiguous: S10
+passes only the edges of the arc intervals the spot reads, and the level
+across a gap comes from the polarity of the edge before the window, not
+from a running sum.
+
+**What is kept.** The renderers keep every step from the lowest arc length
+the spot will read again, less the kernel's reach (S10's lowest-arc
+function), and drop the rest when more than half the store is unused. For
+a forward read that is the window, as before; under reads back it is the
+arc span between the lowest later read and the furthest point read so far.
+The adjacent tracks and the phase-pit readout read the neighbours from the
+same store, at the neighbour's arc length, so after a jump they read the
+new track's neighbours.
+
+**When a sample is rendered.** A sample is rendered once the edges up to
+its spot position plus the reach have arrived: the renderers wait on the
+D6 arc-length watermark (`ScanBlock.complete_until_m`), not its playback
+time, which no longer orders the edges. A batch of samples ends at a jump,
+which is a step back, or forward by more than 1 mm, in one sample
+(`kTrackJumpStepM`), since the spot moves 0.34 µm between samples. A call
+renders at most 2²¹ samples; the block chain takes the rest through
+`IBlockStage::Drain`, so a block that releases many samples at once (after
+a long read back) does not need them all in memory.
+
+**Noise and defects** are functions of the arc length (S11 notes, "Disc
+noise" and "Disc defects"), so a pit read twice gives its noise and its
+dropout twice.
+
+**Bound.** At 24 bytes an edge (arc length, Δ and `d_after`), the store
+holds about 13–14 MB per frame of recording; the measured edge rate is
+1.628 × 10⁷ per second on NTSC and 1.415 × 10⁷ on PAL, the same on CAV
+inner, outer and CLV. The validator bounds it from the schedule: the
+longest recording time held at once (S10, the read intervals), times twice
+the highest carrier (`2·(f_blank + Δf)`, two edges per cycle), times 24
+bytes, must stay within 4 GB: about 8.5 s of recording on NTSC and 9.6 s on
+PAL. A 2× reverse play over 100 frames holds about 1.3 GB; a still frame,
+three revolutions.
+
 ### Aberrations (focus error and tilt)
 
 Plan Task 8.4. S10 gives a static focus error `Δz` and tilts. The spot is
@@ -1085,6 +1134,7 @@ the ideal disc carried 0.5–0.8 dB more chroma
 | `S11.phase_pit_train` | periodic-train response: pupil cut at ±1 and every m·ν ± 1, breaks within 1e-12 NA/λ merged, 16 × 64 points per panel, extremes from 4096 points (declared) |
 | `S11.vlp830_equivalent_optics` | NA_eff 0.386 with +4.5 dB at 17 MHz (0.4 µm phase pits; 0.379–0.386 over the models), fitted to BBC RD 1986/01 Fig. 6 (calibrated) |
 | `S11.phase_pit_rendering` | window 5.0 µm flat, raised cosine to 10.0 µm; tables at Per/8192, Boole's rule on 4 sub-steps (declared) |
+| `S11.retained_edges` | edges from the lowest arc length read again, 24 bytes each; at most 4 GB at the edge-rate bound 2·(f_blank + Δf) (declared) |
 
 ## Assumptions and approximations
 

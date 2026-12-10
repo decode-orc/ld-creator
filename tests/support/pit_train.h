@@ -51,11 +51,13 @@ inline std::vector<ScanBlock> PitTrain(double period_m, double length_m,
                                                  : EdgePolarity::kPitEnd;
     if (block.edges.size() == edges_per_block) {
       block.complete_until_s = x / speed_m_s;
+      block.complete_until_m = x;
       blocks.push_back(block);
       block = ScanBlock{};
     }
   }
   block.complete_until_s = length_m / speed_m_s;
+  block.complete_until_m = length_m;
   blocks.push_back(block);
   return blocks;
 }

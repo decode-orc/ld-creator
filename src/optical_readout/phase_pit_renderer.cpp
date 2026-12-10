@@ -19,6 +19,7 @@
 #include "ld_creator/dsp/fft.h"
 #include "ld_creator/dsp/parallel_for.h"
 #include "ld_creator/dsp/portable_math.h"
+#include "ld_creator/optical_readout/readout_kernel.h"
 #include "ld_creator/optical_readout/readout_noise.h"
 
 namespace ld_creator {
@@ -252,15 +253,15 @@ void PhasePitRenderer::Accept(const ScanBlock& scan) {
       pattern_ = first_state;
       started_ = true;
     }
-    const double delta = edge.polarity == EdgePolarity::kPitStart ? 1.0 : -1.0;
+    const bool pit = edge.polarity == EdgePolarity::kPitStart;
     assert(steps_.empty() || edge.arc_length_m >= steps_.back().arc_length_m);
-    pattern_ += delta;
+    // As EdgeSumRenderer: p after an edge is its polarity's.
+    pattern_ = pit ? 1.0 : 0.0;
     steps_.push_back({.arc_length_m = edge.arc_length_m,
-                      .delta = delta,
+                      .delta = pit ? 1.0 : -1.0,
                       .after = pattern_ - kPatternMean});
   }
-  watermark_m_ =
-      std::max(watermark_m_, trajectory_->ArcLengthAt(scan.complete_until_s));
+  watermark_m_ = std::max(watermark_m_, scan.complete_until_m);
 }
 
 void PhasePitRenderer::Process(const ScanBlock& scan,
@@ -271,8 +272,9 @@ void PhasePitRenderer::Process(const ScanBlock& scan,
   if (!started_) {
     return;
   }
-  Render(std::min(watermark_m_, extent_.end_arc_length_m) - kWatermarkMarginM,
-         output);
+  limit_m_ =
+      std::min(watermark_m_, extent_.end_arc_length_m) - kWatermarkMarginM;
+  Render(limit_m_, output);
 }
 
 void PhasePitRenderer::Finish(PhotocurrentBlock* output) {
@@ -283,7 +285,18 @@ void PhasePitRenderer::Finish(PhotocurrentBlock* output) {
                       .delta = kPatternMean - pattern_,
                       .after = 0.0});
   }
-  Render(std::numeric_limits<double>::infinity(), output);
+  finished_ = true;
+  limit_m_ = std::numeric_limits<double>::infinity();
+  Render(limit_m_, output);
+}
+
+bool PhasePitRenderer::Drain(PhotocurrentBlock* output) {
+  output->first_sample = next_sample_;
+  output->level.clear();
+  if (started_ || finished_) {
+    Render(limit_m_, output);
+  }
+  return !output->level.empty();
 }
 
 double PhasePitRenderer::PositionOf(const PhasePitTrack& track,
@@ -394,8 +407,14 @@ void PhasePitRenderer::Render(double limit_m, PhotocurrentBlock* output) {
   std::vector<double> spots;
   std::vector<double> positions;
   std::int64_t sample = next_sample_;
-  while (sample < extent_.sample_count) {
+  double previous = 0.0;
+  while (sample < extent_.sample_count && spots.size() < kMaxSamplesPerRender) {
     const double spot = spot_samples_.At(sample);
+    if (!spots.empty() &&
+        (spot < previous || spot - previous > kTrackJumpStepM)) {
+      // A track jump starts a new batch: the noise grid spans one read.
+      break;
+    }
     bool ready = true;
     const std::size_t base = positions.size();
     for (const PhasePitTrack& track : tracks_) {
@@ -408,6 +427,7 @@ void PhasePitRenderer::Render(double limit_m, PhotocurrentBlock* output) {
       break;
     }
     spots.push_back(spot);
+    previous = spot;
     ++sample;
   }
   const std::size_t count = spots.size();
@@ -451,11 +471,19 @@ void PhasePitRenderer::Render(double limit_m, PhotocurrentBlock* output) {
   });
   next_sample_ += static_cast<std::int64_t>(count);
 
-  // Keep the step before the earliest window any later sample can need.
+  // Keep the step before the earliest window any later sample can need:
+  // the latest sample's, or a later read's after a jump back.
   std::int64_t keep = std::numeric_limits<std::int64_t>::max();
   const double* last = positions.data() + ((count - 1) * track_count);
   for (std::size_t t = 0; t < track_count; ++t) {
     keep = std::min(keep, WindowStart(last[t]) - 1);
+  }
+  if (next_sample_ < extent_.sample_count) {
+    const double lowest = trajectory_->LowestArcFrom(
+        static_cast<double>(next_sample_) / kReadoutRateHz);
+    for (const PhasePitTrack& track : tracks_) {
+      keep = std::min(keep, WindowStart(PositionOf(track, lowest)) - 1);
+    }
   }
   DropUnusedSteps(keep);
 }

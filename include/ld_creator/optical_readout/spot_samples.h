@@ -9,12 +9,25 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
 #include "ld_creator/playback_mechanics/spot_trajectory.h"
 
 namespace ld_creator {
+
+// The most samples a renderer produces in one call (S11 note, "Playback
+// events"): 2²¹, 26 ms at 80 MHz, 16 MiB of doubles. A run without track
+// jumps never reaches it; after a jump back, a still frame may make many
+// frames ready at once, and Drain() passes them on in batches.
+inline constexpr std::size_t kMaxSamplesPerRender = std::size_t{1} << 21;
+
+// A step of the spot between two samples larger than this is a track jump
+// (S11 note, "Playback events"): the spot moves at most 11.4 m/s / 80 MHz,
+// 0.14 µm, between samples, and a jump moves it at least a revolution,
+// 0.26 m.
+inline constexpr double kTrackJumpStepM = 1.0e-3;
 
 // x_s(n / 80 MHz) for the readout samples n of [0, sample_count), for a
 // renderer that reads them in increasing n. A read outside the samples

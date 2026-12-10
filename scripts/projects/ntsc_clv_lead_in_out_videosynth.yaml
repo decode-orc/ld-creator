@@ -1,0 +1,91 @@
+# videosynth project for playback-event runs: the end of an NTSC CLV
+# lead-in, a two-chapter programme and the start of the lead-out, with the
+# IEC 60857 clause 10 codes of each area and the 40-bit FM codes. Its
+# programme is frames 10–69 (disc_cutter.first_programme_frame and
+# last_programme_frame). The lead-out is ten frames, not the §4.14 2 mm, so
+# the ld-creator project allows disc_cutter.last_programme_frame out of
+# tolerance. No impairments. Generated into the build tree.
+
+project:
+  name: LdCreatorNtscClvLeadInOut
+  version: "1.0"
+  description: NTSC CLV lead-in, programme and lead-out codes
+
+cvbs_presets:
+  video_standard_preset: NTSC
+  sample_encoding_preset: CVBS_S16_4FSC
+  signal_state_preset: STANDARD_STABLE_LOCKED
+
+laserdisc:
+  disc_type: CLV
+  vbi_burst: true
+
+# IEC 60857 §9.1.3: the VIRS, with the LaserVision test lines.
+line_injections:
+  placement: laserdisc
+  vits:
+    - vits_type: virs
+      target_lines: [19, 282]
+    - vits_type: ntc7-composite
+      target_lines: [20]
+    - vits_type: ntc7-combination
+      target_lines: [283]
+
+output:
+  video_path: "{output}/ntsc_clv_lead_in_out.cvbs"
+
+sections:
+  # The last frames of a lead-in: its code (§10.1.1)
+  # and the white flag.
+  - name: LeadIn
+    type: progressive
+    source: "{bundled}/exr/720x486/BLACK.exr"
+    duration_frames: 10
+    laserdisc:
+      area: lead_in
+      codes:
+        - code_type: lead_in
+        - code_type: fm_white_flag
+
+  - name: Chapter1
+    type: progressive
+    source: "{bundled}/exr/720x486/SMPTE_BARS_001.exr"
+    duration_frames: 30
+    horizontal_resample: bandlimited
+    laserdisc:
+      area: programme_area
+      codes:
+        - code_type: programme_time_code
+        - code_type: clv_picture_number
+        - code_type: clv_code
+        - code_type: fm_programme_time
+        - code_type: fm_white_flag
+        - code_type: chapter_number
+          chapter: 1
+
+  - name: Chapter2
+    type: progressive
+    source: "{bundled}/exr/720x486/PHOTO_GALTSTROMS.exr"
+    duration_frames: 30
+    horizontal_resample: bandlimited
+    laserdisc:
+      area: programme_area
+      codes:
+        - code_type: programme_time_code
+        - code_type: clv_picture_number
+        - code_type: clv_code
+        - code_type: fm_programme_time
+        - code_type: fm_white_flag
+        - code_type: chapter_number
+          chapter: 2
+
+  # The first frames of a lead-out: its code (§10.1.2).
+  - name: LeadOut
+    type: progressive
+    source: "{bundled}/exr/720x486/BLACK.exr"
+    duration_frames: 10
+    laserdisc:
+      area: lead_out
+      codes:
+        - code_type: lead_out
+        - code_type: fm_white_flag

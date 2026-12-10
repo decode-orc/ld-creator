@@ -52,6 +52,7 @@ from audio_compare import (MULTITONE_SETTLE_SAMPLES, RESPONSE_POINTS_HZ, band_re
                            read_wav, section_window, wav_index_of_frame)
 import audio_efm_test_media as media
 import efm_measure as em
+import playback_checks
 import reference_demod as rd
 import rf_analysis as ra
 
@@ -543,6 +544,12 @@ def run_checks(runner, cav_geometry) -> tuple[dict, list]:
                        "equal the truth", exact(results[key])))
     checks.append(("EFM t-values from the captured DdD RF, blanked video: all equal the truth",
                    exact(results["efm_programme_blank_rf"]) and exact(results["efm_data_blank_rf"])))
+    # A still frame in DataA, then a jump into the gap that reads out into
+    # DataB (frames 131–144 of the input carry no EFM).
+    results["efm_playback"], check = playback_checks.run_efm_check(
+        runner, "efm_data_playback", data_blank, out / "efm_data_round_trip.efm", DATA_FRAMES,
+        cav_geometry, em.NTSC, 14)
+    checks.append(check)
 
     print("ld-creator: the programme for the audio checks (Tasks 5.2, 5.3)", flush=True)
     whole = runner.disc("audio_programme", cvbs, PROGRAMME_FRAMES[0], cav_geometry,
@@ -659,6 +666,7 @@ def report(r) -> list:
               "| f | Measured | S13 coupling and shelf |", "|---|---|---|"]
     for row in r["capture_transfer"]:
         lines.append(f"| {row['hz'] / 1e3:g} kHz | {row['measured_db']:+.3f} dB | {row['model_db']:+.3f} dB |")
+    lines += playback_checks.efm_report(r["efm_playback"])
     return lines
 
 
@@ -757,6 +765,12 @@ def run_pal_checks(runner, cav_geometry) -> tuple[dict, list]:
                        "truth", exact(results[key])))
         checks.append((f"EFM t-values (PAL) from the captured DdD RF, {name}: all equal the truth",
                        exact(results[key + "_rf"])))
+    # A still frame in DataA, a step into the gap (input frames 7–8 carry no
+    # EFM), and a jump within it that reads out into DataB.
+    results["efm_playback"], check = playback_checks.run_efm_check(
+        runner, "efm_data_playback", data_blank, out / "pal_efm_data_gap.efm", PAL_DATA_FRAMES,
+        cav_geometry, em.PAL, 1)
+    checks.append(check)
     return results, checks
 
 
@@ -857,6 +871,7 @@ def report_pal(r) -> list:
             lines.append(f"| {run} | {source} | {y['t_values']} | {y['t_value_errors']} "
                          f"| {y['bits']} | {y['bit_errors']} | {y['eye']:.3f} "
                          f"| {y['delay_ns']:.1f} ns |")
+    lines += playback_checks.efm_report(r["efm_playback"])
     return lines
 
 

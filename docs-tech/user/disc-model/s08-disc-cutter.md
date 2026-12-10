@@ -14,7 +14,8 @@ the laser is on, the exposed resist is later developed away and leaves a pit.
   angular acceleration no more negative than −0.32 rad/s².
 - §4.6: anti-clockwise rotation seen from the read side.
 - §4.10–4.12: lead-in starts at ≤ 53.5 mm; the programme starts at ≥ 55 mm
-  and ends at ≤ 145 mm (12-inch).
+  and ends at ≤ 145 mm (12-inch). §4.14: the lead-out is at least 2 mm
+  wide.
 - §4.15: track pitch 1.4–2.0 µm.
 - Figure 18 note: pit spatial frequency `V = f / (2πR·fr)` pits/mm.
 - BBC RD 1986/01 §2.4: the master is photoresist on glass, exposed by a blue
@@ -110,6 +111,27 @@ etch at E₂ and is cleared to full depth at E₁. The E₂ contour gives the
 pit's outer length and width, the E₁ contour its floor, and the gap between
 them the wall slope. In CAV, `E ∝ 1/s ∝ 1/R`, which is why the recorder
 raises the laser power with radius (§2.3.1.2, §2.6.1).
+
+### Programme area
+
+A run may hold the end of a lead-in and the start of a lead-out around its
+programme, for a player to read across them (register `S8.programme_area`;
+[playback-events plan](../playback-events-plan.md), D5). The input's frames
+from `first_programme_frame` to `last_programme_frame` are the programme;
+those before are lead-in and those after lead-out. The cutter cuts every
+frame the same way: the areas differ only in the codes the input carries
+(IEC 60857 and IEC 60856 clause 10), and set which limits apply:
+
+- §4.11: the programme starts at a radius of at least 55 mm (`r` at the
+  first programme frame);
+- §4.12: the programme ends at a radius of at most 145 mm (the end of the
+  last programme frame); the lead-out beyond may go further;
+- §4.14: the lead-out, from the programme's end to the run's, is at least
+  2 mm wide.
+
+Without the keys every frame is programme, and §4.12 applies to the run's
+end, as before. A run that holds only part of a lead-out (a few frames)
+needs `disc_cutter.last_programme_frame` in `allow_out_of_tolerance`.
 
 ### Cutting exposure (`exposure_model: gaussian_spot`)
 
@@ -279,6 +301,7 @@ RF is byte-identical.
 | `S8.aperture_corrector` | `none` (ideal) or `cosine` (US 4,616,356) |
 | `S8.corrector_delay` | 33 ns (US 4,616,356) |
 | `S8.length_bias` | derived from the exposure model |
+| `S8.programme_area` | every frame (ideal); else the frames given, with §4.11, §4.12 and §4.14 per area |
 
 **Why there are no defaults.** The standard gives ranges, not nominal values,
 for the format, radius, pitch and CLV velocity. Choosing a default would be an
@@ -323,7 +346,7 @@ inside §4.15.
 | Key | Type | Required | Range | IEC tolerance |
 |-----|------|----------|-------|---------------|
 | `format` | string | Yes | `cav`, `clv` | — |
-| `start_radius_mm` | float | Yes | 41.5–150 (clamping area outer radius §4.5.2 to disc radius §4.2) | the run must end at ≤ 145 mm (§4.12) |
+| `start_radius_mm` | float | Yes | 41.5–150 (clamping area outer radius §4.5.2 to disc radius §4.2) | the programme must end at ≤ 145 mm (§4.12) |
 | `track_pitch_um` | float | Yes | 0.5–5.0 | 1.4–2.0 (§4.15) |
 | `linear_velocity_m_s` | float | CLV only | 5–20 | 10.1–11.4 (§4.7.2) |
 | `exposure_model` | string | No (`perfect_step`) | `perfect_step`, `gaussian_spot` | — |
@@ -331,6 +354,8 @@ inside §4.15.
 | `exposure_threshold` | float | No (0.5) | 0.05–0.95 | — |
 | `aperture_corrector` | string | No (`none`) | `none`, `cosine` | — |
 | `aperture_corrector_delay_ns` | float | No (33) | 10–100 | — |
+| `first_programme_frame` | int | No (0) | a frame of the run, at or before `last_programme_frame` | the programme starts at ≥ 55 mm (§4.11) |
+| `last_programme_frame` | int | No (the run's last) | a frame of the run | the lead-out is ≥ 2 mm (§4.14) |
 
 `linear_velocity_m_s` on a CAV project is a validation error. The exposure
 keys are used only with `gaussian_spot`. `aperture_corrector: cosine` needs
@@ -501,7 +526,7 @@ angular acceleration allowed by §4.7.2 and §4.15 is at v = 9.5 m/s,
 p = 2.0 µm, r = 53.5 mm: `−p·v²/(2π·r³)` = −0.188 rad/s², inside §4.7.3
 (NTSC −0.270 rad/s²). A pure CLV spiral always satisfies §4.7.3.
 
-**End radius (§4.12).** The run must end at ≤ 145 mm on both standards.
+**End radius (§4.12).** The programme must end at ≤ 145 mm on both standards.
 In CAV the end radius is `r₀ + N·p` for N frames, the same in frames as
 NTSC: 54 000 frames at 1.6667 µm from 55 mm end at 145.0 mm, which is the
 derivation of the example pitch, unchanged. In CLV it is

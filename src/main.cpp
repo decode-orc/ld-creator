@@ -187,6 +187,9 @@ int RunProject(const ld_creator::CommandLineOptions& options) {
         result.defects->dropout_share * kPercent);
     spdlog::info("Dropout truth: {}", result.dropouts_path);
   }
+  if (!result.playback_path.empty()) {
+    spdlog::info("Playback truth: {}", result.playback_path);
+  }
   spdlog::debug("RF SHA-256: {}", result.rf_sha256);
   spdlog::debug("RF samples SHA-256: {}", result.rf_samples_sha256);
   spdlog::info("Resolved project: {}", result.resolved_path);

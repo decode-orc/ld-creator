@@ -58,10 +58,14 @@ struct PitEdgeBlock {
 // interval the block covers. The spot trajectory x_s(τ), ρ(τ) is a property
 // of the playback mechanics and is passed to S11 when the pipeline is built
 // (S10 note). Every edge the spot can reach before `complete_until_s` (in
-// playback time τ, seconds) has been delivered.
+// playback time τ, seconds) has been delivered, and every edge it reads
+// before arc length `complete_until_m`, the D6 watermark: after a track
+// jump back, the spot reads arc lengths below an earlier one, so S11 waits
+// on the arc length, not the time.
 struct ScanBlock {
   std::vector<PitEdge> edges;
   double complete_until_s = 0.0;
+  double complete_until_m = 0.0;
 };
 
 }  // namespace ld_creator

@@ -69,6 +69,10 @@ struct SurfaceNoise {
 // (dsp/parallel_for.h), each summing in the order one thread would, so the
 // output does not depend on their number.
 //
+// Track jumps (S11 note, "Playback events"): as EdgeSumRenderer, a step is
+// kept while any track of a later sample can read it, d just after each
+// step is kept with it, and a batch ends at a jump.
+//
 // With the disc's defects (S11 note, "Disc defects"), each track keeps the
 // reflectivity g_k = g(X_k) (DefectReflectivity). The land's field is
 // attenuated in amplitude by √g₀, as at the followed track, and track k's
@@ -93,21 +97,28 @@ class MultiTrackRenderer {
 
   void Process(const ScanBlock& scan, PhotocurrentBlock* output);
   void Finish(PhotocurrentBlock* output);
+  // As EdgeSumRenderer::Drain.
+  bool Drain(PhotocurrentBlock* output);
 
  private:
   struct Step {
     double arc_length_m;
     double delta;
+    // d just after this step.
+    double after;
   };
   struct TrackState {
     ReadTrack track;
-    // Index of the first step not yet folded into `left`.
+    // Absolute index of the first window step of the latest sample.
     std::int64_t next = 0;
-    double left = 0.0;
   };
 
   void Accept(const ScanBlock& scan);
   void Render(double limit_m, PhotocurrentBlock* output);
+  // Absolute index of the first step beyond `position_m`.
+  [[nodiscard]] std::int64_t StepAfter(double position_m) const;
+  // d before absolute step `index`.
+  [[nodiscard]] double LeftOf(std::int64_t index) const;
   [[nodiscard]] double PositionOf(const TrackState& state, double spot_m) const;
   // Sample n of the block being rendered.
   [[nodiscard]] double SampleAt(std::size_t n) const;
@@ -116,7 +127,8 @@ class MultiTrackRenderer {
                                 std::int64_t first) const;
   // n(spot_m) from the block's grid values.
   [[nodiscard]] double NoiseAt(double spot_m) const;
-  void DropUnusedSteps();
+  // Drops the steps before absolute index `keep`.
+  void DropUnusedSteps(std::int64_t keep);
 
   std::vector<TrackState> tracks_;
   const CuttingTrajectory* cutting_;
@@ -131,8 +143,15 @@ class MultiTrackRenderer {
   GaussianSequence noise_values_;
 
   std::deque<Step> steps_;
-  // Absolute index of steps_.front().
+  // Absolute index of steps_.front(); d before it is before_.
   std::int64_t first_step_ = 0;
+  double before_ = 0.0;
+  // The followed track's spot at the latest sample.
+  double last_spot_ = 0.0;
+  bool has_last_ = false;
+  // The limit of the latest Process() or Finish(), for Drain().
+  double limit_m_ = 0.0;
+  bool finished_ = false;
   // The pit pattern p after the latest step: its mean, ½ (d = 0), until
   // the record starts.
   double pattern_ = 0.5;
@@ -144,15 +163,12 @@ class MultiTrackRenderer {
   // x_s at each readout sample.
   SpotSamples spot_samples_;
 
-  // Per block: the ready samples' spots; each one's track positions and
-  // the first step of each track's window (track_count per sample); for
-  // each track, d_left after folding each step from its `next` in turn
-  // (folded_[t][0] = its `left`); and the noise values g_j for
-  // j = first_grid_ … first_grid_ + size − 1.
+  // Per batch: the ready samples' spots; each one's track positions and
+  // the first step of each track's window (track_count per sample); and
+  // the noise values g_j for j = first_grid_ … first_grid_ + size − 1.
   std::vector<double> spots_;
   std::vector<double> positions_;
   std::vector<std::int64_t> firsts_;
-  std::vector<std::vector<double>> folded_;
   std::vector<double> grid_;
   std::int64_t first_grid_ = 0;
 };

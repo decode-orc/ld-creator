@@ -18,6 +18,7 @@
 #include <utility>
 
 #include "ld_creator/dsp/parallel_for.h"
+#include "ld_creator/optical_readout/readout_kernel.h"
 #include "ld_creator/optical_readout/readout_noise.h"
 
 namespace ld_creator {
@@ -71,17 +72,20 @@ void MultiTrackRenderer::Accept(const ScanBlock& scan) {
       const double first_state =
           edge.polarity == EdgePolarity::kPitEnd ? 1.0 : 0.0;
       steps_.push_back({.arc_length_m = std::min(0.0, edge.arc_length_m),
-                        .delta = first_state - kPatternMean});
+                        .delta = first_state - kPatternMean,
+                        .after = first_state - kPatternMean});
       pattern_ = first_state;
       started_ = true;
     }
-    const double delta = edge.polarity == EdgePolarity::kPitStart ? 1.0 : -1.0;
+    const bool pit = edge.polarity == EdgePolarity::kPitStart;
     assert(steps_.empty() || edge.arc_length_m >= steps_.back().arc_length_m);
-    steps_.push_back({.arc_length_m = edge.arc_length_m, .delta = delta});
-    pattern_ += delta;
+    // As EdgeSumRenderer: p after an edge is its polarity's.
+    pattern_ = pit ? 1.0 : 0.0;
+    steps_.push_back({.arc_length_m = edge.arc_length_m,
+                      .delta = pit ? 1.0 : -1.0,
+                      .after = pattern_ - kPatternMean});
   }
-  watermark_m_ =
-      std::max(watermark_m_, trajectory_->ArcLengthAt(scan.complete_until_s));
+  watermark_m_ = std::max(watermark_m_, scan.complete_until_m);
 }
 
 void MultiTrackRenderer::Process(const ScanBlock& scan,
@@ -92,8 +96,9 @@ void MultiTrackRenderer::Process(const ScanBlock& scan,
   if (!started_) {
     return;
   }
-  Render(std::min(watermark_m_, extent_.end_arc_length_m) - kWatermarkMarginM,
-         output);
+  limit_m_ =
+      std::min(watermark_m_, extent_.end_arc_length_m) - kWatermarkMarginM;
+  Render(limit_m_, output);
 }
 
 void MultiTrackRenderer::Finish(PhotocurrentBlock* output) {
@@ -101,9 +106,21 @@ void MultiTrackRenderer::Finish(PhotocurrentBlock* output) {
   output->level.clear();
   if (started_) {
     steps_.push_back({.arc_length_m = extent_.end_arc_length_m,
-                      .delta = kPatternMean - pattern_});
+                      .delta = kPatternMean - pattern_,
+                      .after = 0.0});
   }
-  Render(std::numeric_limits<double>::infinity(), output);
+  finished_ = true;
+  limit_m_ = std::numeric_limits<double>::infinity();
+  Render(limit_m_, output);
+}
+
+bool MultiTrackRenderer::Drain(PhotocurrentBlock* output) {
+  output->first_sample = next_sample_;
+  output->level.clear();
+  if (started_ || finished_) {
+    Render(limit_m_, output);
+  }
+  return !output->level.empty();
 }
 
 double MultiTrackRenderer::PositionOf(const TrackState& state,
@@ -113,13 +130,25 @@ double MultiTrackRenderer::PositionOf(const TrackState& state,
              : cutting_->NeighbourArcLength(spot_m, state.track.turns);
 }
 
+std::int64_t MultiTrackRenderer::StepAfter(double position_m) const {
+  const auto it = std::upper_bound(
+      steps_.begin(), steps_.end(), position_m,
+      [](double value, const Step& step) { return value < step.arc_length_m; });
+  return first_step_ + (it - steps_.begin());
+}
+
+double MultiTrackRenderer::LeftOf(std::int64_t index) const {
+  return index > first_step_
+             ? steps_[static_cast<std::size_t>(index - 1 - first_step_)].after
+             : before_;
+}
+
 void MultiTrackRenderer::Render(double limit_m, PhotocurrentBlock* output) {
   const bool limited = std::isfinite(limit_m);
   const std::size_t track_count = tracks_.size();
   const auto end = first_step_ + static_cast<std::int64_t>(steps_.size());
   // The ready samples in order, and the first step of each track's window
-  // at each: a step leaves a track's window for good once a sample has
-  // passed it there.
+  // at each.
   spots_.clear();
   positions_.clear();
   firsts_.clear();
@@ -127,9 +156,18 @@ void MultiTrackRenderer::Render(double limit_m, PhotocurrentBlock* output) {
   for (std::size_t t = 0; t < track_count; ++t) {
     next[t] = tracks_[t].next;
   }
+  double previous = last_spot_;
+  bool has_previous = has_last_;
   std::int64_t sample = next_sample_;
-  while (sample < extent_.sample_count) {
+  while (sample < extent_.sample_count &&
+         spots_.size() < kMaxSamplesPerRender) {
     const double spot = spot_samples_.At(sample);
+    const bool jump =
+        has_previous && (spot < previous || spot - previous > kTrackJumpStepM);
+    if (jump && !spots_.empty()) {
+      // A track jump starts a new batch.
+      break;
+    }
     const std::size_t base = positions_.size();
     bool ready = true;
     for (const TrackState& state : tracks_) {
@@ -144,6 +182,10 @@ void MultiTrackRenderer::Render(double limit_m, PhotocurrentBlock* output) {
     }
     for (std::size_t t = 0; t < track_count; ++t) {
       const double reach = tracks_[t].track.response->HalfWidth();
+      if (jump) {
+        // The window is found anew after a jump.
+        next[t] = StepAfter(positions_[base + t] - reach);
+      }
       while (next[t] < end &&
              steps_[static_cast<std::size_t>(next[t] - first_step_)]
                      .arc_length_m <= positions_[base + t] - reach) {
@@ -152,26 +194,13 @@ void MultiTrackRenderer::Render(double limit_m, PhotocurrentBlock* output) {
       firsts_.push_back(next[t]);
     }
     spots_.push_back(spot);
+    previous = spot;
+    has_previous = true;
     ++sample;
   }
   const std::size_t count = spots_.size();
   if (count == 0) {
     return;
-  }
-  // Each track's d_left as each step passes, summed in the order the steps
-  // pass.
-  folded_.resize(track_count);
-  for (std::size_t t = 0; t < track_count; ++t) {
-    const TrackState& state = tracks_[t];
-    std::vector<double>& folded = folded_[t];
-    folded.resize(static_cast<std::size_t>(next[t] - state.next) + 1);
-    folded[0] = state.left;
-    for (std::int64_t index = state.next; index < next[t]; ++index) {
-      const auto k = static_cast<std::size_t>(index - state.next);
-      folded[k + 1] =
-          folded[k] +
-          steps_[static_cast<std::size_t>(index - first_step_)].delta;
-    }
   }
   // The noise's grid values over the block's windows.
   if (has_noise_) {
@@ -201,11 +230,23 @@ void MultiTrackRenderer::Render(double limit_m, PhotocurrentBlock* output) {
     }
   });
   next_sample_ = sample;
+  last_spot_ = previous;
+  has_last_ = true;
+  std::int64_t keep = std::numeric_limits<std::int64_t>::max();
   for (std::size_t t = 0; t < track_count; ++t) {
-    tracks_[t].left = folded_[t].back();
     tracks_[t].next = next[t];
+    keep = std::min(keep, next[t]);
   }
-  DropUnusedSteps();
+  // Every step a later sample can read stays.
+  if (next_sample_ < extent_.sample_count) {
+    const double lowest = trajectory_->LowestArcFrom(
+        static_cast<double>(next_sample_) / kReadoutRateHz);
+    for (const TrackState& state : tracks_) {
+      keep = std::min(keep, StepAfter(PositionOf(state, lowest) -
+                                      state.track.response->HalfWidth()));
+    }
+  }
+  DropUnusedSteps(keep);
 }
 
 double MultiTrackRenderer::SampleAt(std::size_t n) const {
@@ -248,8 +289,7 @@ double MultiTrackRenderer::TrackSum(std::size_t t, double position_m,
   const EdgeResponseTable& response = *state.track.response;
   const double reach = response.HalfWidth();
   const auto end = first_step_ + static_cast<std::int64_t>(steps_.size());
-  double sum = response.Mass() *
-               folded_[t][static_cast<std::size_t>(first - state.next)];
+  double sum = response.Mass() * LeftOf(first);
   for (std::int64_t index = first; index < end; ++index) {
     const Step& step = steps_[static_cast<std::size_t>(index - first_step_)];
     const double offset = position_m - step.arc_length_m;
@@ -276,12 +316,9 @@ double MultiTrackRenderer::NoiseAt(double spot_m) const {
   return noise_.scale * sum;
 }
 
-void MultiTrackRenderer::DropUnusedSteps() {
-  std::int64_t oldest = std::numeric_limits<std::int64_t>::max();
-  for (const TrackState& state : tracks_) {
-    oldest = std::min(oldest, state.next);
-  }
-  while (first_step_ < oldest && !steps_.empty()) {
+void MultiTrackRenderer::DropUnusedSteps(std::int64_t keep) {
+  while (first_step_ < keep && !steps_.empty()) {
+    before_ = steps_.front().after;
     steps_.pop_front();
     ++first_step_;
   }

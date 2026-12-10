@@ -293,11 +293,13 @@ std::vector<ScanBlock> Blocks(const Pattern& pattern,
     block.edges.push_back(edge);
     if (block.edges.size() == pattern.block) {
       block.complete_until_s = spot.TimeAtArcLength(edge.arc_length_m);
+      block.complete_until_m = edge.arc_length_m;
       blocks.push_back(block);
       block = ScanBlock{};
     }
   }
   block.complete_until_s = spot.TimeAtArcLength(pattern.length_m);
+  block.complete_until_m = pattern.length_m;
   blocks.push_back(block);
   return blocks;
 }

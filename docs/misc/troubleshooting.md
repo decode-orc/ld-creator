@@ -156,9 +156,21 @@ IEC 60857 Amendment 2 §13.5 fixes the polarity of the analogue subcarriers on a
 
 A CLV disc needs its linear velocity; a CAV disc turns once per frame (§4.7.1 of both standards: 30000/1001 rev/s on NTSC, 25 rev/s on PAL) and takes none. The CLV tolerance is 10.1–11.4 m/s on NTSC and 8.4–9.5 m/s on PAL (§4.7.2).
 
-#### `disc_cutter.start_radius_mm = …: the run of N frames ends at radius … mm, which is outside the IEC 60857 §4.12 limit of 145 mm` (or `IEC 60856 §4.12`)
+#### `disc_cutter.start_radius_mm = …: the run of N frames ends at radius … mm, which is outside the IEC 60857 §4.12 limit of 145 mm` (or `IEC 60856 §4.12`; with programme frames, `the programme's last frame, N, ends …`)
 
-The programme would run past the outer edge of the programme area. Start further in, use fewer frames, or a smaller track pitch.
+The programme would run past the outer edge of the programme area. Start further in, use fewer frames, or a smaller track pitch. With `disc_cutter.last_programme_frame` the limit applies to the end of the programme, and the lead-out may go beyond it.
+
+#### `disc_cutter.first_programme_frame = … and last_programme_frame = … must name frames of the run's N frames, the first at or before the last`
+
+Both keys count frames of the run from `input.first_frame`. Give a first programme frame at or before the last, both within the run.
+
+#### `disc_cutter.first_programme_frame = …: the programme starts at radius … mm, which is outside the IEC 60857 §4.11 limit of 55 mm` (or `IEC 60856`)
+
+The programme must start at 55 mm or further out; the lead-in lies inside it. Start the run further out, or give more frames of lead-in. With `first_programme_frame` 0 (or absent with `last_programme_frame` set), the run's start radius is checked.
+
+#### `disc_cutter.last_programme_frame = …: the run's lead-out is … mm, which is outside the IEC 60857 §4.14 minimum of 2 mm` (or `IEC 60856`)
+
+A whole lead-out is at least 2 mm wide (about 1200 CAV frames at 1.6667 µm). A run that holds only the start of a lead-out, to read across the programme's end, is expected to fail this: list `disc_cutter.last_programme_frame` in `allow_out_of_tolerance`.
 
 ### Cutting
 
@@ -216,7 +228,7 @@ As above: with pits read as stripes, the spot's position across the track has no
 
 #### `player_front_end.mtf_equaliser = inverse cannot be combined with …`
 
-The diagnostic equaliser inverts the nominal, noiseless readout only. Pit geometry, a focus error, tilt or tracking offset changes the readout, so it would no longer be inverted. The equaliser rebuilds the RF from the pit edges, so noise (`disc_replicator.noise_cnr_db`, `player_front_end.noise_cnr_db`) would be lost, and an exact inverse would amplify it without bound near the cut-off. Use `mtf_equaliser: none`.
+The diagnostic equaliser inverts the nominal, noiseless readout of one forward read only. A playback reads the disc out of order, so it is refused with the equaliser. Pit geometry, a focus error, tilt or tracking offset changes the readout, so it would no longer be inverted. The equaliser rebuilds the RF from the pit edges, so noise (`disc_replicator.noise_cnr_db`, `player_front_end.noise_cnr_db`) would be lost, and an exact inverse would amplify it without bound near the cut-off. Use `mtf_equaliser: none`.
 
 ### Playback
 
@@ -243,6 +255,38 @@ The offset plus the drift over the run's duration passes 100 ppm. Shorten the ru
 #### `playback_mechanics: the time-base components modulate the read rate by … in sum; it must stay below 0.5 …`
 
 Each component's rate modulation (its half amplitude times 2π times its frequency) is summed. At 0.5 or more the spot could stop or run backwards along the track. Lower the high-frequency parts: harmonics of high order, the sinusoid at a high frequency, or the wander's upper band.
+
+#### `playback_mechanics.playback.field_count = … must be at least 1` / `.start_frame = … must be 0 or more` / `.start_field = … must be 1 or 2` / `.start_offset_us = … must be at least 0 and less than a field period, … µs`
+
+The playback's start and length ([project file](../reference/project-file.md#playback_mechanicsplayback)). A start between fields is given by `start_offset_us`, at most a field period after the field's start (16 683.33 µs on NTSC, 20 000 µs on PAL).
+
+#### `playback_mechanics.playback.jumps[N] is a commanded jump on a CLV disc: …`
+
+Commanded jumps are the modes of play (still, step, slow, fast, reverse), which IEC 60857 and IEC 60856 do not allow on CLV. To jump on a CLV disc, use `kind: unintended` with a time.
+
+#### `playback_mechanics.playback.jumps[N] (field … / time … s, with its repeats) must fall after the playback's start and before its end, … s`
+
+A jump at the very start or at or after the end has no effect, so it is refused. Commanded jumps count fields from 0 at the playback's start; check `field + repeat · every_fields` against `field_count`, and for an unintended jump `time_s + repeat · every_s` against the playback's length.
+
+#### `playback_mechanics.playback.jumps[N].every_fields = … must be at least 1 when repeat is more than 0` / `….every_s = … must be more than 0 …` / `….repeat = … must be 0 or more`
+
+A repeating jump needs its interval: `every_fields` for a commanded jump, `every_s` for an unintended one.
+
+#### `playback_mechanics.playback.jumps[N].time_s is not a key of a commanded jump` (or `field … of an unintended jump`)
+
+A commanded jump is placed by `field` (and repeats by `every_fields`), an unintended one by `time_s` (and `every_s`). Use the keys of the jump's kind.
+
+#### `playback_mechanics.playback reads recording time …–… s, beyond the run's N frames (0–… s)`
+
+A jump, or the start, takes the spot off the recorded frames: before the run's first frame (a jump back from too near the start) or past its last. Start later or earlier, jump fewer tracks, or give the run more frames.
+
+#### `playback_mechanics.playback reads back over … s of recording, whose pit edges would take up to … MB, more than the limit of 4000 MB; …`
+
+To read a stretch of disc again, ld-creator holds its pit edges, and the most it holds at once is bounded at 4 GB: about 8.5 s of recording on NTSC and 9.6 s on PAL. Reverse or repeated play over that span at once is refused; read back over fewer frames, or split the playback into runs.
+
+#### `diagnostics.taps[N] frames …–… are beyond the playback's N frames`
+
+With a playback, taps of `playback_mechanics` and the stages after it are of the RF, and count frames from the playback's start. Keep their frames within `field_count / 2`, rounded up.
 
 #### `playback_mechanics.focus_error_um = … is outside the IEC 60857 §11.3.2 depth of focus …` (or `IEC 60856`)
 

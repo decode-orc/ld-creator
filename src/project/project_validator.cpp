@@ -27,6 +27,7 @@
 #include "ld_creator/optical_readout/readout_noise.h"
 #include "ld_creator/optical_readout/readout_optics.h"
 #include "ld_creator/optical_readout/readout_transfer.h"
+#include "ld_creator/playback_mechanics/playback_schedule.h"
 #include "ld_creator/playback_mechanics/time_base_spectrum.h"
 #include "ld_creator/project/number_format.h"
 #include "ld_creator/recording_signal_combiner/recording_signal_combiner.h"
@@ -165,6 +166,13 @@ constexpr Interval kEfmLowPassCutoffToleranceMhz{1.7497, 1.7578};
 constexpr Interval kEfmLevelToleranceDb{-28.0, -26.0};
 // IEC 60857-1986 4.12: the programme area ends at or before 145 mm.
 constexpr double kMaximumEndRadiusMm = 145.0;
+// IEC 60857-1986 4.11: the programme area starts at or beyond 55 mm.
+constexpr double kMinimumProgrammeStartRadiusMm = 55.0;
+// IEC 60857-1986 4.14: the lead-out area is at least 2 mm.
+constexpr double kMinimumLeadOutMm = 2.0;
+// The spot's excursion beyond the arc spans a playback reads (S10 note,
+// "Playback events"; disc_run.cpp kReadMarginM).
+constexpr double kPlaybackReadMarginM = 2.0e-3;
 
 // IEC 60857-1986 9.1.7, Figure 8 (Amendment 2): tolerance on each table
 // delay, in ns (0 at the 0.5 MHz reference).
@@ -989,8 +997,96 @@ bool ValidateTimeBase(const TimeBaseConfig& time_base, Checker* checker) {
   return ok;
 }
 
+// playback_mechanics.playback on its own (S10 note, "Playback events");
+// its fit to the run is checked by ValidatePlaybackAgainstRun().
+void ValidatePlayback(const ProjectConfig& project,
+                      const PlaybackConfig& playback, Checker* checker) {
+  const std::string path = "playback_mechanics.playback";
+  constexpr double kUsPerSecond = 1e6;
+  if (playback.field_count < 1) {
+    checker->Error(path +
+                   ".field_count = " + std::to_string(playback.field_count) +
+                   " must be at least 1");
+  }
+  if (playback.start_frame < 0) {
+    checker->Error(path + ".start_frame = " +
+                   std::to_string(playback.start_frame) + " must be 0 or more");
+  }
+  if (playback.start_field != 1 && playback.start_field != 2) {
+    checker->Error(path + ".start_field = " +
+                   std::to_string(playback.start_field) + " must be 1 or 2");
+  }
+  const double field_us = FieldPeriod(checker->Timing()) * kUsPerSecond;
+  if (!(playback.start_offset_us >= 0.0 &&
+        playback.start_offset_us < field_us)) {
+    checker->Error(
+        path + ".start_offset_us = " + FormatDouble(playback.start_offset_us) +
+        " must be at least 0 and less than a field period, " +
+        FormatDouble(field_us) + " µs");
+  }
+  const double duration_s =
+      PlaybackFieldStart(checker->Timing(), playback.field_count, 0.0);
+  const double offset_s = playback.start_offset_us / kUsPerSecond;
+  for (std::size_t index = 0; index < playback.jumps.size(); ++index) {
+    const TrackJumpConfig& jump = playback.jumps[index];
+    const std::string at = path + ".jumps[" + std::to_string(index) + "]";
+    const bool commanded = jump.kind == TrackJumpKind::kCommanded;
+    if (commanded && project.disc_cutter.format != DiscFormat::kCav) {
+      checker->Error(at +
+                     " is a commanded jump on a CLV disc: commanded jumps "
+                     "are the field-aligned modes of play, and CLV does not "
+                     "allow still pictures (" +
+                     checker->Iec() + ", introduction)");
+      continue;
+    }
+    if (jump.repeat < 0) {
+      checker->Error(at + ".repeat = " + std::to_string(jump.repeat) +
+                     " must be 0 or more");
+      continue;
+    }
+    if (jump.repeat > 0 && commanded && jump.every_fields < 1) {
+      checker->Error(at +
+                     ".every_fields = " + std::to_string(jump.every_fields) +
+                     " must be at least 1 when repeat is more than 0");
+      continue;
+    }
+    if (jump.repeat > 0 && !commanded && !(jump.every_s > 0.0)) {
+      checker->Error(at + ".every_s = " + FormatDouble(jump.every_s) +
+                     " must be more than 0 when repeat is more than 0");
+      continue;
+    }
+    // The first and the last of the jump and its repeats.
+    const double first_s =
+        commanded ? PlaybackFieldStart(checker->Timing(), jump.field, offset_s)
+                  : jump.time_s;
+    const double last_s =
+        commanded
+            ? PlaybackFieldStart(checker->Timing(),
+                                 jump.field + (jump.repeat * jump.every_fields),
+                                 offset_s)
+            : jump.time_s + (static_cast<double>(jump.repeat) * jump.every_s);
+    if (!(first_s > 0.0) || !(last_s < duration_s)) {
+      checker->Error(at + (commanded ? " (field " : " (time ") +
+                     (commanded ? std::to_string(jump.field)
+                                : FormatDouble(jump.time_s) + " s") +
+                     ", with its repeats) must fall after the playback's "
+                     "start and before its end, " +
+                     FormatDouble(duration_s) + " s");
+    }
+  }
+  if (project.player_front_end.mtf_equaliser == MtfEqualiser::kInverse) {
+    checker->Error(
+        "player_front_end.mtf_equaliser = inverse cannot be combined with "
+        "playback_mechanics.playback: the diagnostic equaliser rebuilds the "
+        "RF from the pit edges along one forward read");
+  }
+}
+
 void ValidatePlaybackMechanics(const ProjectConfig& project, Checker* checker) {
   const PlaybackMechanicsConfig& config = project.playback_mechanics;
+  if (config.playback) {
+    ValidatePlayback(project, *config.playback, checker);
+  }
   // The §4.18.1, §4.19.1 and §11.3.2 tolerances depend on the run's radii
   // and are checked by ValidateAgainstInput().
   checker->Range("playback_mechanics.eccentricity_um", config.eccentricity_um,
@@ -1246,6 +1342,8 @@ const std::vector<std::string>& ToleranceKeyPaths() {
       "recording_signal_combiner.analogue_level_db",
       "recording_signal_combiner.efm_level_db",
       "disc_cutter.start_radius_mm",
+      "disc_cutter.first_programme_frame",
+      "disc_cutter.last_programme_frame",
       "disc_cutter.track_pitch_um",
       "disc_cutter.linear_velocity_m_s",
       "disc_replicator.pit_width_um",
@@ -1647,6 +1745,126 @@ void ValidateNoiseAgainstRun(const ProjectConfig& config,
 
 }  // namespace
 
+namespace {
+
+// The run's programme frames, [first, end).
+struct ProgrammeArea {
+  std::int64_t first_frame = 0;
+  std::int64_t end_frame = 0;
+};
+
+// disc_cutter.first_programme_frame and last_programme_frame against the
+// run, and IEC 60857-1986 and IEC 60856-1986 4.11 and 4.14 per area
+// (4.12 is checked by the caller). Returns the programme's frames.
+ProgrammeArea ValidateProgrammeArea(const ProjectConfig& config,
+                                    std::int64_t frames, Checker* checker) {
+  const DiscCutterConfig& cutter = config.disc_cutter;
+  ProgrammeArea area{
+      .first_frame = cutter.first_programme_frame.value_or(0),
+      .end_frame = cutter.last_programme_frame.value_or(frames - 1) + 1};
+  if (!cutter.first_programme_frame && !cutter.last_programme_frame) {
+    return area;
+  }
+  if (area.first_frame < 0 || area.end_frame > frames ||
+      area.first_frame >= area.end_frame) {
+    checker->Error(
+        "disc_cutter.first_programme_frame = " +
+        std::to_string(area.first_frame) + " and last_programme_frame = " +
+        std::to_string(area.end_frame - 1) + " must name frames of the run's " +
+        std::to_string(frames) + ", the first at or before the last");
+    return {.first_frame = 0, .end_frame = frames};
+  }
+  const StandardTiming& timing = checker->Timing();
+  if (area.first_frame > 0) {
+    const double start_radius = EndRadiusMm(cutter, timing, area.first_frame);
+    checker->Tolerance("disc_cutter.first_programme_frame",
+                       start_radius >= kMinimumProgrammeStartRadiusMm,
+                       "disc_cutter.first_programme_frame = " +
+                           std::to_string(area.first_frame) +
+                           ": the programme starts at " + "radius " +
+                           FormatDouble(start_radius) + " mm, which",
+                       checker->Iec() + " §4.11 limit of 55 mm");
+  } else {
+    checker->Tolerance(
+        "disc_cutter.first_programme_frame",
+        cutter.start_radius_mm >= kMinimumProgrammeStartRadiusMm,
+        "disc_cutter.first_programme_frame = 0: the programme starts at "
+        "radius " +
+            FormatDouble(cutter.start_radius_mm) + " mm, which",
+        checker->Iec() + " §4.11 limit of 55 mm");
+  }
+  if (area.end_frame < frames) {
+    const double lead_out_mm = EndRadiusMm(cutter, timing, frames) -
+                               EndRadiusMm(cutter, timing, area.end_frame);
+    checker->Tolerance(
+        "disc_cutter.last_programme_frame", lead_out_mm >= kMinimumLeadOutMm,
+        "disc_cutter.last_programme_frame = " +
+            std::to_string(area.end_frame - 1) + ": the run's lead-out is " +
+            FormatDouble(lead_out_mm) + " mm, which",
+        checker->Iec() + " §4.14 minimum of 2 mm");
+  }
+  return area;
+}
+
+// playback_mechanics.playback against the run's frames: every read on the
+// record, and the retained edges within their bound (S11 note, "Playback
+// events").
+void ValidatePlaybackAgainstRun(const ProjectConfig& config,
+                                const PlaybackConfig& playback,
+                                std::int64_t frames, Checker* checker) {
+  constexpr double kBytesPerMegabyte = 1e6;
+  const std::string path = "playback_mechanics.playback";
+  if (playback.field_count < 1 || playback.start_frame < 0 ||
+      (playback.start_field != 1 && playback.start_field != 2)) {
+    return;  // Reported already.
+  }
+  const StandardTiming& timing = checker->Timing();
+  const CuttingTrajectory cutting(config.disc_cutter, timing);
+  const PlaybackSchedule schedule(playback, cutting, timing);
+  const double record_s =
+      static_cast<double>(frames) / timing.frame_rate_hz_value;
+  const double earliest = schedule.EarliestDiscTime();
+  const double latest = schedule.LatestDiscTime();
+  // Rounding in the offsets: far below a sample.
+  constexpr double kRecordSlackS = 1e-9;
+  if (earliest < -kRecordSlackS || latest > record_s + kRecordSlackS) {
+    checker->Error(path + " reads recording time " + FormatDouble(earliest) +
+                   "–" + FormatDouble(latest) + " s, beyond the run's " +
+                   std::to_string(frames) + " frames (0–" +
+                   FormatDouble(record_s) + " s)");
+    return;
+  }
+  const double rate = EdgeRateBound(config.fm_phase_modulator.blanking_hz,
+                                    config.fm_phase_modulator.deviation_hz);
+  const double retained_s =
+      schedule.PeakRetainedRecordingTime(cutting, kPlaybackReadMarginM);
+  const double bytes = retained_s * rate * kRetainedBytesPerEdge;
+  if (bytes > kRetainedEdgeBytesLimit) {
+    checker->Error(path + " reads back over " + FormatDouble(retained_s) +
+                   " s of recording, whose pit edges would take up to " +
+                   FormatDouble(std::round(bytes / kBytesPerMegabyte)) +
+                   " MB, more than the limit of " +
+                   FormatDouble(kRetainedEdgeBytesLimit / kBytesPerMegabyte) +
+                   " MB; read back over fewer frames");
+  }
+  const std::int64_t playback_frames = (playback.field_count + 1) / 2;
+  for (std::size_t index = 0; index < config.taps.size(); ++index) {
+    const TapConfig& tap = config.taps[index];
+    const bool played =
+        tap.stage == "playback_mechanics" || tap.stage == "optical_readout" ||
+        tap.stage == "player_front_end" || tap.stage == "rf_capture";
+    if (played && tap.first_frame + tap.frame_count > playback_frames) {
+      checker->Error("diagnostics.taps[" + std::to_string(index) + "] frames " +
+                     std::to_string(tap.first_frame) + "–" +
+                     std::to_string(tap.first_frame + tap.frame_count - 1) +
+                     " are beyond the playback's " +
+                     std::to_string(playback_frames) + " frames");
+    }
+  }
+}
+
+}  // namespace
+
 // The radius at the end of the run, from the S8 cutting trajectory.
 double EndRadiusMm(const DiscCutterConfig& cutter, const StandardTiming& timing,
                    std::int64_t frame_count) {
@@ -1712,13 +1930,24 @@ void ValidateAgainstInput(const ProjectConfig& config, VideoStandard standard,
 
   const double end_radius =
       EndRadiusMm(config.disc_cutter, checker.Timing(), frames);
+  const ProgrammeArea area = ValidateProgrammeArea(config, frames, &checker);
+  const double programme_end_radius =
+      EndRadiusMm(config.disc_cutter, checker.Timing(), area.end_frame);
   checker.Tolerance(
-      "disc_cutter.start_radius_mm", end_radius <= kMaximumEndRadiusMm,
+      "disc_cutter.start_radius_mm",
+      programme_end_radius <= kMaximumEndRadiusMm,
       "disc_cutter.start_radius_mm = " +
-          FormatDouble(config.disc_cutter.start_radius_mm) + ": the run of " +
-          std::to_string(frames) + " frames ends at radius " +
-          FormatDouble(end_radius) + " mm, which",
+          FormatDouble(config.disc_cutter.start_radius_mm) +
+          (area.end_frame == frames
+               ? ": the run of " + std::to_string(frames) + " frames ends"
+               : ": the programme's last frame, " +
+                     std::to_string(area.end_frame - 1) + ", ends") +
+          " at radius " + FormatDouble(programme_end_radius) + " mm, which",
       checker.Iec() + " §4.12 limit of 145 mm");
+  if (config.playback_mechanics.playback) {
+    ValidatePlaybackAgainstRun(config, *config.playback_mechanics.playback,
+                               frames, &checker);
+  }
   ValidateMechanicsAgainstRun(
       config, config.disc_cutter.start_radius_mm, end_radius,
       static_cast<double>(frames) / checker.Timing().frame_rate_hz_value,
