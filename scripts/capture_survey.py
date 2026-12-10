@@ -335,7 +335,7 @@ def excerpt_main(argv) -> int:
     parser.add_argument("--model-table", type=Path,
                         help="JSON [[radius mm, envelope blanking / sync tip], ...] of the model, CAV;"
                              " `--write-model-table` makes it from model RF")
-    parser.add_argument("--write-model-table", nargs="+", metavar="RADIUS_MM=FILE.s16",
+    parser.add_argument("--write-model-table", nargs="+", metavar="RADIUS_MM=RF_FILE",
                         help="measure model RF at known radii into --model-table, then exit")
     parser.add_argument("--standard", choices=("ntsc", "pal"), default="ntsc")
     args = parser.parse_args(argv)

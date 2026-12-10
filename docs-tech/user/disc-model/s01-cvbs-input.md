@@ -309,3 +309,14 @@ None open. Settled in Phase 1:
 - S1 does not require `has_nonstandard_values` on PAL. The flag declares
   presence only, so it cannot detect a missing pilot; the independent check
   above does.
+
+Settled in the [HLD open-points plan](../hld-open-points-plan.md) Task 5.5
+(outliers PAL-M1), both in the truth input, not in S1:
+
+- videosynth up to `a7c0467` broke the PAL 4-frame sequence at the
+  round-trip programme's frames 50 and 63, where its colour sequence fell
+  back to a section's own picture number. The pinned `5d5e5a6` keys it on
+  the picture number of every frame, so the truth's sequence is continuous.
+- Quantising exact levels to 10 bits gives the truth a D1 step inequality
+  of 0.85 % and a D2 differential phase of 0.30°, inside the comparator's
+  quantisation floor; videosynth keeps them.

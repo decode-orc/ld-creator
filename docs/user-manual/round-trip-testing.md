@@ -174,6 +174,31 @@ What the runs show (results and triage in the round-trip metrics, "Dropouts", in
 - **The EFM.** Each dropout adds about one errored block. decode-orc's PCM stays exact at the median density but not at 160 per cm², where ld-decode's EFM clock slips at the defects. The subcode has no error correction, so any errored block in a section fails it.
 - **PAL** (`--standard pal`, with `pal_round_trip_cav_inner_dropouts.yaml` and 800 µm spots for the size near the bound) runs the analogue audio and EFM discs separately. It differs from NTSC in a few ways: ld-decode detects most spots of depth 0.5, misses defocused defects of depth 0.80–0.89, does not re-time the lines next to a defect, and gives audio clicks at 160 per cm². The EFM's PCM stays exact at 160 per cm², but a few subcode sections fail from the median density up.
 
+### Player time-base profiles
+
+A real player's [time-base error](../mastering-process/playback-mechanics.md#eccentricity-and-time-base-error) is its rotation harmonics, servo wander and speed offset, measured on captures. The `sweep_time_base_profile_*` points put each measured player's profile on a baseline disc, with no eccentricity, and judge it against the same disc without it:
+
+```bash
+nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py \
+    --output-dir build/round_trip_profiles --baselines cav_inner cav_outer clv \
+    --sweep sweep_time_base_profile_v4300d sweep_time_base_profile_v4300d_145mm \
+    sweep_time_base_profile_v4300d_clv sweep_time_base_profile_v2800 \
+    sweep_time_base_profile_v2800_145mm sweep_time_base_profile_v2800_clv \
+    sweep_time_base_profile_v4400 sweep_time_base_profile_banana1 \
+    sweep_time_base_profile_v2800_eccentric sweep_time_base_profile_dropouts
+```
+
+| Point | Runs |
+|-------|------|
+| `sweep_time_base_profile_<player>` | The player's profile at 55 mm: two LD-V4300D units, the LD-V4400 and the CLD-V2800 |
+| `…_145mm`, `…_clv` | The LD-V4300D's and the CLD-V2800's at 145 mm and on CLV, where the speed error at the rotation rate grows with radius |
+| `sweep_time_base_profile_v2800_eccentric` | The CLD-V2800's profile with its disc's 69.6 µm eccentricity, beyond IEC 60857 §4.19.1 (with `allow_out_of_tolerance`) |
+| `sweep_time_base_profile_dropouts` | Spots at 70 per cm² with a profile, judged against the same profile without defects, so that the run measures the dropouts and not the time-base error |
+
+On PAL, `--standard pal --output-dir build/round_trip_pal_profiles` runs `sweep_time_base_profile_ggv1011`, `…_ggv1011_145mm`, `…_ggv1011_clv`, `…_ggv1011_eccentric` and `sweep_time_base_profile_dropouts` with the profile measured on GGV1011, each decoded twice as the other PAL runs are.
+
+What the runs show (results in the round-trip metrics, "Round trip with player profiles", in the repository's `docs-tech/user/`): ld-decode follows every profile. No mean measurement moves beyond its prediction, on either standard, except the eccentric run's chroma-to-luma gain, which its eccentricity alone gives; only single frames of chroma phase and level change, within the decoder's own frame-to-frame scatter. Dropout detection is the same as without the profile.
+
 ## PAL
 
 `--standard pal` runs the same round trip on PAL discs (IEC 60856), into `build/round_trip_pal/`:
@@ -261,7 +286,7 @@ What the PAL runs show (results and triage in the PAL round-trip metrics, "Disc 
 - **Time base.** ld-decode removes eccentricity and time-base error up to IEC 60856's limits, and beyond them to 80 µm, as on NTSC.
 - **Chroma.** With ld-decode's servos off, the chroma change from each disc effect (pit geometry, phase pits, focus, tilt, the player) follows its prediction. With the defaults, ld-decode's auto chroma leaves small changes alone but reverses rises of 9 % or more at 55 mm.
 - **Tolerances.** ld-decode reads the edges of Figure 11, Figure 12, §9.2.3 and the upper §9.2.2 edge as their transfer functions predict. At the lower §9.2.2 edge, a 7.05 MHz blanking carrier, ld-decode finds no sync and writes no frames; it locks from about 7.06 MHz up.
-- **Noise.** ld-decode's video SNR matches the prediction for detector noise and at 145 mm. For surface noise at 55 mm and on CLV it reads 6–7 dB better.
+- **Noise.** ld-decode's video SNR matches the prediction for detector noise and at 145 mm. For surface noise at 55 mm and on CLV it reads 6–7 dB better, as the reference demodulator does: the prediction is a two-sideband receiver's, and both decoders read one sideband of the high video frequencies.
 - **Audio and EFM.** The analogue audio's level and response hold under every impairment, and the noise it adds matches the prediction within 1 dB. ld-decode follows the time-base error, and the EFM stays within IEC 60856 Amendment 2 §13.1.6, with decode-orc's PCM identical, at every impairment and tolerance edge but one. On the 0.8 µm phase-pit disc the replica of the video below the carrier ruins the EFM (block error rate 0.57), as on NTSC; production-width 0.4 µm phase pits are fine. At §8.1's ±150 kHz, ld-decode's channel II departs by up to 0.9 dB below 200 Hz.
 - **Expect every PAL EFM run to be refuted on the subcode.** The EFM disc itself loses one subcode section, and the subcode is judged absolutely.
 

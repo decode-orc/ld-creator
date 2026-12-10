@@ -31,9 +31,10 @@ decode chain.
 > Amendment 2 §13.4). It runs the round trip of all three through ld-decode
 > on both standards (with decode-orc for the EFM's PCM and sectors). The
 > disc is ideal by default; cutting, pit geometry (read as phase pits),
-> playback mechanics, noise and crosstalk can be impaired, and the analogue
-> audio can be CX-compressed. Dropouts from disc defects and a time-base
-> error with real players' full spectrum are not yet implemented.
+> playback mechanics (with a time-base error of real players' spectrum),
+> noise and crosstalk can be impaired, disc defects give dropouts with
+> their truth, and the analogue audio can be CX-compressed. The RF is
+> written as a DomesdayDuplicator `.ddd.flac` capture, or as raw `.s16`.
 
 ---
 

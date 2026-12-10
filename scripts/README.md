@@ -706,7 +706,7 @@ python3 -E -B scripts/capture_survey.py excerpt --label "<label>" \
     (--picture N | --capture-frame N) [--frames 40] \
     [--model-table build/captures/excerpts/model_envelope_cav.json]
 python3 -E -B scripts/capture_survey.py excerpt --label x --picture 1 \
-    --model-table T.json --write-model-table <radius mm>=<model.s16> ...
+    --model-table T.json --write-model-table <radius mm>=<model.ddd.flac> ...
 # Task 1.3: line timing and line-locked RF
 python3 -E -B scripts/line_lock.py <rf.ddd.flac> --timing <t.csv> [--locked <l.f32>] \
     [--check-taps <D4> <D5> <D7>]

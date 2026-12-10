@@ -603,8 +603,8 @@ and in a carrier-diagnostic run.
   lines noisier than the stripes, so the video effect is not the
   readout's ([HLD open-points plan](../hld-open-points-plan.md)
   Task 5.4).
-- The analyser detector behind Figure 25 is not stated. rms power is
-  declared (decision 6), and the user kept it after the sources below were
+- **Declared: the Figure 25 detector.** The analyser detector behind
+  Figure 25 is not stated. rms power is declared (decision 6), and the user kept it after the sources below were
   read: the source paper's "approximately -22 dB" lies nearer the rms
   reading. A peak or quasi-peak detector would record the EFM 2.2–2.5 dB
   lower ("EFM level"), part of the 1.7–4.2 dB by which real discs' EFM
@@ -937,3 +937,13 @@ As NTSC.
   As on NTSC, real discs would settle whether their pit pattern does the
   same.
 - **Programme EFM's |s| on PAL** (above): measured on the PAL EFM discs.
+- **The video change with EFM on PAL** (outliers PAL-P1). PAL's EFM band,
+  to about 1.75 MHz, meets the carrier's lower sideband, so the EFM's
+  products with the carrier fall inside the 5.5 MHz video band, on every
+  disc and the carrier diagnostic. Derived from the EFM in the RF and each
+  decoder's band and weighing of the sidebands, the fitted reference's N1
+  is predicted within 1.2 dB and ld-decode's change within 0.6 dB; every
+  decoder stays above §12.2.2's 30 dB, and Amendment 2 sets no other video
+  requirement with EFM ([HLD open-points plan](../hld-open-points-plan.md)
+  Task 5.4). No PAL disc with EFM is captured (outliers PAL-G1), so no real
+  disc tests it.

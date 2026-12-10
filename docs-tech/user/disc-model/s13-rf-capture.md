@@ -341,6 +341,15 @@ CLV, with and without the equaliser; block-size independence and exact
 decimation. `tests/functional/test_disc_output.cpp`: no clipped sample in a
 disc run of SMPTE bars at 55 mm.
 
+On the 8.10 MHz ideal disc at 55 mm, the `rf_capture` tap is D8 through
+the netlist's filter and amplifier within 0.01 % and 0.01° in every
+250 kHz band from 0.5 to 12.875 MHz, measured by cross-spectra of the taps
+([HLD open-points plan](../hld-open-points-plan.md) Task 5.2). The
+filter weights the chroma's upper sideband about 20 % below its lower at
+55 mm, so a decoder that does not divide it out reads the ideal disc's
+chroma about 14 % low: the "ideal-disc offset" of the metrics documents
+was this filter, not the disc.
+
 ## Diagnostic tap
 
 `rf_capture`: the converter input `u = level·y` at Fr before sampling, as

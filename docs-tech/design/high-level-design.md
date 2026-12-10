@@ -140,6 +140,11 @@ All inputs follow the CVBS file format specification
   PAL's §9.1.2 pilot burst) are carried through. PAL accepts only
   `CVBS_U10_4FSC` and `CVBS_S16_4FSC`, which hold the pilot burst's trough;
   the other two would clip it and are refused.
+- **Declared choice: 4fsc input only.** videosynth's high-rate `RAW_S16_*`
+  presets are not accepted. S2 resamples 4fsc to the modelling rate within
+  its stated bound (passband error below 0.01 dB, its share of the edge-time
+  budget; S2 note), so a second input path would add nothing to the RF's
+  accuracy, and it would double S1's tests and the truth's handling.
 - Y/C (`.cvbsy`/`.cvbsc`) input is out of scope: a LaserDisc records composite.
 - The EFM extension's t-value stream is the natural input to the EFM pulse
   generator — no CIRC or EFM *encoding* is needed in ld-creator; videosynth
@@ -234,7 +239,7 @@ the limiter (§2.3).
 
 ---
 
-## 3. Signal model — *implemented for NTSC and PAL video, analogue audio and EFM on the ideal disc, with disc impairments, noise and crosstalk*
+## 3. Signal model — *implemented for NTSC and PAL video, analogue audio and EFM on the ideal disc, with disc impairments, a time-base spectrum, noise, crosstalk and disc defects*
 
 ### 3.1 Pipeline
 
@@ -312,9 +317,11 @@ byte-identical to the ideal disc's. The impairments are:
   blanking carrier). It is defined for the video FM alone, so a run with
   analogue audio or EFM that sets it is a validation error;
 - S9: the pit cross-section, which S11 reads;
-- S10: eccentricity, the time-base spectrum (a sinusoid, harmonics of the
-  rotation rate linear in radius, servo wander, a speed offset and drift),
-  focus error and tilt, the last two read by S11.
+- S10: eccentricity, the time-base spectrum (`playback_mechanics.time_base`:
+  a sinusoid, harmonics of the rotation rate linear in radius, servo
+  wander, a speed offset and drift; [S10 note](../user/disc-model/s10-playback-mechanics.md),
+  "Time-base spectrum"), focus error and tilt, the last two read by S11.
+  The validator weights the whole time-base spectrum by §4.19.1 (§3.5).
 
 The noise and crosstalk (plan Phase 9) follow the same rule:
 
@@ -530,6 +537,15 @@ statistics of PAL's own digital-silence reference stream, which reads
 The levels are measured on the cut pit pattern (D4). With an audio or EFM
 source, S7 solves φ = 2πk ± arccos s on each branch.
 
+**Declared choice: the EFM level in rms power.** Amendment 2 Figure 25
+(PAL Figure 26) sets the EFM level in a 30 kHz bandwidth without stating
+the detector, and no source states it. S6 reads it in rms power. Immink,
+Hoogendijk & Kahlman's "approximately −22 dB" before the limiter lies
+nearer the rms reading (−21.5 dB) than a peak or quasi-peak one (−23.7 to
+−24.0 dB); a peak detector would record the EFM 2.2–2.5 dB lower
+([S6 note](../user/disc-model/s06-recording-signal-combiner.md); outliers
+register, accepted deviations).
+
 Their realisations, from the S6–S8 notes:
 
 - S6: the pass-through for video only; with analogue audio or EFM,
@@ -563,16 +579,26 @@ Their realisations, from the S6–S8 notes:
 The stages after the cut, from the S9–S14 notes:
 
 - S9: an exact copy of the edges. Its optional pit cross-section (width,
-  depth, wall slope) is applied by S11.
+  depth, wall slope) is applied by S11. With defects, `DefectReplicator`
+  removes the edges inside each modulation loss's crossing, and the
+  defect map's crossings pass to S11 and to the dropout truth.
 - S10: the spot follows the cutting trajectory (`ISpotTrajectory`,
   `LockedSpotTrajectory`), or `ImpairedSpotTrajectory` with eccentricity (the
   exact arc offset of an off-centre track) and a time-base error summed into
   t′(τ): a sinusoid, harmonics of the rotation rate whose amplitude is linear
   in radius, 64 wander lines with a power-law density (`WanderLines`,
   `time_base_spectrum.h`) and a speed offset and drift. The validator weights
-  the whole spectrum by §4.19.1. The arc-length watermark becomes a playback-time watermark through the
+  the whole spectrum by §4.19.1: the deterministic components add linearly,
+  the wander counts as 2√2 times its weighted rms, and the speed offset and
+  drift are not counted. The arc-length watermark becomes a playback-time watermark through the
   trajectory's inverse (Newton's method for the impaired trajectory). The
   `playback_mechanics` tap writes each edge's playback time.
+  **Declared choice: the limits between 55 and 145 mm.** IEC 60856 and
+  IEC 60857 state the §4.19.1 time-base limit, its roll-off corner on CLV,
+  and the §11.3.2 depth of focus at those two radii only. Between them the
+  validator interpolates each linearly in radius, and holds it beyond; no
+  source gives the curve, and the choice matters only between the radii
+  ([S10 note](../user/disc-model/s10-playback-mechanics.md)).
 - S11: `EdgeSumRenderer` sums, at each 80 MHz sample, the edge response of
   every pit edge within ±20 µm of the spot, from a table at 5 nm
   (`dsp/edge_response_table.h`). The kernel is the line-spread function,
@@ -583,6 +609,11 @@ The stages after the cut, from the S9–S14 notes:
   the edge responses of the linear kernel and of each kept mode's kernel
   (one table per track, ±10 µm), and forms
   1 + 2·Re[c·linear] + |c|²·Σ|mode|² (S11 note, "Phase-pit readout").
+  With defects, `DefectReflectivity` scales each line read by
+  g = Π(1 − δ·w), the defect's indicator smoothed by the spot's
+  line-spread (or by the beam's footprint for a defocused defect); between
+  lines the neighbour term is scaled by √(g₀·g_k) (S11 note, "Disc
+  defects").
 - S12: `none` passes D8; `inverse` renders the same edges with a
   Kaiser-windowed band-limited step, flat to 1e-6 up to 0.843·fc.
 - S13: the DomesdayDuplicator's AC coupling and amplifier shelf as
@@ -594,6 +625,12 @@ The stages after the cut, from the S9–S14 notes:
   defects: the captured RF's peak-to-peak is scaled to 75 % of the
   converter's range, as the DdD guide sets a capture up. The converter takes every second 80 MHz
   sample.
+  **Declared choice: an ideal capture.** The capture has no ADC noise, DNL
+  or INL, clock interference, amplifier noise, oscillator offset or PLL
+  jitter. The ADS825's datasheet figures and the oscillator's approximate
+  ±50 ppm are recorded in the [S13 note](../user/disc-model/s13-rf-capture.md);
+  no board was available to measure, so there is nothing to fit them to
+  (outliers register, accepted deviations).
 
 ### 3.6 Run time
 
@@ -692,7 +729,7 @@ holds a run-time timing object for both standards
 | ✔ optical_readout | `src/optical_readout/` | S11: transfer function, aberrated pupil, pit cross-section and cross-track offset (`readout_optics`), line-spread kernel, edge-sum renderer, multi-track renderer with neighbours and noise, noise spectra and calibration (`readout_noise`), phase-pit field, periodic response and modes (`phase_pit_optics`), phase-pit kernel banks and renderer (`phase_pit_renderer`), the defects' reflectivity loss (`defect_reflectivity`) |
 | ✔ player_front_end | `src/player_front_end/` | S12: reference front end, inverse MTF equaliser, profiled front end (detector noise, `bbc_vlp830`) |
 | ✔ rf_capture | `src/rf_capture/` | S13: capture filters, level, decimation, quantisers |
-| ✔ rf_sample_writer | `src/rf_sample_writer/` | S14 |
+| ✔ rf_sample_writer | `src/rf_sample_writer/` | S14: the word mapping and the samples' hash (`rf_sample_writer`), the `.s16` sink and the `.ddd.flac` sink on libFLAC (`ddd_flac_word_sink`) |
 | ✔ diagnostics | `src/diagnostics/` | Byte sinks and diagnostic tap writers (single- and multi-channel sampled taps, edge taps) |
 | ✔ pipeline | `src/pipeline/`, `include/ld_creator/pipeline/` | D1–D10 types, stage interfaces, block chain and threading (✔); run setup against the input (✔); the carrier-diagnostic and disc runs with taps and resolved project (✔); the analogue audio and EFM chains behind S6 (✔); the dropout truth, the defect tap and the run's defect summary (`dropout_truth`, ✔) |
 
@@ -721,8 +758,10 @@ the projects in `scripts/projects/` into `build/verification/`. It checks:
 - S8 track positions;
 - S11 modulation depth and demodulated gain against radius;
 - the disc impairments: the S10 carrier modulation and timing swing from
-  the D7 tap, the S8 exposure crossings recomputed from D4, and S11 with
-  focus error and tilt against an independent aberrated transfer;
+  the D7 tap, the time-base spectrum's harmonics recovered from the same
+  tap (amplitude and phase), the S8 exposure crossings recomputed from D4,
+  and S11 with focus error and tilt against an independent aberrated
+  transfer;
 - noise and crosstalk: the surface noise's density and the demodulated
   video SNR at blanking against independent predictions, the crosstalk's
   transfer against the followed track one frame either side, the tracking
@@ -746,6 +785,16 @@ separate discs, because a PAL disc carries only one of them (§3.4). The
 reference demodulator's PAL mode, written from IEC 60856 alone, is
 checked on the carrier diagnostic and on the 145 mm disc with the `ideal`
 capture.
+
+The reference demodulator (`scripts/reference_demod.py`) fits the
+carrier's phase and amplitude so that the RF they predict matches the
+analytic band. The prediction includes the FM's mirror image below 0 Hz
+and, from a disc, the pit train's harmonics rebuilt by the S7 edge rule
+from IEC 60856 and IEC 60857 alone, so its chroma does not depend on the
+carrier's phase. With `--mtf` its inverse readout also divides out the
+DomesdayDuplicator's filter and amplifier, applied only where the
+transfer is at least 0.02. Its self-tests (`scripts/test_reference_demod.py`)
+check both on synthetic FM and an exact pit train, on both standards.
 
 ---
 
@@ -896,76 +945,53 @@ defects against the same disc without them. Results are in the metrics
 documents, "Dropouts"; the decoder's handling is in the findings,
 "Dropouts".
 
+The time-base spectrum runs on both standards as the `sweep_time_base_profile_*`
+points: each fitted player's profile (four NTSC players, GGV1011's on PAL)
+at 55 mm without eccentricity, the LD-V4300D's, the worst player's and
+GGV1011's also at 145 mm and on CLV, the worst with its disc's
+eccentricity, and one with defects, which is judged against the same
+profile without them so that the run measures the dropouts. Results are in the metrics documents, "Round trip
+with player profiles" (NTSC) and "Round trip with the profile" (PAL).
+
+`efm_compare.py` lists, and does not score, every sector within the CIRC
+interleave's reach of a stream's stop (111 EFM frames, ECMA-130 Annex C), in
+the truth and the decode alike, on both standards (EF4).
+
+The RF keeps the readout MTF, as at a player's test point, and ld-decode
+compensates it. At the inner CAV radius the round trip's chroma and
+frequency-response rows therefore test ld-decode's MTF model against S11's
+model of the readout. The S12 diagnostic equaliser bisects a disagreement
+([metrics](../user/ntsc-round-trip-metrics.md)).
+
 ---
 
 ## 7. Open questions
 
-- NTSC model outliers. Every NTSC result that disagrees with its
-  prediction, the standard, a source or a real disc is in the
-  [outliers register](../user/ntsc-model-outliers-plan.md#register), with its
-  evidence and what would settle it; the items below that concern the NTSC
-  model are rows there. Disc defects are implemented, with their truth
-  ([HLD open-points plan](../user/hld-open-points-plan.md), Phase 2), and
-  their round trip is measured (Phase 3). A time-base error with real
-  players' spectrum (rotation harmonics, servo wander, speed offset and
-  drift) is implemented; per-player profiles and their round trip are
-  planned (Phase 4). Where the once-around speed error of real players
-  comes from, and why their 2nd harmonic rises with radius (R9, PAL-R5),
-  is open ([S10 note](../user/disc-model/s10-playback-mechanics.md)). The capture is a declared
-  ideal (no ADC, amplifier or clock non-idealities).
-- The IEC reference demodulator, the round trip's judge, reads chroma
-  26 % low at the 8.15 MHz edge of the §9.2.2 blanking-carrier tolerance,
-  where ld-decode does not; every other tolerance edge reads as predicted.
-  The cause is open (outliers P12).
-- PAL ([PAL plan](../user/pal-parity-plan.md)). Implemented: video,
-  analogue audio and EFM, the independent verification and the round
-  trip, with its impairment, noise and tolerance runs (Phase 8), and the
-  real-disc checks on GGV1011 with a PAL section of the
-  [outliers register](../user/ntsc-model-outliers-plan.md#pal) (Phase 9).
-  Open: the register's PAL rows, and the open items in each stage note's
-  PAL section and in the [PAL metrics](../user/pal-round-trip-metrics.md).
-  They include:
-  - the unattributed chroma and response discrepancies PAL-U1 to PAL-U4;
-  - ld-decode's loss of lock at the lower §9.2.2 blanking-carrier edge
-    (PAL-U5);
-  - the video change that the EFM causes on every disc, because PAL's EFM
-    band meets the video carrier's lower sideband;
-  - the S9 prediction of video SNR at the slower speeds, which GGV1011
-    beats by 3–6 dB at 55 mm.
+Every result that disagrees with its prediction, the standard, a source or
+a real disc is a row of the
+[outliers register](../user/ntsc-model-outliers-plan.md#register) (NTSC,
+and its [PAL section](../user/ntsc-model-outliers-plan.md#pal)), with its
+evidence. The questions still open are below, each with the register rows
+it covers and what would close it. All but the reference demodulator's
+(P6) wait on a source, a capture or a measurement from outside this
+repository
+([HLD open-points plan](../user/hld-open-points-plan.md#open-points-this-plan-cannot-close));
+P6 waits on a trace of the reference demodulator itself.
+Settled choices are stated where they apply: the 4fsc-only input (§2.2),
+the rms EFM detector, the linear interpolation of §4.19.1 and §11.3.2
+between 55 and 145 mm, and the ideal capture (§3.5).
 
-  GGV1011's player needs its own readout fit (NA 0.453, +2.5 dB about the
-  carrier): no NTSC player's values hold on it. GGV1011 is CAV, without
-  EFM, and ends at 94 mm, so PAL CLV, PAL EFM and the outer radius are
-  untested on a real disc (outliers PAL-G1).
-- The EFM level detector behind Amendment 2 Figure 25 is not stated; rms
-  power is declared ([S6 note](../user/disc-model/s06-recording-signal-combiner.md)).
-- The DomesdayDuplicator filter is fitted to one board's measurement,
-  because the nominal components are 0.5–2.9 dB off it from 6.8 to 12.1 MHz
-  ([S13 note](../user/disc-model/s13-rf-capture.md)). The physical cause,
-  and whether other boards match, are open: no second board has been
-  measured (outliers R6).
-- Whether ld-creator should accept videosynth's `RAW_S16_*` high-rate presets
-  directly, avoiding a 4fsc → modelling-rate resample.
-- The phase-pit model puts a replica of the video below the carrier,
-  because its mean photocurrent falls with the pit frequency. Real discs
-  carry it, but weaker: GGV1069 at −26 to −33 dB re carrier per MHz of
-  deviation, 3–13 dB below the model at the sources' narrowest width
-  (0.4 µm), and other discs at −16 to −48 dB/MHz
-  ([metrics](../user/ntsc-round-trip-metrics.md#readout-outliers-on-real-discs-outliers-plan-phase-4)). The pit shape that would bring the model to
-  that level (walls, depth transfer, a vector readout) is open
-  ([S11 note](../user/disc-model/s11-optical-readout.md); outliers P8).
-- Cutting exposure away from the ideal changes the decoded chroma
-  relative to the burst by +4 to +5 %, and the recorder aperture corrector
-  of US 4,616,356 does not remove it; no source says which recorders used
-  the corrector (outliers P4, G6).
-- The EFM on real discs is 1.7–4.2 dB below the model against the
-  subcarriers recorded with it, and the readout that would explain the
-  subcarrier levels is not separated from the player (outliers R1, R2, G3).
-- The §4.19.1 time-base limit and the §11.3.2 depth of focus are stated at
-  two radii only. Between them, ld-creator interpolates linearly, which is
-  a modelling choice ([S10 note](../user/disc-model/s10-playback-mechanics.md)).
-- The RF keeps the readout MTF, as at a player's test point, and ld-decode
-  compensates it. At the inner CAV radius, the round-trip chroma and
-  frequency-response rows therefore test ld-decode's MTF model against S11's
-  model of the readout. The S12 diagnostic equaliser bisects a disagreement
-  ([metrics](../user/ntsc-round-trip-metrics.md)).
+| Open question | Rows | What would close it |
+|---------------|------|---------------------|
+| The pit shape. The scalar phase-pit model puts a replica of the video below the carrier, as real discs do, but 3–13 dB stronger than GGV1069's at the sources' narrowest width (0.4 µm), and other discs read −16 to −48 dB re carrier per MHz; the walls, depth transfer and width of pressed pits are unsourced, and the scalar model's vector departure is only bounded ([S11 note](../user/disc-model/s11-optical-readout.md)) | P8, G4, G5, M5, R5, PAL-R3 | An AFM of a pressed disc; Dil & Wesdorp 1979, Legierse 1987, Hopkins 1979 and Velzel 1978 (paywalled); or a crossed-grating calculation |
+| Cutting exposure away from the ideal changes the decoded chroma relative to the burst by +4 to +5 %, and the recorder aperture corrector of US 4,616,356 does not remove it; no source says which recorders used the corrector | P4, G6 | Recorder documentation of the cutting exposure and the corrector; a capture of a disc whose mastering parameters are known |
+| The player's RF response. The subcarrier levels on real discs depart from the model by −1.2 to −4.3 dB (NTSC) and −2.7 to +0.6 dB (GGV1011); a readout fitted per player takes the radius dependence and leaves a constant that depends on the response below its fit's range. The EFM is 1.7–4.2 dB below the model against the subcarriers recorded with it, and the FM's second lower sideband 3–19 dB below it; readout, player and recorder are not separated | R1, R2, R8, R12, G3, PAL-R1, PAL-R2 | A player's measured RF response (a modulated-laser test at the photodiodes, or a service manual), or a recorder's level record |
+| The video change that audio and EFM cause. On model RF it follows from the slice levels and, on PAL, the EFM band meeting the carrier's lower sideband (derived, within 1.2 dB); real NTSC discs with EFM show cleaner blank lines than the model's ideal disc, and no PAL disc with EFM is captured | P1, PAL-P1 | The slice levels real discs are recorded with (R2); a PAL disc with EFM (PAL-G1) |
+| The DomesdayDuplicator filter is fitted to one board's measurement, because the nominal components are 0.5–2.9 dB off it from 6.8 to 12.1 MHz ([S13 note](../user/disc-model/s13-rf-capture.md)) | R6, R7 | A second board measured with a network analyser |
+| The time base of real players. The speed error at the rotation rate (CLV's once-around error rising with radius) and the 2nd harmonic rising with radius are modelled, but where they come from is not known, and the fitted player profiles do not hold from disc to disc or between clampings ([S10 note](../user/disc-model/s10-playback-mechanics.md)) | R9, PAL-R5, G9 | The same CLV disc on a second player; a disc whose warp or strain is measured; GGV1011 on a second player |
+| Noise. No capture is near the §12.2.2 noise limit, and the block errors of real discs are above what the model's noise and the surveyed defects give, except on one disc; the detector noise of a real player, the surface noise's spectrum and the phase noise on two discs are not separated | P3, G7, PAL-R4 | A capture near the §12.2.2 noise limit; the same disc on a second player, or a dropout survey below its 0.2 depth threshold; a player's detector-noise measurement; Heemskerk 1978 |
+| Crosstalk against pitch and tracking offset is not measured; real CLV discs bound it below −45 dB per neighbour | G8 | Velzel 1978; crosstalk measured against pitch and tracking offset |
+| The reference demodulator, the round trip's judge, departs from its own algorithm in three places: under tilt its frame decode reads the chroma–luma delay about 9.5 ns longer than a periodic line, it fails line by line on NTSC surface noise at 145 mm, and its fit adds 11–16 % to the noise below 0.5 MHz | P6 | A frame-length RF of one repeated line, with `decode_frame`'s padding and rate varied; the noisy 145 mm decode traced line by line |
+| ld-decode's unattributed discrepancies (NTSC U1–U4, A2; PAL-U1 to PAL-U5, PAL-A2, PAL-A3): no catalogued disc documents its recorded test-signal values | P11, PAL-P5 | A test disc that documents its recorded values (on PAL with IEC 60856 Figures 8 and 10), and a PAL capture whose carrier is below 7.06 MHz |
+| The NTSC Figure 5 transcription gives no formula and no t₁; 75 µs is from Isailović | G12 | The upstream answer to analogue-video-specifications issue 3 |
+| PAL real-disc coverage: only GGV1011 (CAV, no EFM, to 94.2 mm, player not recorded) is compared; PAL CLV, PAL EFM, the outer radius and a second player are untested | PAL-G1 | Further PAL captures: a CLV disc, an EFM disc, one reaching 145 mm, a disc on a recorded player |

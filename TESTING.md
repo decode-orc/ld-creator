@@ -336,6 +336,11 @@ the truth ld-creator writes beside the RF by `scripts/dropout_compare.py`
 defect must not change from the baseline. The metrics are the Dropouts
 sections of the two metrics documents.
 
+Real players' time-base errors are tested by the `sweep_time_base_profile_*`
+points: each player profile fitted on captures, on the baselines of both
+standards, against the same disc without it. The run with defects and a
+profile is judged against the same profile without defects.
+
 `scripts/end_to_end.py` (NTSC only) runs the same loop for viewing rather than
 measuring: a programme of stills and moving clips from `scripts/projects/end_to_end/` on five
 discs, with the original and decoded CVBS side by side for decode-orc.

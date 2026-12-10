@@ -1985,6 +1985,51 @@ Checks run (`build/phase6_end`):
   - clang-format and clang-tidy.
 - **Acceptance:** all pass; the results recorded in this plan.
 
+### Results
+
+Done 2026-12-10, on top of `f0d7622`.
+
+- **Task 7.1.**
+  - HLD: §2.2 states the 4fsc-only input as a declared choice (D8a); §3's
+    status, §3.1's impairment list and §3.5's S9, S10, S11 and S13
+    realisations give the defects and the time-base spectrum with their
+    keys and modules; §3.5 states the rms EFM detector, the linear
+    interpolation of §4.19.1 and §11.3.2 (D6b) and the ideal capture as
+    declared choices with their reasons; §4 gives S14's two sinks; §5 the
+    time-base check and the reference demodulator's fit; §6 the profile
+    runs, EF4's run-out rule and the readout-MTF note. §7 is a table of
+    the open questions, each with its register rows and what would close
+    it. No "not implemented" or "planned" is left for this plan's work.
+  - Register: the rows this plan touched already carried their outcomes;
+    PAL-M1's "Settled by" now covers the quantisation as well as the
+    breaks.
+  - Stage notes: S1 (PAL-M1), S6 (the Figure 25 detector marked declared;
+    PAL-P1's derivation), S11 (P5 settled, the tilt delay, PAL-P2) and S13
+    (the capture chain's check and the "ideal-disc offset") updated. The
+    other notes' open items and PAL sections were current.
+- **Task 7.2.**
+  - User manual: the README, the site's home page, the mastering flow and
+    the disc-model page no longer call the time-base spectrum planned;
+    the round-trip page has the player-profile runs, and its PAL noise
+    row gives PAL-P4's cause. Developer docs: [README.md](README.md),
+    `TESTING.md` (the profile runs), `scripts/README.md` and
+    `capture_survey.py`'s help (an RF file, not an `.s16`).
+
+Checks run (`build/phase7_end`, predictions written first):
+
+| Check | Result |
+|---|---|
+| `cmake --build build --clean-first`, with clang-format and clang-tidy | no warning, no error |
+| `python3 -m unittest discover -s scripts` | 289 pass |
+| `ctest`, unit and functional | 707 of 707 pass |
+| `mkdocs build --strict` | passes |
+| `scripts/doc_diagrams.py --check` | 29 figures up to date |
+| `regression_hashes.py check`, NTSC | every RF samples hash and tap matches the pre-Phase 6 record; the only differences are Phase 6's resolved-project lines (`rf_path` suffix, `format`, `rf_samples_sha256`; 70 of each), so it exits 1, its log identical to the Phase 6 end check's |
+| `regression_hashes.py --standard pal check` | the same: 62 of each line, nothing else |
+
+The hash records still predate the `.ddd.flac` output; recording them
+again at this commit makes `check` exit 0.
+
 ---
 
 ## Open points this plan cannot close

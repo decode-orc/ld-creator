@@ -162,7 +162,7 @@ Verification; [S11](s11-optical-readout.md), Verification).
 **Independent check.** `scripts/verify_stages.py` (plan Task 6.2) checks the taps of real runs with tools written independently of the implementation ([scripts/README.md](../../../scripts/README.md)). One frame (a photograph with NTC-7 and FCC test
 lines), CAV 55 mm. The carrier is the least-squares phase slope over each
 constant-level window, measured three ways: from φ (D3), from the analytic
-signal of the photocurrent (D8), and from the captured RF (`.s16`, 40 MHz,
+signal of the photocurrent (D8), and from the captured RF (40 MHz,
 10-bit). Windows start at least 3 µs after a transition, so S3's FIR and
 S4's relaxation have settled. Worst window, against `f_b + k·v`:
 

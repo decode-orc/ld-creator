@@ -1498,6 +1498,19 @@ surface noise or disc defects it carries them.
 - The walls' even part, neglected, raises the mean by up to 0.013 of land
   at 802 pits/mm ("Phase-pit readout"); a non-separable wall model would
   remove that error.
+- **Settled: the full readout against the derivation** (outliers P5;
+  [HLD open-points plan](../hld-open-points-plan.md) Task 5.2). On the
+  8.10 MHz ideal disc at 55 mm, D8 is the linear H times the exact pit
+  train within 0.1 % and 0.00° from 0.5 to 12.75 MHz (H 0.0048), so the
+  readout has no fault near the cut-off. With the reference demodulator
+  dividing by S13's filter, the derivation predicts its C1 for four pit
+  geometries within 0.15 % and their delay within 1.7 ns, and the tilts'
+  C1 within 0.03 %.
+- **The tilt's chroma–luma delay** (outliers P6). The model RF carries
+  the derivation's delay: ld-decode reads +29.2 ns at 10 mrad tangential,
+  the derivation's periodic line +29.4 ns. The reference demodulator's
+  frame decode reads 9.5 ns more on the same edges; that departure is the
+  reference's, and its next step is a frame-length RF of one repeated line.
 
 ## PAL (IEC 60856)
 
@@ -1738,3 +1751,12 @@ As NTSC.
   rms. No NTSC player's values hold there (0.68–1.18 dB). The player is
   not recorded, and readout and player are not separated ([PAL metrics](../pal-round-trip-metrics.md#ggv1011-plan-task-93); outliers
   PAL-R1).
+- **Settled: the tilt's delay on PAL** (outliers PAL-P2;
+  [HLD open-points plan](../hld-open-points-plan.md) Task 5.2). The PAL
+  derivation, from the run's own edges as a periodic line, gives +24.2 and
+  +17.3 ns at 55 mm (10 mrad tangential, 7.07 + 7.07 mrad), where
+  ld-decode reads +26.9 and +19.8 ns and the reference's frame decode
+  within 0.2 ns of it. At 145 mm the delay is about −1 ns: the chroma's
+  sidebands lie at low spatial frequencies, where the tilt's phase is
+  close to a pure displacement. The 2.6 ns both decoders read beyond the
+  derivation is joined to P6.

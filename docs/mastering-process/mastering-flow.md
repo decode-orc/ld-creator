@@ -104,7 +104,7 @@ By default every process runs at its **ideal setting**: a disc nominal in every 
 | Pit width, depth and wall slope | [Replication](replication.md#pit-geometry), read as [phase pits](optical-readout.md#phase-pits) |
 | Disc surface noise | [Replication](replication.md#surface-noise) |
 | Disc defects (dropouts) | [Replication](replication.md#disc-defects) |
-| Eccentricity and a sinusoidal time-base error | [Playback mechanics](playback-mechanics.md#eccentricity-and-time-base-error) |
+| Eccentricity and a time-base error with real players' spectrum | [Playback mechanics](playback-mechanics.md#eccentricity-and-time-base-error) |
 | Focus error and tilt | [Playback mechanics](playback-mechanics.md#focus-error-and-tilt) |
 | Tracking offset | [Playback mechanics](playback-mechanics.md#tracking-offset) |
 | Crosstalk from the adjacent tracks | [Optical readout](optical-readout.md#crosstalk) |
@@ -114,7 +114,7 @@ By default every process runs at its **ideal setting**: a disc nominal in every 
 Every value is checked against its IEC 60857 (NTSC) or IEC 60856 (PAL) tolerance where the standard sets one. The noise is random but reproducible: each process with noise has a `seed` key, so the same project always gives the same RF. A summary of the effects and how to use them is in [Disc model](../user-manual/disc-model.md#disc-impairments).
 
 !!! note "Not yet modelled"
-    - **A time-base error with real players' spectrum**: harmonics of the rotation rate, the servo's wander and slow drift. Today [Playback mechanics](playback-mechanics.md#eccentricity-and-time-base-error) gives the eccentricity and one sinusoid; the rest is planned ([plan](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/hld-open-points-plan.md){target="_blank"}). A player's servo dynamics themselves are out of scope; only their effect on the RF is modelled.
+    - **A player's servo dynamics**: out of scope. Only their effect on the RF, the time-base error, is modelled ([Playback mechanics](playback-mechanics.md#eccentricity-and-time-base-error)).
     - **Capture-device imperfections**: the modelled Domesday Duplicator has no converter, amplifier or clock errors beyond its filter and quantisation.
 
 ## Where the numbers come from
