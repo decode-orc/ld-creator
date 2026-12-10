@@ -356,7 +356,7 @@ run on the same projects, measures:
 | Status code with EFM | Warning on PAL when `efm_audio` or `efm_data` is set and a `programme_status` code's mode is not 2 |
 | PFRAME 23 | `laserdisc.efm_audio.sound: bilingual` gives TOC A0 PFRAME 23 (decoded) |
 
-`flake.lock` pins `a7c0467`, which keeps these fixes, so the gaps in the first table are closed. The PAL projects (Task 7.1) use
+`flake.lock` pins `5d5e5a6`, which keeps these fixes, so the gaps in the first table are closed. The PAL projects (Task 7.1) use
 `laserdisc-multiburst` on line 20.
 
 ### Task 1.7 — Metrics and documentation design

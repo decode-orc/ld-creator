@@ -16,7 +16,7 @@ runs. It never encodes CIRC, subcode or sectors (HLD §2.2).
 - IEC 60857 Amendment 2 §13.2: Fs = 7007/2500 · fH (44.1 kHz nominal).
 - IEC 60908-1999 clauses 13–15: 588 channel bits per frame, run lengths
   3–11, NRZI (a 1 is a transition), and the 24-bit frame sync.
-- videosynth at the pinned revision (`flake.lock`, `a7c0467`), the
+- videosynth at the pinned revision (`flake.lock`, `5d5e5a6`), the
   producer contract for the stream's timing. It is never a source of
   modulation parameters. Its `docs-tech/design/high-level-design.md`,
   "LaserDisc Digital Audio (EFM) Output", "`.efm` timing contract", states
@@ -314,7 +314,7 @@ fix Fs at 44.1 kHz exactly.
 - IEC 60856 Amendment 2 §13.4: the analogue subcarriers are not recorded
   on a disc with EFM (status code 0010, Appendix C).
 - IEC 60908-1999 clauses 13–15, as NTSC.
-- videosynth at the pinned revision (`a7c0467`), "`.efm` timing contract":
+- videosynth at the pinned revision (`5d5e5a6`), "`.efm` timing contract":
   - **Datum:** channel bit 0 coincides with the first stored sample of
     video frame 0; 0H falls `ZeroHOffsetSamples` before it, "½ of a 4fsc
     period for PAL";

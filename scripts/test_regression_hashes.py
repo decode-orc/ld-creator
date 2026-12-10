@@ -108,5 +108,73 @@ class TapProject(unittest.TestCase):
             self.assertEqual(rh.normalised(text), 'path: "{work}/inputs/a.cvbs"\n')
 
 
+class ShortRun(unittest.TestCase):
+    def test_limited_to_the_short_run(self):
+        short = rh.short_project(creator("round_trip", "rt"))
+        self.assertIn(f"  frame_count: {rh.SHORT_RUN_FRAMES}\n", short)
+        self.assertEqual(short.count("frame_count"), 1)
+
+    def test_an_already_short_project_runs_as_committed(self):
+        text = creator("round_trip", "rt").replace(
+            "input:\n", "input:\n  frame_count: 3\n", 1)
+        self.assertIsNone(rh.short_project(text))
+
+    def test_full_length_projects_are_committed_projects_of_their_standard(self):
+        for standard in rh.STANDARDS:
+            _, projects = rh.find_projects(standard)
+            stems = {p.stem for p in projects}
+            self.assertLessEqual(rh.FULL_LENGTH_PROJECTS[standard], stems, standard)
+
+
+class InputReuse(unittest.TestCase):
+    """An input is made once per videosynth version; `run` is replaced, so
+    nothing is run and the stand-in writes the input itself."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        project = self.root / "pal_bars_videosynth.yaml"
+        project.write_text(videosynth("PAL", "pal_bars"))
+        self.projects = {"pal_bars": project}
+        self.runs = []
+        self.saved_run = rh.run
+
+        def fake_run(command, log):
+            self.runs.append(command)
+            out = Path(command[command.index("--output-root") + 1])
+            (out / "pal_bars.cvbs").write_text(f"made {len(self.runs)}")
+
+        rh.run = fake_run
+
+    def tearDown(self):
+        rh.run = self.saved_run
+        self.tmp.cleanup()
+
+    def prepare(self, version):
+        return rh.prepare_input("pal_bars", self.projects, {}, self.root, None, version)
+
+    def test_kept_while_the_version_is_the_same(self):
+        self.prepare("a7c0467")
+        out = self.prepare("a7c0467")
+        self.assertEqual(len(self.runs), 1)
+        self.assertEqual((out / "pal_bars.cvbs").read_text(), "made 1")
+
+    def test_made_again_in_an_emptied_directory_when_it_changes(self):
+        out = self.prepare("a7c0467")
+        (out / "stale.cvbs").write_text("")
+        self.prepare("5d5e5a6")
+        self.assertEqual(len(self.runs), 2)
+        self.assertEqual((out / "pal_bars.cvbs").read_text(), "made 2")
+        self.assertFalse((out / "stale.cvbs").exists())
+        self.assertEqual((out / ".done").read_text(), "5d5e5a6")
+
+    def test_a_marker_without_a_version_is_made_again(self):
+        out = self.root / "inputs" / "pal_bars"
+        out.mkdir(parents=True)
+        (out / ".done").write_text("")
+        self.prepare("5d5e5a6")
+        self.assertEqual(len(self.runs), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

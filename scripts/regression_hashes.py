@@ -19,7 +19,9 @@ Projects: every ld-creator project of the standard in
 tests/functional/projects/, scripts/projects/ (and its subdirectories) and
 docs-tech/user/disc-model/examples/. Each one's input is made by the
 committed videosynth project of the same standard whose output.video_path
-has the same file name, run once into <root>/inputs/<input>/.
+has the same file name, run once into <root>/inputs/<input>/. An input
+is kept for later runs until `videosynth --version` changes, when it is
+made again.
 
 Two inputs are written by no videosynth project, and a programme stands in
 for each, linked under the input's name:
@@ -39,7 +41,9 @@ reading one of those is NTSC unless it is named pal_*.
 
 Each project is run twice:
 
-- as committed, hashing its RF and its resolved project;
+- as committed if it is one of FULL_LENGTH_PROJECTS, and otherwise limited
+  to its first SHORT_RUN_FRAMES frames, hashing its RF and its resolved
+  project;
 - as a tap run: the same project limited to two frames, with a tap on every
   stage the run has (as ld-creator's validator lists them) for its second
   frame, hashing the RF, the resolved project and every tap file.
@@ -59,7 +63,7 @@ name contains a given string; `check --only` compares just those.
 
 An ld-creator run shares S8's crossings and S11–S13's sums over its
 threads, but its single-threaded stages keep it to about six busy cores
-(HLD §3.6), so `--jobs N` runs N projects at once (default 1). The inputs
+(HLD §3.6), so `--jobs N` runs N projects at once (default: the cores / 6). The inputs
 are made first, one at a time; each project then logs to <root>/logs/<project>.log. No two projects write
 the same file: each has its own RF name and tap directory within its
 input's directory. Cap the memory of a parallel run (AGENTS.md §5), for
@@ -96,6 +100,25 @@ INPUT_ALIASES = {
 # The tap run: frames read, and the frame tapped within them.
 TAP_RUN_FRAMES = 2
 TAP_FRAME = 1
+# The projects run at their committed length. With every project's tap run
+# they reach every line and branch of src/ and include/ that running all
+# projects at full length does (gcov, both standards): the end of each kind
+# of input (the *_disc, *_inputs and carrier projects, which are short), the
+# dropouts, which fall after the tapped frame, and the branches only these
+# runs' data takes (a peak on audio channel 2 in ntsc_audio_efm_round_trip,
+# an edge the cutter's threshold does not cross in the corrector run, a tap
+# range test in all-keys). Every other project runs SHORT_RUN_FRAMES frames,
+# enough to carry state from frame to frame.
+FULL_LENGTH_PROJECTS = {
+    "ntsc": {"ntsc_audio_disc", "ntsc_efm_disc", "ntsc_bars_disc", "ntsc_audio_efm_inputs",
+             "ntsc_efm_data_gap_inputs", "ntsc_round_trip_carrier",
+             "ntsc_round_trip_cav_inner_dropouts", "ntsc_round_trip_cav_inner_exposure",
+             "ntsc_round_trip_cav_inner_corrector", "ntsc_audio_efm_round_trip", "all-keys"},
+    "pal": {"pal_audio_disc", "pal_efm_disc", "pal_bars_disc", "pal_bars_carrier",
+            "pal_efm_inputs", "pal_efm_data_gap_inputs", "pal_round_trip_carrier",
+            "ideal-pal-cav", "pal_round_trip_cav_inner_dropouts"},
+}
+SHORT_RUN_FRAMES = 10
 # Tap stages, in the order of TapStageNames() in src/project/project_parser.cpp.
 TAP_STAGES = [
     "cvbs_input", "video_rate_converter", "group_delay_predistorter",
@@ -192,21 +215,33 @@ def run(command, log):
         raise ToolError(f"exit {result.returncode}: {' '.join(str(c) for c in command)}")
 
 
-def prepare_input(stem: str, videosynth, aliases, root: Path, log) -> Path:
-    """Runs the videosynth project that writes <stem>.cvbs, once, and returns
-    the directory that holds it."""
+def videosynth_version() -> str:
+    """The revision `videosynth --version` prints, which keys the inputs."""
+    result = subprocess.run(["videosynth", "--version"], capture_output=True, text=True)
+    if result.returncode != 0:
+        raise ToolError(f"videosynth --version: exit {result.returncode}")
+    return result.stdout.strip()
+
+
+def prepare_input(stem: str, videosynth, aliases, root: Path, log, version: str) -> Path:
+    """Runs the videosynth project that writes <stem>.cvbs and returns the
+    directory that holds it. The input is kept for later runs while the
+    videosynth that made it, recorded in .done, is `version`; another
+    version makes it again in an emptied directory."""
     source = aliases.get(stem, stem)
     if source not in videosynth:
         raise ToolError(f"no videosynth project writes {stem}.cvbs")
     out = root / "inputs" / source
     done = out / ".done"
-    if not done.exists():
-        out.mkdir(parents=True, exist_ok=True)
+    if not done.exists() or done.read_text() != version:
+        if out.exists():
+            shutil.rmtree(out)
+        out.mkdir(parents=True)
         text = videosynth[source].read_text()
         if "audio_efm_test_media.py" in text:
             run([sys.executable, "-E", "-B", REPO / "scripts" / "audio_efm_test_media.py", out], log)
         run(["videosynth", "--project", videosynth[source], "--output-root", out], log)
-        done.write_text("")
+        done.write_text(version)
     if source != stem:
         for path in list(out.iterdir()):
             if path.name.startswith(source + ".") or path.name.startswith(source + "_"):
@@ -280,14 +315,33 @@ def normalised_resolved(path: Path) -> str:
     return normalised(path.read_text())
 
 
-def run_project(project: Path, out: Path, ld_creator: Path, threads: str, log):
+def short_project(text: str) -> str | None:
+    """The project limited to SHORT_RUN_FRAMES frames, or None when its
+    committed frame_count is already no longer."""
+    count = re.search(r"^\s+frame_count:\s*(\d+)", block(text, "input"), re.MULTILINE)
+    if count and int(count.group(1)) <= SHORT_RUN_FRAMES:
+        return None
+    return set_input_frame_count(text, SHORT_RUN_FRAMES)
+
+
+def run_project(project: Path, out: Path, ld_creator: Path, threads: str, log,
+                full_length: bool):
     """Runs one project; returns {file: hash} and {file: resolved text}."""
     text = project.read_text()
     rf_name = output_file(block(text, "output"), "rf_path")
     if rf_name is None:
         raise ToolError(f"{project}: no output.rf_path under {{output}}")
     rf = out / rf_name
-    run([ld_creator, "--project", project, "--output-root", out, "--threads", threads], log)
+    short = None if full_length else short_project(text)
+    if short is None:
+        run([ld_creator, "--project", project, "--output-root", out, "--threads", threads], log)
+    else:
+        short_yaml = out / "short" / f"{project.stem}.yaml"
+        short_yaml.parent.mkdir(exist_ok=True)
+        short_yaml.write_text(short)
+        run([ld_creator, "--project", short_yaml, "--output-root", out, "--threads", threads],
+            log)
+        short_yaml.unlink()
     resolved = resolved_path(rf)
     hashes = {"rf": sha256(rf), "resolved": hashlib.sha256(
         normalised_resolved(resolved).encode()).hexdigest()}
@@ -318,6 +372,7 @@ def compute(args, log):
     videosynth, creator = find_projects(args.standard)
     root = work_root(args)
     # The inputs first, one at a time: projects that share one wait for it.
+    version = videosynth_version()
     work = []
     for project in creator:
         name = project_name(project)
@@ -327,7 +382,8 @@ def compute(args, log):
         if video is None:
             raise ToolError(f"{project}: no input.video_path under {{output}}")
         work.append((name, project, prepare_input(Path(video).stem, videosynth,
-                                                      INPUT_ALIASES[args.standard], root, log)))
+                                                      INPUT_ALIASES[args.standard], root, log,
+                                                      version)))
 
     logs = root / "logs"
     logs.mkdir(parents=True, exist_ok=True)
@@ -336,10 +392,15 @@ def compute(args, log):
         name, project, out = item
         print(f"{name} ...", flush=True)
         with (logs / (name.replace("/", "__") + ".log")).open("w") as project_log:
-            return run_project(project, out, args.ld_creator, args.threads, project_log)
+            return run_project(project, out, args.ld_creator, args.threads, project_log,
+                               project.stem in FULL_LENGTH_PROJECTS[args.standard])
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        futures = [pool.submit(one, item) for item in work]
+        # The full-length projects, the longest, start first.
+        full = FULL_LENGTH_PROJECTS[args.standard]
+        order = sorted(range(len(work)), key=lambda i: work[i][1].stem not in full)
+        submitted = {i: pool.submit(one, work[i]) for i in order}
+        futures = [submitted[i] for i in range(len(work))]
         # In the projects' order, whatever order they finish in. On the first
         # failure the projects not yet started are cancelled, and the error
         # is raised once the running ones have stopped.
@@ -414,8 +475,8 @@ def main(argv) -> int:
     parser.add_argument("--only", action="append", default=[],
                         help="run only projects whose name contains this (repeatable)")
     parser.add_argument("--threads", default="auto")
-    parser.add_argument("--jobs", type=int, default=1,
-                        help="projects run at once (default 1)")
+    parser.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 1) // 6),
+                        help="projects run at once (default: the cores / 6)")
     parser.add_argument("--ignore-video-standard", action="store_true",
                         help="check: drop the resolved project's video_standard line "
                         "before comparing, for a record made before it existed")

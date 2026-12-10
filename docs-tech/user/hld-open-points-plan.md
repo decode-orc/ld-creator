@@ -1045,7 +1045,10 @@ cases.
   default), and the 50-frame lead-in is not a multiple of 4, so the index
   falls back by 50 at frame 50 and returns at frame 63. NTSC's period, 2,
   divides 50. Raised as [videosynth#40](https://github.com/decode-orc/videosynth/issues/40); the
-  project and truth stay as they are.
+  project and truth stay as they are. The pinned videosynth `5d5e5a6`
+  fixes it: it keys the sequence on PN − 1 in every frame that carries a
+  picture number, and the PAL truth's 4-frame sequence is continuous
+  through all 100 frames. PAL-M1 is settled.
 - **PAL-M2.** Agreed with the user: Figure 7d's step inequality is read
   as (largest − smallest step) / mean step, the conventional luminance
   non-linearity. The truth reads 0.85 %; L4i stays reported. PAL-M2 is

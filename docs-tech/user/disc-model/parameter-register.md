@@ -206,7 +206,7 @@ Phases 3–5). Their status is that of the value's source, as for NTSC rows. PAL
 | E1.first_run_level | NRZ level of the first run of each stretch | +1 | — | — | [E1](e01-efm-input.md) | declared | fixed |
 | E1.sample_rate (PAL) | EFM audio sample rate Fs | 1764/625 fH = 44 100 | exact | Hz | IEC 60856 Amd 2 §13.2 | sourced | fixed |
 | E1.bit_rate (PAL) | Channel bit rate | 98 Fs = (172 872/625) fH = 4 321 800; f_bit/Fm = 28 812/709 379 | exact | bit/s | IEC 60856 Amd 2 §13.2; IEC 60908 | derived | fixed |
-| E1.frame_samples_44k (PAL) | 44.1 kHz samples per video frame | 1764 in every frame (294 EFM frames, 172 872 channel bits; A_k = 294k) | exact | samples | videosynth HLD, `.efm` timing contract (pinned `a7c0467`) | sourced | fixed |
+| E1.frame_samples_44k (PAL) | 44.1 kHz samples per video frame | 1764 in every frame (294 EFM frames, 172 872 channel bits; A_k = 294k) | exact | samples | videosynth HLD, `.efm` timing contract (pinned `5d5e5a6`) | sourced | fixed |
 | E1.datum (PAL) | Channel bit 0 | at video frame 0's first stored sample, (1/2)/4fsc = 3/Fm after 0H | — | — | videosynth HLD, `.efm` timing contract (pinned); CVBS audio–video rule | sourced | fixed |
 
 ## E2 — EFM signal shaper

@@ -84,7 +84,7 @@ IEC 60856 were measured:
 
 Both departures are fixed in videosynth `657aff5`
 ([decode-orc/videosynth#38](https://github.com/decode-orc/videosynth/issues/38)),
-and stay fixed in the pinned `a7c0467`. `657aff5` gives line 20 the type
+and stay fixed in the pinned `5d5e5a6`. `657aff5` gives line 20 the type
 `laserdisc-multiburst`, with packets measured at 1.300, 2.300, 4.200, 4.800
 and 5.800 MHz, and measures the pilot at p = 0.50–0.54 µs and
 t₁ = 4.11–4.13 µs. The round trip's line 20 is `laserdisc-multiburst`, and
@@ -714,9 +714,13 @@ Figure 7–10 element is in tolerance except:
 | D2 differential phase, line 332 | 0.30° | 9: ≤ 0.2° | C3p is a difference, so the truth's own DP cancels |
 | 4-frame sequence | Shifts two positions at frames 50 (the first programme frame) and 63 | Continuous through one recording | videosynth keys the sequence on PN − 1 in a section whose picture number has a `start_value` and on the schedule position elsewhere; only Bars75 (frames 50–62) gives one, and the 50-frame lead-in is not a multiple of 4 (outliers PAL-M1, [videosynth#40](https://github.com/decode-orc/videosynth/issues/40)). Each paired frame is measured against its own truth frame, and the decodes follow the truth's sequence; noted, not scored |
 
-At the pinned `a7c0467` ([videosynth#39](https://github.com/decode-orc/videosynth/issues/39)) the 2T pulse is in tolerance (199.9 and
+At `a7c0467` ([videosynth#39](https://github.com/decode-orc/videosynth/issues/39)) the 2T pulse is in tolerance (199.9 and
 199.8 ns, K 0.014 % and 0.009 %) and field 1's line 6 starts with a
-normal sync; the other rows are unchanged. The D1 and D2 rows are exact
+normal sync; the other rows are unchanged. At the pinned `5d5e5a6`
+([videosynth#40](https://github.com/decode-orc/videosynth/issues/40)) the 4-frame sequence is continuous through all 100
+frames, with the first programme frame (picture number 1) at position 1:
+videosynth keys it on PN − 1 of every frame that carries a picture number
+and counts the lead-in back from the first. The D1 and D2 rows are exact
 levels quantised to 10 bits, inside the comparator's floor above. The
 results below were measured at `657aff5`; [Baselines at videosynth
 `a7c0467`](#baselines-at-videosynth-a7c0467) gives them at the pin.
@@ -892,7 +896,7 @@ No discrepancy is a model finding: S1–S14 PAL conform to their notes
 (Phase 6), and through the `ideal` capture at 145 mm the reference decoder
 recovers the truth within the noise-free disc effect above. None is a
 lead-in shortfall: no failure is confined to the first programme frames.
-None is a decoder finding. On the pinned videosynth `a7c0467` F2k is
+None is a decoder finding. On videosynth `a7c0467` F2k is
 confirmed on the carrier diagnostic and at 55 mm, and F2d on the
 carrier diagnostic with the servos off; no class changes
 ([Baselines at videosynth `a7c0467`](#baselines-at-videosynth-a7c0467)).
@@ -2299,9 +2303,10 @@ the `sweep_time_base_profile_` prefix.
     and the 4-frame sequence's shifts at frames 50 and 63, the starts of
     the Bars75 and LumaRamp sections (outliers PAL-M1). The 2T pulse
     (150 ns, K 0.96 %) and the sixth post-equalising pulse in field 1, on
-    line 6, are fixed in the pinned `a7c0467`
-    ([videosynth#39](https://github.com/decode-orc/videosynth/issues/39)); the results were
-    measured at `657aff5`, which has both. None moves a verdict: the
+    line 6, are fixed in `a7c0467`
+    ([videosynth#39](https://github.com/decode-orc/videosynth/issues/39)), and the sequence's shifts in the pinned `5d5e5a6`
+    ([videosynth#40](https://github.com/decode-orc/videosynth/issues/40)); the results were
+    measured at `657aff5`, which has all three. None moves a verdict: the
     comparator measures each decode against its own truth frame, and the
     reference decoder confirms F2k and F2d against the narrow pulse. The
     sixth pulse misled only the frame locking of the model's RF, which now
