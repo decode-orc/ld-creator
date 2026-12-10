@@ -211,8 +211,8 @@ def expected_truth(crossings, standard, first_frame, cvbs_file_id=1):
 
 
 def envelope_ratio(defect_run, clean_run, band) -> np.ndarray:
-    a = ra.carrier_envelope(ra.read_rf_s16(defect_run.rf_path), RF_RATE_HZ, band)
-    b = ra.carrier_envelope(ra.read_rf_s16(clean_run.rf_path), RF_RATE_HZ, band)
+    a = ra.carrier_envelope(ra.read_rf(defect_run.rf_path), RF_RATE_HZ, band)
+    b = ra.carrier_envelope(ra.read_rf(clean_run.rf_path), RF_RATE_HZ, band)
     ratio = a / np.maximum(b, 1e-9)
     # The capture's level is measured without the defects (S13 note,
     # "Level"), so the ratio away from every defect is 1; it is taken
@@ -532,7 +532,7 @@ def run_checks(runner, profile, geometry, cvbs) -> tuple[dict, list]:
                    "the keys", edge_ok))
 
     worst = spurious(ratio, starts, ends, reach_s, offset + delay * RF_RATE_HZ)
-    rf = np.fromfile(defect.rf_path, dtype="<i2")
+    rf = ra.read_rf_words(defect.rf_path)
     clipped = int(np.count_nonzero((rf == END_CODES[0]) | (rf == END_CODES[1])))
     results["spurious"] = {"worst": worst, "clipped": clipped,
                            "pass": worst <= SPURIOUS_TOLERANCE and clipped == 0}

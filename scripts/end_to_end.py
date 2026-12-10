@@ -85,7 +85,7 @@ def main(argv=None) -> int:
                     if args.threads:
                         command += ["--threads", args.threads]
                     run(command, log)
-                    run(["ld-decode", "--NTSC", f"{name}.s16", decoded.stem], log, cwd=out)
+                    run(["ld-decode", "--NTSC", f"{name}.ddd.flac", decoded.stem], log, cwd=out)
                 comparison = cc.compare(truth, cc.read_cvbs(decoded))
                 report += [f"## {DISCS[name]}", "",
                            f"Project `scripts/projects/end_to_end/{name}.yaml`; "

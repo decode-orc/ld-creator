@@ -545,12 +545,32 @@ struct RfCaptureConfig {
 
 enum class OutputMode { kDisc, kCarrierDiagnostic };
 
+// The RF file's format (register S14.format): the DomesdayDuplicator's
+// native FLAC capture, or headerless signed 16-bit little-endian. Both hold
+// the same 16-bit words.
+enum class OutputFormat { kDddFlac, kSigned16 };
+
+// The suffix output.rf_path must end with for each format. ".ddd.flac" is
+// the DomesdayDuplicator's capture suffix; ld-decode chooses its reader by
+// the name's ending.
+inline constexpr const char* kDddFlacSuffix = ".ddd.flac";
+inline constexpr const char* kSigned16Suffix = ".s16";
+
+const char* RfFileSuffix(OutputFormat format);
+
+// `rf_path` without its format suffix, the stem the run's other outputs
+// (<stem>.resolved.yaml, <stem>.dropouts.meta) are named from. A path with
+// neither suffix is returned whole.
+std::string RfPathStem(const std::string& rf_path);
+
 // `output` block (S14).
 struct OutputConfig {
   // Register P.rf_path. Resolved to an absolute path by the loader.
   std::string rf_path;
   // Register P.mode.
   OutputMode mode = OutputMode::kDisc;
+  // Register S14.format.
+  OutputFormat format = OutputFormat::kDddFlac;
 };
 
 // One `diagnostics.taps` entry.
@@ -578,7 +598,14 @@ struct ResolvedRecord {
   std::optional<std::string> audio_sha256;
   std::optional<std::string> efm_sha256;
   std::optional<std::string> efm_meta_sha256;
+  // SHA-256 of the RF file as written.
   std::string rf_sha256;
+  // SHA-256 of the RF's samples as little-endian signed 16-bit words: the
+  // .s16 file's bytes, and what a .ddd.flac decodes to. A different FLAC
+  // encoder may write different bytes for the same samples, so this is the
+  // run's reproducible result (register S14.format). Absent from a resolved
+  // project written before it was recorded.
+  std::optional<std::string> rf_samples_sha256;
   // The dropout truth, <name>.dropouts.meta: set exactly when the run has
   // disc_replicator.defects.
   std::optional<std::string> dropouts_sha256;
@@ -648,6 +675,7 @@ const char* ToString(PlayerProfile value);
 const char* ToString(MtfEqualiser value);
 const char* ToString(CaptureProfile value);
 const char* ToString(OutputMode value);
+const char* ToString(OutputFormat value);
 
 // Stage module names that have a diagnostic tap (each stage note, "Diagnostic
 // tap"), in pipeline order.

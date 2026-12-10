@@ -186,7 +186,7 @@ def capture_standard(source: str, scratch: Path) -> str | None:
     if not cut(source, PROBE_FRAME, EXCERPT_FRAMES, probe) and not cut(source, 0, EXCERPT_FRAMES, probe):
         return None
     try:
-        return detect_standard(np.fromfile(probe, dtype="<i2"))
+        return detect_standard(ra.read_rf_words(probe))
     finally:
         probe.unlink(missing_ok=True)
 
@@ -371,7 +371,7 @@ AUDIO_PRESENT_DB = 15.0
 
 
 def measure_excerpt(path: Path, standard: str = "NTSC") -> dict:
-    rf = np.memmap(path, dtype="<i2", mode="r")
+    rf = ra.read_rf_words(path)
     times, _, _ = ll.sync_times(rf, std=ll.PAL if standard == "PAL" else ll.NTSC)
     out = {"samples": int(rf.size), "sha256": sha256(path)}
     out.update(line_standard(times))
@@ -503,7 +503,7 @@ def main(argv=None) -> int:
     for item in args.rf:
         label, path = item.split("=", 1)
         if label not in cache:
-            standard = detect_standard(np.fromfile(path, dtype="<i2")) or "NTSC"
+            standard = detect_standard(ra.read_rf_words(path)) or "NTSC"
             m = measure_excerpt(Path(path), standard)
             frame_s = ll.STANDARDS[standard.lower()].frame_s
             cache[label] = {"capture_standard": standard,

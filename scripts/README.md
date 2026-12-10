@@ -14,7 +14,7 @@ keeps Python's bytecode cache out of the source tree.
 
 | File | Contents |
 |------|----------|
-| `rf_analysis.py` | The tools: tap reader, `.s16` reader, analytic-signal instantaneous frequency, phase-slope frequency over a window, sinusoid and harmonic fits, sub-sample level and phase crossings, Welch spectra, transfer functions and group delay, occupied band, the spectral measurement library of the real-disc validation plan (Task 1.4: Welch PSD, cross-spectra, coherence, the H1 transfer function and the residual spectrum, each with its confidence interval; per-line carrier-band power; the dropout detector and its good-sample and good-line masks), the readout transfer H(ν), the aberrated readout transfer (focus and tilt), the pit transfer at a cross-track offset (crosstalk, tracking offset), the surface-noise spectrum and calibration, the detector-noise density, the predicted video signal-to-noise ratio and audio noise (AU4) of an FM subcarrier with additive noise, the `bbc_vlp830` response, the S8 disc geometry, the line amplitudes and cell averages of the recorded pulse train integrated exactly from D4 edges, and the phase-pit photocurrent of a pit train, by pupil integration (`phase_pit_train`) and by a brute-force field simulation of the exact pit (`phase_pit_train_brute`). The standard-dependent values (frame and line period, levels, carrier, pre-emphasis, video and carrier bands, subcarriers, the CAV spiral) are a `VideoStandard`, `NTSC` or `PAL` (IEC 60856), and `standard_of_cvbs` reads which one from a CVBS `.meta` (PAL plan Task 6.1) |
+| `rf_analysis.py` | The tools: tap reader, RF reader (`read_rf_words`: a `.ddd.flac` or an `.s16`, the same words), analytic-signal instantaneous frequency, phase-slope frequency over a window, sinusoid and harmonic fits, sub-sample level and phase crossings, Welch spectra, transfer functions and group delay, occupied band, the spectral measurement library of the real-disc validation plan (Task 1.4: Welch PSD, cross-spectra, coherence, the H1 transfer function and the residual spectrum, each with its confidence interval; per-line carrier-band power; the dropout detector and its good-sample and good-line masks), the readout transfer H(ν), the aberrated readout transfer (focus and tilt), the pit transfer at a cross-track offset (crosstalk, tracking offset), the surface-noise spectrum and calibration, the detector-noise density, the predicted video signal-to-noise ratio and audio noise (AU4) of an FM subcarrier with additive noise, the `bbc_vlp830` response, the S8 disc geometry, the line amplitudes and cell averages of the recorded pulse train integrated exactly from D4 edges, and the phase-pit photocurrent of a pit train, by pupil integration (`phase_pit_train`) and by a brute-force field simulation of the exact pit (`phase_pit_train_brute`). The standard-dependent values (frame and line period, levels, carrier, pre-emphasis, video and carrier bands, subcarriers, the CAV spiral) are a `VideoStandard`, `NTSC` or `PAL` (IEC 60856), and `standard_of_cvbs` reads which one from a CVBS `.meta` (PAL plan Task 6.1) |
 | `test_rf_analysis.py` | Self-tests on synthetic signals (plan Task 6.1; PAL cases, PAL plan Task 6.1), including the exact pulse-train transforms of a D4 tap, the seeded Monte Carlo coverage of the spectral confidence intervals and the dropout detector on a synthetic FM carrier |
 | `verify_stages.py` | Stage-by-stage checks and the RF occupancy survey (plan Tasks 6.2 and 6.3), the disc-impairment checks (plan Phase 8), the phase-pit readout check (plan Task 10.1), the noise, crosstalk and player checks (plan Phase 9), and the audio and EFM checks of `audio_efm_checks.py`, and the disc defect checks of `defect_checks.py`; `--standard pal` runs them on PAL from IEC 60856, with the pilot-burst and reference-demodulator checks (PAL plan Phase 6) |
 | `projects/` | The videosynth projects `verify_stages.py` runs (`pal_*` for `--standard pal`); `projects/end_to_end/` holds the programme and disc projects `end_to_end.py` runs |
@@ -74,8 +74,8 @@ keeps Python's bytecode cache out of the source tree.
 | `level_decomposition.py` | Splits GGV1069's subcarrier levels, capture minus model, into a constant, a readout term estimated from each capture's own sync tip → blanking ratio, and a per-player term, fitted on some radii and checked on the rest (outliers plan Task 3.2). NTSC only: GGV1069's IEC 60857 subcarriers and 30 rev/s; GGV1011's PAL levels are `audio_efm_levels.py --standard pal`'s |
 | `cx_model.py` | A second model of the CX compressor (A2), written from the A2 note alone: the steady state of a tone, for the static curve. It draws the CX figure and checks A2 (A2 note, Verification) |
 | `audio_efm_derivations.py` | The derivations behind the audio and EFM stage notes (audio and EFM plan, Phase 1): the Figure 23 EFM low-pass by nodal analysis against the Amendment 2 §13.1.2 table (`lowpass`); the analogue subcarrier level in closed form against an exact pit-train spectrum (`levels`); the EFM level from a digital-silence `.efm`, as Figure 25 measures it (`efm-level`); the tolerance of `efm_signal_shaper.low_pass_cutoff_mhz` and the §13.1.2 table at its edges (`lowpass-cutoff`); and the reference statistics S6 calibrates its levels on, P_RBW and the distribution of \|e\| (`efm-statistics`). Both run on the output of `tests/functional/projects/ntsc_efm_digital_silence_videosynth.yaml`, the reference digital-silence stream, whose EFM and WAV are both silent; `pal_efm_digital_silence_videosynth.yaml` is PAL's. `levels` and `level-readings` take `--standard pal` (PAL plan Task 6.4). `audio-floor` derives the AU4 noise floor with EFM from the `.efm` of `ntsc_audio_efm_round_trip_videosynth.yaml` (NTSC only: a PAL disc has no analogue audio with EFM) (its Silence section: each subcarrier amplitude-modulated by 1/√(1 − x_E²), whose frame-rate lines at f_II − f_I fall in the other channel's band), at the nominal levels and the Task 8.2 edges, against the reference demodulator; `audio-floor-measure` splits a reference-demodulator WAV's AU4 into those lines and the rest (outliers plan Task 2.6); `level-readings` gives the recorded levels under each reading of "in the recorded frequency spectrum" and the Figure 25 EFM level as rms, sample, peak and quasi-peak detectors read it (outliers plan Task 3.1) |
-| `regression_hashes.py` | The regression check of one standard, `--standard ntsc` (the default) or `pal`: `record` runs every committed ld-creator project of that standard (in `tests/functional/projects/`, `scripts/projects/` and `docs-tech/user/disc-model/examples/`) on its videosynth input (kept between runs until `videosynth --version` changes), as committed (or its first 10 frames, outside `FULL_LENGTH_PROJECTS`) and as a two-frame run with every stage it has tapped, and keeps the SHA-256 of the RF, each tap file and the resolved project (without its build version) in `build/ntsc_hashes/hashes.json` or `build/pal_hashes/hashes.json`; `check` reruns them and reports each difference, resolved projects line by line. `--only` limits either mode to some projects, `--jobs N` runs N at once (default: the cores / 6), `--ld-creator` runs another binary, and `check --ignore-video-standard` drops the `resolved.video_standard` line, for a record made before it existed |
-| `test_regression_hashes.py` | Self-tests of `regression_hashes.py`: which projects and programmes each standard takes (PAL and NTSC programmes share file names), that every committed project has one standard and an input a programme of its standard writes, the tap run's project, and that an input is made again when the videosynth version changes |
+| `regression_hashes.py` | The regression check of one standard, `--standard ntsc` (the default) or `pal`: `record` runs every committed ld-creator project of that standard (in `tests/functional/projects/`, `scripts/projects/` and `docs-tech/user/disc-model/examples/`) on its videosynth input (kept between runs until `videosynth --version` changes), as committed (or its first 10 frames, outside `FULL_LENGTH_PROJECTS`) and as a two-frame run with every stage it has tapped, and keeps the SHA-256 of the RF's samples (as `.s16` bytes, whether it is `.ddd.flac` or `.s16`), each tap file and the resolved project (without its build version and its RF file hash) in `build/ntsc_hashes/hashes.json` or `build/pal_hashes/hashes.json`; `check` reruns them and reports each difference, resolved projects line by line. `--only` limits either mode to some projects, `--jobs N` runs N at once (default: the cores / 6), `--ld-creator` runs another binary, and `check --ignore-video-standard` drops the `resolved.video_standard` line, for a record made before it existed |
+| `test_regression_hashes.py` | Self-tests of `regression_hashes.py`: which projects and programmes each standard takes (PAL and NTSC programmes share file names), that every committed project has one standard and an input a programme of its standard writes, the tap run's project, the resolved project's name beside either RF format and what its normalisation drops, and that an input is made again when the videosynth version changes |
 | `doc_diagrams.py` | Draws the SVG figures of the published site's Mastering Process pages (`docs/mastering-process/images/`) from the stage notes' equations, the readout functions in `rf_analysis.py`, the EFM filters of `audio_efm_derivations.py` and the CX model of `cx_model.py`; `--check` fails if a committed figure is stale. The one script that writes into the source tree: its output is documentation, not generated media |
 
 ## Independence
@@ -333,8 +333,8 @@ their own, on any run's resolved project and taps (either standard):
 
 ```bash
 python3 -E -B scripts/efm_measure.py <run>/rf.resolved.yaml <run>/taps/recording_limiter \
-    [--begin S] [--end S] [--level] [--rf <run>/rf.s16] [--json out.json]
-python3 -E -B scripts/reference_demod.py audio <rf.s16> <rf.resolved.yaml> <out.wav>
+    [--begin S] [--end S] [--level] [--rf <run>/rf.ddd.flac] [--json out.json]
+python3 -E -B scripts/reference_demod.py audio <rf.ddd.flac> <rf.resolved.yaml> <out.wav>
 ```
 
 ## Round trip
@@ -425,7 +425,7 @@ python3 -E -B scripts/cvbs_compare.py <truth.cvbs> <decoded.cvbs> [--json out.js
 and so does the reference demodulator:
 
 ```bash
-python3 -E -B scripts/reference_demod.py <rf.s16> <truth.cvbs> <out.cvbs> \
+python3 -E -B scripts/reference_demod.py <rf.ddd.flac> <truth.cvbs> <out.cvbs> \
     [--playback-equaliser] [--mtf <resolved project>]
 ```
 
@@ -596,7 +596,7 @@ ld-decode decodes each with its defaults:
 | `worst_case.yaml` | As `domestic_player`, with eccentricity, focus error and tilt at their IEC limits, a 0.1 µm tracking offset, and surface noise just inside the §12.2.2 limit |
 
 Everything goes to `build/end_to_end/`: the original `programme.cvbs`, each
-disc's `<disc>.s16` and `<disc>_decoded.cvbs` (all with their `.meta`), and
+disc's `<disc>.ddd.flac` and `<disc>_decoded.cvbs` (all with their `.meta`), and
 `results.md` with the comparator's measurements of each decode, from the
 same VITS as the round trip. The script ends by printing the decode-orc
 command for each CVBS file (`orc-gui build/end_to_end/programme.cvbs`).
@@ -626,7 +626,7 @@ or the RF itself:
 
 ```bash
 python3 -E -B scripts/vits_measure.py cvbs <decoded.cvbs> [--frames N]
-python3 -E -B scripts/vits_measure.py rf <rf.s16> [--frames N] \
+python3 -E -B scripts/vits_measure.py rf <rf.ddd.flac> [--frames N] \
     [--playback-equaliser] [--sidebands] [--rf-band LOW HIGH]
 ```
 
@@ -648,7 +648,7 @@ The analogue subcarrier and EFM levels of a capture are measured the same
 way on ld-creator's RF at the excerpt's radius, which is the prediction:
 
 ```bash
-python3 -E -B scripts/audio_efm_levels.py "<label>=<rf.s16>" ... [--standard pal] [--json out.json]
+python3 -E -B scripts/audio_efm_levels.py "<label>=<rf.ddd.flac>" ... [--standard pal] [--json out.json]
 ```
 
 The recorded comparison is in `docs-tech/user/ntsc-round-trip-metrics.md`
@@ -700,7 +700,7 @@ names a capture by its label.
 
 ```bash
 # Task 1.1: the catalogue (resumes; --only <text> limits it to some labels)
-python3 -E -B scripts/capture_catalogue.py [--rf "<label>=<ld-creator.s16>"]
+python3 -E -B scripts/capture_catalogue.py [--rf "<label>=<ld-creator.ddd.flac>"]
 # Task 1.2: an excerpt by label, with its hash and radius
 python3 -E -B scripts/capture_survey.py excerpt --label "<label>" \
     (--picture N | --capture-frame N) [--frames 40] \
@@ -708,10 +708,10 @@ python3 -E -B scripts/capture_survey.py excerpt --label "<label>" \
 python3 -E -B scripts/capture_survey.py excerpt --label x --picture 1 \
     --model-table T.json --write-model-table <radius mm>=<model.s16> ...
 # Task 1.3: line timing and line-locked RF
-python3 -E -B scripts/line_lock.py <rf.s16> --timing <t.csv> [--locked <l.f32>] \
+python3 -E -B scripts/line_lock.py <rf.ddd.flac> --timing <t.csv> [--locked <l.f32>] \
     [--check-taps <D4> <D5> <D7>]
 # Outliers plan Task 4.1: the readout against radius
-python3 -E -B scripts/vits_measure.py rf <rf.s16> --frames 20 --playback-equaliser \
+python3 -E -B scripts/vits_measure.py rf <rf.ddd.flac> --frames 20 --playback-equaliser \
     --sidebands > build/readout_radius/<player>_p<picture>.md   # and model_p<picture>.md
 python3 -E -B scripts/readout_radius.py build/readout_radius
 python3 -E -B scripts/readout_radius.py --pairs build/readout_radius/testdiscs/pairs.json \
@@ -725,7 +725,7 @@ python3 -E -B scripts/timebase_spectrum.py --help
 python3 -E -B scripts/capture_catalogue.py --only GGV1011 --output-dir build/captures/catalogue_pal
 python3 -E -B scripts/capture_survey.py excerpt --label "<label>" --picture N --frames 15 \
     --standard pal --output-dir build/captures/excerpts_pal
-python3 -E -B scripts/vits_measure.py rf <rf.s16> --standard pal --frames 10 --playback-equaliser
+python3 -E -B scripts/vits_measure.py rf <rf.ddd.flac> --standard pal --frames 10 --playback-equaliser
 python3 -E -B scripts/readout_radius.py --pal build/readout_radius_pal/spec.json \
     --fit 55.5,65,75,85,94.17 --apply 0.445,1.52 0.430,1.25 0.437,0.59
 ```

@@ -55,7 +55,7 @@ implemented.
 | S11 | [s11-optical-readout.md](s11-optical-readout.md) | `optical_readout` | D7 → D8 |
 | S12 | [s12-player-front-end.md](s12-player-front-end.md) | `player_front_end` | D8 → D9 |
 | S13 | [s13-rf-capture.md](s13-rf-capture.md) | `rf_capture` | D9 → D10 |
-| S14 | [s14-rf-sample-writer.md](s14-rf-sample-writer.md) | `rf_sample_writer` | D10 → `.s16` + resolved project |
+| S14 | [s14-rf-sample-writer.md](s14-rf-sample-writer.md) | `rf_sample_writer` | D10 → `.ddd.flac` or `.s16` + resolved project |
 
 ## Data representations
 

@@ -21,7 +21,7 @@ function(ld_creator_add_test_target target directory label)
         PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/support")
 
     target_link_libraries(${target}
-        PRIVATE ld_creator_core GTest::gtest GTest::gtest_main)
+        PRIVATE ld_creator_core PkgConfig::FLAC GTest::gtest GTest::gtest_main)
 
     target_compile_definitions(${target}
         PRIVATE

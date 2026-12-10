@@ -1191,6 +1191,11 @@ void ValidateResolved(const ProjectConfig& config, const ResolvedRecord& record,
                      " must be 64 lower-case hexadecimal digits");
     }
   }
+  if (record.rf_samples_sha256 && !IsSha256Hex(*record.rf_samples_sha256)) {
+    checker->Error(
+        "resolved.rf_samples_sha256 must be 64 lower-case "
+        "hexadecimal digits");
+  }
   // An input hash is present exactly when the run has that input.
   struct InputHash {
     const char* path;
@@ -1343,9 +1348,13 @@ void ValidateProject(ProjectConfig* config, VideoStandard standard,
                     config->player_front_end.seed, &checker);
   checker.Range("rf_capture.level_fraction", config->rf_capture.level_fraction,
                 kLevelFractionRange);
-  if (!EndsWith(config->output.rf_path, ".s16")) {
+  if (const std::string suffix = RfFileSuffix(config->output.format);
+      !EndsWith(config->output.rf_path, suffix)) {
     checker.Error("output.rf_path = '" + config->output.rf_path +
-                  "' must name a .s16 file");
+                  "' must name a " + suffix + " file, as output.format is " +
+                  ToString(config->output.format) +
+                  " (output.format: s16 writes .s16; ddd_flac, the default, "
+                  "writes .ddd.flac)");
   }
   ValidateTaps(config->taps, config->output.mode, config->HasAnalogueAudio(),
                config->HasEfm(), &checker);

@@ -42,7 +42,9 @@ struct RfRunResult {
   // carrier's peak, each merging two edges (S7 note).
   std::int64_t vanished_pits = 0;
   std::int64_t vanished_lands = 0;
+  // The file's SHA-256 and its samples' (ResolvedRecord).
   std::string rf_sha256;
+  std::string rf_samples_sha256;
   std::string resolved_path;
   // With disc_replicator.defects: the dropout truth and the summary.
   std::string dropouts_path;

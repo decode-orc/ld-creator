@@ -102,9 +102,13 @@ A path starts with `{name}` for a name other than `project` or `output`.
 
 ### File names and frames
 
-#### `input.video_path = '…' must name a .cvbs file` / `input.efm_path = '…' must name a .efm file` / `output.rf_path = '…' must name a .s16 file`
+#### `input.video_path = '…' must name a .cvbs file` / `input.efm_path = '…' must name a .efm file`
 
 Each path must end in its file type's extension.
+
+#### `output.rf_path = '…' must name a .ddd.flac file, as output.format is ddd_flac` / `… must name a .s16 file, as output.format is s16`
+
+`output.rf_path` must end in the extension of [`output.format`](../reference/project-file.md#output), because ld-decode picks its reader by the name's ending. The default format is `ddd_flac`, so a project whose `rf_path` ends in `.s16` and that sets no format gets this error: rename the file to `.ddd.flac`, or add `format: s16` to the `output` block to keep writing `.s16`.
 
 #### `input.first_frame = … must be 0 or more` / `input.frame_count = … must be 1 or more`
 

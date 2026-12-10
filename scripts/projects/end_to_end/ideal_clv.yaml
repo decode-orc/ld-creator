@@ -19,4 +19,4 @@ disc_cutter:
   linear_velocity_m_s: 10.1
 
 output:
-  rf_path: "{output}/ideal_clv.s16"
+  rf_path: "{output}/ideal_clv.ddd.flac"

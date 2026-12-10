@@ -61,6 +61,8 @@ from pathlib import Path
 import numpy as np
 from scipy import optimize
 
+import rf_analysis as ra
+
 LINE_S = 1001 / 30000 / 525
 ROTATION_SEARCH_HZ = (5.0, 35.0)
 SEARCH_STEP_HZ = 0.05
@@ -210,7 +212,7 @@ def tbe_pp_us(eccentricity: float, rotation_hz: float, radius_mm: float) -> floa
 def measure(path: Path, standard: str = "ntsc"):
     """(line numbers, 0H, time of the first frame line 1 or None)."""
     import line_lock as ll
-    rf = np.memmap(path, dtype="<i2", mode="r")
+    rf = ra.read_rf_words(path)
     std = ll.STANDARDS[standard]
     numbers, times = ll.line_timing(rf, std)
     starts = ll.frame_starts(numbers, std, rf, times)

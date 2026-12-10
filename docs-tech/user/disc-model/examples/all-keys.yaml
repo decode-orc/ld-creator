@@ -120,7 +120,7 @@ rf_capture:
   level_fraction: 0.75
 
 output:
-  rf_path: "{output}/all_keys.s16"
+  rf_path: "{output}/all_keys.ddd.flac"
   mode: disc
 
 diagnostics:

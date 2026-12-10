@@ -171,7 +171,7 @@ TEST_F(ExampleProjectsTest, ValidatesTheIdealCavExample) {
 TEST_F(ExampleProjectsTest, ValidatesTheIdealPalCavExample) {
   WritePalInputMedia(output_root_, kExampleFrames);
   EXPECT_EQ(Validate(ExamplesDir() / "ideal-pal-cav.yaml"), EXIT_SUCCESS);
-  EXPECT_FALSE(fs::exists(output_root_ / "ideal_pal_cav.s16"));
+  EXPECT_FALSE(fs::exists(output_root_ / "ideal_pal_cav.ddd.flac"));
 }
 
 // The PAL defaults' tolerances apply: IEC 60856 9.2.4 sets t₁ = 400 ns, so
@@ -185,7 +185,7 @@ TEST_F(ExampleProjectsTest, RejectsAPalProjectWithTheNtscPreEmphasis) {
             "disc_cutter: {format: cav, start_radius_mm: 55, "
             "track_pitch_um: 1.6667}\n"
             "video_pre_emphasis: {t1_ns: 320, t2_ns: 100}\n"
-            "output: {rf_path: \"{output}/x.s16\"}\n";
+            "output: {rf_path: \"{output}/x.ddd.flac\"}\n";
   }
   EXPECT_EQ(Validate(project), EXIT_FAILURE);
 }
@@ -197,7 +197,7 @@ TEST_F(ExampleProjectsTest, ValidatesTheAllKeysExample) {
 TEST_F(ExampleProjectsTest, ValidationWritesNoOutput) {
   ASSERT_EQ(Validate(ExamplesDir() / "ideal-ntsc-cav.yaml"), EXIT_SUCCESS);
 
-  EXPECT_FALSE(fs::exists(output_root_ / "ideal_ntsc_cav.s16"));
+  EXPECT_FALSE(fs::exists(output_root_ / "ideal_ntsc_cav.ddd.flac"));
   EXPECT_FALSE(fs::exists(output_root_ / "ideal_ntsc_cav.resolved.yaml"));
 }
 
@@ -216,7 +216,7 @@ TEST_F(ExampleProjectsTest, RejectsAProjectWithAnOutOfToleranceValue) {
             "disc_cutter: {format: cav, start_radius_mm: 55, "
             "track_pitch_um: 1.6667}\n"
             "video_pre_emphasis: {t1_ns: 340}\n"
-            "output: {rf_path: \"{output}/x.s16\"}\n";
+            "output: {rf_path: \"{output}/x.ddd.flac\"}\n";
   }
 
   EXPECT_EQ(Validate(project), EXIT_FAILURE);

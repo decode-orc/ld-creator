@@ -528,7 +528,7 @@ def run_checks(runner, cav_geometry) -> tuple[dict, list]:
                         ["recording_limiter"], frames=count, inputs=inputs)
         times, polarity, t0, t1 = edges_of(r)
         results[key] = em.recover(em.edge_source(times, polarity), rate, truth, frame, t0, t1)
-        rf = ra.read_rf_s16(r.rf_path, "domesday_duplicator")
+        rf = ra.read_rf(r.rf_path, "domesday_duplicator")
         results[key + "_rf"] = em.recover(em.rf_source(rf), 40e6, truth, frame, t0, t1,
                                           invert_arcsin=False)
     results["efm_group_delay_ns"] = em.netlist_group_delay_ns()
@@ -549,7 +549,7 @@ def run_checks(runner, cav_geometry) -> tuple[dict, list]:
                         "domesday_duplicator", [], frames=PROGRAMME_FRAMES[1],
                         inputs={**audio, **efm})
     print("reference_demod.py audio", flush=True)
-    rf = ra.read_rf_s16(whole.rf_path, "domesday_duplicator")
+    rf = ra.read_rf(whole.rf_path, "domesday_duplicator")
     m0, deviation, decoded = rd.demodulate_audio(rf, PROGRAMME_FRAMES[0])
     rd.write_wav_float(whole.directory / "reference_audio.wav",
                        np.concatenate([np.zeros((m0, 2)), decoded]))
@@ -707,7 +707,7 @@ def run_pal_checks(runner, cav_geometry) -> tuple[dict, list]:
     print("ld-creator: the programme, and reference_demod.py audio (PAL)", flush=True)
     whole = runner.disc("audio_programme", cvbs, PAL_PROGRAMME_FRAMES[0], cav_geometry,
                         "domesday_duplicator", [], frames=PAL_PROGRAMME_FRAMES[1], inputs=audio)
-    rf = ra.read_rf_s16(whole.rf_path, "domesday_duplicator")
+    rf = ra.read_rf(whole.rf_path, "domesday_duplicator")
     m0, deviation, decoded = rd.demodulate_audio(rf, PAL_PROGRAMME_FRAMES[0], rd.PAL)
     rd.write_wav_float(whole.directory / "reference_audio.wav",
                        np.concatenate([np.zeros((m0, 2)), decoded]))
@@ -737,7 +737,7 @@ def run_pal_checks(runner, cav_geometry) -> tuple[dict, list]:
         times, polarity, t0, t1 = edges_of(r)
         results[key] = em.recover(em.edge_source(times, polarity), rate, truth, frame, t0, t1,
                                   clock=em.PAL)
-        rf = ra.read_rf_s16(r.rf_path, "domesday_duplicator")
+        rf = ra.read_rf(r.rf_path, "domesday_duplicator")
         results[key + "_rf"] = em.recover(em.rf_source(rf), 40e6, truth, frame, t0, t1,
                                           invert_arcsin=False, clock=em.PAL)
         if key == "efm_silence":

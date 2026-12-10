@@ -66,6 +66,7 @@ class CarrierDiagnosticRunTest : public ::testing::Test {
     run_.config.disc_cutter.start_radius_mm = 55.0;
     run_.config.disc_cutter.track_pitch_um = 1.6667;
     run_.config.output.rf_path = "/out/carrier.s16";
+    run_.config.output.format = OutputFormat::kSigned16;
     run_.config.output.mode = OutputMode::kCarrierDiagnostic;
     run_.config.optical_readout.hfmi = 0.25;
     run_.meta_path = "/in/in.meta";
@@ -95,6 +96,8 @@ TEST_F(CarrierDiagnosticRunTest,
   EXPECT_EQ(sinks.files.at("/out/carrier.s16").size(), 2U * 1334667U);
   EXPECT_EQ(result.clipped_samples, 0);
   EXPECT_EQ(result.rf_sha256, Hash(sinks.files.at("/out/carrier.s16")));
+  // An .s16's bytes are its samples.
+  EXPECT_EQ(result.rf_samples_sha256, result.rf_sha256);
   EXPECT_EQ(result.resolved_path, "/out/carrier.resolved.yaml");
 
   const std::string resolved = sinks.Text("/out/carrier.resolved.yaml");

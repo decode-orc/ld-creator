@@ -21,4 +21,4 @@ player_front_end:
   profile: bbc_vlp830
 
 output:
-  rf_path: "{output}/cav_inner_player.s16"
+  rf_path: "{output}/cav_inner_player.ddd.flac"

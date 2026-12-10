@@ -21,6 +21,7 @@
 #include <stdexcept>
 
 #include "ld_creator/project/number_format.h"
+#include "ld_creator/project/project_config.h"
 
 namespace ld_creator {
 
@@ -219,13 +220,7 @@ std::vector<std::byte> SerializeDropoutTruth(
 }
 
 std::string DropoutTruthPath(const std::string& rf_path) {
-  const std::string suffix = ".s16";
-  std::string base = rf_path;
-  if (base.size() >= suffix.size() &&
-      base.compare(base.size() - suffix.size(), suffix.size(), suffix) == 0) {
-    base.resize(base.size() - suffix.size());
-  }
-  return base + ".dropouts.meta";
+  return RfPathStem(rf_path) + ".dropouts.meta";
 }
 
 DefectRunSummary SummariseDefects(const std::vector<RunDropout>& dropouts,

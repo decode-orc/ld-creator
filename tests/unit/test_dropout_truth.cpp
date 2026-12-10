@@ -143,6 +143,7 @@ TEST(DropoutTruthDatabaseTest, HoldsTheRowsInTheExtensionSchema) {
 
 TEST(DropoutTruthDatabaseTest, PathSitsBesideTheRf) {
   EXPECT_EQ(DropoutTruthPath("/out/disc.s16"), "/out/disc.dropouts.meta");
+  EXPECT_EQ(DropoutTruthPath("/out/disc.ddd.flac"), "/out/disc.dropouts.meta");
 }
 
 // RunDropouts: the followed track's crossings in the run, in cutting time;

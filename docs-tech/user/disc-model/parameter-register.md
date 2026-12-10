@@ -444,7 +444,7 @@ DdD = DomesdayDuplicator repository, commit `0f015fa0c5d7`.
 | ID | Name | Value | Tolerance | Unit | Source | Status | Project key |
 |----|------|-------|-----------|------|--------|--------|-------------|
 | S14.ddd_word | 16-bit word of a 10-bit code | (c − 512) × 64 | exact | — | DdD `capture-files.md`; `test_sample_format.cpp` | sourced | fixed |
-| S14.format | File format | `.s16`, signed 16-bit little-endian mono, no header | — | — | ld-decode input interface | sourced | fixed |
+| S14.format | File format | `ddd_flac`: the DdD capture file `.ddd.flac` (native FLAC, mono, 16-bit, level 8, rate field 40 000 Hz, Vorbis comments `ENCODER`, `DDD_SAMPLE_RATE_HZ`, `DDD_DECIMATION`); `s16`: signed 16-bit little-endian mono, no header. Same words in both | — | — | DdD `ddd-gui/src/capture/flac_writer.cpp`, `capture_format.h`, `capture_provenance.h`; ld-decode input interface (`.flac`, `.s16`); `lddecode/compress.py` `SAMPLE_RATE` | declared | `output.format` (D8b); `output.rf_path` must end in `.ddd.flac` or `.s16` to match |
 | S14.video_standard | Video standard of the run | `NTSC` or `PAL`, from the input `.meta` preset; a project cannot override it | — | — | CVBS spec `preset`; [S14](s14-rf-sample-writer.md#pal-iec-60856); plan Task 2.6 | declared | output only: written to the resolved project as `resolved.video_standard`; a project that sets `video_standard` is a validation error |
 
 ## Unsourced and open rows

@@ -43,4 +43,4 @@ player_front_end:
   seed: 4
 
 output:
-  rf_path: "{output}/worst_case.s16"
+  rf_path: "{output}/worst_case.ddd.flac"

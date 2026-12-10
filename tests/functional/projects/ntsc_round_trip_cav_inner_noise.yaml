@@ -22,4 +22,4 @@ disc_replicator:
   noise_cnr_db: 60
 
 output:
-  rf_path: "{output}/cav_inner_noise.s16"
+  rf_path: "{output}/cav_inner_noise.ddd.flac"

@@ -57,6 +57,7 @@ import numpy as np
 from scipy import interpolate
 
 import reference_demod as rd
+import rf_analysis as ra
 import vits_measure as vm
 
 LINE_S = 1001 / 30000 / 525           # NTSC line period, 63.556 µs
@@ -342,7 +343,6 @@ def tap_time_base_error(d4_base: Path, d5_base: Path, d7_base: Path):
     and end at other edges, so each D7 edge is matched to its recording time
     by arc length, not by record index.
     """
-    import rf_analysis as ra
     d4, d5, d7 = ra.read_tap(d4_base), ra.read_tap(d5_base), ra.read_tap(d7_base)
     if d4.records.size != d5.records.size:
         raise ValueError("the D4 and D5 taps do not cover the same edges")
@@ -537,9 +537,8 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
 
     std = STANDARDS[args.standard]
-    rf = np.memmap(args.rf, dtype="<i2", mode="r")
-    if args.frames:
-        rf = rf[:int(args.frames * std.frame_s * rd.RF_RATE_HZ)]
+    rf = ra.read_rf_words(args.rf, count=int(args.frames * std.frame_s * rd.RF_RATE_HZ)
+                          if args.frames else None)
     numbers, times = line_timing(rf, std, args.sync_only)
     print(f"{times.size} lines found over {numbers[-1] + 1 if numbers.size else 0} numbered")
     if args.timing:

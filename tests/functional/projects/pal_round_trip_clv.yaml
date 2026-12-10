@@ -21,4 +21,4 @@ disc_cutter:
   linear_velocity_m_s: 8.4
 
 output:
-  rf_path: "{output}/clv.s16"
+  rf_path: "{output}/clv.ddd.flac"

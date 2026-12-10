@@ -6,7 +6,7 @@ Audio and EFM plan Task 5.4. Written from the E1, E2 and S6 notes and IEC
 60857 Amendment 2 alone; imports nothing from ld-creator.
 
     python3 -E -B scripts/efm_measure.py <run>/rf.resolved.yaml <d4 tap base>
-        [--begin S] [--end S] [--level] [--rf <rf.s16>]
+        [--begin S] [--end S] [--level] [--rf <rf.ddd.flac>]
 
 - **Truth.** The `.efm` the resolved project names and its `.efm.meta`,
   placed by the E1 timing contract: frame spans A_k from the 44.1 kHz
@@ -492,7 +492,7 @@ def main(argv=None) -> int:
     parser.add_argument("--begin", type=float, help="start, seconds (default: the tap's)")
     parser.add_argument("--end", type=float, help="end, seconds (default: the tap's)")
     parser.add_argument("--level", action="store_true", help="measure the Figure 25 level")
-    parser.add_argument("--rf", type=Path, help="also recover the EFM from this .s16")
+    parser.add_argument("--rf", type=Path, help="also recover the EFM from this RF (.ddd.flac or .s16)")
     parser.add_argument("--json", type=Path)
     args = parser.parse_args(argv)
 
@@ -515,7 +515,7 @@ def main(argv=None) -> int:
               "worst %.3f dB" % (level["level_db"], level["peak_hz"] / 1e3,
                                  level["carrier_hz"], shape["worst_db"]))
     if args.rf:
-        rf = ra.read_rf_s16(args.rf, run.profile)
+        rf = ra.read_rf(args.rf, run.profile)
         result["rf"] = recover(rf_source(rf), 40e6, stretches, run.first_frame, t_begin, t_end,
                                invert_arcsin=False, clock=run.clock)
         print("RF: %(t_values)d t-values, %(t_value_errors)d wrong; eye %(eye).3f" % result["rf"])

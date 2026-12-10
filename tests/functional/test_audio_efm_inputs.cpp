@@ -23,6 +23,7 @@
 #include <string>
 
 #include "fixture_paths.h"
+#include "flac_samples.h"
 
 namespace ld_creator {
 namespace {
@@ -170,7 +171,9 @@ TEST_F(AudioEfmInputsTest, WritesADiscWithTheAudioAndEfm) {
 
   EXPECT_EQ(result.exit_code, EXIT_SUCCESS) << result.output;
   // Seven frames: n / 40 MHz < 7 × 1001/30000 s gives ⌈9 342 666.7⌉ samples.
-  EXPECT_EQ(fs::file_size(dir_ / "ntsc_audio_efm.s16"), 2U * 9'342'667U);
+  EXPECT_EQ(
+      test::ReadRfSamples((dir_ / "ntsc_audio_efm.ddd.flac").string()).size(),
+      9'342'667U);
 }
 
 // EFM data with a three-frame gap (frames 6–8) from the pinned videosynth:
@@ -229,7 +232,10 @@ TEST_F(EfmDataGapTest, WritesDiscsAcrossTheGap) {
     const CommandResult result =
         RunLdCreator(GapProject(first, 2), "--threads 8");
     EXPECT_EQ(result.exit_code, EXIT_SUCCESS) << first << result.output;
-    EXPECT_EQ(fs::file_size(dir_ / "ntsc_efm_data_gap.s16"), 2U * 2'669'334U)
+    EXPECT_EQ(
+        test::ReadRfSamples((dir_ / "ntsc_efm_data_gap.ddd.flac").string())
+            .size(),
+        2'669'334U)
         << first;
   }
 }
@@ -434,7 +440,9 @@ TEST_F(PalEfmInputsTest, WritesADiscWithTheEfm) {
 
   EXPECT_EQ(result.exit_code, EXIT_SUCCESS) << result.output;
   // Seven PAL frames: 7/25 s at 40 MHz, 11 200 000 samples.
-  EXPECT_EQ(fs::file_size(dir_ / "pal_efm_inputs.s16"), 2U * 11'200'000U);
+  EXPECT_EQ(
+      test::ReadRfSamples((dir_ / "pal_efm_inputs.ddd.flac").string()).size(),
+      11'200'000U);
 }
 
 // PAL parity plan Task 5.5: PAL EFM data with a three-frame gap (frames
@@ -479,7 +487,9 @@ TEST_F(PalEfmDataGapTest, WritesDiscsAcrossTheGap) {
         RunLdCreator(GapProject(first, 2), "--threads 8");
     EXPECT_EQ(result.exit_code, EXIT_SUCCESS) << first << result.output;
     // Two PAL frames: 3 200 000 samples.
-    EXPECT_EQ(fs::file_size(dir_ / "pal_efm_data_gap.s16"), 2U * 3'200'000U)
+    EXPECT_EQ(test::ReadRfSamples((dir_ / "pal_efm_data_gap.ddd.flac").string())
+                  .size(),
+              3'200'000U)
         << first;
   }
 }

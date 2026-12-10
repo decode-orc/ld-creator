@@ -98,6 +98,7 @@ import numpy as np
 from scipy import ndimage, signal
 
 import reference_demod as rd
+import rf_analysis as ra
 import vits_measure as vm
 
 FH_HZ = 4.5e6 / 286
@@ -486,7 +487,7 @@ def main(argv=None) -> int:
     results = {}
     for source in args.sources:
         label, _, path = source.partition("=")
-        x = np.fromfile(path, dtype="<i2", count=std.max_samples).astype(np.float64)
+        x = ra.read_rf_words(path, count=std.max_samples).astype(np.float64)
         results[label] = measure(x, std)
     print("\n".join(table(results, std)))
     if args.json:

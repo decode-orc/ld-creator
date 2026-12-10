@@ -26,4 +26,4 @@ optical_readout:
   adjacent_tracks: recorded
 
 output:
-  rf_path: "{output}/cav_inner_phase_pit_crosstalk.s16"
+  rf_path: "{output}/cav_inner_phase_pit_crosstalk.ddd.flac"

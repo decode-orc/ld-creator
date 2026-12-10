@@ -92,6 +92,11 @@ find_package(spdlog REQUIRED)
 find_package(SQLite3 REQUIRED)
 # Project files are YAML, as in videosynth.
 find_package(yaml-cpp REQUIRED)
+# The .ddd.flac RF output (S14). 1.5.0 or later encodes on several threads.
+# Found through pkg-config: FLAC's CMake package also requires Ogg, which
+# only its Ogg FLAC needs.
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(FLAC REQUIRED IMPORTED_TARGET flac>=1.5)
 
 # yaml-cpp 0.8 exports the namespaced target; older packages define only the
 # bare name, which reaches the linker as "-lyaml-cpp" and resolves only if the
@@ -173,6 +178,7 @@ add_library(ld_creator_core
     src/rf_capture/capture_filter.cpp
     src/rf_capture/capture_quantiser.cpp
     src/rf_capture/rf_capture.cpp
+    src/rf_sample_writer/ddd_flac_word_sink.cpp
     src/rf_sample_writer/rf_sample_writer.cpp
     src/standards/standard_timing.cpp
     src/video_pre_emphasis/video_pre_emphasis.cpp
@@ -200,6 +206,7 @@ target_link_libraries(ld_creator_core
         SQLite::SQLite3
     PRIVATE
         ${LD_CREATOR_YAML_CPP_TARGET}
+        PkgConfig::FLAC
 )
 
 add_executable(ld-creator

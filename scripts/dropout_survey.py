@@ -616,7 +616,7 @@ def clv_seconds(code) -> float | None:
 def measure_excerpt(path: Path, standard: SurveyStandard, fmt: str, catalogue_excerpt: dict,
                     frames: int, response: EnvelopeResponse, efm: bool) -> tuple[dict, dict]:
     """(summary, event arrays) of one excerpt."""
-    rf = np.memmap(path, dtype="<i2", mode="r")
+    rf = ra.read_rf_words(path)
     numbers, times = ll.line_timing(rf, standard.lock, sync_only=True)
     if numbers.size < 2 * standard.lock.lines_per_frame:
         return {"error": "no line timing"}, {}

@@ -20,7 +20,7 @@ disc_cutter:
   track_pitch_um: 1.6667
 
 output:
-  rf_path: "{output}/ntsc_cav_inner.s16"
+  rf_path: "{output}/ntsc_cav_inner.ddd.flac"
 ```
 
 ## Conventions
@@ -422,8 +422,9 @@ IEC 60857 and IEC 60856 set no tolerance for the player. `mtf_equaliser: inverse
 
 | Key | Type | Required | Default | Values | Source |
 |-----|------|----------|---------|--------|--------|
-| `rf_path` | string | Yes | — | A path ending in `.s16` | ld-decode's raw input format ([RF output](rf-output.md)) |
+| `rf_path` | string | Yes | — | A path ending in `.ddd.flac` with `format: ddd_flac`, or in `.s16` with `format: s16` | ld-decode reads the format by the name's ending ([RF output](rf-output.md)) |
 | `mode` | string | No | `disc` | `disc`, `carrier_diagnostic` | Model choice: the full model |
+| `format` | string | No | `ddd_flac` | `ddd_flac`: the Domesday Duplicator's FLAC capture file. `s16`: signed 16-bit little-endian words, no header | Model choice: the Domesday Duplicator's own format ([RF output](rf-output.md#file-formats)). Both hold the same samples; `.ddd.flac` is about a quarter of the size |
 
 `carrier_diagnostic` writes the FM carrier directly, with no disc stages: the stages up to `recording_signal_combiner` run (with the audio stages when `input.audio_pair` is set, and the EFM stages when `input.efm_path` is set), and the sum before the limiter, \( \cos\varphi - s \), is sampled at 40 MHz and quantised by the `rf_capture` profile, its peak-to-peak at most `level_fraction` of full scale. It is **not a disc**; the resolved project records the mode and says so in its header, so the file cannot be mistaken for one. See [Carrier diagnostic](../user-manual/carrier-diagnostic.md).
 
@@ -470,7 +471,7 @@ Listing any other path, or a path twice, is an error. Listing a key whose value 
 
 ## The resolved project
 
-Each run writes `<rf_path>` with `.s16` replaced by `.resolved.yaml`. It is a valid project file that:
+Each run writes `<rf_path>` with its `.ddd.flac` or `.s16` replaced by `.resolved.yaml`. It is a valid project file that:
 
 - contains every block and key, with its effective value, in the order of this page;
 - gives every path as an absolute path, `input.frame_count` as the number of frames read, and `optical_readout.hfmi` as its computed value (as a comment, when `disc_replicator` sets pit geometry);
@@ -490,11 +491,12 @@ Each run writes `<rf_path>` with `.s16` replaced by `.resolved.yaml`. It is a va
 | `resolved.efm_sha256` | With `input.efm_path` only: SHA-256 of the `.efm` |
 | `resolved.efm_meta_sha256` | With `input.efm_path` only: SHA-256 of the `.efm.meta` |
 | `resolved.rf_sha256` | SHA-256 of the RF file |
+| `resolved.rf_samples_sha256` | SHA-256 of the RF's samples, as the bytes of the same samples written as `.s16` (equal to `rf_sha256` for an `.s16`). A `.ddd.flac`'s bytes depend on the FLAC encoder's version and the build, its samples do not ([RF output](rf-output.md#the-dddflac-file)) |
 | `resolved.dropouts_sha256` | With `disc_replicator.defects`, on a disc run: SHA-256 of the `.dropouts.meta` |
 | `resolved.capture_peak_to_peak` | Disc runs: the captured RF's peak-to-peak that the first pass measured, before scaling (see `rf_capture.level_fraction`) |
 | `resolved.capture_scale` | Disc runs: the scale applied, so that the peak-to-peak fills `level_fraction` of the converter's range |
 
-Loading a project with a `resolved:` block checks it: if the `.cvbs`, the `.meta`, or the WAV, `.efm` or `.efm.meta` the run names no longer matches its hash, that is an error naming the file; a different `ld_creator_version` is a warning, because the RF may differ. Running a resolved project writes the same RF, and the same resolved project, byte for byte. The capture level is measured again on each run; the recorded values are for information.
+Loading a project with a `resolved:` block checks it: if the `.cvbs`, the `.meta`, or the WAV, `.efm` or `.efm.meta` the run names no longer matches its hash, that is an error naming the file; a different `ld_creator_version` is a warning, because the RF may differ. Running a resolved project writes the same RF samples on any build; with the same build it writes the same RF file, and the same resolved project, byte for byte. The capture level is measured again on each run; the recorded values are for information.
 
 ## What is not in the project
 

@@ -59,6 +59,7 @@ import numpy as np
 from scipy import interpolate
 
 import cvbs_compare as cc
+import rf_analysis as ra
 import reference_demod as rd
 
 # Classification thresholds (IRE), well clear of the nominal levels they
@@ -319,7 +320,7 @@ def pal_rf_table(path: Path, frames: int | None, equalise: bool) -> str:
     """A PAL RF's VITS through the IEC 60856 chain, frame-locked
     (`line_lock.frame_locked_video`), as `pal_cvbs_table` measures a decode."""
     import line_lock as ll
-    rf = np.memmap(path, dtype="<i2", mode="r")
+    rf = ra.read_rf_words(path)
     if frames is not None:
         # One frame more than asked: the first whole frame starts after the
         # excerpt's first vertical interval.
@@ -496,7 +497,7 @@ def measure_sidebands(x, h, scale, line, res: Results):
 
 def rf_lines(path: Path, frames: int | None, band, equalise, res: Results,
              sideband_fit: bool = False):
-    rf = np.memmap(path, dtype="<i2", mode="r")
+    rf = ra.read_rf_words(path)
     limit = rf.size if frames is None else min(rf.size, int(frames * rd.FRAME_PERIOD_S
                                                              * rd.RF_RATE_HZ))
     start = 0

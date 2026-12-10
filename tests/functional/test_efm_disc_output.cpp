@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "fixture_paths.h"
+#include "flac_samples.h"
 #include "ld_creator/cvbs_input/cvbs_metadata.h"
 #include "ld_creator/diagnostics/byte_sink.h"
 #include "ld_creator/dsp/complex_value.h"
@@ -158,8 +159,10 @@ TEST_F(EfmDiscOutputTest, WritesADiscWithEfm) {
   EXPECT_NE(run.output.find("Slice level: subcarrier amplitude 0.0592"),
             std::string::npos)
       << run.output;
-  const std::string single = ReadFile(dir_ / "ntsc_efm_disc.s16");
-  EXPECT_EQ(single.size(), 2U * kExpectedSamples);
+  const std::string single = ReadFile(dir_ / "ntsc_efm_disc.ddd.flac");
+  EXPECT_EQ(
+      test::ReadRfSamples((dir_ / "ntsc_efm_disc.ddd.flac").string()).size(),
+      kExpectedSamples);
   const std::string resolved = ReadFile(dir_ / "ntsc_efm_disc.resolved.yaml");
   EXPECT_NE(resolved.find("efm_sha256"), std::string::npos);
   EXPECT_NE(resolved.find("analogue_level_db: -30"), std::string::npos)
@@ -209,11 +212,11 @@ TEST_F(EfmDiscOutputTest, WritesADiscWithEfm) {
   EXPECT_LT(peak_slice, 0.8);
 
   ASSERT_EQ(Run(project, "--threads 8").exit_code, EXIT_SUCCESS);
-  EXPECT_EQ(ReadFile(dir_ / "ntsc_efm_disc.s16"), single);
+  EXPECT_EQ(ReadFile(dir_ / "ntsc_efm_disc.ddd.flac"), single);
   fs::copy_file(dir_ / "ntsc_efm_disc.resolved.yaml", dir_ / "rerun.yaml",
                 fs::copy_options::overwrite_existing);
   ASSERT_EQ(Run(dir_ / "rerun.yaml", "--threads 3").exit_code, EXIT_SUCCESS);
-  EXPECT_EQ(ReadFile(dir_ / "ntsc_efm_disc.s16"), single);
+  EXPECT_EQ(ReadFile(dir_ / "ntsc_efm_disc.ddd.flac"), single);
 
   // The same disc without EFM differs.
   std::string audio_only = ReadFile(ProjectsDir() / "ntsc_efm_disc.yaml");
@@ -223,8 +226,10 @@ TEST_F(EfmDiscOutputTest, WritesADiscWithEfm) {
   std::ofstream(dir_ / "audio_only.yaml") << audio_only;
   ASSERT_EQ(Run(dir_ / "audio_only.yaml", "--threads 8").exit_code,
             EXIT_SUCCESS);
-  const std::string without_efm = ReadFile(dir_ / "ntsc_efm_disc.s16");
-  EXPECT_EQ(without_efm.size(), single.size());
+  const std::string without_efm = ReadFile(dir_ / "ntsc_efm_disc.ddd.flac");
+  EXPECT_EQ(
+      test::ReadRfSamples((dir_ / "ntsc_efm_disc.ddd.flac").string()).size(),
+      kExpectedSamples);
   EXPECT_NE(without_efm, single);
 }
 
@@ -234,10 +239,12 @@ TEST_F(EfmDiscOutputTest, CarrierDiagnosticRecordsTheEfm) {
   const fs::path project =
       ProjectWith("carrier.yaml", "  mode: carrier_diagnostic\n");
   ASSERT_EQ(Run(project, "--threads 1").exit_code, EXIT_SUCCESS);
-  const std::string single = ReadFile(dir_ / "ntsc_efm_disc.s16");
-  EXPECT_EQ(single.size(), 2U * kExpectedSamples);
+  const std::string single = ReadFile(dir_ / "ntsc_efm_disc.ddd.flac");
+  EXPECT_EQ(
+      test::ReadRfSamples((dir_ / "ntsc_efm_disc.ddd.flac").string()).size(),
+      kExpectedSamples);
   ASSERT_EQ(Run(project, "--threads 6").exit_code, EXIT_SUCCESS);
-  EXPECT_EQ(ReadFile(dir_ / "ntsc_efm_disc.s16"), single);
+  EXPECT_EQ(ReadFile(dir_ / "ntsc_efm_disc.ddd.flac"), single);
 }
 
 // --- The levels on the cut pit pattern (plan Task 4.4). --------------------
@@ -546,8 +553,10 @@ TEST_F(PalEfmDiscOutputTest, WritesAPalDiscWithEfm) {
                             "gain 1.8358"),
             std::string::npos)
       << run.output;
-  const std::string single = ReadFile(dir_ / "pal_efm_disc.s16");
-  EXPECT_EQ(single.size(), 2U * kPalExpectedSamples);
+  const std::string single = ReadFile(dir_ / "pal_efm_disc.ddd.flac");
+  EXPECT_EQ(
+      test::ReadRfSamples((dir_ / "pal_efm_disc.ddd.flac").string()).size(),
+      kPalExpectedSamples);
   const std::string resolved = ReadFile(dir_ / "pal_efm_disc.resolved.yaml");
   EXPECT_NE(resolved.find("video_standard: \"PAL\""), std::string::npos)
       << resolved;
@@ -608,11 +617,11 @@ TEST_F(PalEfmDiscOutputTest, WritesAPalDiscWithEfm) {
   EXPECT_LT(worst, 1e-6);
 
   ASSERT_EQ(Run(project, "--threads 7").exit_code, EXIT_SUCCESS);
-  EXPECT_EQ(ReadFile(dir_ / "pal_efm_disc.s16"), single);
+  EXPECT_EQ(ReadFile(dir_ / "pal_efm_disc.ddd.flac"), single);
   fs::copy_file(dir_ / "pal_efm_disc.resolved.yaml", dir_ / "rerun.yaml",
                 fs::copy_options::overwrite_existing);
   ASSERT_EQ(Run(dir_ / "rerun.yaml", "--threads 3").exit_code, EXIT_SUCCESS);
-  EXPECT_EQ(ReadFile(dir_ / "pal_efm_disc.s16"), single);
+  EXPECT_EQ(ReadFile(dir_ / "pal_efm_disc.ddd.flac"), single);
 
   // The same disc without EFM differs.
   std::string video_only = ReadFile(ProjectsDir() / "pal_efm_disc.yaml");
@@ -622,8 +631,10 @@ TEST_F(PalEfmDiscOutputTest, WritesAPalDiscWithEfm) {
   std::ofstream(dir_ / "video_only.yaml") << video_only;
   ASSERT_EQ(Run(dir_ / "video_only.yaml", "--threads 4").exit_code,
             EXIT_SUCCESS);
-  const std::string without_efm = ReadFile(dir_ / "pal_efm_disc.s16");
-  EXPECT_EQ(without_efm.size(), single.size());
+  const std::string without_efm = ReadFile(dir_ / "pal_efm_disc.ddd.flac");
+  EXPECT_EQ(
+      test::ReadRfSamples((dir_ / "pal_efm_disc.ddd.flac").string()).size(),
+      kPalExpectedSamples);
   EXPECT_NE(without_efm, single);
 }
 
@@ -631,10 +642,12 @@ TEST_F(PalEfmDiscOutputTest, CarrierDiagnosticRecordsTheEfm) {
   const fs::path project =
       ProjectWith("carrier.yaml", "  mode: carrier_diagnostic\n");
   ASSERT_EQ(Run(project, "--threads 1").exit_code, EXIT_SUCCESS);
-  const std::string single = ReadFile(dir_ / "pal_efm_disc.s16");
-  EXPECT_EQ(single.size(), 2U * kPalExpectedSamples);
+  const std::string single = ReadFile(dir_ / "pal_efm_disc.ddd.flac");
+  EXPECT_EQ(
+      test::ReadRfSamples((dir_ / "pal_efm_disc.ddd.flac").string()).size(),
+      kPalExpectedSamples);
   ASSERT_EQ(Run(project, "--threads 6").exit_code, EXIT_SUCCESS);
-  EXPECT_EQ(ReadFile(dir_ / "pal_efm_disc.s16"), single);
+  EXPECT_EQ(ReadFile(dir_ / "pal_efm_disc.ddd.flac"), single);
 }
 
 // PAL parity plan Task 5.4 acceptance: on the cut pit pattern of the PAL

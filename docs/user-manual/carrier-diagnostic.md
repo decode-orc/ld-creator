@@ -18,7 +18,7 @@ disc_cutter:
   track_pitch_um: 1.6667
 
 output:
-  rf_path: "{output}/ntsc_cav_carrier.s16"
+  rf_path: "{output}/ntsc_cav_carrier.ddd.flac"
   mode: carrier_diagnostic
 ```
 
@@ -54,14 +54,14 @@ disc_cutter:
   track_pitch_um: 1.6667
 
 output:
-  rf_path: "{output}/pal_carrier.s16"
+  rf_path: "{output}/pal_carrier.ddd.flac"
   mode: carrier_diagnostic
 ```
 
 Decode it with
 
 ```bash
-ld-decode --PAL -m 0 pal_carrier.s16 pal_carrier
+ld-decode --PAL -m 0 pal_carrier.ddd.flac pal_carrier
 ```
 
 !!! note "ld-decode's PAL MTF servo"

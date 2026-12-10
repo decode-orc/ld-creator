@@ -21,4 +21,4 @@ playback_mechanics:
   focus_error_um: 1.3
 
 output:
-  rf_path: "{output}/cav_inner_focus.s16"
+  rf_path: "{output}/cav_inner_focus.ddd.flac"

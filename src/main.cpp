@@ -188,6 +188,7 @@ int RunProject(const ld_creator::CommandLineOptions& options) {
     spdlog::info("Dropout truth: {}", result.dropouts_path);
   }
   spdlog::debug("RF SHA-256: {}", result.rf_sha256);
+  spdlog::debug("RF samples SHA-256: {}", result.rf_samples_sha256);
   spdlog::info("Resolved project: {}", result.resolved_path);
   return EXIT_SUCCESS;
 }

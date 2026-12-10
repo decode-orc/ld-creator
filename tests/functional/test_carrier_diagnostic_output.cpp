@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "fixture_paths.h"
+#include "flac_samples.h"
 
 namespace ld_creator {
 namespace {
@@ -100,7 +101,7 @@ class CarrierDiagnosticOutputTest : public ::testing::Test {
         << "input:\n  video_path: \"{project}/ramp.cvbs\"\n"
            "disc_cutter:\n  format: cav\n  start_radius_mm: 55.0\n"
            "  track_pitch_um: 1.6667\n"
-           "output:\n  rf_path: \"{project}/carrier.s16\"\n"
+           "output:\n  rf_path: \"{project}/carrier.ddd.flac\"\n"
            "  mode: carrier_diagnostic\n"
            "diagnostics:\n  taps:\n"
            "    - {stage: fm_phase_modulator, path: \"{project}/phase\"}\n";
@@ -117,7 +118,8 @@ TEST_F(CarrierDiagnosticOutputTest,
             EXIT_SUCCESS);
 
   // 40 MHz × 2 × 1001/30000 s = 2 669 333.3 → 2 669 334 samples.
-  EXPECT_EQ(fs::file_size(dir_ / "carrier.s16"), 2U * 2669334U);
+  EXPECT_EQ(test::ReadRfSamples((dir_ / "carrier.ddd.flac").string()).size(),
+            2669334U);
   EXPECT_EQ(fs::file_size(dir_ / "phase.f64"), 8U * 2866500U);
   const std::string resolved = ReadFile(dir_ / "carrier.resolved.yaml");
   EXPECT_NE(resolved.find("# NOT A DISC"), std::string::npos);
@@ -128,14 +130,14 @@ TEST_F(CarrierDiagnosticOutputTest, ResolvedProjectReproducesTheRfByteForByte) {
   ASSERT_EQ(RunExecutable("--project \"" + (dir_ / "carrier.yaml").string() +
                           "\" --threads 1"),
             EXIT_SUCCESS);
-  const std::string first = ReadFile(dir_ / "carrier.s16");
+  const std::string first = ReadFile(dir_ / "carrier.ddd.flac");
   const std::string resolved_text = ReadFile(dir_ / "carrier.resolved.yaml");
   fs::copy_file(dir_ / "carrier.resolved.yaml", dir_ / "rerun.yaml");
 
   ASSERT_EQ(RunExecutable("--project \"" + (dir_ / "rerun.yaml").string() +
                           "\" --threads 3"),
             EXIT_SUCCESS);
-  EXPECT_EQ(ReadFile(dir_ / "carrier.s16"), first);
+  EXPECT_EQ(ReadFile(dir_ / "carrier.ddd.flac"), first);
   EXPECT_EQ(ReadFile(dir_ / "carrier.resolved.yaml"), resolved_text);
 }
 
@@ -173,7 +175,8 @@ TEST_F(PalCarrierDiagnosticOutputTest, WritesRfOfThePalLengthFlaggedNotADisc) {
             EXIT_SUCCESS);
   // 40 MHz × 2/25 s = 3 200 000 samples; the tap's one frame of phase at
   // Fm = 6 × 4fsc, 4 256 274 samples.
-  EXPECT_EQ(fs::file_size(dir_ / "carrier.s16"), 2U * 3200000U);
+  EXPECT_EQ(test::ReadRfSamples((dir_ / "carrier.ddd.flac").string()).size(),
+            3200000U);
   EXPECT_EQ(fs::file_size(dir_ / "phase.f64"), 8U * 4256274U);
   const std::string resolved = ReadFile(dir_ / "carrier.resolved.yaml");
   EXPECT_NE(resolved.find("# NOT A DISC"), std::string::npos);
@@ -185,12 +188,12 @@ TEST_F(PalCarrierDiagnosticOutputTest, RfIsTheSameForAnyThreadCount) {
   ASSERT_EQ(RunExecutable("--project \"" + (dir_ / "carrier.yaml").string() +
                           "\" --threads 1"),
             EXIT_SUCCESS);
-  const std::string first = ReadFile(dir_ / "carrier.s16");
+  const std::string first = ReadFile(dir_ / "carrier.ddd.flac");
   for (const int threads : {2, 8}) {
     ASSERT_EQ(RunExecutable("--project \"" + (dir_ / "carrier.yaml").string() +
                             "\" --threads " + std::to_string(threads)),
               EXIT_SUCCESS);
-    EXPECT_EQ(ReadFile(dir_ / "carrier.s16"), first) << threads;
+    EXPECT_EQ(ReadFile(dir_ / "carrier.ddd.flac"), first) << threads;
   }
 }
 

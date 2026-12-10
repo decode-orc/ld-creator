@@ -5,13 +5,16 @@
 
 ## File formats
 
-ld-creator writes a format that ld-decode reads directly:
+ld-creator writes a format that ld-decode reads directly, chosen by [`output.format`](project-file.md#output); `output.rf_path` must end in its extension:
 
-| Extension | Format | Status |
-|-----------|--------|--------|
-| `.s16` | Signed 16-bit little-endian samples, mono, no header (ld-decode's raw input format) | Written |
-| `.lds` | 10-bit packed samples, the Domesday Duplicator's capture format | Planned |
-| `.ldf` | FLAC-compressed `.lds` | Planned |
+| Extension | `output.format` | Format | Status |
+|-----------|-----------------|--------|--------|
+| `.ddd.flac` | `ddd_flac` (default) | The Domesday Duplicator's capture file: the words below in native FLAC, mono, 16 bits, compressed without loss | Written |
+| `.s16` | `s16` | The words below, signed 16-bit little-endian, mono, no header (ld-decode's raw input format) | Written |
+| `.lds` | none | 10-bit packed samples, the Domesday Duplicator's older capture format | Not written |
+| `.ldf` | none | Ogg FLAC, ld-decode's `ld-compress` format | Not written |
+
+Both formats hold the same words, so ld-decode decodes them alike; it picks its reader by the name's ending (`.flac` or `.s16`).
 
 The sample rate is **40 MHz**, the Domesday Duplicator's (its hardware guide) and what ld-decode expects unless told otherwise with `--inputfreq`. Sample \( n \) is at \( n / 40\ \text{MHz} \) from 0H of line 1 of the first frame read (**Model choice**: the capture starts at the run's time origin), and the file holds every sample before the end of the last frame:
 
@@ -33,6 +36,30 @@ The [`rf_capture.profile`](project-file.md#rf_capture) sets what a word holds:
 
 The converter input \( u \) runs from −1 to +1 across its range and is quantised to \( \operatorname{round}(512 + 512u) \) or \( \operatorname{round}(32768u) \), clamped to the range (**Model choice**: the datasheet gives no per-code transitions, so a uniform quantiser is used). Clamped samples are counted, and the run warns if there are any.
 
+### The .ddd.flac file
+
+The file is written as the Domesday Duplicator's capture application writes one (DomesdayDuplicator `ddd-gui/src/capture/flac_writer.cpp` and `capture_format.h`), with libFLAC:
+
+| Field | Value |
+|-------|-------|
+| Container | Native FLAC (the file starts `fLaC`), not Ogg |
+| Channels, bits per sample | 1, 16 |
+| STREAMINFO sample rate | 40 000 Hz: a label, since FLAC's field cannot hold 40 MHz; ld-decode's `ld-compress` uses the same label |
+| STREAMINFO total samples | The run's sample count (table above) |
+| STREAMINFO MD5 | Unset (all zeros): the file is written as a stream and not rewritten at the end; `resolved.rf_samples_sha256` covers the samples instead |
+| Compression | Level 8 (4096-sample blocks) |
+| Vorbis comments | `ENCODER=ld-creator <version>`, `DDD_SAMPLE_RATE_HZ=40000000` (the real rate), `DDD_DECIMATION=1` |
+
+The file is about a quarter of the `.s16`'s size: 21–25 % on the 100-frame round-trip discs of both standards.
+
+The resolved project records two hashes of the RF: `rf_sha256`, of the file, and `rf_samples_sha256`, of its words written as an `.s16` (for an `.s16` the two are equal). Rerunning the resolved project reproduces `rf_samples_sha256` on any build, and the file itself with the same build: the encoder's version and the `ENCODER` comment are in the file's bytes, so another build may write other bytes for the same words.
+
+To get an `.s16` from a `.ddd.flac`, set `output.format: s16` and rerun, or decode it with the `flac` tool:
+
+```sh
+flac -d --force-raw-format --endian=little --sign=signed -o disc.s16 disc.ddd.flac
+```
+
 ## Disc RF
 
 With `output.mode: disc` (the default), *u* is the capture device's input: the player RF after the capture profile's filters, scaled so that the whole run's peak-to-peak is `level_fraction` of full scale (75 % by default, the Domesday Duplicator hardware guide's "Aim for (75%)": 768 codes with the Domesday Duplicator profile), measured in a first pass over the run (**Model choice**: the level a user sets by hand on the real device). The rest of the range is headroom, so the RF does not clip. See [Disc model](../user-manual/disc-model.md).
@@ -43,7 +70,7 @@ Disc defects (`disc_replicator.defects`) dim or remove the carrier where the tra
 
 ## Dropout truth
 
-A disc run with [`disc_replicator.defects`](project-file.md#disc_replicatordefects) writes `<name>.dropouts.meta` beside the RF (the RF path with `.s16` replaced). It is an SQLite database in the dropout extension's schema of the CVBS file format specification (`PRAGMA user_version` 5), so a decoder's dropout list can be scored against it. It has one table:
+A disc run with [`disc_replicator.defects`](project-file.md#disc_replicatordefects) writes `<name>.dropouts.meta` beside the RF (the RF path with its `.ddd.flac` or `.s16` replaced). It is an SQLite database in the dropout extension's schema of the CVBS file format specification (`PRAGMA user_version` 5), so a decoder's dropout list can be scored against it. It has one table:
 
 | Column | Description |
 |--------|-------------|

@@ -22,6 +22,7 @@
 #include "ld_creator/group_delay_predistorter/group_delay_predistorter.h"
 #include "ld_creator/pipeline/audio_chain.h"
 #include "ld_creator/pipeline/block_chain.h"
+#include "ld_creator/pipeline/disc_run.h"
 #include "ld_creator/project/resolved_project.h"
 #include "ld_creator/project/sha256.h"
 #include "ld_creator/rf_sample_writer/rf_sample_writer.h"
@@ -83,7 +84,13 @@ RfRunResult RunCarrierDiagnostic(const PreparedRun& run,
   auto rf_bytes = std::make_unique<HashingByteSink>(
       services.byte_sinks->Create(config.output.rf_path));
   HashingByteSink* rf_hash = rf_bytes.get();
-  RfSampleWriter writer(config.rf_capture.profile, rf_bytes.get());
+  const std::unique_ptr<IRfWordSink> rf_words = MakeRfWordSink(
+      config.output.format,
+      {.total_samples = CaptureSampleCount(timing, run.frame_count),
+       .threads = threads,
+       .encoder = "ld-creator " + ld_creator_version},
+      rf_bytes.get());
+  RfSampleWriter writer(config.rf_capture.profile, rf_words.get());
 
   const SampleClock d1_clock{
       .rate_hz = timing.sample_rate_hz_value,
@@ -148,7 +155,9 @@ RfRunResult RunCarrierDiagnostic(const PreparedRun& run,
   result.rf_samples = writer.SamplesWritten();
   result.clipped_samples = renderer.ClippedSamples();
   result.rf_sha256 = rf_hash->HexDigest();
+  result.rf_samples_sha256 = writer.SamplesSha256();
   record.rf_sha256 = result.rf_sha256;
+  record.rf_samples_sha256 = result.rf_samples_sha256;
   result.resolved_path =
       WriteResolvedProjectFile(run, record, services.byte_sinks);
   return result;

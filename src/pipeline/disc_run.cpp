@@ -411,6 +411,7 @@ RfRunResult RunDisc(const PreparedRun& run,
   assert(services.byte_sources != nullptr);
   assert(services.byte_sinks != nullptr);
   const ProjectConfig& config = run.config;
+  const StandardTiming& timing = TimingFor(run.standard);
 
   ResolvedRecord record =
       HashRunInputs(run, ld_creator_version, services.byte_sources);
@@ -432,7 +433,13 @@ RfRunResult RunDisc(const PreparedRun& run,
   auto rf_bytes = std::make_unique<HashingByteSink>(
       services.byte_sinks->Create(config.output.rf_path));
   HashingByteSink* rf_hash = rf_bytes.get();
-  RfSampleWriter writer(config.rf_capture.profile, rf_bytes.get());
+  const std::unique_ptr<IRfWordSink> rf_words = MakeRfWordSink(
+      config.output.format,
+      {.total_samples = CaptureSampleCount(timing, run.frame_count),
+       .threads = threads,
+       .encoder = "ld-creator " + ld_creator_version},
+      rf_bytes.get());
+  RfSampleWriter writer(config.rf_capture.profile, rf_words.get());
   CaptureLevel level;
   const ChainResult written = RunDiscChain(
       run, defects.get(), threads, services,
@@ -451,7 +458,9 @@ RfRunResult RunDisc(const PreparedRun& run,
   record.capture_peak_to_peak = level.peak_to_peak;
   record.capture_scale = level.scale;
   result.rf_sha256 = rf_hash->HexDigest();
+  result.rf_samples_sha256 = writer.SamplesSha256();
   record.rf_sha256 = result.rf_sha256;
+  record.rf_samples_sha256 = result.rf_samples_sha256;
   if (defects != nullptr) {
     WriteDefectOutputs(run, *defects, services.byte_sinks, &record, &result);
   }

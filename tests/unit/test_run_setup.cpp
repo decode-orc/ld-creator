@@ -100,7 +100,7 @@ class RunSetupTest : public ::testing::Test {
         "input: {video_path: /m/in.cvbs}\n"
         "disc_cutter: {format: cav, start_radius_mm: 55, track_pitch_um: "
         "1.6667}\n"
-        "output: {rf_path: \"{output}/out.s16\"}\n" +
+        "output: {rf_path: \"{output}/out.ddd.flac\"}\n" +
         extra;
     return PrepareRun("/p/project.yaml",
                       {.project_dir = "/p", .output_root = "/o"}, "build1",
@@ -151,7 +151,7 @@ TEST_F(RunSetupTest, PreparesAValidRunWithEncodingAndFrameCounts) {
   EXPECT_EQ(result.run.value().file_frame_count, 3);
   EXPECT_EQ(result.run.value().frame_count, 3);
   EXPECT_EQ(result.run.value().meta_path, "/m/in.meta");
-  EXPECT_EQ(result.run.value().config.output.rf_path, "/o/out.s16");
+  EXPECT_EQ(result.run.value().config.output.rf_path, "/o/out.ddd.flac");
 }
 
 // Three PAL frames of 709 379 samples, in place of the NTSC input.
@@ -199,7 +199,7 @@ TEST_F(RunSetupTest, PreparesAPalRunWithAnalogueAudio) {
       "input: {video_path: /m/in.cvbs, audio_pair: 1}\n"
       "disc_cutter: {format: cav, start_radius_mm: 55, track_pitch_um: "
       "1.6667}\n"
-      "output: {rf_path: \"{output}/out.s16\"}\n"
+      "output: {rf_path: \"{output}/out.ddd.flac\"}\n"
       "audio_subcarrier_modulator: {polarity: negative}\n";
 
   const RunSetupResult result = PrepareRun(
@@ -232,7 +232,7 @@ TEST_F(RunSetupTest, RejectsAPalWavOfTheNtscLength) {
       "input: {video_path: /m/in.cvbs, audio_pair: 1}\n"
       "disc_cutter: {format: cav, start_radius_mm: 55, track_pitch_um: "
       "1.6667}\n"
-      "output: {rf_path: \"{output}/out.s16\"}\n";
+      "output: {rf_path: \"{output}/out.ddd.flac\"}\n";
 
   const RunSetupResult result = PrepareRun(
       "/p/project.yaml", {.project_dir = "/p", .output_root = "/o"}, "build1",
@@ -257,7 +257,7 @@ TEST_F(RunSetupTest, PreparesAPalRunWithEfm) {
       "input: {video_path: /m/in.cvbs, efm_path: /m/in.efm}\n"
       "disc_cutter: {format: cav, start_radius_mm: 55, track_pitch_um: "
       "1.6667}\n"
-      "output: {rf_path: \"{output}/out.s16\"}\n";
+      "output: {rf_path: \"{output}/out.ddd.flac\"}\n";
 
   const RunSetupResult result = PrepareRun(
       "/p/project.yaml", {.project_dir = "/p", .output_root = "/o"}, "build1",
@@ -304,7 +304,7 @@ TEST_F(RunSetupTest, RejectsPalAnalogueAudioWithEfm) {
       "/m/in.efm}\n"
       "disc_cutter: {format: cav, start_radius_mm: 55, track_pitch_um: "
       "1.6667}\n"
-      "output: {rf_path: \"{output}/out.s16\"}\n";
+      "output: {rf_path: \"{output}/out.ddd.flac\"}\n";
 
   const RunSetupResult result = PrepareRun(
       "/p/project.yaml", {.project_dir = "/p", .output_root = "/o"}, "build1",
@@ -401,7 +401,7 @@ class AudioEfmRunSetupTest : public RunSetupTest {
         input +
         "disc_cutter: {format: cav, start_radius_mm: 55, track_pitch_um: "
         "1.6667}\n"
-        "output: {rf_path: \"{output}/out.s16\"}\n" +
+        "output: {rf_path: \"{output}/out.ddd.flac\"}\n" +
         extra;
     return PrepareRun("/p/av.yaml", {.project_dir = "/p", .output_root = "/o"},
                       "build1",

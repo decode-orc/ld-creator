@@ -234,7 +234,7 @@ class Run:
 
     @property
     def rf_path(self):
-        return self.directory / "rf.s16"
+        return self.directory / "rf.ddd.flac"
 
     def hfmi(self) -> float:
         text = (self.directory / "rf.resolved.yaml").read_text()
@@ -269,7 +269,7 @@ class Runner:
                       "frame_count": frames, **(inputs or {})},
             "disc_cutter": cutter,
             "rf_capture": {"profile": profile},
-            "output": {"rf_path": str(directory / "rf.s16")},
+            "output": {"rf_path": str(directory / "rf.ddd.flac")},
             **({"diagnostics": {"taps": [{"stage": s, "path": str(p), "frame_count": frames}
                                          for s, p in taps.items()]}} if taps else {}),
             **(blocks or {}),
@@ -302,7 +302,7 @@ def check_s5(d1, rf_run):
     """Carrier at sync tip, blanking and white, from φ, the photocurrent and the RF."""
     d3 = rf_run.tap("fm_phase_modulator")
     d8 = rf_run.tap("optical_readout")
-    rf = ra.read_rf_s16(rf_run.rf_path, rf_run.profile)
+    rf = ra.read_rf(rf_run.rf_path, rf_run.profile)
     band = (2.5e6, 17e6)
     z8 = ra.unwrapped_phase(ra.analytic_signal(d8.samples, d8.rate_hz, band))
     zrf = ra.unwrapped_phase(ra.analytic_signal(rf, 40e6, band))
@@ -735,7 +735,7 @@ def check_s10_spectrum(r: Run, time_base: dict):
     predicted = spectrum_offset(tau, r.geometry, time_base)
     worst = float(np.max(np.abs(measured - predicted)))
 
-    rf = np.memmap(r.rf_path, dtype="<i2", mode="r")
+    rf = ra.read_rf_words(r.rf_path)
     numbers, times = ll.line_timing(rf, ll.STANDARDS["pal" if P is PAL else "ntsc"])
     # One frame is one revolution: too short to tell the wander from the
     # harmonics, so its predicted part (and the speed's) is taken out. A line
@@ -988,7 +988,7 @@ def check_reference_demod(runner, vits, outer: Run):
     import reference_demod as rd
     carrier_dir = runner.out / "carrier_diagnostic"
     carrier = runner.disc("carrier_diagnostic", vits, 0, cav(INNER_MM), "domesday_duplicator",
-                          [], blocks={"output": {"rf_path": str(carrier_dir / "rf.s16"),
+                          [], blocks={"output": {"rf_path": str(carrier_dir / "rf.ddd.flac"),
                                                  "mode": "carrier_diagnostic"}})
     outer_ideal = runner.disc("cav_145_ideal_capture", vits, 0, cav(OUTER_MM), "ideal", [])
     inner_ideal = runner.disc("cav_055_ideal_capture", vits, 0, cav(INNER_MM), "ideal", [])
@@ -1190,7 +1190,7 @@ def report(results) -> str:
              f"videosynth `{results['versions']['videosynth']}`.", ""]
     if "s5" in results:
         lines += ["## S5 carrier frequency", "",
-                  "| Level | Nominal | Windows | φ (D3) | Photocurrent (D8) | RF (.s16) | D1 level | Pass |",
+                  "| Level | Nominal | Windows | φ (D3) | Photocurrent (D8) | RF | D1 level | Pass |",
                   "|---|---|---|---|---|---|---|---|"]
         for r in results["s5"]:
             lines.append(f"| {r['level']} ({r['ire']:g} {unit}) | {r['nominal_hz'] / 1e6:.6f} MHz "

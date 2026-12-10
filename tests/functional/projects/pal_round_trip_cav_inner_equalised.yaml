@@ -23,5 +23,5 @@ player_front_end:
   mtf_equaliser: inverse
 
 output:
-  rf_path: "{output}/cav_inner_equalised.s16"
+  rf_path: "{output}/cav_inner_equalised.ddd.flac"
 

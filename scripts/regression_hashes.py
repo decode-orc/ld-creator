@@ -48,8 +48,13 @@ Each project is run twice:
   stage the run has (as ld-creator's validator lists them) for its second
   frame, hashing the RF, the resolved project and every tap file.
 
-The resolved project's `ld_creator_version` line is the build's version
-string, which changes with every commit, so it is removed before hashing.
+An RF (`.ddd.flac` or `.s16`) is hashed on its decoded samples, as the
+bytes of the same samples written as `.s16`: a `.ddd.flac`'s bytes depend
+on the FLAC encoder and on the build named in its ENCODER comment, its
+samples do not. The resolved project's `ld_creator_version` line is the
+build's version string, which changes with every commit, and its
+`rf_sha256` line is the hash of the `.ddd.flac`'s bytes, so both are
+removed before hashing; its `rf_samples_sha256` line stays.
 The record also keeps each resolved project's text. `check` compares
 resolved projects as text, with the work root of their absolute paths
 normalised, and shows any difference line by line.
@@ -83,6 +88,10 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+import numpy as np
+
+import rf_analysis as ra
 
 REPO = Path(__file__).resolve().parent.parent
 PROJECT_DIRS = [
@@ -129,6 +138,10 @@ TAP_STAGES = [
     "rf_capture",
 ]
 VERSION_LINE = re.compile(r"^\s*ld_creator_version:.*\n", re.MULTILINE)
+RF_FILE_HASH_LINE = re.compile(r"^\s*rf_sha256:.*\n", re.MULTILINE)
+RF_SUFFIXES = (".ddd.flac", ".s16")
+# Samples hashed per read of an RF.
+HASH_CHUNK_SAMPLES = 1 << 22
 STANDARD_LINE = re.compile(r"^\s*video_standard:.*\n", re.MULTILINE)
 # The work root inside an absolute path, wherever the build tree is.
 WORK_ROOT = re.compile(r'"[^"\n]*/(?:ntsc|pal)_hashes/')
@@ -139,7 +152,14 @@ class ToolError(Exception):
 
 
 def sha256(path: Path) -> str:
+    """A file's hash; an RF's is its samples' (rf_samples_sha256)."""
     digest = hashlib.sha256()
+    if path.name.endswith(RF_SUFFIXES):
+        total = ra.rf_word_count(path)
+        for start in range(0, total, HASH_CHUNK_SAMPLES):
+            words = ra.read_rf_words(path, start, min(HASH_CHUNK_SAMPLES, total - start))
+            digest.update(np.asarray(words, dtype="<i2").tobytes())
+        return digest.hexdigest()
     with path.open("rb") as f:
         for chunk in iter(lambda: f.read(1 << 22), b""):
             digest.update(chunk)
@@ -271,7 +291,7 @@ def tap_project(text: str, name: str, stages) -> str:
     """The tap run of a project: two frames, each of `stages` tapped."""
     text = set_input_frame_count(text, TAP_RUN_FRAMES)
     text = remove_block(text, "diagnostics")
-    text = re.sub(r"^(\s+rf_path:).*$", rf'\g<1> "{{output}}/taps/{name}/rf.s16"', text,
+    text = re.sub(r"^(\s+rf_path:).*$", rf'\g<1> "{{output}}/taps/{name}/rf.ddd.flac"', text,
                   count=1, flags=re.MULTILINE)
     text += "\ndiagnostics:\n  taps:\n"
     for stage in stages:
@@ -302,13 +322,14 @@ def tappable_stages(text: str, name: str, path: Path, out: Path, ld_creator: Pat
 
 
 def resolved_path(rf: Path) -> Path:
-    return rf.with_name(rf.stem + ".resolved.yaml")
+    stem = next((rf.name.removesuffix(s) for s in RF_SUFFIXES if rf.name.endswith(s)), rf.name)
+    return rf.with_name(stem + ".resolved.yaml")
 
 
 def normalised(text: str) -> str:
     """A resolved project without its build version, with the work root of
     its absolute paths replaced by {work}."""
-    return WORK_ROOT.sub('"{work}/', VERSION_LINE.sub("", text))
+    return WORK_ROOT.sub('"{work}/', RF_FILE_HASH_LINE.sub("", VERSION_LINE.sub("", text)))
 
 
 def normalised_resolved(path: Path) -> str:

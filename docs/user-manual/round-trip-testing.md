@@ -33,7 +33,7 @@ It writes everything into `build/round_trip/` (with `--standard pal`, `build/rou
 | `results.md` | The tool versions and, for each baseline, a table for ld-decode (on PAL, one per decode: defaults and servos off) and one for the reference demodulator: each measurement's minimum, mean and maximum, the frames outside its threshold, and the verdict |
 | `results.json` | The same, with every individual value |
 | `runs.log` | Every command run, its output and its run time |
-| `round_trip.cvbs`, `<baseline>.s16`, `<baseline>_decoded.cvbs`, `<baseline>_reference.cvbs` | The truth, the RF, and the video decoded by ld-decode and by the reference demodulator; on PAL also `<baseline>_servos_off_decoded.cvbs`, ld-decode's decode with its VITS servos off |
+| `round_trip.cvbs`, `<baseline>.ddd.flac`, `<baseline>_decoded.cvbs`, `<baseline>_reference.cvbs` | The truth, the RF, and the video decoded by ld-decode and by the reference demodulator; on PAL also `<baseline>_servos_off_decoded.cvbs`, ld-decode's decode with its VITS servos off |
 
 The exit status is 0 when every measurement ld-decode is judged on is confirmed, 1 when one is refuted, and 2 when a tool fails or the comparator's own check fails (before any disc, the truth is compared with itself, which must be confirmed, and with itself plus 2 IRE on NTSC or 14 mV on PAL, which must be refuted). The verdicts follow ld-decode's measurements only; the reference demodulator's are reported.
 
@@ -288,7 +288,7 @@ Everything goes into `build/end_to_end/`:
 | File | Contents |
 |------|----------|
 | `programme.cvbs` | The original |
-| `<disc>.s16`, `<disc>_decoded.cvbs` | Each disc's RF and the video ld-decode recovered from it |
+| `<disc>.ddd.flac`, `<disc>_decoded.cvbs` | Each disc's RF and the video ld-decode recovered from it |
 | `results.md` | The comparator's measurements of each decode |
 
 Open the CVBS files in decode-orc, for example `orc-gui build/end_to_end/programme.cvbs` and `orc-gui build/end_to_end/domestic_player_decoded.cvbs`; the script prints the command for each. `--discs domestic_player` runs one disc only, and `--reuse` rescores the decodes without running the tools again.

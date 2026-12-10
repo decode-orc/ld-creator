@@ -83,6 +83,10 @@ const char* ToString(OutputMode value) {
   return value == OutputMode::kDisc ? "disc" : "carrier_diagnostic";
 }
 
+const char* ToString(OutputFormat value) {
+  return value == OutputFormat::kDddFlac ? "ddd_flac" : "s16";
+}
+
 const std::vector<std::string>& TapStageNames() {
   static const std::vector<std::string> names = {"cvbs_input",
                                                  "video_rate_converter",
@@ -869,7 +873,7 @@ void ParseRfCapture(const YAML::Node& node, NodeReader* reader,
 void ParseOutput(const YAML::Node& node, NodeReader* reader,
                  OutputConfig* config) {
   const std::string path = "output";
-  if (!reader->CheckMap(node, path, {"rf_path", "mode"})) {
+  if (!reader->CheckMap(node, path, {"rf_path", "mode", "format"})) {
     return;
   }
   reader->Require(node, path, "rf_path");
@@ -882,6 +886,10 @@ void ParseOutput(const YAML::Node& node, NodeReader* reader,
       {{"disc", OutputMode::kDisc},
        {"carrier_diagnostic", OutputMode::kCarrierDiagnostic}},
       &config->mode);
+  reader->ReadChoice<OutputFormat>(
+      node, path, "format",
+      {{"ddd_flac", OutputFormat::kDddFlac}, {"s16", OutputFormat::kSigned16}},
+      &config->format);
 }
 
 void ParseDiagnostics(const YAML::Node& node, NodeReader* reader,
@@ -948,7 +956,8 @@ void ParseResolved(const YAML::Node& node, NodeReader* reader,
           node, path,
           {"ld_creator_version", "video_standard", "cvbs_sha256", "meta_sha256",
            "audio_sha256", "efm_sha256", "efm_meta_sha256", "rf_sha256",
-           "dropouts_sha256", "capture_peak_to_peak", "capture_scale"})) {
+           "rf_samples_sha256", "dropouts_sha256", "capture_peak_to_peak",
+           "capture_scale"})) {
     return;
   }
   for (const char* key :
@@ -986,6 +995,11 @@ void ParseResolved(const YAML::Node& node, NodeReader* reader,
     }
   }
   reader->ReadString(node, path, "rf_sha256", &record.rf_sha256);
+  if (node["rf_samples_sha256"]) {
+    std::string hash;
+    reader->ReadString(node, path, "rf_samples_sha256", &hash);
+    record.rf_samples_sha256 = hash;
+  }
   if (node["dropouts_sha256"]) {
     std::string hash;
     reader->ReadString(node, path, "dropouts_sha256", &hash);

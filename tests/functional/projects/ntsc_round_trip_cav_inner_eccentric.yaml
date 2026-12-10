@@ -22,4 +22,4 @@ playback_mechanics:
   eccentricity_um: 51.7
 
 output:
-  rf_path: "{output}/cav_inner_eccentric.s16"
+  rf_path: "{output}/cav_inner_eccentric.ddd.flac"

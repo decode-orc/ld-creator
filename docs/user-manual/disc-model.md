@@ -36,7 +36,7 @@ disc_cutter:
   track_pitch_um: 1.6667
 
 output:
-  rf_path: "{output}/ideal_pal_cav.s16"
+  rf_path: "{output}/ideal_pal_cav.ddd.flac"
 ```
 
 Decode it with `ld-decode --PAL`.

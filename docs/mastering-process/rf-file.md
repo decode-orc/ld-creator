@@ -4,18 +4,25 @@ Step 20 of 20 · Capture · previous: [RF capture](rf-capture.md) · back to the
 
 ## In real capture
 
-The capture application writes the converter's samples to a file, which ld-decode reads.
+The capture application writes the converter's samples to a file, which ld-decode reads. The Domesday Duplicator's application writes them as a FLAC file, `.ddd.flac`, compressed without loss to about a quarter of the size of the 16-bit words.
 
 ## What ld-creator does
 
-The samples are written to `output.rf_path`, which must end in `.s16`, as signed 16-bit little-endian words with no header, at 40 MHz: the `.s16` format ld-decode reads by default (ld-decode's command-line interface; `-f` sets another rate). The format and rate are the same for PAL and NTSC. The file does not record the standard (the resolved project does), so ld-decode is told it on its command line (`--PAL` or `--NTSC`).
+Each sample becomes a signed 16-bit word, at 40 MHz, written to `output.rf_path` in one of two formats, chosen by `output.format`. Both hold the same words:
+
+| `output.format` | `rf_path` ends in | File |
+|-----------------|-------------------|------|
+| `ddd_flac` (default) | `.ddd.flac` | The Domesday Duplicator's capture file: native FLAC, mono, 16 bits, compressed without loss at FLAC's level 8 ([RF output](../reference/rf-output.md#the-dddflac-file)) |
+| `s16` | `.s16` | The words with no header, little-endian: the `.s16` format ld-decode reads by default (ld-decode's command-line interface; `-f` sets another rate) |
+
+ld-decode reads either by its name's ending. The format and rate are the same for PAL and NTSC. The file does not record the standard (the resolved project does), so ld-decode is told it on its command line (`--PAL` or `--NTSC`).
 
 | Capture profile | Stored word |
 |-----------------|-------------|
-| `domesday_duplicator` | \(64\,(c - 512)\) for code \(c\): byte for byte an uncompressed Domesday Duplicator capture (`.ddd.s16`) |
+| `domesday_duplicator` | \(64\,(c - 512)\) for code \(c\): the words of a Domesday Duplicator capture |
 | `ideal` | the signed 16-bit code |
 
-Beside the RF, ld-creator writes the **resolved project** (the RF path with `.s16` replaced by `.resolved.yaml`): every key with its effective value, the video standard read from the input (`resolved.video_standard`), the hashes of the input and the RF, and the measured capture level. Running the resolved project reproduces the RF byte for byte, whatever the thread count.
+Beside the RF, ld-creator writes the **resolved project** (the RF path with `.ddd.flac` or `.s16` replaced by `.resolved.yaml`): every key with its effective value, the video standard read from the input (`resolved.video_standard`), the hashes of the input and the RF, and the measured capture level. The RF has two hashes: `rf_sha256`, of the file, and `rf_samples_sha256`, of its words as an `.s16` file's bytes. Running the resolved project reproduces the words, so `rf_samples_sha256`, whatever the thread count; the same build also reproduces the file byte for byte. A `.ddd.flac`'s bytes depend on the FLAC encoder's version and name the build that wrote it, so another build may write different bytes for the same words.
 
 ### The equations
 
@@ -37,7 +44,7 @@ So codes 0, 512 and 1023 are stored as −32768, 0 and 32704 (from the equation 
 \text{byte}_{2n} = w[n] \bmod 256, \qquad \text{byte}_{2n+1} = \lfloor w[n] / 256 \rfloor \bmod 256
 \]
 
-taking \(w\) in two's complement, at \(F_s\) = 40 MHz, so a file of \(N\) samples is \(2N\) bytes long. A disc run (`output.mode: disc`) of \(F\) frames at the frame rate \(f_\text{frame}\) has
+taking \(w\) in two's complement, at \(F_s\) = 40 MHz, so an `.s16` of \(N\) samples is \(2N\) bytes long. These bytes are what `rf_samples_sha256` hashes, in either format. A disc run (`output.mode: disc`) of \(F\) frames at the frame rate \(f_\text{frame}\) has
 
 \[
 N = \left\lceil \frac{F\, F_s}{f_\text{frame}} \right\rceil
@@ -49,14 +56,16 @@ samples: exactly 1 600 000 per frame on PAL (25 Hz), and \(4\,004\,000/3\) per f
 
 | Setting | Value | Why |
 |---------|-------|-----|
-| Word | Signed 16-bit, little-endian, mono, no header | ld-decode's default `.s16` input (ld-decode's command-line interface) and the DomesdayDuplicator's uncompressed capture format (`capture-files.md`); the mapping is exact, so it adds no error |
+| Word | Signed 16-bit, mono | The DomesdayDuplicator's capture word (`capture-files.md`); the mapping is exact, so it adds no error |
+| `.s16` layout | Little-endian, no header | ld-decode's default `.s16` input (ld-decode's command-line interface) |
+| `.ddd.flac` encoding | Native FLAC, compression level 8, sample-rate field 40 000 Hz | The DomesdayDuplicator's capture file (`ddd-gui/src/capture/flac_writer.cpp`, `capture_format.h`); FLAC is lossless, so the words decode exactly; FLAC's rate field cannot hold 40 MHz, and 40 000 is the label ld-decode's `ld-compress` and the DomesdayDuplicator both use |
 | Out-of-range code | Rejected with an error | Model choice. The converter clamps every code into range, so this only catches a fault |
 
 ## Settings
 
 | Block | Keys |
 |-------|------|
-| [`output`](../reference/project-file.md#output) | `rf_path`, `mode` |
+| [`output`](../reference/project-file.md#output) | `rf_path`, `mode`, `format` |
 
 ## Technical detail
 

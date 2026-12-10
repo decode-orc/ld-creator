@@ -17,8 +17,10 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <vector>
 
 #include "fixture_paths.h"
+#include "flac_samples.h"
 
 namespace ld_creator {
 namespace {
@@ -89,12 +91,11 @@ class DiscOutputTest : public ::testing::Test {
 // clipping, the level leaving 25 % of the window as headroom.
 TEST_F(DiscOutputTest, WritesRfOfTheExpectedLengthWithoutClipping) {
   ASSERT_EQ(RunDisc(ProjectsDir() / "ntsc_bars_disc.yaml", 4), EXIT_SUCCESS);
-  const std::string rf = ReadFile(dir_ / "ntsc_bars.s16");
-  ASSERT_EQ(rf.size(), 2U * kExpectedSamples);
+  const std::vector<std::int16_t> rf =
+      test::ReadRfSamples((dir_ / "ntsc_bars.ddd.flac").string());
+  ASSERT_EQ(rf.size(), kExpectedSamples);
   std::int64_t clipped = 0;
-  for (std::size_t i = 0; i < rf.size(); i += 2) {
-    std::int16_t word = 0;
-    std::memcpy(&word, rf.data() + i, sizeof(word));
+  for (const std::int16_t word : rf) {
     EXPECT_EQ(word % 64, 0);
     if (word == kLowestWord || word == kHighestWord) {
       ++clipped;
@@ -104,28 +105,56 @@ TEST_F(DiscOutputTest, WritesRfOfTheExpectedLengthWithoutClipping) {
   const std::string resolved = ReadFile(dir_ / "ntsc_bars.resolved.yaml");
   EXPECT_EQ(resolved.find("NOT A DISC"), std::string::npos);
   EXPECT_NE(resolved.find("rf_sha256"), std::string::npos);
+  EXPECT_NE(resolved.find("rf_samples_sha256"), std::string::npos);
+}
+
+// Plan Task 6.2: output.format s16 writes the same samples as the default
+// .ddd.flac, about twice the size.
+TEST_F(DiscOutputTest, S16AndDddFlacHoldTheSameSamples) {
+  ASSERT_EQ(RunDisc(ProjectsDir() / "ntsc_bars_disc.yaml", 4), EXIT_SUCCESS);
+  std::string text = ReadFile(ProjectsDir() / "ntsc_bars_disc.yaml");
+  const std::string flac_path = "ntsc_bars.ddd.flac";
+  const std::size_t at = text.find(flac_path);
+  ASSERT_NE(at, std::string::npos);
+  text.replace(at, flac_path.size(), "ntsc_bars_words.s16");
+  text.replace(text.find("\noutput:\n"), 9, "\noutput:\n  format: s16\n");
+  std::ofstream(dir_ / "words.yaml") << text;
+  ASSERT_EQ(RunDisc(dir_ / "words.yaml", 4), EXIT_SUCCESS);
+
+  const std::vector<std::int16_t> flac =
+      test::ReadRfSamples((dir_ / "ntsc_bars.ddd.flac").string());
+  EXPECT_EQ(test::ReadRfSamples((dir_ / "ntsc_bars_words.s16").string()), flac);
+  EXPECT_LT(fs::file_size(dir_ / "ntsc_bars.ddd.flac"),
+            fs::file_size(dir_ / "ntsc_bars_words.s16"));
+  // The samples hash is the same in both resolved projects.
+  const auto samples_hash = [](const std::string& resolved) {
+    const std::string key = "rf_samples_sha256: ";
+    return resolved.substr(resolved.find(key) + key.size(), 66);
+  };
+  EXPECT_EQ(samples_hash(ReadFile(dir_ / "ntsc_bars.resolved.yaml")),
+            samples_hash(ReadFile(dir_ / "ntsc_bars_words.resolved.yaml")));
 }
 
 // Plan Task 5.4 acceptance: byte-identical across thread counts, and
 // re-running the resolved project reproduces the RF.
 TEST_F(DiscOutputTest, RfIsTheSameForAnyThreadCountAndFromTheResolvedProject) {
   ASSERT_EQ(RunDisc(ProjectsDir() / "ntsc_bars_disc.yaml", 1), EXIT_SUCCESS);
-  const std::string single = ReadFile(dir_ / "ntsc_bars.s16");
+  const std::string single = ReadFile(dir_ / "ntsc_bars.ddd.flac");
   const std::string resolved_text = ReadFile(dir_ / "ntsc_bars.resolved.yaml");
 
   ASSERT_EQ(RunDisc(ProjectsDir() / "ntsc_bars_disc.yaml", 6), EXIT_SUCCESS);
-  EXPECT_EQ(ReadFile(dir_ / "ntsc_bars.s16"), single);
+  EXPECT_EQ(ReadFile(dir_ / "ntsc_bars.ddd.flac"), single);
 
   fs::copy_file(dir_ / "ntsc_bars.resolved.yaml", dir_ / "rerun.yaml");
   ASSERT_EQ(RunDisc(dir_ / "rerun.yaml", 3), EXIT_SUCCESS);
-  EXPECT_EQ(ReadFile(dir_ / "ntsc_bars.s16"), single);
+  EXPECT_EQ(ReadFile(dir_ / "ntsc_bars.ddd.flac"), single);
   EXPECT_EQ(ReadFile(dir_ / "ntsc_bars.resolved.yaml"), resolved_text);
 }
 
 // Every tap of a disc run is written, and taps leave the RF unchanged.
 TEST_F(DiscOutputTest, WritesEveryLaterStageTapWithoutChangingTheRf) {
   ASSERT_EQ(RunDisc(ProjectsDir() / "ntsc_bars_disc.yaml", 4), EXIT_SUCCESS);
-  const std::string untapped = ReadFile(dir_ / "ntsc_bars.s16");
+  const std::string untapped = ReadFile(dir_ / "ntsc_bars.ddd.flac");
   std::string text = ReadFile(ProjectsDir() / "ntsc_bars_disc.yaml");
   text +=
       "\ndiagnostics:\n  taps:\n"
@@ -136,7 +165,7 @@ TEST_F(DiscOutputTest, WritesEveryLaterStageTapWithoutChangingTheRf) {
       "    - {stage: rf_capture, path: \"{output}/capture\", frame_count: 1}\n";
   std::ofstream(dir_ / "tapped.yaml") << text;
   ASSERT_EQ(RunDisc(dir_ / "tapped.yaml", 4), EXIT_SUCCESS);
-  EXPECT_EQ(ReadFile(dir_ / "ntsc_bars.s16"), untapped);
+  EXPECT_EQ(ReadFile(dir_ / "ntsc_bars.ddd.flac"), untapped);
   // One frame at 80 MHz: ⌈8 008 000/3⌉ = 2 669 334 samples.
   EXPECT_EQ(fs::file_size(dir_ / "d8.f64"), 8U * 2669334U);
   EXPECT_EQ(fs::file_size(dir_ / "d8.f64"), fs::file_size(dir_ / "d9.f64"));
@@ -165,12 +194,11 @@ constexpr std::uintmax_t kPalExpectedSamples = 4'800'000;
 
 TEST_F(PalDiscOutputTest, WritesRfOfTheExpectedLengthWithoutClipping) {
   ASSERT_EQ(RunDisc(ProjectsDir() / "pal_bars_disc.yaml", 4), EXIT_SUCCESS);
-  const std::string rf = ReadFile(dir_ / "pal_bars.s16");
-  ASSERT_EQ(rf.size(), 2U * kPalExpectedSamples);
+  const std::vector<std::int16_t> rf =
+      test::ReadRfSamples((dir_ / "pal_bars.ddd.flac").string());
+  ASSERT_EQ(rf.size(), kPalExpectedSamples);
   std::int64_t clipped = 0;
-  for (std::size_t i = 0; i < rf.size(); i += 2) {
-    std::int16_t word = 0;
-    std::memcpy(&word, rf.data() + i, sizeof(word));
+  for (const std::int16_t word : rf) {
     EXPECT_EQ(word % 64, 0);
     if (word == kLowestWord || word == kHighestWord) {
       ++clipped;
@@ -190,22 +218,22 @@ TEST_F(PalDiscOutputTest, WritesRfOfTheExpectedLengthWithoutClipping) {
 TEST_F(PalDiscOutputTest,
        RfIsTheSameForAnyThreadCountAndFromTheResolvedProject) {
   ASSERT_EQ(RunDisc(ProjectsDir() / "pal_bars_disc.yaml", 1), EXIT_SUCCESS);
-  const std::string single = ReadFile(dir_ / "pal_bars.s16");
+  const std::string single = ReadFile(dir_ / "pal_bars.ddd.flac");
   const std::string resolved_text = ReadFile(dir_ / "pal_bars.resolved.yaml");
   for (const int threads : {2, 8}) {
     ASSERT_EQ(RunDisc(ProjectsDir() / "pal_bars_disc.yaml", threads),
               EXIT_SUCCESS);
-    EXPECT_EQ(ReadFile(dir_ / "pal_bars.s16"), single) << threads;
+    EXPECT_EQ(ReadFile(dir_ / "pal_bars.ddd.flac"), single) << threads;
   }
   fs::copy_file(dir_ / "pal_bars.resolved.yaml", dir_ / "rerun.yaml");
   ASSERT_EQ(RunDisc(dir_ / "rerun.yaml", 3), EXIT_SUCCESS);
-  EXPECT_EQ(ReadFile(dir_ / "pal_bars.s16"), single);
+  EXPECT_EQ(ReadFile(dir_ / "pal_bars.ddd.flac"), single);
   EXPECT_EQ(ReadFile(dir_ / "pal_bars.resolved.yaml"), resolved_text);
 }
 
 TEST_F(PalDiscOutputTest, WritesOneFrameTapsAtThePalFrameLength) {
   ASSERT_EQ(RunDisc(ProjectsDir() / "pal_bars_disc.yaml", 4), EXIT_SUCCESS);
-  const std::string untapped = ReadFile(dir_ / "pal_bars.s16");
+  const std::string untapped = ReadFile(dir_ / "pal_bars.ddd.flac");
   std::string text = ReadFile(ProjectsDir() / "pal_bars_disc.yaml");
   text +=
       "\ndiagnostics:\n  taps:\n"
@@ -214,7 +242,7 @@ TEST_F(PalDiscOutputTest, WritesOneFrameTapsAtThePalFrameLength) {
       "    - {stage: rf_capture, path: \"{output}/capture\", frame_count: 1}\n";
   std::ofstream(dir_ / "tapped.yaml") << text;
   ASSERT_EQ(RunDisc(dir_ / "tapped.yaml", 4), EXIT_SUCCESS);
-  EXPECT_EQ(ReadFile(dir_ / "pal_bars.s16"), untapped);
+  EXPECT_EQ(ReadFile(dir_ / "pal_bars.ddd.flac"), untapped);
   // One PAL frame at 80 MHz: 80 MHz/25 = 3 200 000 samples.
   EXPECT_EQ(fs::file_size(dir_ / "d8.f64"), 8U * 3200000U);
   EXPECT_EQ(fs::file_size(dir_ / "capture.f64"), 8U * 3200000U);
@@ -224,7 +252,9 @@ TEST_F(PalDiscOutputTest, WritesOneFrameTapsAtThePalFrameLength) {
 // only, flagged as not a disc, the same length.
 TEST_F(PalDiscOutputTest, CommittedCarrierDiagnosticProjectRuns) {
   ASSERT_EQ(RunDisc(ProjectsDir() / "pal_bars_carrier.yaml", 4), EXIT_SUCCESS);
-  EXPECT_EQ(fs::file_size(dir_ / "pal_carrier.s16"), 2U * kPalExpectedSamples);
+  EXPECT_EQ(
+      test::ReadRfSamples((dir_ / "pal_carrier.ddd.flac").string()).size(),
+      kPalExpectedSamples);
   const std::string resolved = ReadFile(dir_ / "pal_carrier.resolved.yaml");
   EXPECT_NE(resolved.find("NOT A DISC"), std::string::npos);
   EXPECT_NE(resolved.find("video_standard: \"PAL\""), std::string::npos);

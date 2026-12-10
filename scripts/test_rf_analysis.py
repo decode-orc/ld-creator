@@ -615,5 +615,25 @@ class CarrierPowerAndDropoutTest(unittest.TestCase):
         np.testing.assert_array_equal(ra.good_line_mask(4, flagged), [False, False, True, False])
 
 
+
+class RfFiles(unittest.TestCase):
+    """read_rf_words reads .ddd.flac and .s16 alike."""
+
+    def test_flac_and_s16_give_the_same_words(self):
+        import soundfile
+
+        words = ((np.arange(10_000) * 37 % 1024) - 512).astype("<i2") * 64
+        with tempfile.TemporaryDirectory() as directory:
+            s16 = Path(directory) / "rf.s16"
+            flac = Path(directory) / "rf.ddd.flac"
+            words.tofile(s16)
+            soundfile.write(str(flac), words, 40_000, subtype="PCM_16", format="FLAC")
+            for path in (s16, flac):
+                self.assertEqual(ra.rf_word_count(path), words.size)
+                np.testing.assert_array_equal(ra.read_rf_words(path), words)
+                np.testing.assert_array_equal(ra.read_rf_words(path, 1234, 100),
+                                              words[1234:1334])
+            np.testing.assert_array_equal(ra.read_rf(flac), words / 64 / 512)
+
 if __name__ == "__main__":
     unittest.main()

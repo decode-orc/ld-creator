@@ -92,6 +92,8 @@
         analysisPythonEnv = pkgs.python3.withPackages (ps: [
           ps.numpy
           ps.scipy
+          # Reads the .ddd.flac RF (libsndfile's FLAC decoder).
+          ps.soundfile
         ]);
 
         ld-creator-docs = pkgs.stdenv.mkDerivation {
@@ -134,6 +136,7 @@
             sqlite
             yaml-cpp
             gtest
+            flac
           ];
 
           cmakeFlags = [
@@ -205,6 +208,7 @@
             sqlite
             yaml-cpp
             gtest
+            flac
 
             # Scripts and documentation
             analysisPythonEnv

@@ -29,7 +29,7 @@ const std::string kRequired =
     "  start_radius_mm: 55.0\n"
     "  track_pitch_um: 1.6667\n"
     "output:\n"
-    "  rf_path: \"{output}/out.s16\"\n";
+    "  rf_path: \"{output}/out.ddd.flac\"\n";
 
 ProjectConfig ParseValid(const std::string& text) {
   const ProjectParseResult result = ParseProjectText(text);
@@ -111,7 +111,7 @@ TEST(ProjectParserTest, ReadsEveryKeyOfEveryBlock) {
       "hfmi: 0.25}\n"
       "player_front_end: {profile: iec_reference, mtf_equaliser: inverse}\n"
       "rf_capture: {profile: ideal, level_fraction: 0.5}\n"
-      "output: {rf_path: out.s16, mode: carrier_diagnostic}\n"
+      "output: {rf_path: out.ddd.flac, mode: carrier_diagnostic}\n"
       "diagnostics:\n"
       "  taps:\n"
       "    - stage: fm_phase_modulator\n"
@@ -143,7 +143,7 @@ TEST(ProjectParserTest, ReadsEveryKeyOfEveryBlock) {
   EXPECT_EQ(config.player_front_end.mtf_equaliser, MtfEqualiser::kInverse);
   EXPECT_EQ(config.rf_capture.profile, CaptureProfile::kIdeal);
   EXPECT_EQ(config.rf_capture.level_fraction, 0.5);
-  EXPECT_EQ(config.output.rf_path, "out.s16");
+  EXPECT_EQ(config.output.rf_path, "out.ddd.flac");
   EXPECT_EQ(config.output.mode, OutputMode::kCarrierDiagnostic);
   ASSERT_EQ(config.taps.size(), 1U);
   EXPECT_EQ(config.taps[0].stage, "fm_phase_modulator");
@@ -210,7 +210,7 @@ const std::string kWithAudioAndEfm =
     "  start_radius_mm: 55.0\n"
     "  track_pitch_um: 1.6667\n"
     "output:\n"
-    "  rf_path: \"{output}/out.s16\"\n";
+    "  rf_path: \"{output}/out.ddd.flac\"\n";
 
 TEST(ProjectParserTest, ReadsTheAudioAndEfmKeys) {
   const ProjectConfig config = ParseValid(kWithAudioAndEfm +
@@ -301,7 +301,7 @@ TEST(ProjectParserTest, RejectsBadAudioAndEfmValues) {
   const ProjectParseResult result = ParseProjectText(
       "input: {video_path: in.cvbs, audio_pair: one, efm_path: [a]}\n"
       "disc_cutter: {format: cav, start_radius_mm: 55, track_pitch_um: 1.6}\n"
-      "output: {rf_path: out.s16}\n"
+      "output: {rf_path: out.ddd.flac}\n"
       "audio_compressor: {enabled: maybe, mode: quad}\n"
       "audio_subcarrier_modulator: {polarity: up}\n"
       "recording_signal_combiner: {gain_db: 1}\n");
@@ -380,7 +380,7 @@ TEST(ProjectParserTest, ParsesTheImpairmentBlocks) {
       "  noise_cnr_db: 72\n"
       "  seed: 3\n"
       "output:\n"
-      "  rf_path: \"{output}/out.s16\"\n");
+      "  rf_path: \"{output}/out.ddd.flac\"\n");
   EXPECT_EQ(config.disc_cutter.exposure_model, ExposureModel::kGaussianSpot);
   EXPECT_EQ(config.disc_cutter.cutting_spot_fwhm_um, 0.5);
   EXPECT_EQ(config.disc_cutter.exposure_threshold, 0.45);
@@ -453,7 +453,7 @@ TEST(ProjectParserTest, RejectsUnknownKeysInImpairmentBlocks) {
       "  track_pitch_um: 1.6667\n"
       "  exposure_model: blurry\n"
       "output:\n"
-      "  rf_path: \"{output}/out.s16\"\n");
+      "  rf_path: \"{output}/out.ddd.flac\"\n");
   EXPECT_TRUE(HasError(model, "is not one of: perfect_step, gaussian_spot"));
 }
 

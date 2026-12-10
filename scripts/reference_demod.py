@@ -625,7 +625,7 @@ def audio_main(argv) -> int:
     args = parser.parse_args(argv)
     text = args.resolved.read_text()
     first_frame, profile = resolved_first_frame_and_profile(text)
-    rf = ra.read_rf_s16(args.rf, profile)
+    rf = ra.read_rf(args.rf, profile)
     m0, _, audio = demodulate_audio(rf, first_frame, resolved_standard(text))
     write_wav_float(args.output, np.concatenate([np.zeros((m0, 2)), audio]))
     print(f"{audio.shape[0]} samples from WAV sample {m0} → {args.output}")
@@ -646,7 +646,7 @@ def main(argv=None) -> int:
                         help="resolved project: divide by its S11 readout transfer")
     args = parser.parse_args(argv)
     std = STANDARDS[ra.standard_of_cvbs(args.truth).name]
-    rf = np.memmap(args.rf, dtype="<i2", mode="r")
+    rf = ra.read_rf_words(args.rf)
     readout = ReadoutInverse(args.mtf.read_text(), std) if args.mtf else None
     frames = int(rf.size / RF_RATE_HZ / std.frame_period_s + 1e-9)
     write_cvbs_s16((decode_frame(rf, k, args.playback_equaliser, readout, std)

@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "fixture_paths.h"
+#include "flac_samples.h"
 
 namespace ld_creator {
 namespace {
@@ -138,8 +139,10 @@ TEST_F(AudioDiscOutputTest, WritesADiscWithAnalogueAudio) {
   const CommandResult run =
       Run(ProjectsDir() / "ntsc_audio_disc.yaml", "--threads 4");
   ASSERT_EQ(run.exit_code, EXIT_SUCCESS) << run.output;
-  const std::string with_audio = ReadFile(dir_ / "ntsc_audio_disc.s16");
-  EXPECT_EQ(with_audio.size(), 2U * kExpectedSamples);
+  const std::string with_audio = ReadFile(dir_ / "ntsc_audio_disc.ddd.flac");
+  EXPECT_EQ(
+      test::ReadRfSamples((dir_ / "ntsc_audio_disc.ddd.flac").string()).size(),
+      kExpectedSamples);
   const std::string resolved = ReadFile(dir_ / "ntsc_audio_disc.resolved.yaml");
   EXPECT_NE(resolved.find("audio_sha256"), std::string::npos);
   EXPECT_NE(resolved.find("analogue_level_db: -26"), std::string::npos)
@@ -150,8 +153,10 @@ TEST_F(AudioDiscOutputTest, WritesADiscWithAnalogueAudio) {
   std::ofstream(dir_ / "video_only.yaml") << video_only;
   ASSERT_EQ(Run(dir_ / "video_only.yaml", "--threads 4").exit_code,
             EXIT_SUCCESS);
-  const std::string without_audio = ReadFile(dir_ / "ntsc_audio_disc.s16");
-  EXPECT_EQ(without_audio.size(), with_audio.size());
+  const std::string without_audio = ReadFile(dir_ / "ntsc_audio_disc.ddd.flac");
+  EXPECT_EQ(
+      test::ReadRfSamples((dir_ / "ntsc_audio_disc.ddd.flac").string()).size(),
+      kExpectedSamples);
   EXPECT_NE(without_audio, with_audio);
 }
 
@@ -162,18 +167,18 @@ TEST_F(AudioDiscOutputTest,
   ASSERT_EQ(
       Run(ProjectsDir() / "ntsc_audio_disc.yaml", "--threads 1").exit_code,
       EXIT_SUCCESS);
-  const std::string single = ReadFile(dir_ / "ntsc_audio_disc.s16");
+  const std::string single = ReadFile(dir_ / "ntsc_audio_disc.ddd.flac");
   const std::string resolved_text =
       ReadFile(dir_ / "ntsc_audio_disc.resolved.yaml");
 
   ASSERT_EQ(
       Run(ProjectsDir() / "ntsc_audio_disc.yaml", "--threads 7").exit_code,
       EXIT_SUCCESS);
-  EXPECT_EQ(ReadFile(dir_ / "ntsc_audio_disc.s16"), single);
+  EXPECT_EQ(ReadFile(dir_ / "ntsc_audio_disc.ddd.flac"), single);
 
   fs::copy_file(dir_ / "ntsc_audio_disc.resolved.yaml", dir_ / "rerun.yaml");
   ASSERT_EQ(Run(dir_ / "rerun.yaml", "--threads 3").exit_code, EXIT_SUCCESS);
-  EXPECT_EQ(ReadFile(dir_ / "ntsc_audio_disc.s16"), single);
+  EXPECT_EQ(ReadFile(dir_ / "ntsc_audio_disc.ddd.flac"), single);
   EXPECT_EQ(ReadFile(dir_ / "ntsc_audio_disc.resolved.yaml"), resolved_text);
 }
 
@@ -191,7 +196,9 @@ TEST_F(AudioDiscOutputTest, CarrierDiagnosticWritesTheAudioTaps) {
       "frame_count: 1}\n");
   const CommandResult run = Run(project, "--threads 3");
   ASSERT_EQ(run.exit_code, EXIT_SUCCESS) << run.output;
-  EXPECT_EQ(fs::file_size(dir_ / "ntsc_audio_disc.s16"), 2U * kExpectedSamples);
+  EXPECT_EQ(
+      test::ReadRfSamples((dir_ / "ntsc_audio_disc.ddd.flac").string()).size(),
+      kExpectedSamples);
 
   // Frame 1 of the file: WAV samples [⌈8008/5⌉, ⌈2·8008/5⌉) = [1602, 3204),
   // two channels.
@@ -235,8 +242,8 @@ class PalAudioDiscOutputTest : public AudioDiscOutputTest {
   }
 };
 
-// Two PAL frames: 2/25 s at 40 MHz, 3 200 000 samples, 2 bytes each.
-constexpr std::uintmax_t kPalExpectedBytes = 6'400'000;
+// Two PAL frames: 2/25 s at 40 MHz, 3 200 000 samples.
+constexpr std::uintmax_t kPalExpectedSamples = 3'200'000;
 // Fm samples per PAL frame (6 × 709 379).
 constexpr std::uintmax_t kPalModellingSamplesPerFrame = 4'256'274;
 
@@ -261,8 +268,10 @@ TEST_F(PalAudioDiscOutputTest, WritesAPalDiscWithAnalogueAudio) {
   const CommandResult run =
       Run(ProjectsDir() / "pal_audio_disc.yaml", "--threads 4");
   ASSERT_EQ(run.exit_code, EXIT_SUCCESS) << run.output;
-  const std::string with_audio = ReadFile(dir_ / "pal_audio_disc.s16");
-  EXPECT_EQ(with_audio.size(), kPalExpectedBytes);
+  const std::string with_audio = ReadFile(dir_ / "pal_audio_disc.ddd.flac");
+  EXPECT_EQ(
+      test::ReadRfSamples((dir_ / "pal_audio_disc.ddd.flac").string()).size(),
+      kPalExpectedSamples);
   const std::string resolved = ReadFile(dir_ / "pal_audio_disc.resolved.yaml");
   EXPECT_NE(resolved.find("video_standard: \"PAL\""), std::string::npos)
       << resolved;
@@ -275,8 +284,10 @@ TEST_F(PalAudioDiscOutputTest, WritesAPalDiscWithAnalogueAudio) {
   std::ofstream(dir_ / "video_only.yaml") << video_only;
   ASSERT_EQ(Run(dir_ / "video_only.yaml", "--threads 4").exit_code,
             EXIT_SUCCESS);
-  const std::string without_audio = ReadFile(dir_ / "pal_audio_disc.s16");
-  EXPECT_EQ(without_audio.size(), with_audio.size());
+  const std::string without_audio = ReadFile(dir_ / "pal_audio_disc.ddd.flac");
+  EXPECT_EQ(
+      test::ReadRfSamples((dir_ / "pal_audio_disc.ddd.flac").string()).size(),
+      kPalExpectedSamples);
   EXPECT_NE(without_audio, with_audio);
 }
 
@@ -286,17 +297,17 @@ TEST_F(PalAudioDiscOutputTest,
        RfIsTheSameForAnyThreadCountAndFromTheResolvedProject) {
   ASSERT_EQ(Run(ProjectsDir() / "pal_audio_disc.yaml", "--threads 1").exit_code,
             EXIT_SUCCESS);
-  const std::string single = ReadFile(dir_ / "pal_audio_disc.s16");
+  const std::string single = ReadFile(dir_ / "pal_audio_disc.ddd.flac");
   const std::string resolved_text =
       ReadFile(dir_ / "pal_audio_disc.resolved.yaml");
 
   ASSERT_EQ(Run(ProjectsDir() / "pal_audio_disc.yaml", "--threads 7").exit_code,
             EXIT_SUCCESS);
-  EXPECT_EQ(ReadFile(dir_ / "pal_audio_disc.s16"), single);
+  EXPECT_EQ(ReadFile(dir_ / "pal_audio_disc.ddd.flac"), single);
 
   fs::copy_file(dir_ / "pal_audio_disc.resolved.yaml", dir_ / "rerun.yaml");
   ASSERT_EQ(Run(dir_ / "rerun.yaml", "--threads 3").exit_code, EXIT_SUCCESS);
-  EXPECT_EQ(ReadFile(dir_ / "pal_audio_disc.s16"), single);
+  EXPECT_EQ(ReadFile(dir_ / "pal_audio_disc.ddd.flac"), single);
   EXPECT_EQ(ReadFile(dir_ / "pal_audio_disc.resolved.yaml"), resolved_text);
 }
 
@@ -315,7 +326,9 @@ TEST_F(PalAudioDiscOutputTest, CarrierDiagnosticWritesTheAudioTaps) {
       "pal_audio_disc.yaml");
   const CommandResult run = Run(project, "--threads 3");
   ASSERT_EQ(run.exit_code, EXIT_SUCCESS) << run.output;
-  EXPECT_EQ(fs::file_size(dir_ / "pal_audio_disc.s16"), kPalExpectedBytes);
+  EXPECT_EQ(
+      test::ReadRfSamples((dir_ / "pal_audio_disc.ddd.flac").string()).size(),
+      kPalExpectedSamples);
 
   // Frame 1 of the file: WAV samples [1920, 3840), two channels.
   const std::vector<double> da1 = ReadFloat64(dir_ / "da1.f64");

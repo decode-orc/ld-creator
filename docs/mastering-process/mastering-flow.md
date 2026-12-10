@@ -88,7 +88,7 @@ flowchart TB
 | 17 | [Optical readout](optical-readout.md) | Reads the pits through the IEC reference optics into a photodiode signal, by scalar diffraction from phase pits when the pit width is set; can read the neighbouring tracks (crosstalk) | The player's laser pickup | `optical_readout` |
 | 18 | [Player front end](player-front-end.md) | Amplifies the photodiode signal to the RF a capture is taken from; can use a measured player's response and add detector noise | The photodiode preamplifier and the RF test point | `player_front_end` |
 | 19 | [RF capture](rf-capture.md) | Filters, levels and digitises the RF at 40 MHz | The Domesday Duplicator capture device | `rf_capture` |
-| 20 | [RF file](rf-file.md) | Writes the samples as `.s16`, with a resolved project beside them | The capture file that ld-decode reads | `output` |
+| 20 | [RF file](rf-file.md) | Writes the samples as the Domesday Duplicator's `.ddd.flac` (or `.s16`), with a resolved project beside them | The capture file that ld-decode reads | `output` |
 
 The project blocks are described key by key in the [project file reference](../reference/project-file.md).
 

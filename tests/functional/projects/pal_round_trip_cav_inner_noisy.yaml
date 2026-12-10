@@ -37,4 +37,4 @@ player_front_end:
   noise_cnr_db: 70
 
 output:
-  rf_path: "{output}/cav_inner_noisy.s16"
+  rf_path: "{output}/cav_inner_noisy.ddd.flac"

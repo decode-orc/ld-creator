@@ -66,7 +66,7 @@ TEST(ProjectLoaderTest, LoadsAndResolvesAProjectWithoutValidatingIt) {
       "input: {video_path: \"{project}/in.cvbs\"}\n"
       "disc_cutter: {format: cav, start_radius_mm: 55, track_pitch_um: "
       "1.6667}\n"
-      "output: {rf_path: \"{output}/out.s16\"}\n"
+      "output: {rf_path: \"{output}/out.ddd.flac\"}\n"
       "diagnostics:\n  taps:\n    - {stage: cvbs_input, path: "
       "\"{output}/t\"}\n";
   ProjectLoader loader(&reader);
@@ -79,7 +79,7 @@ TEST(ProjectLoaderTest, LoadsAndResolvesAProjectWithoutValidatingIt) {
   }
   const ProjectConfig& config = result.config.value();
   EXPECT_EQ(config.input.video_path, "/work/projects/in.cvbs");
-  EXPECT_EQ(config.output.rf_path, "/scratch/out/out.s16");
+  EXPECT_EQ(config.output.rf_path, "/scratch/out/out.ddd.flac");
   EXPECT_EQ(config.taps[0].path, "/scratch/out/t");
   // Validation waits for the input's standard (PAL parity plan Task 2.6):
   // the computed defaults are not filled yet.
@@ -104,7 +104,7 @@ TEST(ProjectLoaderTest, ReportsUnknownPathRootWithKeyPath) {
       "input: {video_path: \"{assets}/in.cvbs\"}\n"
       "disc_cutter: {format: cav, start_radius_mm: 55, track_pitch_um: "
       "1.6667}\n"
-      "output: {rf_path: out.s16}\n";
+      "output: {rf_path: out.ddd.flac}\n";
   ProjectLoader loader(&reader);
 
   const ProjectLoadResult result = loader.Load("/p.yaml", kProjectOnly);

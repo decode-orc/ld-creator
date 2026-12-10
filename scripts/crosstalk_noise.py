@@ -764,7 +764,7 @@ def scan_capture(source: str, capture_frames, scratch: Path, progress=None,
         if not cat.cut(source, f, 4, path, geo.name):
             rows.append({"capture_frame": f, "error": "no samples"})
             continue
-        rf = np.fromfile(path, dtype="<i2")
+        rf = ra.read_rf_words(path)
         path.unlink()
         frames = frame_pictures_and_luma(rf, geo)
         if len(frames) < 3:
@@ -827,7 +827,7 @@ def main(argv=None) -> int:
             args.json.write_text(text)
         print(text)
         return 0
-    rf = np.memmap(args.rf, dtype="<i2", mode="r")
+    rf = ra.read_rf_words(args.rf)
     if args.mode == "stills":
         frames, starts = locked_frames(rf, args.frames, geo)
         z = np.stack([frame_analytic(f, geo) for f in frames])

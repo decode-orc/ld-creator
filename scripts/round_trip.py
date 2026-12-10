@@ -75,6 +75,23 @@ REPO = Path(__file__).resolve().parent.parent
 PROJECTS = REPO / "tests" / "functional" / "projects"
 VIDEOSYNTH_PROJECT = PROJECTS / "ntsc_round_trip_videosynth.yaml"
 TRUTH = "round_trip.cvbs"
+# ld-creator's default RF format (docs/reference/rf-output.md); ld-decode reads it
+# by its .flac ending.
+RF_SUFFIX = ".ddd.flac"
+
+
+def rf_stem(rf: Path) -> Path:
+    """The RF path without its format suffix: where ld-creator names the run's
+    other outputs (<stem>.resolved.yaml)."""
+    return rf.with_name(rf.name.removesuffix(RF_SUFFIX).removesuffix(".s16"))
+
+
+def samples_sha256(rf: Path) -> str:
+    """The run's rf_samples_sha256 from its resolved project: the hash of the RF's
+    samples, which a different FLAC encoder would not change."""
+    resolved = rf_stem(rf).with_name(rf_stem(rf).name + ".resolved.yaml")
+    return next((line.split('"')[1] for line in resolved.read_text().splitlines()
+                 if line.strip().startswith("rf_samples_sha256")), "")
 
 
 @dataclass(frozen=True)
@@ -1067,7 +1084,7 @@ def audio_run_project(run: AudioRun, rf_path: str, setup: Setup = NTSC) -> dict:
 
 
 def cx_tap_path(rf_path: str) -> str:
-    return rf_path.removesuffix(".s16") + "_audio_compressor"
+    return rf_path.removesuffix(RF_SUFFIX) + "_audio_compressor"
 
 
 # IEC 60857 and IEC 60856 Appendix C (Amendment 2 C.1): programme status
@@ -1199,12 +1216,12 @@ def run_audio(run: AudioRun, out: Path, ld_creator: Path, args, log, truths: dic
     committed = setup.committed_audio.get(run.name)
     if committed:
         project = PROJECTS / committed
-        rf = out / f"{setup.programmes[run.programme]}.s16"
+        rf = out / f"{setup.programmes[run.programme]}{RF_SUFFIX}"
     else:
         audio_dir = out / "audio"
         audio_dir.mkdir(exist_ok=True)
         project = audio_dir / f"{run.name}.yaml"
-        rf = audio_dir / f"{run.name}.s16"
+        rf = audio_dir / f"{run.name}{RF_SUFFIX}"
         project.write_text(json.dumps(audio_run_project(run, str(rf), setup), indent=2) + "\n")
     decoded = rf.parent / f"{run.name}_decoded"
     ld_decode = ["ld-decode", setup.ld_decode_flag, *setup.baselines[run.geometry].ld_decode_args,
@@ -1224,9 +1241,7 @@ def run_audio(run: AudioRun, out: Path, ld_creator: Path, args, log, truths: dic
                              else project.relative_to(out)),
               "ld_decode": " ".join(ld_decode), "video": video.to_json(),
               "video_table": cc.markdown_table(video)}
-    resolved = rf.parent / (rf.stem + ".resolved.yaml")
-    result["rf_sha256"] = next((line.split('"')[1] for line in resolved.read_text().splitlines()
-                                if line.strip().startswith("rf_sha256")), "")
+    result["rf_samples_sha256"] = samples_sha256(rf)
     offset = programme_frame_offset(video.pairs)
     result["frame_offset"] = offset
     result["decoded_base"] = str(decoded)
@@ -1463,7 +1478,7 @@ def audio_ab_markdown(x: dict) -> list:
 
 def audio_report(name: str, r: dict) -> list:
     out = [f"## Audio and EFM: {r['title']}", "",
-           f"Project `{r['project']}`; RF SHA-256 `{r['rf_sha256']}`. ld-decode command: "
+           f"Project `{r['project']}`; RF samples SHA-256 `{r['rf_samples_sha256']}`. ld-decode command: "
            f"`{r['ld_decode']}`. Frames: truth {r['video']['truth_frames']}, decoded "
            f"{r['video']['decoded_frames']}, paired {len(r['video']['pairs'])} (decoded frame 0 "
            f"is truth frame {r['frame_offset']}). Audio and EFM verdict: **{r['verdict']}**; "
@@ -1566,7 +1581,7 @@ def carrier_lost(blocks: dict) -> bool:
 
 def truth_dropouts_path(rf: Path) -> Path:
     """The truth ld-creator writes beside the RF (S9 note, "The truth")."""
-    return rf.parent / (rf.stem + ".dropouts.meta")
+    return rf_stem(rf).with_name(rf_stem(rf).name + ".dropouts.meta")
 
 
 def slowest_speed_m_s(cutter: dict, setup: Setup) -> float:
@@ -1817,8 +1832,8 @@ def report(versions, check, results, ab=None, audio=None, audio_check=None, setu
                     "", ref["table"], ""]
     for name, r in (ab or {}).items():
         out += [f"## A/B: {r['title']}", "",
-                f"Against `{r['baseline']}`. Project `{r['project']}`; RF SHA-256 "
-                f"`{r['rf_sha256']}`. Frames paired {r['pairs']}. A/B verdict: "
+                f"Against `{r['baseline']}`. Project `{r['project']}`; RF samples SHA-256 "
+                f"`{r['rf_samples_sha256']}`. Frames paired {r['pairs']}. A/B verdict: "
                 f"**{r['verdict']}** (absolute verdict {r['absolute_verdict']})"
                 + ((", the A/B over the frames no dropout touches"
                     if any(x["count"] for x in r["rows"])
@@ -1971,7 +1986,7 @@ def main(argv=None) -> int:
             for suffix, extra, label in setup.decodes:
                 decoded = out / f"{name}{suffix}_decoded"
                 ld_decode = ["ld-decode", setup.ld_decode_flag, *b.ld_decode_args, *extra,
-                             f"{name}.s16", decoded.name]
+                             f"{name}{RF_SUFFIX}", decoded.name]
                 if fresh or not decoded.with_suffix(".cvbs").exists():
                     log.run(ld_decode, cwd=out)
                 comparison = cc.compare(truth, cc.read_cvbs(decoded.with_suffix(".cvbs")))
@@ -1988,8 +2003,8 @@ def main(argv=None) -> int:
                 if b.has_mtf:
                     options += ["--mtf", str(out / f"{name}.resolved.yaml")]
                 if not (args.reuse and reference.exists()):
-                    log.file.write(f"# reference_demod {name}.s16 {' '.join(options)}\n")
-                    rd.main([str(out / f"{name}.s16"), str(out / TRUTH), str(reference),
+                    log.file.write(f"# reference_demod {name}{RF_SUFFIX} {' '.join(options)}\n")
+                    rd.main([str(out / f"{name}{RF_SUFFIX}"), str(out / TRUTH), str(reference),
                              *options])
                 ref = cc.compare(truth, cc.read_cvbs(reference))
                 reference_data[name] = ref.to_json()
@@ -2005,10 +2020,10 @@ def main(argv=None) -> int:
             committed = PROJECTS / f"{setup.prefix}_round_trip_{v.name}.yaml"
             if committed.exists():
                 project = committed
-                rf = out / f"{v.name}.s16"
+                rf = out / f"{v.name}{RF_SUFFIX}"
             else:
                 project = sweep_dir / f"{v.name}.yaml"
-                rf = sweep_dir / f"{v.name}.s16"
+                rf = sweep_dir / f"{v.name}{RF_SUFFIX}"
                 # JSON is a subset of YAML.
                 project.write_text(json.dumps(variant_project(v, str(rf), setup), indent=2)
                                    + "\n")
@@ -2024,9 +2039,7 @@ def main(argv=None) -> int:
             if fresh:
                 log.run(command)
             judged_against = v.reference or v.baseline
-            resolved = rf.parent / (rf.stem + ".resolved.yaml")
-            sha = next((line.split('"')[1] for line in resolved.read_text().splitlines()
-                        if line.strip().startswith("rf_sha256")), "")
+            sha = samples_sha256(rf)
             for suffix, extra, label in setup.decodes:
                 decoded = rf.parent / f"{v.name}{suffix}_decoded"
                 ld_decode = ["ld-decode", setup.ld_decode_flag, *b.ld_decode_args, *extra,
@@ -2065,7 +2078,7 @@ def main(argv=None) -> int:
                     "title": title, "baseline": against,
                     "project": str(project.relative_to(REPO) if project.is_relative_to(REPO)
                                    else project.relative_to(out)),
-                    "rf_sha256": sha, "pairs": len(data["pairs"]),
+                    "rf_samples_sha256": sha, "pairs": len(data["pairs"]),
                     "verdict": verdict, "absolute_verdict": data["verdict"],
                     "rows": rows, "table": ab_table(rows),
                     "absolute": data["metrics"]}

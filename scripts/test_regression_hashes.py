@@ -98,9 +98,18 @@ class TapProject(unittest.TestCase):
         text = creator("round_trip", "pal_rt") + "diagnostics:\n  taps: []\n"
         tapped = rh.tap_project(text, "pal_rt", ["disc_cutter", "rf_capture"])
         self.assertIn(f"frame_count: {rh.TAP_RUN_FRAMES}", tapped)
-        self.assertIn('rf_path: "{output}/taps/pal_rt/rf.s16"', tapped)
+        self.assertIn('rf_path: "{output}/taps/pal_rt/rf.ddd.flac"', tapped)
         self.assertEqual(tapped.count("diagnostics:"), 1)
         self.assertEqual(tapped.count(f"first_frame: {rh.TAP_FRAME}"), 2)
+
+    def test_resolved_project_named_beside_either_rf_format(self):
+        for rf in ("a/disc.ddd.flac", "a/disc.s16"):
+            self.assertEqual(rh.resolved_path(Path(rf)), Path("a/disc.resolved.yaml"))
+
+    def test_rf_file_hash_dropped_and_samples_hash_kept(self):
+        text = ('  ld_creator_version: "abc"\n  rf_sha256: "11"\n'
+                '  rf_samples_sha256: "22"\n')
+        self.assertEqual(rh.normalised(text), '  rf_samples_sha256: "22"\n')
 
     def test_work_root_normalised_for_both_standards(self):
         for standard in rh.STANDARDS:

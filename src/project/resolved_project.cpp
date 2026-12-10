@@ -366,6 +366,7 @@ std::string EmitResolvedProject(const ProjectConfig& config,
   yaml.Block("output");
   yaml.Key("rf_path", Quote(config.output.rf_path));
   yaml.Key("mode", ToString(config.output.mode));
+  yaml.Key("format", ToString(config.output.format));
   yaml.Line("");
 
   yaml.Block("diagnostics");
@@ -409,6 +410,9 @@ std::string EmitResolvedProject(const ProjectConfig& config,
     yaml.Key("efm_meta_sha256", Quote(*record.efm_meta_sha256));
   }
   yaml.Key("rf_sha256", Quote(record.rf_sha256));
+  if (record.rf_samples_sha256) {
+    yaml.Key("rf_samples_sha256", Quote(*record.rf_samples_sha256));
+  }
   if (record.dropouts_sha256) {
     yaml.Key("dropouts_sha256", Quote(*record.dropouts_sha256));
   }
@@ -419,14 +423,25 @@ std::string EmitResolvedProject(const ProjectConfig& config,
   return yaml.Text();
 }
 
-std::string ResolvedProjectPath(const std::string& rf_path) {
-  const std::string suffix = ".s16";
-  if (rf_path.size() >= suffix.size() &&
-      rf_path.compare(rf_path.size() - suffix.size(), suffix.size(), suffix) ==
-          0) {
-    return rf_path.substr(0, rf_path.size() - suffix.size()) + ".resolved.yaml";
+const char* RfFileSuffix(OutputFormat format) {
+  return format == OutputFormat::kDddFlac ? kDddFlacSuffix : kSigned16Suffix;
+}
+
+std::string RfPathStem(const std::string& rf_path) {
+  for (const OutputFormat format :
+       {OutputFormat::kDddFlac, OutputFormat::kSigned16}) {
+    const std::string suffix = RfFileSuffix(format);
+    if (rf_path.size() > suffix.size() &&
+        rf_path.compare(rf_path.size() - suffix.size(), suffix.size(),
+                        suffix) == 0) {
+      return rf_path.substr(0, rf_path.size() - suffix.size());
+    }
   }
-  return rf_path + ".resolved.yaml";
+  return rf_path;
+}
+
+std::string ResolvedProjectPath(const std::string& rf_path) {
+  return RfPathStem(rf_path) + ".resolved.yaml";
 }
 
 }  // namespace ld_creator

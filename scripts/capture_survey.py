@@ -68,6 +68,8 @@ from pathlib import Path
 
 import numpy as np
 
+import rf_analysis as ra
+
 SCRIPTS = Path(__file__).resolve().parent
 
 # (row label, measurement file, quantity in vits_measure's table, decimals)
@@ -273,7 +275,7 @@ def rotation_hz(rf_path: Path, allowed=None, standard: str = "ntsc") -> float | 
     least-squares sinusoid fit."""
     import line_lock as ll
     from scipy import optimize
-    rf = np.memmap(rf_path, dtype="<i2", mode="r")
+    rf = ra.read_rf_words(rf_path)
     std = ll.STANDARDS[standard]
     numbers, times = ll.line_timing(rf, std)
     e = times - numbers * std.line_s
@@ -369,7 +371,7 @@ def excerpt_main(argv) -> int:
               "use --capture-frame)", file=sys.stderr)
         return 2
 
-    rf = np.memmap(out, dtype="<i2", mode="r")
+    rf = ra.read_rf_words(out)
     vbi = cat.read_vbi(rf[:int(3 * frame_s * cat.RATE_HZ)], "PAL" if pal else "NTSC")
     record = {"label": label, "sha256": cat.sha256(out),
               "frames": round(out.stat().st_size / frame_bytes), **vbi}

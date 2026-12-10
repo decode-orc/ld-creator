@@ -37,4 +37,4 @@ player_front_end:
   seed: 2
 
 output:
-  rf_path: "{output}/domestic_player.s16"
+  rf_path: "{output}/domestic_player.ddd.flac"

@@ -24,4 +24,4 @@ disc_replicator:
       density_per_cm2: 10
 
 output:
-  rf_path: "{output}/cav_inner_dropouts.s16"
+  rf_path: "{output}/cav_inner_dropouts.ddd.flac"

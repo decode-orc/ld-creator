@@ -23,4 +23,4 @@ disc_replicator:
   wall_angle_deg: 45
 
 output:
-  rf_path: "{output}/cav_inner_production_pits.s16"
+  rf_path: "{output}/cav_inner_production_pits.ddd.flac"

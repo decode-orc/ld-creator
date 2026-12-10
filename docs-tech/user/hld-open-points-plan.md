@@ -1886,10 +1886,69 @@ with the RF byte-identical. A unit test checks the crossings at 1, 3 and
     checks;
   - the output, CLI and project-file pages updated for both standards.
 
+**Outcome.** The DomesdayDuplicator's `ddd-gui` source and a real capture
+(an NTSC CAV side, libFLAC 1.5.0) give the format: native FLAC (`fLaC`,
+not Ogg), mono, 16 bits, compression level 8 (4096-sample blocks), the
+STREAMINFO rate field labelled 40 000 Hz (the label `ld-compress` uses
+too), no seek table, and Vorbis comments with the real rate
+(`DDD_SAMPLE_RATE_HZ=40000000`). The capture is 28 % of its words' size.
+The pinned ld-decode reads a name ending `.flac` through PyAV.
+
+- `output.format: ddd_flac | s16`, default `ddd_flac`; `output.rf_path`
+  must end in the format's extension, and a `.s16` path with no format is
+  an error that names both remedies. The resolved project and the dropout
+  truth are named from the path without its extension.
+- S14 maps the codes to words, hashes them, and hands them to a word sink:
+  `Signed16WordSink`, or `DddFlacWordSink` (libFLAC from the dev shell,
+  found through pkg-config, level 8, up to eight threads). The file is
+  streamed: STREAMINFO states the run's sample count up front and leaves
+  the MD5 unset. The comments are `ENCODER`, `DDD_SAMPLE_RATE_HZ` and
+  `DDD_DECIMATION`.
+- The resolved project records `rf_samples_sha256`, the words as `.s16`
+  bytes, beside `rf_sha256`, the file's hash. Since the samples hash of a
+  `.ddd.flac` is the `.s16` file's hash, the earlier records stay
+  comparable.
+- Every committed project now writes `.ddd.flac`. The scripts read RF
+  through one reader, `rf_analysis.read_rf_words` (`.ddd.flac` through
+  libsndfile, `.s16` memory-mapped). `round_trip.py`, `verify_stages.py`
+  and `end_to_end.py` write `.ddd.flac`, and `regression_hashes.py`
+  hashes decoded samples and leaves `rf_sha256` out of the resolved text.
+- Unit tests: a `.ddd.flac` decodes to the `.s16` words at block sizes
+  1000, 4096 and 65 536 and 1, 3 and 8 threads, and its bytes are the same
+  at each; its header; the samples hash in both formats; a wrong sample
+  count is refused; the paths and the validator. Functional tests read the
+  decoded samples, and `format: s16` holds the same samples as the
+  default. The round-trip tests decode `.ddd.flac` with the pinned
+  ld-decode.
+- Size, on the 100-frame round-trip baselines: 22.4–24.8 % of the `.s16`
+  on NTSC and 21.1–23.9 % on PAL, recorded in HLD §2.3. That is half the
+  50 % D8b assumed.
+
 ### Phase 6 end checks
 
 After Task 6.2, once: as [Phase 5's](#phase-5-end-checks), with the round
 trips run from `.ddd.flac` output.
+
+Checks run (`build/phase6_end`):
+
+- `ctest`: 707 of 707 pass. `python3 -m unittest discover -s scripts`:
+  289 pass. `mkdocs build --strict` passes.
+- `regression_hashes.py check`, against the records made from `.s16`: on
+  all 35 NTSC and 31 PAL projects, every RF's samples and every tap file
+  match, and each `rf_samples_sha256` (70 NTSC, 62 PAL) equals the
+  recorded `.s16` hash. The resolved projects differ only by the
+  `.ddd.flac` `rf_path`, the `format` line and the `rf_samples_sha256`
+  line, so `check` reports every project and the records were not
+  rewritten.
+- `verify_stages.py`: every check passes on both standards (40 NTSC, 35
+  PAL).
+- The baseline round trips from `.ddd.flac`: on NTSC, ld-decode's results
+  on all four baselines equal the `.s16` record's, every value. The PAL
+  record predates the `5d5e5a6` pin, which changed the truth, so the
+  format was checked directly: ld-decode's CVBS, EFM and audio from PAL
+  CAV 55 mm are byte-identical from the `.ddd.flac` and from its decoded
+  `.s16`, and so are the reference demodulator's (NTSC carrier and
+  CAV 55 mm).
 
 ---
 

@@ -28,4 +28,4 @@ optical_readout:
   model: linear
 
 output:
-  rf_path: "{output}/cav_inner_pit_geometry.s16"
+  rf_path: "{output}/cav_inner_pit_geometry.ddd.flac"

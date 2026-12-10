@@ -22,7 +22,7 @@ It is one stage of a known-truth measurement loop for ld-decode:
 ```
             truth                          RF                        decoded
 videosynth ───────► ld-creator ─────────────────────► ld-decode ───────────► compare
- (CVBS, WAV, EFM)   (this repo)          (.s16)                      (CVBS, WAV, EFM)
+ (CVBS, WAV, EFM)   (this repo)       (.ddd.flac)                    (CVBS, WAV, EFM)
      │                                                                          ▲
      └──────────────────────────────── truth ───────────────────────────────────┘
 ```
@@ -68,7 +68,7 @@ Non-goals:
 
 A run is described by a **YAML project file**, as in videosynth. It holds
 every input, every stage parameter, every seed and the output, so the
-project file and the media it names determine the RF byte for byte. The
+project file and the media it names determine the RF's samples exactly (§2.3). The
 key-by-key reference is `docs/reference/project-file.md`; the design notes
 behind it are in
 [../user/disc-model/project-file-schema.md](../user/disc-model/project-file-schema.md).
@@ -168,14 +168,32 @@ All inputs follow the CVBS file format specification
 
 | Output | Description |
 |--------|-------------|
-| `<name>.s16` | Signed 16-bit little-endian mono RF at 40 MHz, ld-decode's default rate. With the default DomesdayDuplicator capture profile, each word is a 10-bit ADC code *c* stored as (c − 512) × 64, exactly as an uncompressed DomesdayDuplicator capture |
-| `<name>.resolved.yaml` | The **resolved project**: every key with its effective value, the ld-creator version, and SHA-256 hashes of the input media and the RF. Running it reproduces the RF byte for byte |
+| `<name>.ddd.flac` (`output.format: ddd_flac`, the default) | The RF as the DomesdayDuplicator writes a capture: native FLAC, mono, 16 bits, compression level 8, STREAMINFO rate labelled 40 000 Hz (FLAC cannot state 40 MHz) and Vorbis comments giving the real rate. ld-decode reads it by its `.flac` ending |
+| `<name>.s16` (`output.format: s16`) | The same words with no header: signed 16-bit little-endian mono RF at 40 MHz, ld-decode's default rate |
+| `<name>.resolved.yaml` | The **resolved project**: every key with its effective value, the ld-creator version, and SHA-256 hashes of the input media, the RF file (`rf_sha256`) and the RF's samples (`rf_samples_sha256`) |
 | `<name>.dropouts.meta` | With `disc_replicator.defects`: the dropout truth, in the CVBS dropout extension's schema (`dropout_run`, user_version 5), in the input's frames and 4fsc samples ([S9](../user/disc-model/s09-disc-replicator.md), Disc defects). Its SHA-256 is in the resolved project |
 | Diagnostic taps | Optional per-stage data declared in the project's `diagnostics:` block. They never change the RF |
 
-`.lds` and `.ldf` output may be added later; ld-decode reads `.s16` directly.
+With the default DomesdayDuplicator capture profile, each word is a 10-bit
+ADC code *c* stored as (c − 512) × 64, as in a DomesdayDuplicator capture.
+`output.rf_path` must end in its format's extension, since ld-decode picks
+its reader by the name. `.lds` (10-bit packed) and `.ldf` (Ogg FLAC) are not
+written.
 
-The `.s16` word mapping (`src/rf_sample_writer/`, S14), the resolved-project
+**Reproducibility of the RF (D8b).** The samples are the run's result: the
+resolved project's `rf_samples_sha256` is the SHA-256 of the words written
+as `.s16`, in either format, and rerunning it reproduces them on any build
+and thread count. The `.ddd.flac`'s bytes also depend on the FLAC encoder
+(libFLAC, pinned through `flake.lock`; its vendor string is in the file) and
+on the ld-creator build named in its `ENCODER` comment, so `rf_sha256`, the
+file's hash, is reproduced by the same build only. libFLAC's output does not
+depend on its thread count. The `.ddd.flac` is written as a stream: its
+STREAMINFO states the run's sample count up front and leaves the MD5 unset.
+On the round-trip baselines (100 frames each) it is 22.4–24.8 % of the
+`.s16`'s size on NTSC and 21.1–23.9 % on PAL; a real DdD capture of an NTSC
+disc side is 28 %.
+
+The word mapping and both formats (`src/rf_sample_writer/`, S14), the resolved-project
 text (`src/project/resolved_project.cpp`) and the tap formats
 (`src/diagnostics/tap_writer.cpp`, documented in
 `docs/reference/diagnostic-taps.md`) are implemented. A run with
@@ -189,7 +207,7 @@ share the chain plumbing in `include/ld_creator/pipeline/run_chain.h` and
 give the same number of samples: every n with n / 40 MHz before the end of
 the last frame.
 
-**Host independence.** The same project and media are to give the same bytes
+**Host independence.** The same project and media are to give the same RF samples
 on every host. Two rules serve this in the model's code: `ld_creator_core`
 is compiled with `-ffp-contract=off`, so no compiler fuses a multiply and an
 add into one rounding; and every transcendental function that reaches the
@@ -247,7 +265,7 @@ parameter.
 | S11 | `optical_readout` | §11.1 reference optics: pits → photocurrent | implemented (linear model; phase-pit model with pit geometry; aberrated pupil; pit cross-section; crosstalk; surface noise; disc defects' reflectivity loss) | implemented |
 | S12 | `player_front_end` | Photodiode, preamplifier (§11.2); diagnostic MTF equaliser | implemented (with detector noise and the `bbc_vlp830` profile) | implemented |
 | S13 | `rf_capture` | Capture device (DomesdayDuplicator by default) | implemented | implemented |
-| S14 | `rf_sample_writer` | `.s16` and resolved project | implemented | implemented |
+| S14 | `rf_sample_writer` | `.ddd.flac` or `.s16`, and resolved project | implemented | implemented |
 
 The pipeline is one pipeline for both standards. PAL is a set of values and
 exact ratios that the same stages take from the run-time standard timing

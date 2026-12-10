@@ -23,7 +23,8 @@ ResolvedRecord Record() {
   return {.ld_creator_version = "0123abc",
           .cvbs_sha256 = std::string(64, '1'),
           .meta_sha256 = std::string(64, '2'),
-          .rf_sha256 = std::string(64, '3')};
+          .rf_sha256 = std::string(64, '3'),
+          .rf_samples_sha256 = std::string(64, '4')};
 }
 
 // Parses and validates `text`, failing the test on any error.
@@ -46,7 +47,7 @@ ProjectConfig Load(const std::string& text) {
 const std::string kMinimal =
     "input: {video_path: /media/in.cvbs}\n"
     "disc_cutter: {format: cav, start_radius_mm: 55, track_pitch_um: 1.6667}\n"
-    "output: {rf_path: /media/out.s16}\n";
+    "output: {rf_path: /media/out.ddd.flac}\n";
 
 TEST(ResolvedProjectTest, ResolvingAResolvedProjectGivesIdenticalBytes) {
   const std::string first = EmitResolvedProject(Load(kMinimal), 100, Record());
@@ -70,7 +71,7 @@ TEST(ResolvedProjectTest, RoundTripsEveryNonDefaultValueExactly) {
       "optical_readout: {hfmi: 0.25}\n"
       "player_front_end: {mtf_equaliser: inverse}\n"
       "rf_capture: {profile: ideal, level_fraction: 0.3}\n"
-      "output: {rf_path: /m/out.s16, mode: carrier_diagnostic}\n"
+      "output: {rf_path: /m/out.ddd.flac, mode: carrier_diagnostic}\n"
       "diagnostics:\n  taps:\n"
       "    - {stage: cvbs_input, path: /m/t1, first_frame: 1, frame_count: "
       "2}\n"
@@ -97,6 +98,8 @@ TEST(ResolvedProjectTest, RoundTripsEveryNonDefaultValueExactly) {
     FAIL();
   }
   EXPECT_EQ(reloaded.resolved.value().rf_sha256, std::string(64, '3'));
+  EXPECT_EQ(reloaded.resolved.value().rf_samples_sha256, std::string(64, '4'));
+  EXPECT_EQ(reloaded.output.format, OutputFormat::kDddFlac);
   EXPECT_EQ(EmitResolvedProject(reloaded, 9, Record()), emitted);
 }
 
@@ -109,7 +112,7 @@ TEST(ResolvedProjectTest, RoundTripsTheNoiseAndCrosstalkKeys) {
       "playback_mechanics: {tracking_offset_um: 0.07}\n"
       "optical_readout: {adjacent_tracks: recorded}\n"
       "player_front_end: {profile: bbc_vlp830, noise_cnr_db: 71, seed: 4}\n"
-      "output: {rf_path: /m/out.s16}\n";
+      "output: {rf_path: /m/out.ddd.flac}\n";
   const std::string emitted = EmitResolvedProject(Load(text), 9, Record());
   const ProjectConfig reloaded = Load(emitted);
   EXPECT_EQ(reloaded.disc_replicator.noise_cnr_db, 58.25);
@@ -159,6 +162,8 @@ TEST(ResolvedProjectTest, WritesBlocksInReferenceOrder) {
 
 TEST(ResolvedProjectTest, NamesResolvedProjectBesideTheRf) {
   EXPECT_EQ(ResolvedProjectPath("/out/disc.s16"), "/out/disc.resolved.yaml");
+  EXPECT_EQ(ResolvedProjectPath("/out/disc.ddd.flac"),
+            "/out/disc.resolved.yaml");
 }
 
 TEST(ResolvedProjectTest, VideoOnlyProjectHasNoAudioOrEfmKeys) {
@@ -176,7 +181,7 @@ TEST(ResolvedProjectTest, WritesTheAudioAndEfmKeysWithTheEffectiveLevel) {
       "efm_path: /media/in.efm}\n"
       "disc_cutter: {format: cav, start_radius_mm: 55, track_pitch_um: "
       "1.6667}\n"
-      "output: {rf_path: /media/out.s16}\n"
+      "output: {rf_path: /media/out.ddd.flac}\n"
       "audio_compressor: {enabled: true}\n"
       "audio_subcarrier_modulator: {deviation_khz_at_full_scale: 97.5}\n"
       "efm_signal_shaper: {pre_emphasis_t3_ns: 320.5}\n";
@@ -218,7 +223,7 @@ TEST(ResolvedProjectTest, WritesOnlyTheLevelOfTheInputPresent) {
       "input: {video_path: /media/in.cvbs, efm_path: /media/in.efm}\n"
       "disc_cutter: {format: cav, start_radius_mm: 55, track_pitch_um: "
       "1.6667}\n"
-      "output: {rf_path: /media/out.s16}\n";
+      "output: {rf_path: /media/out.ddd.flac}\n";
   ResolvedRecord record = Record();
   record.efm_sha256 = std::string(64, '5');
   record.efm_meta_sha256 = std::string(64, '6');
@@ -257,7 +262,7 @@ TEST(ResolvedProjectTest, RoundTripsTheDefectKeysAndTheTruthHash) {
       "0.25}\n"
       "    scratches: {count_per_side: 3, angle_deg: [20, 35]}\n"
       "    defocused: {density_per_cm2: 0.5, distance_mm: [0.3, 0.9]}\n"
-      "output: {rf_path: /m/out.s16}\n";
+      "output: {rf_path: /m/out.ddd.flac}\n";
   ResolvedRecord record = Record();
   record.dropouts_sha256 = std::string(64, '4');
   const std::string emitted = EmitResolvedProject(Load(text), 9, record);

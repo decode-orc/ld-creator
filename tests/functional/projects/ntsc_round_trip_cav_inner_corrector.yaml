@@ -22,4 +22,4 @@ disc_cutter:
   aperture_corrector: cosine
 
 output:
-  rf_path: "{output}/cav_inner_corrector.s16"
+  rf_path: "{output}/cav_inner_corrector.ddd.flac"

@@ -20,4 +20,4 @@ disc_cutter:
   exposure_model: gaussian_spot
 
 output:
-  rf_path: "{output}/cav_inner_exposure.s16"
+  rf_path: "{output}/cav_inner_exposure.ddd.flac"

@@ -243,7 +243,7 @@ def burst_scatter(path: Path, frames: int, std: ReplicaStandard = NTSC) -> tuple
     the IEC chain."""
     if std is PAL:
         import line_lock as ll
-        rf = np.memmap(path, dtype="<i2", mode="r")[:int(frames * std.frame_s * RATE_HZ)]
+        rf = ra.read_rf_words(path, count=int(frames * std.frame_s * RATE_HZ))
         _, _, amps = ll.sync_times(rf, std=ll.PAL)
         pp = 2 * amps[amps >= ll.PAL.min_burst]
         return float(pp.mean()), float(pp.std())
@@ -268,7 +268,7 @@ def main(argv=None) -> int:
         label, path = item.split("=", 1)
         if label in results:
             continue
-        rf = np.memmap(path, dtype="<i2", mode="r")[:int(args.frames * std.frame_s * RATE_HZ)]
+        rf = ra.read_rf_words(path, count=int(args.frames * std.frame_s * RATE_HZ))
         r = measure_rf(rf, std=std)
         unit = "mV" if std is PAL else "IRE"
         r[f"burst ({unit} p-p)"], r[f"burst SD ({unit})"] = burst_scatter(Path(path), args.burst_frames, std)

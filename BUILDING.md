@@ -1,8 +1,9 @@
 # Building ld-creator
 
 The Nix flake is the authoritative build environment. Its development shell
-supplies CMake, Ninja, a C++20 toolchain, spdlog, SQLite, yaml-cpp, Google Test,
-clang-format/clang-tidy, Python 3 (NumPy, SciPy), MkDocs — and the pinned
+supplies CMake, Ninja, a C++20 toolchain, spdlog, SQLite, yaml-cpp, libFLAC
+(1.5 or later, for the `.ddd.flac` RF; found through pkg-config), Google Test,
+clang-format/clang-tidy, Python 3 (NumPy, SciPy, soundfile), MkDocs — and the pinned
 sister tools `videosynth`, `ld-decode` and decode-orc (`orc-cli`).
 
 ## Requirements
@@ -88,7 +89,7 @@ See [TESTING.md](TESTING.md) for the testing strategy and conventions.
 ### Analysis scripts
 
 The independent verification scripts in [scripts/](scripts/) use the dev
-shell's Python (NumPy, SciPy). Run them with `python3 -E -B`: the pinned
+shell's Python (NumPy, SciPy, and soundfile to read the `.ddd.flac` RF). Run them with `python3 -E -B`: the pinned
 ld-decode package exports a `PYTHONPATH` for its own Python into the shell,
 and `-E` ignores it; `-B` keeps the bytecode cache out of the source tree.
 

@@ -22,4 +22,4 @@ playback_mechanics:
   tangential_tilt_mrad: 7.07
 
 output:
-  rf_path: "{output}/cav_inner_tilt.s16"
+  rf_path: "{output}/cav_inner_tilt.ddd.flac"

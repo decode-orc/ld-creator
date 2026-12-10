@@ -18,5 +18,5 @@ disc_cutter:
   track_pitch_um: 1.6667
 
 output:
-  rf_path: "{output}/pal_carrier.s16"
+  rf_path: "{output}/pal_carrier.ddd.flac"
   mode: carrier_diagnostic

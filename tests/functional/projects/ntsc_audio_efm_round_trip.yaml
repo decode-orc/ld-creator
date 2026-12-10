@@ -22,4 +22,4 @@ disc_cutter:
   track_pitch_um: 1.6667
 
 output:
-  rf_path: "{output}/audio_efm_round_trip.s16"
+  rf_path: "{output}/audio_efm_round_trip.ddd.flac"

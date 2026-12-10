@@ -34,7 +34,7 @@ ProjectConfig IdealCav() {
   config.disc_cutter.format = DiscFormat::kCav;
   config.disc_cutter.start_radius_mm = 55.0;
   config.disc_cutter.track_pitch_um = 1.6667;
-  config.output.rf_path = "/media/out.s16";
+  config.output.rf_path = "/media/out.ddd.flac";
   return config;
 }
 
@@ -299,8 +299,21 @@ TEST(ProjectValidatorTest, ChecksOutputAndInputFileNames) {
   config.input.video_path = "/media/in.cvbsy";
   const ProjectDiagnostics diagnostics = Validate(config);
 
-  EXPECT_TRUE(Contains(diagnostics.errors, "must name a .s16 file"));
+  EXPECT_TRUE(Contains(diagnostics.errors, "must name a .ddd.flac file"));
   EXPECT_TRUE(Contains(diagnostics.errors, "must name a .cvbs file"));
+}
+
+TEST(ProjectValidatorTest, RequiresTheRfPathSuffixOfTheOutputFormat) {
+  ProjectConfig config = IdealCav();
+  config.output.rf_path = "/media/out.s16";
+  EXPECT_TRUE(Contains(Validate(config).errors,
+                       "must name a .ddd.flac file, as output.format is "
+                       "ddd_flac"));
+  config.output.format = OutputFormat::kSigned16;
+  EXPECT_TRUE(Validate(config).errors.empty());
+  config.output.rf_path = "/media/out.ddd.flac";
+  EXPECT_TRUE(Contains(Validate(config).errors,
+                       "must name a .s16 file, as output.format is s16"));
 }
 
 TEST(ProjectValidatorTest, ChecksTapStagesPathsAndFrames) {

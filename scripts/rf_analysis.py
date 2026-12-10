@@ -293,9 +293,41 @@ DDD_WORD_SCALE = 64
 DDD_MID_CODE = 512
 
 
-def read_rf_s16(path, profile: str = "domesday_duplicator") -> np.ndarray:
-    """Reads an `.s16` RF file as the converter input u (±1 = full range)."""
-    words = np.fromfile(path, dtype="<i2").astype(np.float64)
+def read_rf_words(path, start: int = 0, count: int | None = None) -> np.ndarray:
+    """Reads an RF file's signed 16-bit words, `count` of them from `start`
+    (all to the end when None).
+
+    `.flac` (ld-creator's `.ddd.flac`, or a DomesdayDuplicator capture) is
+    decoded with libsndfile; anything else is headerless little-endian
+    `.s16`, memory-mapped. Both formats hold the same words
+    (docs/reference/rf-output.md)."""
+    path = Path(path)
+    if path.name.endswith(".flac"):
+        import soundfile  # only the FLAC path needs libsndfile
+
+        with soundfile.SoundFile(str(path)) as flac:
+            if flac.channels != 1 or flac.subtype != "PCM_16":
+                raise ValueError(f"{path}: not a mono 16-bit RF capture")
+            flac.seek(start)
+            return flac.read(frames=-1 if count is None else count, dtype="int16")
+    words = np.memmap(path, dtype="<i2", mode="r")
+    return words[start:None if count is None else start + count]
+
+
+def rf_word_count(path) -> int:
+    """The number of samples in an RF file, without reading them."""
+    path = Path(path)
+    if path.name.endswith(".flac"):
+        import soundfile
+
+        return soundfile.info(str(path)).frames
+    return path.stat().st_size // 2
+
+
+def read_rf(path, profile: str = "domesday_duplicator") -> np.ndarray:
+    """Reads an RF file (`.ddd.flac` or `.s16`) as the converter input u
+    (±1 = full range)."""
+    words = read_rf_words(path).astype(np.float64)
     if profile == "domesday_duplicator":
         return (words / DDD_WORD_SCALE) / DDD_MID_CODE
     if profile == "ideal":

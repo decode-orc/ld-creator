@@ -52,7 +52,7 @@ def read_blocks(path) -> dict:
 
 
 def expected_blocks(v: rt.Variant, setup: rt.Setup) -> dict:
-    project = rt.variant_project(v, "unused.s16", setup)
+    project = rt.variant_project(v, "unused.ddd.flac", setup)
     project.pop("project")
     project.pop("output")
     return project
@@ -224,7 +224,7 @@ class PalAudioRuns(unittest.TestCase):
                     off = cx[run.reference]
                     self.assertFalse(off.compressor)
                     self.assertEqual(off.geometry, run.geometry)
-                project = rt.audio_run_project(run, "x.s16", rt.PAL)
+                project = rt.audio_run_project(run, "x.ddd.flac", rt.PAL)
                 self.assertEqual(project["audio_compressor"], {"enabled": run.compressor})
                 self.assertEqual(project["input"]["video_path"], "{output}/cx_round_trip.cvbs")
                 self.assertEqual(project["diagnostics"]["taps"][0]["frame_count"],
