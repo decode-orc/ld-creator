@@ -820,7 +820,11 @@ and, from a disc, the pit train's harmonics rebuilt by the S7 edge rule
 from IEC 60856 and IEC 60857 alone, so its chroma does not depend on the
 carrier's phase. With `--mtf` its inverse readout also divides out the
 DomesdayDuplicator's filter and amplifier, applied only where the
-transfer is at least 0.02. It shares no code with ld-creator: its sources,
+transfer is at least 0.02. Each frame is fitted over its own RF and
+100 µs either side; the video is then resampled to 4fsc exactly over a
+whole number of resampling blocks (PAL's is 1 600 000 RF samples, a
+frame's worth, since 40 MHz : 4fsc has no smaller ratio; NTSC's is 176),
+so a PAL fit is not run over the two blocks its resampling needs. It shares no code with ld-creator: its sources,
 its own FFT (FFTW) and its CMake target are separate, and only the tests
 link it. It decodes frames, and audio blocks, on several threads (`--threads`,
 default the hardware's threads up to 4), with output that does not depend on

@@ -26,6 +26,10 @@
 #include "video_demodulator.h"
 #include "worker_pool.h"
 
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
+
 namespace reference_demod {
 namespace {
 
@@ -58,8 +62,8 @@ constexpr const char* kUsage =
     "hardware's threads, at most 4). The output does not depend on it.\n";
 
 // At most this many threads by default: each thread's PAL frame decode holds
-// about 1 GB, and the decode is memory-bandwidth bound (100 PAL frames: 100 s
-// on 4 threads, 91 s on 8).
+// about 0.75 GB, and the decode is memory-bandwidth bound (100 PAL frames
+// with the inverse readout: 82 s on 4 threads, 67 s on 8, 63 s on 12).
 constexpr unsigned kDefaultThreadCap = 4;
 // Frames decoded per batch, per thread, before the batch is written in order.
 constexpr std::size_t kFramesPerThreadBatch = 2;
@@ -254,7 +258,27 @@ int Run(const std::vector<std::string>& args) {
 }  // namespace
 }  // namespace reference_demod
 
+namespace {
+
+// A frame's arrays are tens of MB each, and glibc maps any block past its
+// threshold afresh and unmaps it on free: every temporary is then page-faulted
+// in and zeroed by the kernel, and each unmap interrupts the other threads.
+// Kept on the heap and not trimmed, the blocks are reused (100 PAL frames: the
+// page faults fall from 159 M to 23 M).
+void KeepLargeBlocks() {
+#if defined(__GLIBC__)
+  // glibc's largest mmap threshold on 64-bit, 32 MiB.
+  constexpr int kMmapThresholdBytes = 32 * 1024 * 1024;
+  constexpr int kNeverTrim = -1;
+  mallopt(M_MMAP_THRESHOLD, kMmapThresholdBytes);
+  mallopt(M_TRIM_THRESHOLD, kNeverTrim);
+#endif
+}
+
+}  // namespace
+
 int main(int argc, char** argv) {
+  KeepLargeBlocks();
   try {
     return reference_demod::Run(
         std::vector<std::string>(argv + 1, argv + argc));

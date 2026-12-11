@@ -84,7 +84,12 @@ std::vector<double> Demodulate(std::span<const double> x, double rate_hz,
 
 // One stored frame (NTSC 477 750 samples of IRE, PAL 709 379 of mV) from the
 // RF's 16-bit words: decoded over the frame and kPadS either side, filtered
-// by VideoFilter, and resampled exactly to 4fsc, 0H-aligned (CVBS spec).
+// by VideoFilter, and resampled exactly to 4fsc, 0H-aligned (CVBS spec). The
+// resampling runs over whole blocks of standard.block_rf samples (PAL's is a
+// frame long, so a frame and its pads take two); the fit runs over the
+// shorter of those blocks and the frame's span rounded up to a length FFTW
+// transforms fast, and its video is eased back to its first value across the
+// rest of the blocks.
 // `readout` (may be null) divides the inverse readout out and marks the RF
 // as read from pits. Thread-safe.
 std::vector<double> DecodeFrame(std::span<const std::int16_t> rf,

@@ -10,6 +10,7 @@
 #include "video_demodulator.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
@@ -38,6 +39,23 @@ constexpr int kS16Scale = 32;
 double Smoothstep(double x) {
   constexpr double kCubic = 3.0;
   return x * x * (kCubic - 2.0 * x);
+}
+
+// The least even length ≥ `needed` whose only prime factors are 2, 3 and 5,
+// which FFTW transforms fastest.
+std::size_t FitLength(std::size_t needed) {
+  constexpr std::array<std::size_t, 3> kPrimes = {2, 3, 5};
+  for (std::size_t length = needed + needed % 2;; length += 2) {
+    std::size_t rest = length;
+    for (std::size_t p : kPrimes) {
+      while (rest % p == 0) {
+        rest /= p;
+      }
+    }
+    if (rest == 1) {
+      return length;
+    }
+  }
 }
 
 // cos(mθ) from c = cos θ: T_m(c), by T_{k+1} = 2c·T_k − T_{k−1}.
@@ -85,10 +103,16 @@ std::vector<double> Theta(std::span<const double> ramp,
 
 }  // namespace
 
-std::vector<Complex> PredictedRfSpectrum(
-    double mean_hz, std::span<const Complex> phase_spec,
-    std::span<const Complex> amplitude_spec, std::size_t n, double rate_hz,
-    bool pit_train) {
+namespace {
+
+// PredictedRfSpectrum; `amplitude_out`, when not null, receives a(t) at the n
+// samples (the first oversampling phase's, which is irfft(amplitude_spec)
+// where the bin at n/2 is 0).
+std::vector<Complex> Predict(double mean_hz,
+                             std::span<const Complex> phase_spec,
+                             std::span<const Complex> amplitude_spec,
+                             std::size_t n, double rate_hz, bool pit_train,
+                             std::vector<double>* amplitude_out) {
   const int factor = pit_train ? kOversample : 1;
   const std::size_t bins = n / 2 + 1;
   const std::size_t below = (n + 1) / 2;  // the bins below n/2
@@ -107,6 +131,9 @@ std::vector<Complex> PredictedRfSpectrum(
     }
     const std::vector<double> deviation = Irfft(phase, n);
     std::vector<double> a = Irfft(amplitude, n);
+    if (r == 0 && amplitude_out != nullptr) {
+      *amplitude_out = a;
+    }
     const double offset = step * r / factor;
     for (std::size_t i = 0; i < n; ++i) {
       const double theta =
@@ -129,6 +156,16 @@ std::vector<Complex> PredictedRfSpectrum(
     s /= static_cast<double>(factor);
   }
   return spec;
+}
+
+}  // namespace
+
+std::vector<Complex> PredictedRfSpectrum(
+    double mean_hz, std::span<const Complex> phase_spec,
+    std::span<const Complex> amplitude_spec, std::size_t n, double rate_hz,
+    bool pit_train) {
+  return Predict(mean_hz, phase_spec, amplitude_spec, n, rate_hz, pit_train,
+                 nullptr);
 }
 
 std::vector<double> Demodulate(std::span<const double> x, double rate_hz,
@@ -177,7 +214,7 @@ std::vector<double> Demodulate(std::span<const double> x, double rate_hz,
   }
 
   // The analytic band and its instantaneous frequency (the band's
-  // transforms are freed once used: a PAL frame's are 51 MB each).
+  // transforms are freed once used: a PAL frame's are 26 MB each).
   std::vector<Complex> z;
   std::vector<double> inst(n);
   std::vector<double> magnitude(n);
@@ -288,16 +325,22 @@ std::vector<double> Demodulate(std::span<const double> x, double rate_hz,
     weighted[k - 1] = measured[k] * fit[k];
   }
   const double weighted_norm = Norm(weighted);
-  const auto misfit = [&](std::span<const Complex> spec) {
-    const std::vector<Complex> predicted = PredictedRfSpectrum(
-        mean_hz, spec, amplitude_spec, n, rate_hz, pit_train);
+  // The start's prediction is the first pass's unless θ is moved below.
+  std::vector<double> amplitude;
+  std::vector<Complex> predicted = Predict(mean_hz, phase_spec, amplitude_spec,
+                                           n, rate_hz, pit_train, &amplitude);
+  double start_misfit = 0.0;
+  {
     std::vector<Complex> r(top - 1);
     for (std::size_t k = 1; k < top; ++k) {
       r[k - 1] = weighted[k - 1] - predicted[k] * band_read[k] * 2.0 * fit[k];
     }
-    return Norm(r) / weighted_norm;
-  };
-  if (misfit(phase_spec) > kStartMisfitLimit) {
+    start_misfit = Norm(r) / weighted_norm;
+  }
+  weighted = {};
+  bool predicted_current = true;
+  if (start_misfit > kStartMisfitLimit) {
+    predicted_current = false;
     std::vector<double> turned(n, 0.0);
     double sum = 0.0;
     for (std::size_t i = 1; i < n; ++i) {
@@ -337,13 +380,15 @@ std::vector<double> Demodulate(std::span<const double> x, double rate_hz,
   std::vector<double> amplitude_step(n);
   for (int pass = 0; pass < kFitPasses; ++pass) {
     const std::vector<double> theta_now = Theta(ramp, phase_spec, n);
-    const std::vector<Complex> predicted = PredictedRfSpectrum(
-        mean_hz, phase_spec, amplitude_spec, n, rate_hz, pit_train);
+    if (!predicted_current) {
+      predicted = Predict(mean_hz, phase_spec, amplitude_spec, n, rate_hz,
+                          pit_train, &amplitude);
+    }
+    predicted_current = false;
     for (std::size_t k = 1; k < top; ++k) {
       residual[k] = (measured[k] - predicted[k] * band_read[k] * 2.0) * fit[k];
     }
     const std::vector<Complex> q_unrotated = Ifft(residual);
-    const std::vector<double> amplitude = Irfft(amplitude_spec, n);
     for (std::size_t i = 0; i < n; ++i) {
       const Complex q = q_unrotated[i] * std::polar(1.0, -theta_now[i]);
       phase_step[i] =
@@ -389,23 +434,45 @@ std::vector<double> DecodeFrame(std::span<const std::int16_t> rf,
   blocks += blocks % 2;
   const auto n = static_cast<std::size_t>(standard.block_rf * blocks);
   const auto m = static_cast<std::size_t>(standard.block_out * blocks);
-  std::vector<double> x(n, 0.0);
+  // The fit runs over the RF the frame and its pads span, when that is
+  // shorter than the resampling's whole blocks.
+  const auto spanned = static_cast<std::size_t>(
+      std::ceil(static_cast<double>(standard.frame_samples + 2 * pad_out) *
+                static_cast<double>(standard.block_rf) /
+                static_cast<double>(standard.block_out)));
+  const std::size_t n_fit = std::min(n, FitLength(spanned + 1));
+  std::vector<double> x(n_fit, 0.0);
   const std::int64_t size = static_cast<std::int64_t>(rf.size());
   const std::int64_t lo = std::max(n0, std::int64_t{0});
-  const std::int64_t hi = std::min(n0 + static_cast<std::int64_t>(n), size);
+  const std::int64_t hi = std::min(n0 + static_cast<std::int64_t>(n_fit), size);
   for (std::int64_t i = lo; i < hi; ++i) {
     x[static_cast<std::size_t>(i - n0)] = rf[static_cast<std::size_t>(i)];
   }
   const double t_mid =
       (static_cast<double>(frame) + 0.5) * standard.frame_period_s;
-  const std::vector<double> f = RfftFrequencies(n, kRfRateHz);
   std::vector<Complex> gain;
   if (readout != nullptr) {
-    gain = readout->Gain(f, t_mid);
+    gain = readout->Gain(RfftFrequencies(n_fit, kRfRateHz), t_mid);
   }
-  const std::vector<double> video =
+  std::vector<double> video =
       Demodulate(x, kRfRateHz, gain, standard, readout != nullptr);
+  x = {};
+  if (n_fit < n) {
+    // Beyond the fit the video is eased from its last value back to its
+    // first, so the resampling's period has no step.
+    const double last = video.back();
+    const double first = video.front();
+    const std::size_t gap = n - n_fit;
+    video.resize(n);
+    for (std::size_t i = 0; i < gap; ++i) {
+      const double t =
+          static_cast<double>(i + 1) / static_cast<double>(gap + 1);
+      video[n_fit + i] = last + (first - last) * Smoothstep(t);
+    }
+  }
+  const std::vector<double> f = RfftFrequencies(n, kRfRateHz);
   std::vector<Complex> v = Rfft(video);
+  video = {};
   const std::vector<Complex> filter = VideoFilter(f, equalise, standard);
   const std::size_t half = m / 2;
   std::vector<Complex> out(half + 1, 0.0);

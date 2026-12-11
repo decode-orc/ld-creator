@@ -260,15 +260,21 @@ TEST(ReferenceDemodulatorTest, RecoversPalVideoThroughFigure12AndFm) {
   }
 }
 
-TEST(ReferenceDemodulatorTest, PalFrameLandsOnTheCvbsLattice) {
-  // A blanking-to-white step at 0H of line 2 of frame 1 is decoded onto stored
-  // samples at (n + ½)/4fsc after 0H of line 1 (CVBS spec, PAL preset), so its
-  // half-amplitude point falls 64 µs·4fsc − ½ samples into the stored frame.
+// Decodes frame 1 of RF whose level steps from blanking to white `after_0h`
+// seconds after 0H of line 1 of frame 1, and returns the step's
+// half-amplitude point in stored samples and where the CVBS lattice puts it:
+// stored samples lie at (n + ½)/4fsc after 0H of line 1 (CVBS spec, PAL
+// preset).
+struct EdgeLanding {
+  double position;
+  double expected;
+};
+EdgeLanding PalStepLanding(double after_0h) {
   const Standard& pal = Pal();
   const std::size_t n = std::size_t{3} * 1'600'000;
   const std::vector<double> f = RfftFrequencies(n, kRate);
-  const auto first_high =
-      static_cast<std::size_t>(std::ceil((pal.frame_period_s + 64e-6) * kRate));
+  const auto first_high = static_cast<std::size_t>(
+      std::ceil((pal.frame_period_s + after_0h) * kRate));
   // The sampled step's band-limited half-amplitude point is half an RF sample
   // before its first high sample.
   const double edge =
@@ -306,15 +312,34 @@ TEST(ReferenceDemodulatorTest, PalFrameLandsOnTheCvbsLattice) {
         std::lround(16000.0 * std::cos(kTwoPi * (mean * t + deviation[i]))));
   }
   const std::vector<double> frame = DecodeFrame(rf, 1, false, nullptr, pal);
-  ASSERT_EQ(frame.size(), 709'379U);
-  const auto above = std::find_if(frame.begin(), frame.end(),
+  EXPECT_EQ(frame.size(), 709'379U);
+  // The first sample above half-way past the step's start.
+  const auto from = static_cast<std::ptrdiff_t>(
+      std::floor(edge * pal.out_rate_hz - 0.5) - 8.0);
+  const auto above = std::find_if(frame.begin() + from, frame.end(),
                                   [](double v) { return v > 350.0; });
-  ASSERT_NE(above, frame.end());
+  if (above == frame.end()) {
+    ADD_FAILURE() << "the step is not in the frame";
+    return {0.0, 1.0};
+  }
   const auto crossing = static_cast<std::size_t>(above - frame.begin());
-  const double position =
-      static_cast<double>(crossing) - 1.0 +
-      (350.0 - frame[crossing - 1]) / (frame[crossing] - frame[crossing - 1]);
-  EXPECT_NEAR(position, edge * pal.out_rate_hz - 0.5, 0.02);
+  return {static_cast<double>(crossing) - 1.0 +
+              (350.0 - frame[crossing - 1]) /
+                  (frame[crossing] - frame[crossing - 1]),
+          edge * pal.out_rate_hz - 0.5};
+}
+
+TEST(ReferenceDemodulatorTest, PalFrameLandsOnTheCvbsLattice) {
+  // A step at 0H of line 2.
+  const EdgeLanding landing = PalStepLanding(64e-6);
+  EXPECT_NEAR(landing.position, landing.expected, 0.02);
+}
+
+TEST(ReferenceDemodulatorTest, PalFrameEndLandsOnTheCvbsLattice) {
+  // A step at 0H of line 625, the frame's last: the fit spans the frame and
+  // its pads, and the resampling's longer period beyond them must not move it.
+  const EdgeLanding landing = PalStepLanding(624 * 64e-6);
+  EXPECT_NEAR(landing.position, landing.expected, 0.02);
 }
 
 // --- The FM image and the pit train
