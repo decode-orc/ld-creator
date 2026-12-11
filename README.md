@@ -59,6 +59,7 @@ the documentation build — are in [BUILDING.md](BUILDING.md).
 include/ld_creator/   Public headers, one directory per module
 src/                  Library implementation and the CLI entry point
 tests/                Unit and functional test suites (see TESTING.md)
+tools/reference_demod/  The reference IEC 60857/60856 demodulator, sharing no code with src/
 scripts/              Analysis tools, independent stage checks, the round-trip runner
                       and the documentation figures (doc_diagrams.py)
 docs/                 MkDocs sources for the published user documentation

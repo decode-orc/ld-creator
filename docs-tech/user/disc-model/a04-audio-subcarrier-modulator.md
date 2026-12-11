@@ -177,7 +177,7 @@ The block is valid only with `input.audio_pair`.
     +0.00002 dB and +0.0000° (tolerance 0.01 dB and 0.1°). Channel II,
     silent, is exactly 0 Hz.
   - **Deviation, from the RF**: the A3 note's sweep and multitone table.
-- Independent demodulation (plan Task 5.3): `reference_demod.py audio`
+- Independent demodulation (plan Task 5.3): `reference-demod audio`
   recovers channels I and II from the captured DdD RF of the same disc by
   §8 alone, and the result is set against the WAV (the round-trip
   metrics' AU measurements, on the reference decoder):

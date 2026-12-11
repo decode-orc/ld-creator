@@ -10,9 +10,9 @@ import unittest
 import numpy as np
 
 import line_lock as ll
-import reference_demod as rd
+import laservision_standard as lv
 
-RATE = rd.RF_RATE_HZ
+RATE = lv.RF_RATE_HZ
 LINES = 40
 EDGE_S = 140e-9            # sync and burst rise time
 
@@ -30,8 +30,8 @@ def synthetic_rf(error, lines=LINES):
     sync = smooth_step(phase_in_line / EDGE_S) - smooth_step((phase_in_line - 4.7e-6) / EDGE_S)
     gate = smooth_step((phase_in_line - 5.3e-6) / EDGE_S) - smooth_step((phase_in_line - 7.8e-6) / EDGE_S)
     # 50 IRE before de-emphasis reads about 20 IRE after it, as a disc's burst does.
-    ire = -40.0 * sync + 50.0 * gate * np.sin(2 * np.pi * rd.FSC_HZ * u)
-    f = rd.BLANKING_HZ + ire * rd.HZ_PER_IRE
+    ire = -40.0 * sync + 50.0 * gate * np.sin(2 * np.pi * lv.FSC_HZ * u)
+    f = lv.BLANKING_HZ + ire * lv.HZ_PER_IRE
     return np.cos(2 * np.pi * np.cumsum(f) / RATE) * 8000.0
 
 

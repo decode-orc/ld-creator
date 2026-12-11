@@ -33,7 +33,7 @@ nothing from ld-creator:
 7. The capture's mean is removed (S13); it does not reach the FM band.
    With --capture-filter, S13's DdD anti-alias filter and amplifier
    (fit_ddd_filter.py's netlist at the register's fitted values) follow.
-8. The reference demodulator's decode (`reference_demod.demodulate`): the
+8. The reference demodulator's decode (`reference-demod block`): the
    FM band, divided by the nominal H, the fit of the phase and amplitude,
    the de-emphasis, video low-pass and playback equaliser.
 9. The comparator's measurements: C1 (VIRS chroma), B1 (burst on the same
@@ -59,7 +59,8 @@ from scipy import special
 
 import cvbs_compare as cc
 import fit_ddd_filter as ddd
-import reference_demod as rd
+import laservision_standard as lv
+import reference_decoder
 import rf_analysis as ra
 
 FSC_HZ = cc.FSC_HZ
@@ -128,7 +129,7 @@ def pre_distorted_video(line_ire: np.ndarray) -> np.ndarray:
     n = line_ire.size
     spectrum = np.fft.rfft(line_ire)
     f = np.fft.rfftfreq(n, 1 / cc.RATE_HZ)
-    spectrum = spectrum / rd.de_emphasis(f) / rd.playback_equaliser(f)
+    spectrum = spectrum / lv.de_emphasis(f) / lv.playback_equaliser(f)
     m = n * UPSAMPLE
     out = np.zeros(m // 2 + 1, dtype=complex)
     out[:spectrum.size] = spectrum
@@ -140,7 +141,7 @@ def pre_distorted_video(line_ire: np.ndarray) -> np.ndarray:
 def carrier_phase(video: np.ndarray) -> tuple[np.ndarray, float]:
     """φ(t) in cycles on the fine grid (φ(0) = 0), and the cycles per line."""
     m = video.size
-    frequency = rd.BLANKING_HZ + rd.HZ_PER_IRE * video
+    frequency = lv.BLANKING_HZ + lv.HZ_PER_IRE * video
     mean = frequency.mean()
     cycles = round(mean * LINE_S)
     ac = np.fft.rfft(frequency - mean)
@@ -259,10 +260,10 @@ def decode(photocurrent: np.ndarray, speed: float, nominal, capture: bool) -> np
     """The reference demodulator's chain on one periodic line: 910 IRE samples.
 
     The line's RF, harmonics 1 … top of the photocurrent, is sampled
-    DEMOD_POINTS times a line and decoded by `reference_demod.demodulate`
-    (the fit of θ and a, the pit train's harmonics included), with the
-    nominal H divided out where it passes, and the capture filter with it
-    when the RF carries one (as `reference_demod.ReadoutInverse` does).
+    DEMOD_POINTS times a line and decoded by `reference-demod block` (the
+    fit of θ and a, the pit train's harmonics included), with the nominal H
+    divided out where it passes, and the capture filter with it when the RF
+    carries one (as the reference demodulator's `--mtf` does).
     """
     top = photocurrent.size - 1
     rate_hz = DEMOD_POINTS / LINE_S
@@ -273,18 +274,19 @@ def decode(photocurrent: np.ndarray, speed: float, nominal, capture: bool) -> np
     def gain(f):
         h = nominal(np.abs(f) / speed).real
         g = np.zeros_like(h)
-        ok = h >= rd.MIN_TRANSFER
+        ok = h >= lv.MIN_TRANSFER
         g[ok] = 1 / h[ok]
         if capture:
             g = g.astype(complex)
             ok &= f != 0  # the capture is AC-coupled
-            g[ok] /= rd.capture_response_undone(f[ok])
+            g[ok] /= lv.capture_response_undone(f[ok])
         return g
 
-    video = rd.demodulate(rf, rate_hz, gain, rd.NTSC, pit_train=True)
+    video = reference_decoder.demodulate_block(
+        rf, rate_hz, gain(np.fft.rfftfreq(DEMOD_POINTS, 1 / rate_hz)), lv.NTSC, pit_train=True)
     spec = np.fft.fft(video) / DEMOD_POINTS
     k = np.fft.fftfreq(DEMOD_POINTS, 1 / DEMOD_POINTS)
-    spec = spec * rd.video_filter(k / LINE_S, True)
+    spec = spec * lv.video_filter(k / LINE_S, True)
     out = np.zeros(cc.LINE_SAMPLES, dtype=complex)
     half = cc.LINE_SAMPLES // 2
     out[:half] = spec[:half]
@@ -298,7 +300,7 @@ def through_disc(line_ire: np.ndarray, case: Case, nominal, capture: bool) -> np
     starts, ends = limiter_edges(phase, cycles)
     if case.exposure is not None:
         starts, ends = expose(starts, ends, case.speed, *case.exposure)
-    top = int(math.floor((rd.RF_BAND_HZ[1] + rd.RF_EDGE_HZ) * LINE_S)) + 1
+    top = int(math.floor((lv.RF_BAND_HZ[1] + lv.RF_EDGE_HZ) * LINE_S)) + 1
     pits = pit_series(starts, ends, top)
     f = np.arange(top + 1) / LINE_S
     # Temporal frequency f > 0 reads the pattern at ν = f/v through H*(ν).

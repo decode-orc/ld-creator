@@ -137,6 +137,8 @@
             yaml-cpp
             gtest
             flac
+            # The reference demodulator's transforms (tools/reference_demod).
+            fftw
           ];
 
           cmakeFlags = [
@@ -209,6 +211,8 @@
             yaml-cpp
             gtest
             flac
+            # The reference demodulator's transforms (tools/reference_demod).
+            fftw
 
             # Scripts and documentation
             analysisPythonEnv

@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Simon Inns
 """Line timing and line- or frame-locked RF from a capture, with no truth file.
 
-1. Demodulates the RF through the IEC 60857 chain (`reference_demod.py`,
+1. Demodulates the RF through the IEC 60857 chain (`laservision_standard.py`,
    as `vits_measure.py rf` does), or for PAL the IEC 60856 chain, and finds
    the 0H of every normal-sync line from the video's own half-amplitude
    sync edge (PAL: below the §9.1.2 pilot burst on the sync tip).
@@ -56,7 +56,7 @@ from typing import Callable
 import numpy as np
 from scipy import interpolate
 
-import reference_demod as rd
+import laservision_standard as lv
 import rf_analysis as ra
 import vits_measure as vm
 
@@ -103,7 +103,7 @@ class LockStandard:
 
 
 NTSC = LockStandard(
-    name="NTSC", line_s=LINE_S, lines_per_frame=525, fsc_hz=rd.FSC_HZ,
+    name="NTSC", line_s=LINE_S, lines_per_frame=525, fsc_hz=lv.FSC_HZ,
     burst_window_us=BURST_WINDOW_US, min_burst=MIN_BURST_IRE, burst_switch=False,
     field_lines=263, first_line=10,
     demodulate=lambda x: vm.demodulate_block(x, vm.RF_BAND_HZ, equalise=False),
@@ -125,7 +125,7 @@ PAL = LockStandard(
 STANDARDS = {"ntsc": NTSC, "pal": PAL}
 
 
-def burst_phase(video: np.ndarray, h: float, rate_hz: float = rd.RF_RATE_HZ,
+def burst_phase(video: np.ndarray, h: float, rate_hz: float = lv.RF_RATE_HZ,
                 std: LockStandard = NTSC):
     """The burst's phase against sample 0 of the block (rad), and its
     amplitude (IRE; PAL mV), from a least-squares fit at fsc over the burst
@@ -138,7 +138,7 @@ def burst_phase(video: np.ndarray, h: float, rate_hz: float = rd.RF_RATE_HZ,
     return math.atan2(-s, c), math.hypot(c, s)
 
 
-def sync_times(rf: np.ndarray, rate_hz: float = rd.RF_RATE_HZ, band=None,
+def sync_times(rf: np.ndarray, rate_hz: float = lv.RF_RATE_HZ, band=None,
                block: int = vm.BLOCK, pad: int = vm.PAD, std: LockStandard = NTSC):
     """0H of every normal-sync line found, in seconds from sample 0, with
     the burst's phase against sample 0 of the file (rad) and its amplitude
@@ -302,7 +302,7 @@ def line_time(numbers: np.ndarray, times: np.ndarray, grid: np.ndarray,
 
 
 def locked_rf(rf: np.ndarray, numbers: np.ndarray, times: np.ndarray,
-              samples_per_line: int = SAMPLES_PER_LINE, rate_hz: float = rd.RF_RATE_HZ,
+              samples_per_line: int = SAMPLES_PER_LINE, rate_hz: float = lv.RF_RATE_HZ,
               lines_per_chunk: int = 64) -> np.ndarray:
     """The RF on a line-locked grid: samples_per_line per line, from the
     first line found to the last, at times from `line_time`. float32, built
@@ -383,7 +383,7 @@ FIELD_PHASE_TOLERANCE = 0.25   # lines: field 1's broad pulses start on 0H, fiel
 
 
 def broad_pulse_lines(rf: np.ndarray, numbers: np.ndarray, times: np.ndarray,
-                      std: LockStandard = PAL, rate_hz: float = rd.RF_RATE_HZ) -> np.ndarray:
+                      std: LockStandard = PAL, rate_hz: float = lv.RF_RATE_HZ) -> np.ndarray:
     """PAL: for each vertical interval inside the series, where its first
     broad pulse starts, in lines of this module's count (fractional),
     extrapolated from the last normal-sync line before it. The pulse is found
@@ -401,7 +401,7 @@ def broad_pulse_lines(rf: np.ndarray, numbers: np.ndarray, times: np.ndarray,
             continue
         video, _ = std.demodulate(np.asarray(rf[a:b], dtype=np.float64))
         f = np.fft.rfftfreq(video.size, 1 / rate_hz)
-        slow = np.fft.irfft(np.fft.rfft(video) * rd.raised_cosine_band(
+        slow = np.fft.irfft(np.fft.rfft(video) * lv.raised_cosine_band(
             f, 0.0, vm.PAL_SYNC_LOW_PASS_HZ, 0.5e6), video.size)
         low = slow < vm.PAL_SYNC_SLICE_MV
         falls = np.flatnonzero(~low[:-1] & low[1:])
@@ -466,7 +466,7 @@ def frame_grid(start: int, samples_per_frame: int = PAL_SAMPLES_PER_FRAME,
 
 def frame_locked_rf(rf: np.ndarray, numbers: np.ndarray, times: np.ndarray,
                     starts: np.ndarray, samples_per_frame: int = PAL_SAMPLES_PER_FRAME,
-                    std: LockStandard = PAL, rate_hz: float = rd.RF_RATE_HZ,
+                    std: LockStandard = PAL, rate_hz: float = lv.RF_RATE_HZ,
                     chunk: int = 1 << 18) -> np.ndarray:
     """The RF on a frame-locked grid, shape (frames, samples_per_frame),
     float32, one frame per entry of `starts` (`whole_frame_starts`)."""
@@ -505,7 +505,7 @@ def demodulated(rf: np.ndarray, std: LockStandard = PAL, equalise: bool = False)
 
 def frame_locked_video(rf: np.ndarray, numbers: np.ndarray, times: np.ndarray,
                        starts: np.ndarray, equalise: bool = False,
-                       rate_hz: float = rd.RF_RATE_HZ):
+                       rate_hz: float = lv.RF_RATE_HZ):
     """A PAL excerpt's video (mV) and carrier envelope on the CVBS PAL
     lattice: two arrays of shape (frames, 709 379), float64, sample n of a
     frame (n + ½)/4fsc after 0H of its line 1, times from `line_time`."""
@@ -537,7 +537,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
 
     std = STANDARDS[args.standard]
-    rf = ra.read_rf_words(args.rf, count=int(args.frames * std.frame_s * rd.RF_RATE_HZ)
+    rf = ra.read_rf_words(args.rf, count=int(args.frames * std.frame_s * lv.RF_RATE_HZ)
                           if args.frames else None)
     numbers, times = line_timing(rf, std, args.sync_only)
     print(f"{times.size} lines found over {numbers[-1] + 1 if numbers.size else 0} numbered")

@@ -12,7 +12,7 @@ import numpy as np
 from scipy import special
 
 import cvbs_compare as cc
-import reference_demod as rd
+import laservision_standard as lv
 import standard_burst as sb
 import test_cvbs_compare_pal as tp
 import vits_measure as vm
@@ -114,9 +114,9 @@ class RfTest(unittest.TestCase):
 
     def test_sidebands_of_tone_fm_match_bessel(self):
         fc, fm, beta = 8.7e6, 2.0e6, 0.35
-        t = np.arange(4000) / rd.RF_RATE_HZ
+        t = np.arange(4000) / lv.RF_RATE_HZ
         x = np.cos(2 * np.pi * fc * t + beta * np.sin(2 * np.pi * fm * t))
-        line = np.full(cc.LINE_SAMPLES, (fc - rd.BLANKING_HZ) / rd.HZ_PER_IRE)
+        line = np.full(cc.LINE_SAMPLES, (fc - lv.BLANKING_HZ) / lv.HZ_PER_IRE)
         got_fc, lower, upper, lower2, upper2, _ = vm.sidebands(x, 0.0, 1.0, line, fm, (10.0, 60.0))
         self.assertAlmostEqual(got_fc, fc, delta=1.0)
         first = 20 * math.log10(special.jv(1, beta) / special.jv(0, beta))
@@ -129,7 +129,7 @@ class RfTest(unittest.TestCase):
         rng = np.random.default_rng(3)
         res = vm.Results()
         line = np.full(cc.LINE_SAMPLES, 0.0)
-        t = np.arange(int(70e-6 * rd.RF_RATE_HZ)) / rd.RF_RATE_HZ
+        t = np.arange(int(70e-6 * lv.RF_RATE_HZ)) / lv.RF_RATE_HZ
         for _ in range(2000):
             phi, theta = rng.uniform(0, 2 * np.pi, 2)
             x = np.cos(2 * np.pi * fc * t + theta + beta * np.sin(2 * np.pi * fm * t + phi))
@@ -150,8 +150,8 @@ class PalTest(unittest.TestCase):
 
     def test_pal_demodulation_reads_a_steady_carrier_in_mv(self):
         n = 40_000
-        t = np.arange(n) / rd.RF_RATE_HZ
-        f = rd.PAL.blanking_hz + 350.0 * rd.PAL.hz_per_unit
+        t = np.arange(n) / lv.RF_RATE_HZ
+        f = lv.PAL.blanking_hz + 350.0 * lv.PAL.hz_per_unit
         video, envelope = vm.demodulate_block_pal(1000.0 * np.cos(2 * np.pi * f * t))
         middle = slice(n // 4, 3 * n // 4)
         self.assertAlmostEqual(float(np.mean(video[middle])), 350.0, delta=0.5)

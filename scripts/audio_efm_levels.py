@@ -97,7 +97,7 @@ from pathlib import Path
 import numpy as np
 from scipy import ndimage, signal
 
-import reference_demod as rd
+import laservision_standard as lv
 import rf_analysis as ra
 import vits_measure as vm
 
@@ -220,7 +220,7 @@ def carrier_amplitude(x: np.ndarray, std: LevelsStandard = NTSC) -> tuple[float,
     values = []
     bin_ids, bin_env, noise = [], [], []
     start = 0
-    us = rd.RF_RATE_HZ * 1e-6
+    us = lv.RF_RATE_HZ * 1e-6
     width = int(round(FLAT_WINDOW_US * us))
     while start + 2 * vm.PAD < x.size:
         stop = min(start + vm.BLOCK, x.size)
@@ -232,9 +232,9 @@ def carrier_amplitude(x: np.ndarray, std: LevelsStandard = NTSC) -> tuple[float,
         flat = (ndimage.maximum_filter1d(video, width) - ndimage.minimum_filter1d(video, width)
                 < std.flat_range)
         if std is NTSC:
-            freq = rd.BLANKING_HZ + video * rd.HZ_PER_IRE
+            freq = lv.BLANKING_HZ + video * lv.HZ_PER_IRE
         else:
-            freq = rd.PAL.blanking_hz + video * float(rd.PAL.hz_per_unit)
+            freq = lv.PAL.blanking_hz + video * float(lv.PAL.hz_per_unit)
         for i, h in enumerate(edges):
             if not lo <= h < hi or h + period + 50 > video.size:
                 continue
@@ -263,7 +263,7 @@ def blank_line_noise(video: np.ndarray, edges, first: int, std: LevelsStandard =
     """Noise power (IRE², PAL mV²) in the video band on each flat blank line
     after the field's first normal-sync line at edges[first] (NTSC 11–15
     after line 10)."""
-    us = rd.RF_RATE_HZ * 1e-6
+    us = lv.RF_RATE_HZ * 1e-6
     out = []
     for k in std.blank_line_offsets:
         if first + k >= len(edges):
@@ -275,7 +275,7 @@ def blank_line_noise(video: np.ndarray, edges, first: int, std: LevelsStandard =
         if abs(seg.mean()) > std.blank_limit or seg.std() > std.blank_limit:
             continue
         spectrum = np.fft.rfft(seg - seg.mean())
-        f = np.fft.rfftfreq(seg.size, 1 / rd.RF_RATE_HZ)
+        f = np.fft.rfftfreq(seg.size, 1 / lv.RF_RATE_HZ)
         out.append(float(2 * np.sum(np.abs(spectrum[f <= std.video_band_hz]) ** 2) / seg.size ** 2))
     return out
 
@@ -328,13 +328,13 @@ def recorded_levels(x: np.ndarray, std: LevelsStandard = NTSC) -> dict:
     while start + 2 * pad < x.size:
         stop = min(start + block, x.size)
         seg = x[start:stop] - x[start:stop].mean()
-        f = np.fft.fftfreq(seg.size, 1 / rd.RF_RATE_HZ)
+        f = np.fft.fftfreq(seg.size, 1 / lv.RF_RATE_HZ)
         spectrum = np.fft.fft(seg)
         positive = 2 * (f > 0)
-        t = (start + np.arange(seg.size)) / rd.RF_RATE_HZ
+        t = (start + np.arange(seg.size)) / lv.RF_RATE_HZ
 
         def analytic(lo, hi, edge):
-            return np.fft.ifft(spectrum * rd.raised_cosine_band(f, lo, hi, edge) * positive)
+            return np.fft.ifft(spectrum * lv.raised_cosine_band(f, lo, hi, edge) * positive)
 
         def audio_phase(name):
             # The subcarrier's phase less its nominal ramp is an audio-band
@@ -344,7 +344,7 @@ def recorded_levels(x: np.ndarray, std: LevelsStandard = NTSC) -> dict:
             z = analytic(fa - SUBCARRIER_HALF_BAND_HZ, fa + SUBCARRIER_HALF_BAND_HZ, AM_EDGE_HZ)
             ramp = 2 * np.pi * fa * t
             beta = np.unwrap(np.angle(z * np.exp(-1j * ramp)))
-            smooth = np.real(np.fft.ifft(np.fft.fft(beta) * rd.raised_cosine_band(
+            smooth = np.real(np.fft.ifft(np.fft.fft(beta) * lv.raised_cosine_band(
                 f, 0.0, PHASE_LOW_PASS_HZ, PHASE_LOW_PASS_HZ / 2)))
             return ramp + smooth, z
 
@@ -366,7 +366,7 @@ def recorded_levels(x: np.ndarray, std: LevelsStandard = NTSC) -> dict:
         amplitude_sum += np.sum(np.abs(carrier[lo:hi]))
         power += np.sum(env2[lo:hi])
         count += hi - lo
-        y = np.real(np.fft.ifft(spectrum * rd.raised_cosine_band(f, *EFM_BASEBAND_HZ, AM_EDGE_HZ)))
+        y = np.real(np.fft.ifft(spectrum * lv.raised_cosine_band(f, *EFM_BASEBAND_HZ, AM_EDGE_HZ)))
         efm_power += np.sum(y[lo:hi] ** 2)
         peak_y.append(np.abs(y[lo:hi:4]))
         peak_env.append(env2[lo:hi:4])
@@ -397,7 +397,7 @@ def recorded_levels(x: np.ndarray, std: LevelsStandard = NTSC) -> dict:
 def measure(x: np.ndarray, std: LevelsStandard = NTSC) -> dict:
     a_c, lines, slope, noise = carrier_amplitude(x, std)
     carrier_power = a_c * a_c / 2
-    f, p = signal.welch(x - x.mean(), rd.RF_RATE_HZ, nperseg=SEGMENT)
+    f, p = signal.welch(x - x.mean(), lv.RF_RATE_HZ, nperseg=SEGMENT)
     df = f[1] - f[0]
 
     def density(lo, hi):

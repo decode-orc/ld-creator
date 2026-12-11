@@ -840,8 +840,8 @@ RF's:
 | Ideal disc, CLV, 10.1 m/s from 55 mm | `ntsc_round_trip_clv.yaml` | `ld-decode --NTSC` | `c136539ed6911383fbcba52888261d98a9e5d5f8292720f73ea2ac92915eaa1e` |
 
 **Two decoders.** Every RF is decoded by the pinned ld-decode and by
-`scripts/reference_demod.py`, a demodulator written from IEC 60857 alone.
-The reference decoder applies the §9.1.7 playback equaliser and, for disc
+the reference demodulator (`tools/reference_demod`), written from IEC 60857
+alone. The reference decoder applies the §9.1.7 playback equaliser and, for disc
 RF, divides out the S11 readout transfer. It does not compensate the DdD
 capture filter, so on the disc baselines it shows that filter's effect
 rather than a decode of the disc.
@@ -1894,7 +1894,7 @@ rest less), except where ld-decode's calibration moves (below).
 | AV1 | no change beyond each threshold | confirmed on the carrier diagnostic; **refuted** on every disc | Disc effect (below) |
 
 **AV1 triage (Task 6.4).** Each refuted disc was decoded again with
-`reference_demod.py` (with a sharp RF high-pass at 3.3 MHz, above the
+the reference demodulator (with a sharp RF high-pass at 3.3 MHz, above the
 f_c − f_I − f_II line at 2.99 MHz, and without the inverse MTF, whose
 gain near the cut-off would amplify the products there), and the same A/B
 taken. ld-decode decodes a given RF bit-exactly (a second decode of a
@@ -3152,7 +3152,7 @@ chroma phase and 0.65 ns in F3d.
 
 ### The fitted reference demodulator (HLD open-points plan Task 5.7)
 
-**What is new.** `scripts/reference_demod.py` fits the FM's phase and
+**What is new.** The reference demodulator fits the FM's phase and
 amplitude to the RF band instead of reading the band's instantaneous
 frequency (scripts README). The fit predicts the FM image and, from a
 disc, the pit train's 3rd and 5th harmonics, which bias the instantaneous
@@ -3167,7 +3167,7 @@ decoded again: the baselines, the Phase 8 impairments and their sweeps,
 the Phase 9 noise runs and their sweeps, the Phase 10 runs and the player
 profiles' baselines.
 
-**Synthetic check** (`test_reference_demod.py`): the chroma gain of a 100 %
+**Synthetic check** (`tests/unit/test_reference_demod.cpp`): the chroma gain of a 100 %
 chroma bar does not depend on the carrier's phase (within ±0.05 % over
 3.2 µs windows at eight phases), from the carrier and from a pit train
 read through a known transfer.

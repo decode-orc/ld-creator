@@ -34,6 +34,7 @@ import numpy as np
 import audio_efm_checks
 import defect_checks
 import playback_checks
+import reference_decoder
 import rf_analysis as ra
 from scipy import special
 
@@ -988,7 +989,6 @@ def check_reference_demod(runner, vits, outer: Run):
     open-points plan Task 5.2), and 55 mm, where the readout cuts the
     chroma's upper sideband (S11 note, PAL section).
     """
-    import reference_demod as rd
     carrier_dir = runner.out / "carrier_diagnostic"
     carrier = runner.disc("carrier_diagnostic", vits, 0, cav(INNER_MM), "domesday_duplicator",
                           [], blocks={"output": {"rf_path": str(carrier_dir / "rf.ddd.flac"),
@@ -1003,7 +1003,7 @@ def check_reference_demod(runner, vits, outer: Run):
                                  ("CAV 55 mm, ideal capture", inner_ideal, True, False)):
         out = r.directory / "reference.cvbs"
         options = ["--mtf", str(r.directory / "rf.resolved.yaml")] if mtf else []
-        rd.main([str(r.rf_path), str(vits), str(out), "--playback-equaliser", *options])
+        reference_decoder.decode_video(r.rf_path, vits, out, ["--playback-equaliser", *options])
         rows, passed = score_pal_decode(truth, read_pal_frame(out))
         if not judged:
             for row in rows:
@@ -1261,7 +1261,7 @@ def report(results) -> str:
         reference = results.get("reference_demod")
         if reference:
             lines += ["", "## Reference demodulator against the truth (PAL plan Task 6.3)", "",
-                      "`reference_demod.py --playback-equaliser` (and `--mtf` on the disc), "
+                      "`reference-demod --playback-equaliser` (and `--mtf` on the disc), "
                       "scored on a subset of pal-round-trip-metrics.md's measurements: "
                       "decoded minus truth (levels, F1) or decoded/truth − 1 (chroma).", "",
                       "| Measurement | " + " | ".join(reference) + " | Threshold |",
@@ -1419,6 +1419,7 @@ def main() -> int:
     global P
     P = PROFILES[args.standard]
     runner = Runner(args.build_dir.resolve(), "pal" if P is PAL else "")
+    reference_decoder.set_build_dir(args.build_dir.resolve())
     results = {"versions": {"ld-creator": tool_version([runner.ld_creator]),
                             "videosynth": tool_version(["videosynth"])},
                "checks": []}

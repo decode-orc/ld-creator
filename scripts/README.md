@@ -39,8 +39,8 @@ keeps Python's bytecode cache out of the source tree.
 | `efm_compare.py` | The EFM comparator (audio and EFM plan Task 6.1): t-values aligned by a unique 1000-run window and a banded edit distance (EF1); BLER from an independent 14-to-8 demodulation and C1 syndrome check written from IEC 60908 (EF2), with the run-in after a restart and the run-out before a stop counted apart; subcode Q with its CRC (EF5); and decode-orc's PCM and sectors from the truth's and the decode's `.efm` (EF3, EF4); `--standard pal` takes PAL's 294-frame run-in and decode-orc's PAL source |
 | `test_efm_compare.py` | Self-tests on a synthetic EFM stream from an encoder written in the test (C1 parity, interleave, inversion, subcode, merging bits): no block errors, a wrong byte, one t-value in 10³, the Q CRC, the run-in after a restart and the run-out before a stop, slips, the settling run, the sector and PCM comparisons; and the EFM table against the IEC 60908 transcription |
 | `end_to_end.py` | Runs a programme of stills and moving clips through videosynth, ld-creator and ld-decode on five discs, for viewing: leaves the original and decoded CVBS side by side for decode-orc, with the comparator's measurements of each. NTSC only: it is a viewing aid, and the PAL round trip's decodes can be viewed the same way |
-| `reference_demod.py` | A reference demodulator written from IEC 60857, and for PAL from IEC 60856 (PAL plan Task 6.3), alone: FM demodulation, de-emphasis, the §9.1.7 playback equaliser and the inverse readout transfer; writes CVBS the comparator scores. The carrier's phase and amplitude are fitted so that the RF they predict, with the FM image and, from a disc, the pit train's harmonics, matches the analytic band (HLD open-points plan Task 5.7), so its chroma does not depend on the carrier's phase. With `--mtf`, the inverse readout also undoes the Domesday Duplicator's filter and amplifier when the run was captured through it (HLD open-points plan Task 5.2). Its `audio` mode recovers analogue channels I and II from the RF by §8 alone (audio and EFM plan Task 5.3) and writes a WAV aligned sample for sample with the truth's |
-| `test_reference_demod.py` | Self-tests of the reference demodulator on synthetic FM, video and audio, on both standards, and of its chroma against the carrier's phase on synthetic FM and an exact pit train |
+| `reference_decoder.py` | Runs the reference demodulator, a decoder written from IEC 60857, and for PAL from IEC 60856, alone (the C++ tool `tools/reference_demod`, built as `reference-demod`; TESTING.md, "Independent verification"): `decode_video` writes CVBS the comparator scores, `decode_audio` and `demodulate_audio` recover analogue channels I and II by §8 to a WAV aligned sample for sample with the truth's, and `demodulate_block` decodes one block of RF samples for `chroma_prediction.py`. The executable is `$REFERENCE_DEMOD` when set, else `build/tools/reference_demod/reference-demod` |
+| `laservision_standard.py` | The IEC 60857 and IEC 60856 values and filters the scripts share with the reference demodulator: carrier frequencies, de-emphasis, the §9.1.7 playback equaliser, the video low-pass, the RF band and the capture filter's inverse |
 | `vits_measure.py` | Absolute VITS measurements without a truth file: burst level and timing, VIRS, the NTC-7 composite and combination lines, found by content. Measures a decoded `.cvbs` (a PAL one by the PAL comparator's truth-conformance measurements, against IEC 60856 Figures 7–10), or raw RF through a line-locked IEC 60857 demodulation with an optional FM sideband fit, per line and averaged coherently over the lines (each sideband referred to its carrier and its modulation phase removed, so a real disc's noise averages out); used on real captures. `rf --standard pal` measures PAL RF frame-locked through the IEC 60856 chain (`line_lock.frame_locked_video`) with the PAL comparator's windows, adding the burst and the carrier envelope's ratios from sync tip to blanking and blanking to white (PAL plan Task 9.2) |
 | `standard_burst.py` | Copies an NTSC truth with every colour burst replaced by the BT.470-6 burst (5.3 µs, 9 cycles), or a PAL truth with the BT.1700 burst (5.6 µs, 10 cycles), for the burst bisection of `docs-tech/user/ld-decode-findings.md`. The pinned videosynth's burst is already standard, so it matters only for truths from earlier videosynth versions |
 | `test_vits_measure.py` | Self-tests of both on synthetic lines and synthetic FM, including the coherent sidebands under noise at random modulation phases |
@@ -62,7 +62,7 @@ keeps Python's bytecode cache out of the source tree.
 | `test_crosstalk_noise.py` | Self-tests on synthetic carriers: the CNR from the in-phase part, slow phase wander as a quadrature excess, additive noise that does not follow the envelope, the neighbour coefficient at a still boundary, the CLV lag search, and frame starts from the vertical-interval gaps; on PAL, frame starts, averaging over four-frame colour sequences and the frame's analytic signal |
 | `chroma_prediction.py` | Carries the truth's VIRS and NTC-7 composite lines through pre-emphasis, FM, the limiter, the cutting exposure, the readout transfer of the actual pit train (pit geometry, focus, tilt) and the reference demodulator's decode, and predicts each disc impairment's C1, B1, C1b, F3g and F3d change against the ideal disc (outliers plan Task 2.4), and the cut through the recorder's aperture corrector (Task 5.3). NTSC only: the PAL predictions use the narrow-band estimate of `impairment_predictions.py`, and the full chain's PAL port waits on PAL metrics open item 16 |
 | `test_chroma_prediction.py` | Self-tests of the aperture corrector's laser pattern: a carrier at its crossover unchanged, the segment levels against the pattern evaluated directly, and its strength |
-| `fit_ddd_filter.py` | Fits the DomesdayDuplicator anti-alias filter's effective component values to the measured board (register S13.filter_fit); prints the values the model uses and the residuals. `response(f)` is the fitted chain, which `reference_demod.py` divides out and `chroma_prediction.py --capture-filter` applies |
+| `fit_ddd_filter.py` | Fits the DomesdayDuplicator anti-alias filter's effective component values to the measured board (register S13.filter_fit); prints the values the model uses and the residuals. `response(f)` is the fitted chain, which the reference demodulator divides out and `chroma_prediction.py --capture-filter` applies |
 | `fit_vlp830_response.py` | Fits the `bbc_vlp830` player profile to the digitised BBC RD 1986/01 Fig. 8 (register S12.vlp830_fit); holds the digitised points and describes how they were read; prints the poles and the residuals |
 | `compare_bbc_fig6.py` | Compares the readout model's attenuation at 17 MHz against radius with the digitised BBC RD 1986/01 Fig. 6 (register S11.vlp830_equivalent_optics): holds the points and describes how they were read; fits the reference optics, an offset, and an offset with an effective NA |
 | `bouwhuis_tables.py` | Parses the digitised figure tables of a Bouwhuis et al. (1985) extract (kept outside the repository) into one long-form CSV per table, keeping each cell as printed with its flags (≈, merged, gaps, bounds, ranges), and an index with each table's page and reading error (validation plan Task 2.4) |
@@ -336,7 +336,8 @@ their own, on any run's resolved project and taps (either standard):
 ```bash
 python3 -E -B scripts/efm_measure.py <run>/rf.resolved.yaml <run>/taps/recording_limiter \
     [--begin S] [--end S] [--level] [--rf <run>/rf.ddd.flac] [--json out.json]
-python3 -E -B scripts/reference_demod.py audio <rf.ddd.flac> <rf.resolved.yaml> <out.wav>
+build/tools/reference_demod/reference-demod audio <rf.ddd.flac> <rf.resolved.yaml> <out.wav> \
+    [--deviation out.f64] [--threads N]
 ```
 
 ## Round trip
@@ -400,7 +401,7 @@ the PAL projects and `ld-decode --PAL`, below):
    `tests/functional/projects/ntsc_round_trip_<baseline>.yaml`, decodes the RF
    with `ld-decode --NTSC` (adding `-m 0` for RF with no readout MTF), and
    compares the decoded CVBS with the truth.
-5. It decodes the same RF with `reference_demod.py` (with the playback
+5. It decodes the same RF with the reference demodulator (with the playback
    equaliser, and for disc RF the inverse readout transfer) and compares
    that too. If the reference decoder recovers the truth, the RF carries the
    IEC 60857 signal. On RF captured through the Domesday Duplicator
@@ -427,8 +428,8 @@ python3 -E -B scripts/cvbs_compare.py <truth.cvbs> <decoded.cvbs> [--json out.js
 and so does the reference demodulator:
 
 ```bash
-python3 -E -B scripts/reference_demod.py <rf.ddd.flac> <truth.cvbs> <out.cvbs> \
-    [--playback-equaliser] [--mtf <resolved project>]
+build/tools/reference_demod/reference-demod <rf.ddd.flac> <truth.cvbs> <out.cvbs> \
+    [--playback-equaliser] [--mtf <resolved project>] [--threads N]
 ```
 
 The recorded results are in `docs-tech/user/ntsc-round-trip-metrics.md`
@@ -632,7 +633,7 @@ python3 -E -B scripts/vits_measure.py rf <rf.ddd.flac> [--frames N] \
     [--playback-equaliser] [--sidebands] [--rf-band LOW HIGH]
 ```
 
-The RF mode demodulates as `reference_demod.py` does (IEC 60857 carrier
+The RF mode demodulates as the reference demodulator does (IEC 60857 carrier
 frequencies, de-emphasis, optionally the §9.1.7 playback equaliser), but
 with no readout or capture compensation, and resamples each line to 4fsc
 from its own sync. Its default RF band starts at 4 MHz, above the analogue

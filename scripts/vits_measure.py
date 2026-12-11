@@ -10,7 +10,7 @@ nominal values, the same way on any source:
   the videosynth truth);
 - ``rf``: raw RF (``.s16`` at 40 MSPS, ld-creator's or a DomesdayDuplicator
   capture cut with ld-cut), demodulated by the IEC 60857 chain of
-  ``reference_demod.py`` and line-locked to its own syncs, so no frame
+  ``laservision_standard.py`` and line-locked to its own syncs, so no frame
   alignment is needed.
 
 Lines are found by their content, not their number, because discs carry
@@ -60,7 +60,7 @@ from scipy import interpolate
 
 import cvbs_compare as cc
 import rf_analysis as ra
-import reference_demod as rd
+import laservision_standard as lv
 
 # Classification thresholds (IRE), well clear of the nominal levels they
 # separate: a 100 IRE bar, a 50 IRE VIRS luminance reference, 7.5 IRE black.
@@ -78,7 +78,7 @@ RF_BAND_HZ = (4.0e6, 18.5e6)
 RF_EDGE_HZ = 1.0e6
 BLOCK = 1 << 20              # RF samples demodulated per FFT block
 PAD = 1 << 14                # discarded at each block edge
-RF_PER_OUT = rd.RF_RATE_HZ / rd.OUT_RATE_HZ
+RF_PER_OUT = lv.RF_RATE_HZ / lv.OUT_RATE_HZ
 LINE_RF = cc.LINE_SAMPLES * RF_PER_OUT
 SYNC_SLICE_IRE = -20.0
 SYNC_WIDTH_US = (4.2, 5.2)   # normal sync 4.7 µs; equalising 2.3, broad 27
@@ -324,7 +324,7 @@ def pal_rf_table(path: Path, frames: int | None, equalise: bool) -> str:
     if frames is not None:
         # One frame more than asked: the first whole frame starts after the
         # excerpt's first vertical interval.
-        rf = rf[:min(rf.size, int((frames + 1) * ll.PAL.frame_s * rd.RF_RATE_HZ))]
+        rf = rf[:min(rf.size, int((frames + 1) * ll.PAL.frame_s * lv.RF_RATE_HZ))]
     numbers, times = ll.line_timing(rf, ll.PAL)
     starts = ll.whole_frame_starts(numbers, ll.PAL, frames, rf=rf, times=times)
     video, env = ll.frame_locked_video(rf, numbers, times, starts, equalise)
@@ -334,14 +334,14 @@ def pal_rf_table(path: Path, frames: int | None, equalise: bool) -> str:
 def demodulate_block(x, band, equalise):
     """Video (IRE, de-emphasised, 40 MSPS) and the carrier envelope."""
     n = x.size
-    f = np.fft.fftfreq(n, 1 / rd.RF_RATE_HZ)
+    f = np.fft.fftfreq(n, 1 / lv.RF_RATE_HZ)
     spectrum = np.fft.fft(x - x.mean())
-    z_spec = spectrum * rd.raised_cosine_band(f, *band, RF_EDGE_HZ) * (f > 0) * 2
+    z_spec = spectrum * lv.raised_cosine_band(f, *band, RF_EDGE_HZ) * (f > 0) * 2
     z = np.fft.ifft(z_spec)
     dz = np.fft.ifft(2j * np.pi * f * z_spec)
     inst = np.imag(np.conj(z) * dz) / (2 * np.pi * np.maximum(np.abs(z) ** 2, 1e-300))
-    raw = (inst - rd.BLANKING_HZ) / rd.HZ_PER_IRE
-    video = np.real(np.fft.ifft(np.fft.fft(raw) * rd.video_filter(f, equalise)))
+    raw = (inst - lv.BLANKING_HZ) / lv.HZ_PER_IRE
+    video = np.real(np.fft.ifft(np.fft.fft(raw) * lv.video_filter(f, equalise)))
     return video, np.abs(z)
 
 
@@ -353,34 +353,34 @@ PAL_SYNC_SLICE_MV = -150.0
 PAL_SYNC_WIDTH_US = (4.2, 5.2)  # 4.7 µs; equalising 2.35, broad 27.3
 PAL_SYNC_TIP_US = (1.0, 3.5)
 PAL_BACK_PORCH_US = (8.6, 10.1)
-PAL_LINE_RF = 64e-6 * rd.RF_RATE_HZ
+PAL_LINE_RF = 64e-6 * lv.RF_RATE_HZ
 
 
 def demodulate_block_pal(x, band=PAL_RF_BAND_HZ, equalise=False):
     """PAL video (mV, de-emphasised, 40 MSPS) and the carrier envelope,
-    through the IEC 60856 chain of `reference_demod.py`."""
+    through the IEC 60856 chain of `laservision_standard.py`."""
     n = x.size
-    f = np.fft.fftfreq(n, 1 / rd.RF_RATE_HZ)
+    f = np.fft.fftfreq(n, 1 / lv.RF_RATE_HZ)
     spectrum = np.fft.fft(x - x.mean())
-    z_spec = spectrum * rd.raised_cosine_band(f, *band, RF_EDGE_HZ) * (f > 0) * 2
+    z_spec = spectrum * lv.raised_cosine_band(f, *band, RF_EDGE_HZ) * (f > 0) * 2
     z = np.fft.ifft(z_spec)
     dz = np.fft.ifft(2j * np.pi * f * z_spec)
     inst = np.imag(np.conj(z) * dz) / (2 * np.pi * np.maximum(np.abs(z) ** 2, 1e-300))
-    raw = (inst - rd.PAL.blanking_hz) / float(rd.PAL.hz_per_unit)
-    video = np.real(np.fft.ifft(np.fft.fft(raw) * rd.video_filter(f, equalise, rd.PAL)))
+    raw = (inst - lv.PAL.blanking_hz) / float(lv.PAL.hz_per_unit)
+    video = np.real(np.fft.ifft(np.fft.fft(raw) * lv.video_filter(f, equalise, lv.PAL)))
     return video, np.abs(z)
 
 
 def sync_edges_pal(video):
     """0H of each normal-sync PAL line (fractional RF samples), from the
     video low-passed below the pilot burst."""
-    f = np.fft.rfftfreq(video.size, 1 / rd.RF_RATE_HZ)
-    slow = np.fft.irfft(np.fft.rfft(video) * rd.raised_cosine_band(
+    f = np.fft.rfftfreq(video.size, 1 / lv.RF_RATE_HZ)
+    slow = np.fft.irfft(np.fft.rfft(video) * lv.raised_cosine_band(
         f, 0.0, PAL_SYNC_LOW_PASS_HZ, 0.5e6), video.size)
     low = slow < PAL_SYNC_SLICE_MV
     falls = np.flatnonzero(~low[:-1] & low[1:])
     rises = np.flatnonzero(low[:-1] & ~low[1:])
-    us = rd.RF_RATE_HZ * 1e-6
+    us = lv.RF_RATE_HZ * 1e-6
     out = []
     for k in falls:
         i = np.searchsorted(rises, k)
@@ -405,7 +405,7 @@ def sync_edges(video):
     falls = np.flatnonzero(~low[:-1] & low[1:])
     rises = np.flatnonzero(low[:-1] & ~low[1:])
     out = []
-    us = rd.RF_RATE_HZ * 1e-6
+    us = lv.RF_RATE_HZ * 1e-6
     for k in falls:
         r = rises[np.searchsorted(rises, k)] if np.searchsorted(rises, k) < rises.size else None
         if r is None or not SYNC_WIDTH_US[0] * us < r - k < SYNC_WIDTH_US[1] * us:
@@ -453,8 +453,8 @@ def sidebands(x, h, scale, video_line, f_mod, t_window):
     Least-squares fit, over the window, of the raw RF to tones at
     fc + k·f_mod (|k| ≤ 3) with fc from the window's mean video level.
     """
-    fc = rd.BLANKING_HZ + cc.level(video_line, *t_window, whole_cycles=False) * rd.HZ_PER_IRE
-    rate = rd.RF_RATE_HZ * scale      # block samples per second of this line
+    fc = lv.BLANKING_HZ + cc.level(video_line, *t_window, whole_cycles=False) * lv.HZ_PER_IRE
+    rate = lv.RF_RATE_HZ * scale      # block samples per second of this line
     a = int(math.ceil(h + t_window[0] * 1e-6 * rate))
     b = int(math.floor(h + t_window[1] * 1e-6 * rate))
     t = (np.arange(a, b) - h) / rate
@@ -498,8 +498,8 @@ def measure_sidebands(x, h, scale, line, res: Results):
 def rf_lines(path: Path, frames: int | None, band, equalise, res: Results,
              sideband_fit: bool = False):
     rf = ra.read_rf_words(path)
-    limit = rf.size if frames is None else min(rf.size, int(frames * rd.FRAME_PERIOD_S
-                                                             * rd.RF_RATE_HZ))
+    limit = rf.size if frames is None else min(rf.size, int(frames * lv.FRAME_PERIOD_S
+                                                             * lv.RF_RATE_HZ))
     start = 0
     n_out = np.arange(cc.LINE_SAMPLES) + cc.ORIGIN_SAMPLES
     while start + 2 * PAD < limit:
@@ -522,7 +522,7 @@ def rf_lines(path: Path, frames: int | None, band, equalise, res: Results,
                 measure_sidebands(x, h, period / LINE_RF, line, res)
             # Carrier envelope at sync tip and blanking: the RF transfer's
             # slope between 7.6 and 8.1 MHz.
-            us = rd.RF_RATE_HZ * 1e-6
+            us = lv.RF_RATE_HZ * 1e-6
             tip = env[int(h + 1 * us):int(h + 3.7 * us)].mean()
             blank = env[int(h + 8.2 * us):int(h + 9.0 * us)].mean()
             res.add("Envelope, blanking / sync tip", blank / tip)

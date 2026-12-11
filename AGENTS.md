@@ -58,7 +58,7 @@
 - Fixtures: generated media (CVBS, WAV, EFM, RF) is **never** committed. Round-trip inputs are produced by the pinned videosynth from committed project YAML at test time, into the build tree.
 - Output: tests and scripts must write generated media under the build directory, never into the source tree. The one exception is `scripts/doc_diagrams.py`, whose SVG figures are documentation source for `docs/mastering-process/images/` (§9.2.1).
 - CI: the default unit-test lane must stay fast and mocked; do **not** add functional tests to it.
-- Independent verification: `scripts/` analysis tools share no code with ld-creator or ld-decode, run with `python3 -E -B` in the dev shell (`-B` keeps bytecode out of the source tree), and are developer checks, not ctest targets (TESTING.md, "Independent verification"). The one exception is the round-trip wrapper `tests/functional/test_round_trip.cpp`, which runs `scripts/round_trip.py` on the carrier diagnostic.
+- Independent verification: `scripts/` analysis tools share no code with ld-creator or ld-decode, run with `python3 -E -B` in the dev shell (`-B` keeps bytecode out of the source tree), and are developer checks, not ctest targets (TESTING.md, "Independent verification"). The one exception is the round-trip wrapper `tests/functional/test_round_trip.cpp`, which runs `scripts/round_trip.py` on the carrier diagnostic. The reference demodulator is the one C++ analysis tool: `tools/reference_demod` shares no code with ld-creator (its own sources, FFT and CMake target; only the unit tests link its library), and the scripts run it through `scripts/reference_decoder.py`.
 
 ### 3.2 Logging
 - **info**: normal lifecycle messages, stage transitions, validation summaries.

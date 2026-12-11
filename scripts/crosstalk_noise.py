@@ -80,10 +80,10 @@ from scipy import fft as sfft
 from dataclasses import dataclass
 
 import line_lock as ll
-import reference_demod as rd
+import laservision_standard as lv
 import rf_analysis as ra
 
-RF_RATE_HZ = rd.RF_RATE_HZ
+RF_RATE_HZ = lv.RF_RATE_HZ
 
 LINES = 525
 SPL = ll.SAMPLES_PER_LINE                      # 2730
@@ -722,7 +722,7 @@ def frame_pictures_and_luma(rf: np.ndarray, geo: Geometry = NTSC):
     video, _ = vm.demodulate_block(np.asarray(rf, dtype=np.float64), vm.RF_BAND_HZ, False)
     # Luma only: a boxcar of one subcarrier period removes the chroma, which
     # inverts from frame to frame.
-    width = int(round(RF_RATE_HZ / rd.FSC_HZ))
+    width = int(round(RF_RATE_HZ / lv.FSC_HZ))
     video = np.convolve(video, np.ones(width) / width, mode="same")
     t, ph, amp = ll.sync_times(rf)
     numbers, kept = ll.number_lines(t)

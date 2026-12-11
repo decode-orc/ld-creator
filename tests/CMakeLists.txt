@@ -35,10 +35,14 @@ function(ld_creator_add_test_target target directory label)
 endfunction()
 
 ld_creator_add_test_target(ld_creator_unit_tests unit unit)
+# The reference demodulator's tests link its own library (it shares no code
+# with ld-creator; tools/reference_demod).
+target_link_libraries(ld_creator_unit_tests PRIVATE reference_demod_core)
 
 ld_creator_add_test_target(ld_creator_functional_tests functional functional)
-# Functional tests drive the real executable, so it must be built first.
-add_dependencies(ld_creator_functional_tests ld-creator)
+# Functional tests drive the real executable, and the round trip the
+# reference demodulator, so both must be built first.
+add_dependencies(ld_creator_functional_tests ld-creator reference-demod)
 target_compile_definitions(ld_creator_functional_tests
     PRIVATE LD_CREATOR_EXECUTABLE="$<TARGET_FILE:ld-creator>")
 

@@ -13,7 +13,7 @@ runner and adds the results to its report:
   1 kHz tone from its tap against the WAV; the pre-emphasis response of
   the sweep, demodulated from the RF, against 100 kHz·|1 + jωt₁|; the EFM
   in the subcarrier band.
-- Task 5.3: the reference demodulator's audio (`reference_demod.py audio`)
+- Task 5.3: the reference demodulator's audio (`reference-demod audio`)
   against the WAV: level, response, THD+N, noise, crosstalk, polarity,
   delay.
 - Task 5.4: `efm_measure.py` on the pit pattern: t-values with an ideal
@@ -53,7 +53,8 @@ from audio_compare import (MULTITONE_SETTLE_SAMPLES, RESPONSE_POINTS_HZ, band_re
 import audio_efm_test_media as media
 import efm_measure as em
 import playback_checks
-import reference_demod as rd
+import laservision_standard as lv
+import reference_decoder
 import rf_analysis as ra
 
 REPO = Path(__file__).resolve().parents[1]
@@ -555,11 +556,10 @@ def run_checks(runner, cav_geometry) -> tuple[dict, list]:
     whole = runner.disc("audio_programme", cvbs, PROGRAMME_FRAMES[0], cav_geometry,
                         "domesday_duplicator", [], frames=PROGRAMME_FRAMES[1],
                         inputs={**audio, **efm})
-    print("reference_demod.py audio", flush=True)
+    print("reference-demod audio", flush=True)
     rf = ra.read_rf(whole.rf_path, "domesday_duplicator")
-    m0, deviation, decoded = rd.demodulate_audio(rf, PROGRAMME_FRAMES[0])
-    rd.write_wav_float(whole.directory / "reference_audio.wav",
-                       np.concatenate([np.zeros((m0, 2)), decoded]))
+    m0, deviation, decoded = reference_decoder.demodulate_audio(
+        whole.rf_path, whole.directory / "rf.resolved.yaml", whole.directory / "reference_audio.wav")
     results["pre_emphasis"], ok = check_pre_emphasis(m0, deviation, wav)
     checks.append(("A3 pre-emphasis of the sweep, from the RF, against 100 kHz·|1 + jωt₁|", ok))
     results["pre_emphasis_multitone"], ok = check_pre_emphasis_multitone(m0, deviation, wav)
@@ -712,13 +712,11 @@ def run_pal_checks(runner, cav_geometry) -> tuple[dict, list]:
     results["a4"], ok = check_a4(a4, wav, PAL_TONE_FRAMES, std)
     checks.append(("A4 (PAL) deviation of 1 kHz against 100 kHz·A·(1 + jωt₁) from the WAV", ok))
 
-    print("ld-creator: the programme, and reference_demod.py audio (PAL)", flush=True)
+    print("ld-creator: the programme, and reference-demod audio (PAL)", flush=True)
     whole = runner.disc("audio_programme", cvbs, PAL_PROGRAMME_FRAMES[0], cav_geometry,
                         "domesday_duplicator", [], frames=PAL_PROGRAMME_FRAMES[1], inputs=audio)
-    rf = ra.read_rf(whole.rf_path, "domesday_duplicator")
-    m0, deviation, decoded = rd.demodulate_audio(rf, PAL_PROGRAMME_FRAMES[0], rd.PAL)
-    rd.write_wav_float(whole.directory / "reference_audio.wav",
-                       np.concatenate([np.zeros((m0, 2)), decoded]))
+    m0, deviation, decoded = reference_decoder.demodulate_audio(
+        whole.rf_path, whole.directory / "rf.resolved.yaml", whole.directory / "reference_audio.wav")
     sweep = tuple(std.audio_per_frame * k for k in PAL_SWEEP_FRAMES)
     results["pre_emphasis"], ok = check_pre_emphasis(m0, deviation, wav, sweep)
     checks.append(("A3 pre-emphasis (PAL) of the sweep, from the RF, against "

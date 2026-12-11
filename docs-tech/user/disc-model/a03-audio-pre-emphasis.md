@@ -224,7 +224,7 @@ The plan's Task 3.1 acceptance, |1 + jωt₁| and its phase to 0.01 dB and
   capture, recording frames 60–309 of
   `tests/functional/projects/ntsc_audio_efm_round_trip_videosynth.yaml`
   (analogue at −30 dB, with EFM). Each subcarrier's deviation is
-  demodulated from the captured RF by `reference_demod.py`'s §8 chain
+  demodulated from the captured RF by the reference demodulator's §8 chain
   before its de-emphasis and set against the WAV. On the 20 Hz–20 kHz
   linear sweep at −20 dBFS, the transfer in 1/6-octave bands is set
   against the same band average of 100 kHz·|1 + jωt₁|, with the record

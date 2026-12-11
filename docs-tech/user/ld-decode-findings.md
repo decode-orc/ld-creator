@@ -60,7 +60,7 @@ found:
 
 ### The RF carries the IEC 60857 signal
 
-[`scripts/reference_demod.py`](../../scripts/README.md) is a demodulator
+The reference demodulator (`tools/reference_demod`, [scripts/README.md](../../scripts/README.md)) is a demodulator
 written from IEC 60857 alone. It shares no code with ld-creator or
 ld-decode. Its chain:
 
@@ -1380,7 +1380,7 @@ decoder's table. The bisection runs are single changes to a baseline:
 
 - **Decoded in `build/round_trip/`.** Each result is scored with
   `python3 -E -B scripts/cvbs_compare.py build/round_trip/round_trip.cvbs <decoded>.cvbs`.
-- **Reference decodes** are `scripts/reference_demod.py <rf.s16> round_trip.cvbs <out.cvbs>`.
+- **Reference decodes** are `reference-demod <rf.s16> round_trip.cvbs <out.cvbs>`.
 
 | Bisection | Change |
 |-----------|--------|

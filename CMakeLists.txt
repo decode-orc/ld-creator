@@ -228,6 +228,10 @@ target_link_libraries(ld-creator
 include(GNUInstallDirs)
 install(TARGETS ld-creator RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
+# The reference demodulator (tools/reference_demod): built alongside, sharing
+# no code with ld-creator.
+add_subdirectory(tools/reference_demod)
+
 if(LD_CREATOR_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
@@ -253,6 +257,8 @@ if(CLANG_FORMAT_EXE)
         "${CMAKE_CURRENT_SOURCE_DIR}/include/*.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/*.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/*.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/*.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/*.h"
     )
 
     file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/clang-format-stamps")
@@ -276,6 +282,7 @@ if(CLANG_FORMAT_EXE)
 
     add_custom_target(clang_format_check ALL DEPENDS ${FORMAT_STAMPS})
     add_dependencies(ld_creator_core clang_format_check)
+    add_dependencies(reference_demod_core clang_format_check)
 elseif(LD_CREATOR_ENABLE_CLANG_FORMAT)
     message(STATUS "clang-format not found — format checks disabled")
 endif()
@@ -292,6 +299,7 @@ if(LD_CREATOR_ENABLE_CLANG_TIDY)
 
     if(CLANG_TIDY_EXE)
         set_target_properties(ld_creator_core ld-creator
+            reference_demod_core reference-demod
             ${ld_creator_test_targets}
             PROPERTIES CXX_CLANG_TIDY "${CLANG_TIDY_EXE}"
         )

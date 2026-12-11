@@ -731,7 +731,7 @@ RF's:
 
 Each RF is decoded with ld-decode's defaults and again with its servos off
 (the same command plus `--no_mtf_servo --no_chroma_dg --no_auto_chroma`;
-Servo-referenced measurements), and by `scripts/reference_demod.py` with
+Servo-referenced measurements), and by the reference demodulator with
 `--playback-equaliser`, plus `--mtf <resolved project>` on the disc
 baselines. As on NTSC, the reference decoder divides out the S11 readout
 transfer but not the DdD capture filter.

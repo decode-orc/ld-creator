@@ -2,7 +2,8 @@
 
 The Nix flake is the authoritative build environment. Its development shell
 supplies CMake, Ninja, a C++20 toolchain, spdlog, SQLite, yaml-cpp, libFLAC
-(1.5 or later, for the `.ddd.flac` RF; found through pkg-config), Google Test,
+(1.5 or later, for the `.ddd.flac` RF; found through pkg-config), FFTW (the
+reference demodulator's transforms), Google Test,
 clang-format/clang-tidy, Python 3 (NumPy, SciPy, soundfile), MkDocs — and the pinned
 sister tools `videosynth`, `ld-decode` and decode-orc (`orc-cli`).
 
@@ -34,7 +35,9 @@ nix develop "git+file://$PWD" --command cmake -S . -B build -G Ninja
 nix develop "git+file://$PWD" --command cmake --build build
 ```
 
-The binary lands in `build/ld-creator`.
+The binary lands in `build/ld-creator`, and the reference demodulator the
+round trip decodes with (TESTING.md, "Independent verification") in
+`build/tools/reference_demod/reference-demod`.
 
 The flake is referenced as `git+file://$PWD`, so Nix copies only the files
 git tracks (with their uncommitted edits) into its store. A `path:`

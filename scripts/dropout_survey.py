@@ -111,10 +111,10 @@ from scipy import ndimage, optimize
 import capture_catalogue as cat
 import capture_survey as cs
 import line_lock as ll
-import reference_demod as rd
+import laservision_standard as lv
 import rf_analysis as ra
 
-RATE_HZ = rd.RF_RATE_HZ                  # the DomesdayDuplicator's 40 MSPS
+RATE_HZ = lv.RF_RATE_HZ                  # the DomesdayDuplicator's 40 MSPS
 SURVEY_FRAMES = 30                       # one second of NTSC, 1.2 s of PAL
 PITCH_M = cs.PITCH_MM * 1e-3             # the CAV radius convention of capture_survey
 EDGE_SKIP_S = 300e-6                     # events this close to an excerpt's ends are not measured
@@ -429,7 +429,7 @@ def baseband_split(rf: np.ndarray, event: Event, carrier_amplitude: float, carri
     x = x - x.mean()
     f = np.fft.rfftfreq(x.size, 1 / rate_hz)
     edge = 0.2 * standard.baseband_hz
-    base = np.fft.irfft(np.fft.rfft(x) * rd.raised_cosine_band(f, -1.0, standard.baseband_hz, edge),
+    base = np.fft.irfft(np.fft.rfft(x) * lv.raised_cosine_band(f, -1.0, standard.baseband_hz, edge),
                         x.size)
     ea, eb = event.start - a, event.end - a
     lo, hi = ea - window // 2, eb + window // 2

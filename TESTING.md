@@ -184,8 +184,7 @@ ld-creator or ld-decode (`scripts/`, see `scripts/README.md`):
   `scripts/test_cvbs_compare_pal.py` its PAL counterpart (on synthetic PAL
   frames: the 1136-sample lines, the subcarrier phase, the biphase codes and
   the PAL standard burst),
-  `scripts/test_reference_demod.py` the reference demodulator (video and
-  audio), `scripts/test_efm_measure.py` the EFM truth placement, and
+  `scripts/test_efm_measure.py` the EFM truth placement, and
   `scripts/test_audio_compare.py` and `scripts/test_efm_compare.py` the
   audio and EFM comparators (the latter on a stream from its own small EFM
   encoder), and `scripts/test_vits_measure.py`, `scripts/test_line_lock.py`,
@@ -360,7 +359,7 @@ discs, with the original and decoded CVBS side by side for decode-orc.
 diagnostic (about 35 s). It skips when videosynth, ld-decode or the analysis
 Python (NumPy, SciPy) is missing. It asserts the comparator's own check,
 that ld-decode recovers the levels and VBI codes, and that the reference
-IEC 60857 demodulator (`scripts/reference_demod.py`) decodes the carrier
+IEC 60857 demodulator (`tools/reference_demod`) decodes the carrier
 diagnostic to the truth. It does not assert ld-decode's chroma
 measurements, which are refuted by discrepancies still under triage. The
 disc baselines take about eight minutes and are run with the script.

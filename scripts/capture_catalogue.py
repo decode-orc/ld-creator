@@ -14,7 +14,7 @@ capture, `<catalogue label>: "<path>"`) and, for each capture:
 3. cuts three frames at the start, the middle and the end into
    `<output-dir>/excerpts/`;
 4. from each excerpt's demodulated sync (the IEC chain of
-   `reference_demod.py`): the line period in samples and the lines per
+   `laservision_standard.py`): the line period in samples and the lines per
    frame, which give the line standard and the sample rate, not the file
    name;
 5. reads the VBI (IEC 60857 §10.1; PAL IEC 60856 §10, from the
@@ -60,11 +60,11 @@ from scipy import interpolate
 
 import cvbs_compare as cc
 import line_lock as ll
-import reference_demod as rd
+import laservision_standard as lv
 import rf_analysis as ra
 import vits_measure as vm
 
-RATE_HZ = rd.RF_RATE_HZ                 # the DomesdayDuplicator's 40 MSPS
+RATE_HZ = lv.RF_RATE_HZ                 # the DomesdayDuplicator's 40 MSPS
 FH_NTSC = 4.5e6 / 286
 FH_PAL = 15625.0
 PROBE_FRAME = 300                       # the probe excerpt that names the standard

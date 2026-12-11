@@ -812,15 +812,20 @@ reference demodulator's PAL mode, written from IEC 60856 alone, is
 checked on the carrier diagnostic and on the 145 mm disc with the `ideal`
 capture.
 
-The reference demodulator (`scripts/reference_demod.py`) fits the
+The reference demodulator (`tools/reference_demod`, built as
+`reference-demod` and run by `scripts/reference_decoder.py`) fits the
 carrier's phase and amplitude so that the RF they predict matches the
 analytic band. The prediction includes the FM's mirror image below 0 Hz
 and, from a disc, the pit train's harmonics rebuilt by the S7 edge rule
 from IEC 60856 and IEC 60857 alone, so its chroma does not depend on the
 carrier's phase. With `--mtf` its inverse readout also divides out the
 DomesdayDuplicator's filter and amplifier, applied only where the
-transfer is at least 0.02. Its self-tests (`scripts/test_reference_demod.py`)
-check both on synthetic FM and an exact pit train, on both standards.
+transfer is at least 0.02. It shares no code with ld-creator: its sources,
+its own FFT (FFTW) and its CMake target are separate, and only the tests
+link it. It decodes frames, and audio blocks, on several threads (`--threads`,
+default the hardware's threads up to 4), with output that does not depend on
+the count. Its self-tests (`tests/unit/test_reference_demod.cpp`) check both
+on synthetic FM and an exact pit train, on both standards.
 
 ---
 
@@ -853,8 +858,8 @@ as a `functional` test, skipping when a tool is missing.
 The baselines are recorded in the metrics document, and the discrepancies
 classified there; the discrepancies and their evidence are in
 [../user/ld-decode-findings.md](../user/ld-decode-findings.md).
-`scripts/reference_demod.py`, a demodulator written from IEC 60857 alone,
-checks that the RF decodes to the truth independently of ld-decode.
+The reference demodulator, written from IEC 60857 alone, checks that the
+RF decodes to the truth independently of ld-decode.
 
 Each disc impairment is tested by an A/B pair of ld-creator projects that
 differ only in the impairment's keys:

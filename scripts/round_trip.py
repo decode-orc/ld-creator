@@ -6,8 +6,8 @@ Plan Tasks 7.2, 7.4, 8.5 and 9.4. Runs the committed projects in
 tests/functional/projects/ into the build tree only, decodes each RF with
 the pinned ld-decode, and compares the result with the videosynth truth by
 docs-tech/user/ntsc-round-trip-metrics.md (scripts/cvbs_compare.py). Each
-RF is also decoded by scripts/reference_demod.py, a demodulator written from
-IEC 60857 alone, to show whether the RF itself carries the right signal.
+RF is also decoded by the reference demodulator (tools/reference_demod), a
+demodulator written from IEC 60857 alone, to show whether the RF itself carries the right signal.
 
     nix develop "git+file://$PWD" --command python3 -E scripts/round_trip.py
 
@@ -68,7 +68,8 @@ import audio_efm_test_media as media
 import cvbs_compare as cc
 import dropout_compare as dropc
 import efm_compare as ec
-import reference_demod as rd
+import laservision_standard as lv
+import reference_decoder
 import rf_analysis as ra
 
 REPO = Path(__file__).resolve().parent.parent
@@ -1265,7 +1266,7 @@ def run_audio(run: AudioRun, out: Path, ld_creator: Path, args, log, truths: dic
         if not args.no_reference:
             reference_wav = rf.parent / f"{run.name}_reference_audio.wav"
             log.file.write(f"# reference_demod audio {rf.name}\n")
-            rd.main(["audio", str(rf), str(resolved), str(reference_wav)])
+            reference_decoder.decode_audio(rf, resolved, reference_wav)
             result["reference_audio"] = ac.compare(truth_wav, ac.read_wav(reference_wav),
                                                    gain_db=0.0, polarity="positive",
                                                    standard=setup.name)
@@ -2051,8 +2052,8 @@ def run_playback(run: PlaybackRun, out: Path, ld_creator: Path, args, log, setup
             options += ["--mtf", str(stem.with_name(stem.name + ".resolved.yaml"))]
         if not (args.reuse and reference.exists()):
             log.file.write(f"# reference_demod {rf.name} {' '.join(options)}\n")
-            rd.main([str(rf), str(out / f"{playback_truth_name(run, setup)}.cvbs"),
-                     str(reference), *options])
+            reference_decoder.decode_video(
+                rf, out / f"{playback_truth_name(run, setup)}.cvbs", reference, options)
         result["reference"] = {"options": " ".join(options),
                                **reference_scores(truth, playback, cc.read_cvbs(reference),
                                                   setup)}
@@ -2237,7 +2238,7 @@ def report(versions, check, results, ab=None, audio=None, audio_check=None, setu
             # The reference demodulator reads the baseline's RF, not ld-decode's options.
             base = setup.baselines[name].title if name in setup.baselines else title
             out += [f"### {base}: reference demodulator", "",
-                    f"`scripts/reference_demod.py` ({standard} only) with "
+                    f"`reference-demod` ({standard} only) with "
                     f"`{ref['options'].replace(str(REPO) + '/', '')}`. Verdict: **{ref['verdict']}**.",
                     "", ref["table"], ""]
     for name, r in (ab or {}).items():
@@ -2255,7 +2256,7 @@ def report(versions, check, results, ab=None, audio=None, audio_check=None, setu
             out += dropout_markdown(r["dropouts"], r["touched_rows"])
         if "reference" in r:
             out += [f"### A/B: {r['title']}: reference demodulator", "",
-                    "`scripts/reference_demod.py` with "
+                    "`reference-demod` with "
                     f"`{r['reference']['options'].replace(str(REPO) + '/', '')}`, against its "
                     f"own decode of `{r['baseline']}` (reported, not judged).", "",
                     r["reference"]["table"], ""]
@@ -2385,6 +2386,7 @@ def main(argv=None) -> int:
             place_playback(all_playback[name])
 
     build = args.build_dir.resolve()
+    reference_decoder.set_build_dir(build)
     ld_creator = build / "ld-creator"
     out = (args.output_dir or build / ("round_trip_pal" if setup is PAL
                                        else "round_trip")).resolve()
@@ -2437,8 +2439,8 @@ def main(argv=None) -> int:
                     options += ["--mtf", str(out / f"{name}.resolved.yaml")]
                 if not (args.reuse and reference.exists()):
                     log.file.write(f"# reference_demod {name}{RF_SUFFIX} {' '.join(options)}\n")
-                    rd.main([str(out / f"{name}{RF_SUFFIX}"), str(out / TRUTH), str(reference),
-                             *options])
+                    reference_decoder.decode_video(out / f"{name}{RF_SUFFIX}", out / TRUTH,
+                                                   reference, options)
                 ref = cc.compare(truth, cc.read_cvbs(reference))
                 reference_data[name] = ref.to_json()
                 results[name]["reference"] = {
@@ -2527,7 +2529,7 @@ def main(argv=None) -> int:
                     options += ["--mtf", str(resolved)]
                 if not (args.reuse and reference.exists()):
                     log.file.write(f"# reference_demod {rf.name} {' '.join(options)}\n")
-                    rd.main([str(rf), str(out / TRUTH), str(reference), *options])
+                    reference_decoder.decode_video(rf, out / TRUTH, reference, options)
                 ref = cc.compare(truth, cc.read_cvbs(reference)).to_json()
                 reference_data[v.name] = ref
                 ref_rows = ab_compare(reference_data[judged_against], ref)
