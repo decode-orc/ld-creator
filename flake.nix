@@ -60,6 +60,7 @@
             ./include
             ./src
             ./tests
+            ./tools/reference_demod
             ./.clang-format
             ./.clang-tidy
           ];
