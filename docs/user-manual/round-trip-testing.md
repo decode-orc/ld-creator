@@ -199,6 +199,45 @@ On PAL, `--standard pal --output-dir build/round_trip_pal_profiles` runs `sweep_
 
 What the runs show (results in the round-trip metrics, "Round trip with player profiles", in the repository's `docs-tech/user/`): ld-decode follows every profile. No mean measurement moves beyond its prediction, on either standard, except the eccentric run's chroma-to-luma gain, which its eccentricity alone gives; only single frames of chroma phase and level change, within the decoder's own frame-to-frame scatter. Dropout detection is the same as without the profile.
 
+### Playback events
+
+A player does not always read the disc forward from start to end. It holds a still frame, steps, plays slow, fast or in reverse, jumps tracks when it is knocked, sticks on a scratch, and starts at any angle. ld-creator renders each of these as a [playback schedule](../mastering-process/playback-mechanics.md#playback-events) and writes the truth beside the RF: `<stem>.playback.json` lists every field the spot reads and every jump. `--playback` renders each mode of play, decodes it, and judges the decode against that truth:
+
+```bash
+nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py \
+    --baselines cav_inner clv --output-dir build/round_trip_playback --playback
+```
+
+Name runs after `--playback` to run only those; with none named, all of them run. `--standard pal` runs PAL's, into the directory given.
+
+| Run | What the player does |
+|-----|----------------------|
+| `still`, `step_forward`, `step_back`, `slow_half`, `fast_3`, `reverse_1` | CAV at 55 mm: the commanded modes of play, each a jump in the field blanking |
+| `picture_stop` | CAV: the programme's picture stop code halts the player on its frame |
+| `skip_forward`, `skip_back`, `sticking`, and `clv_…` | CAV and CLV: an unintended jump of 3 tracks forward or back, part way through a field, and a jump back 1 track every revolution |
+| `random_start` | A read that starts at a random disc angle |
+| `lead_in`, `lead_out`, `clv_lead_in`, `clv_lead_out` | A read from the lead-in into the programme, and from the programme into the lead-out, judged against `lead_cav_forward` or `lead_clv_forward` |
+| `audio_skips` (PAL: `analogue_skips`, `efm_audio_skips`) | The audio programme with jumps and a still frame, judged against `audio_forward` |
+
+Each run is judged by six measurements (J1–J6, defined under "Playback events" in the round-trip metrics, in the repository's `docs-tech/user/`):
+
+- **J1, the field sequence.** The decoded fields are aligned with the fields the spot read, by their VBI codes and field parity. Every whole field read must be decoded once, in order, and no field may be invented.
+- **J2, the picture.** Each field read whole is compared with the same field of the forward read's decode, by the usual video measurements on the field's own lines.
+- **J3, recovery.** The lines after a jump until the decode is back within 1 IRE (PAL 7 mV) of the forward read's decode.
+- **J4, the VBI.** The decoded picture numbers, chapter and status codes against the truth.
+- **J5, analogue audio.** The decoded audio against `<stem>.played.wav`, segment by segment, with its gain and residual; the click at each jump is reported.
+- **J6, EFM.** The decoded EFM against `<stem>.played.efm`: the block error rate between jumps, and the PCM after decode-orc, leaving out the sections that span a jump.
+
+`results.md` gives each run's measurements and verdict, and the comparator checks itself on the first run by judging a decode built from the truth, with fields removed, doubled and swapped. The reference demodulator also decodes the runs its time base allows (CAV, or a read with no jumps), as a check on the judge.
+
+**What the runs show.** On both standards ld-decode decodes every field the player read, in order, inventing none, and reads every code, including the lead-in, lead-out and picture stop codes. Between jumps, its audio level, EFM errors and decode-orc's PCM match a forward read. A whole run takes about 40 minutes on NTSC and 80 on PAL; `--reuse` re-judges existing decodes in a few minutes. The refutations are:
+
+- **J2, chroma.** Single fields with chroma differential gain or phase a little beyond the thresholds: the decoder's noise at a new sampling phase, which a run with no jump at all shows as well.
+- **J3 after a jump on CLV.** The field holding the jump is shorter or longer than a field. ld-decode either places the lines at their own numbers or carries them on in sequence; on PAL the lines carried on have their subcarrier rotated on the output's sampling grid, so J3's sample-by-sample comparison never recovers within that field.
+- **ld-decode's chroma servo.** It can change its correction at a different moment in two decodes of the same fields, and J2 then sees the change rather than the jump.
+
+The findings are recorded, with their evidence, in `ld-decode-findings.md` ("Playback events"), in the repository's `docs-tech/user/`.
+
 ## PAL
 
 `--standard pal` runs the same round trip on PAL discs (IEC 60856), into `build/round_trip_pal/`:

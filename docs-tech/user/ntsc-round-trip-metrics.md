@@ -617,6 +617,180 @@ The predictions:
       come from something else: the player, or defects the survey does not
       see (shallower than its 0.2 threshold).
 
+## Playback events
+
+How a round trip of a disc read with track jumps, a still frame, a start
+at any angle, or across the lead-in and lead-out is judged
+([playback-events plan](playback-events-plan.md), Task 2.1, decision D6).
+The decode is judged against what the player read, not against the
+input's order. The comparator is
+[`scripts/playback_compare.py`](../../scripts/README.md), run by
+`round_trip.py --playback`. Like the rest of the round trip, it reads
+ld-decode's output files only.
+
+### Test material
+
+`round_trip.py` writes each mode of play as a list of jumps in
+`playback_mechanics.playback` (D1; `playback_block`). Every run with
+events plays 40 fields forward from its start before them, so that the
+decoder has settled. ld-decode leaves out the first 2 frames of every
+baseline. Its chroma DG servo makes its one change about 15 frames after
+its start, its log shows; before it, the chroma phase differs by 2.5–3°
+(the trial run, in [Results](#playback-events-playback-events-plan-task-22)).
+Fields are counted from the playback's start, and each run's length is a
+whole number of frames. *T* is the field period.
+
+| Run | Disc | Programme | What the player does |
+|-----|------|-----------|----------------------|
+| `still` | CAV 55 mm | round trip | from frame 38; still on frame 58 for 42 fields (a jump back 1 at field 42, then every 2 fields); then forward. 94 fields |
+| `step_forward` | CAV 55 mm | round trip | from frame 38; frames 58–62 held 8 fields each, stepping forward; then forward. 92 fields |
+| `step_back` | CAV 55 mm | round trip | from frame 38; frames 58 down to 54 held 8 fields each, stepping back (a jump back 2 at each step); then forward. 92 fields |
+| `slow_half` | CAV 55 mm | round trip | from frame 38; ×½: a jump back 1 every 4 fields from field 42, 10 times; then forward. 92 fields |
+| `fast_3` | CAV 55 mm | round trip | from frame 38; ×3: a jump of 2 every 2 fields from field 40, 10 times; then forward. 72 fields |
+| `reverse_1` | CAV 55 mm | round trip | from frame 56; ×1 reverse: a jump back 2 every 2 fields from field 42, 20 times, frames 75 down to 56; then forward. 94 fields |
+| `picture_stop` | CAV 55 mm | lead-in and lead-out (CAV) | from frame 19; forward to the picture stop frame (39, §10.1.4) and still on it from field 40 to the end. 64 fields |
+| `skip_forward`, `clv_skip_forward` | CAV 55 mm; CLV | round trip | from frame 38; an unintended jump of 3 tracks at 40.37 *T* (line 97 of field 1, frame 58), mid-field. 92 fields |
+| `skip_back`, `clv_skip_back` | CAV 55 mm; CLV | round trip | as above, back 3 tracks |
+| `sticking`, `clv_sticking` | CAV 55 mm; CLV | round trip | from frame 38; an unintended jump back 1 track at 40.37 *T*, then every revolution, 10 times in all. 92 fields |
+| `random_start` | CAV 55 mm | round trip | from a seeded random frame (52–60), field (1 or 2) and offset (0 to *T*): the spot lands at any angle. No jump. 64 fields |
+| `lead_in`, `clv_lead_in` | CAV; CLV | lead-in and lead-out | from frame 0: 10 frames of lead-in, then 14 of programme. No jump. 48 fields |
+| `lead_out`, `clv_lead_out` | CAV; CLV | lead-in and lead-out | from frame 56: 14 frames of programme, then 10 of lead-out. No jump. 48 fields |
+| `audio_skips` (reference `audio_forward`, frames 104–155 read forward) | CAV 55 mm | audio, with analogue audio and EFM | from frame 108; a jump of 3 at 40.37 *T* (frame 128 to 131, the 1 kHz tone on channel I); still on frame 140 for 8 fields from field 58; a jump back 5 at 78.37 *T*; forward into the tone on channel II. 100 fields |
+
+- **The programmes.** The round trip is this document's
+  [Test material](#test-material). The lead-in and lead-out programmes
+  are `scripts/projects/ntsc_{cav,clv}_lead_in_out_videosynth.yaml`
+  (playback-events plan Task 1.8): 10 frames of lead-in, 60 of programme
+  (frames 10–69) in two chapters with a picture stop at frame 39 (CAV),
+  and 10 of lead-out, each area with its §10.1 and §10.2 codes. Their
+  programme starts at 55 mm. The audio programme is
+  [Audio and EFM](#audio-and-efm)'s.
+- **The discs** are the baselines' ideal discs. The lead-in and lead-out
+  discs start 10 tracks inside 55 mm, so that the programme starts there
+  (`disc_cutter.first_programme_frame` 10, `last_programme_frame` 69; the
+  ten frames of lead-out are allowed out of §4.14's tolerance).
+- **The references.** Each run's reference is a forward read of the same
+  programme on the same disc: the baseline (`cav_inner`, `clv`), the
+  lead-in and lead-out disc without `playback` (`lead_cav_forward`,
+  `lead_clv_forward`), or `audio_forward`.
+
+### Alignment
+
+- **The truth.** `<rf name>.playback.json` lists the fields the spot read,
+  in order, each with its input frame, its field and whether it was read
+  whole ([RF output](../../docs/reference/rf-output.md#the-playback-truth)).
+  A field a jump cuts appears twice, as two partial reads. Each read's
+  identity is the input truth's VBI on that field's lines: the biphase
+  codes on lines 16–18 (field 1) or 279–281 (field 2), and the FM code on
+  line 10 or 273. Reads of frames with the same codes (the lead-in's, the
+  lead-out's) share an identity.
+- **The decode's fields.** Each decoded frame holds two fields in its
+  order: lines 1–262 and 264–525 (line 263 is shared and left out). A
+  decoded field's identity is its codes, read as the truth's. A code that
+  does not decode matches any value, but at least one code must match.
+  Its parity is the field whose test signals it carries. Line 20 of the
+  field (the NTC-7 composite signal of field 1) and the line 263 lines
+  later (the combination signal of field 2) are compared with both of the
+  truth's, and the nearer gives the parity. A decoded field whose codes
+  match no read of the truth is unidentified.
+- **Pairing.** The two sequences are aligned by the edit distance in which:
+  - a whole read is paired with a decoded field of the same identity and
+    parity at no cost;
+  - a whole read left out costs 1 (a missing field), and so does a decoded
+    field left out (an invented field);
+  - a partial read is paired with any decoded field, or left out, at no
+    cost.
+
+  The judged span runs from the first whole read paired to the last. The
+  reads before it and after it are the decoder's start and end, reported,
+  as the lead-in frames before the first decoded frame are on a forward
+  read ([Frames](#frames)).
+- **The reference decode.** Each paired programme read is compared with
+  the same field of the reference's decode, paired with the truth as on a
+  forward read.
+
+### Measurements
+
+| # | Measurement | Method | Threshold | Reason for the threshold |
+|---|-------------|--------|-----------|--------------------------|
+| J1 | Field sequence | Within the judged span: the whole reads paired, over the whole reads; and the decoded fields left out (invented). Each missing and invented field is listed with its place. The reads before and after the span are reported | 100 % paired; none invented | Every whole field the player read is a complete field on the RF, with its sync and codes. A decoder that keeps the fields it finds must output each one |
+| J2 | Whole-field content | L1–P1 on each paired whole programme read from the first splice on, against the same field of the reference's decode, on the field's own lines (field 1: lines 19 and 20; field 2: 282 and 283; the normal-sync and active lines of the field). The reads before the first splice are a forward read, which the baselines judge; on a run without a splice J2 is not judged. A measurement whose line no read carries is not judged | Each measurement's own threshold | Away from a splice, the RF of a whole field is the forward read's, apart from the state the readout's and decoder's filters carry across the splice |
+| J3 | Recovery | For each splice, the lines from the splice (its `to` line; line 1 of the field after a commanded jump) until 10 lines in a row are each within 1 IRE rms of the reference's decode over the active line (11–61.5 µs, DO4's test). Each decoded line *L* is compared with line *L* + (`to.line` − `from.line`) of the field read after the splice, the lines carried on in sequence, and with line *L*, each line placed at its own number in the picture; it is recovered if it matches either, and the placement is reported. The two differ only on CLV, where a jump makes the field shorter or longer. The search runs to the end of the next whole field | reported | No source says how fast a decoder should recover from a splice |
+| J4 | VBI | V1–V3 on each paired whole read, against the input truth, on the field's own lines: picture numbers, picture stop, chapter numbers, lead-in and lead-out codes, the FM code and the white flag | 100 % correct | Codes are digital (V1–V3) |
+| J5 | Analogue audio | The decode's `<decode>_audio_0.wav` against `<rf name>.played.wav`. The decode's audio is synchronous to its frames, so it has one delay: the peak of the cross-correlation summed over the segments, within ±2 ms of where the first decoded field's read places the decode. A tone repeats, so of the peaks within 1 % of the highest, the nearest to that place is taken. Each segment is then placed within ±2 samples of that delay. Within each segment, away from its ends by 5 ms (DO5's distance), each channel with signal (rms above −40 dBFS) is fitted to the played audio by least squares. The fitted gain is judged against AU1's, and the residual is reported. Within 5 ms of each splice, the residual's peak is reported against the segment's residual rms | AU1's: ±0.1 dB of −11.39 dB; the residual flagged above −60 dB (AU3) | Away from the splices, a segment's audio is a forward read's |
+| J6 | EFM | The decoded `.efm` against `<rf name>.played.efm`. Each segment's t-values are found in the decode by a window of 1000 runs, searching onwards from the previous segment's, and the decode is cut there. EF2 is counted over the cut stream. As at a data gap, the run-in after each splice (one video frame of EFM frames, `RESTART_RUN_IN_FRAMES`) and the run-out of erroneous blocks before it are counted apart; this covers the CIRC interleave's reach, 111 frames (HLD open-points plan, D7). EF1 and EF5 are reported. decode-orc decodes the decoded `.efm`, and the played EFM placed beside a CVBS file of the same frames, to PCM. The two are compared sample for sample by Q address, except about each segment's first and last complete section in the played EFM: from the interleave's reach (2 sections) and the partial section before the first to the run-in after it, and from the reach before the last to the reach after it, where decode-orc's output follows on at the next addresses until a Q block places it again. The decode's start and end are left out the same way | BLER within §13.1.6 (EF2's); PCM identical outside the windows | EF2 and EF3. Away from the splices a segment's EFM is a forward read's; the run-in covers the decoder's relock (21 EFM frames at most, [E1](ld-decode-findings.md#e1-relock-after-the-data-gap)) and the interleave |
+
+A whole read in the lead-in or lead-out is scored on J1 and J4 alone, as
+lead-in frames are on a forward read. A read with no reference field (one
+the reference's decode does not have) is scored on J1 and J4, and so is a
+run without a splice. A partial read is reported, not judged: its decoded
+field (if any) and J3. A frame is of the programme when it carries a
+biphase code and no lead-in or lead-out code; field 2 of a CAV frame
+carries no biphase code of its own, only its FM code.
+
+The reference demodulator decodes the runs whose fields all start on the
+RF's field periods: every CAV run but `random_start`, and the CLV reads
+without jumps. RF frame *k* holds the reads of playback fields 2*k* and
+2*k* + 1. Each whole read is scored against the input truth, with L1–P1
+and V1–V3 on its own lines, and reported, as for the A/B runs.
+
+**The comparator's own check**, before any disc: a decode built from the
+truth (the input's fields in the order the playback truth lists them)
+pairs every whole read, invents none, and scores J2 and J4 exactly. With
+one whole field removed, J1 finds it missing. With one field doubled, J1
+finds it invented. With field 1 and field 2 swapped in one frame, J1
+finds the parity wrong.
+
+### Predictions
+
+Written 2026-12-10, before the runs.
+
+1. **J1 confirmed on every CAV run.**
+   - A commanded jump lands at the start of a field, in its blanking,
+     at the same disc angle, so the sync, line timing and field order go
+     on as on a forward read.
+   - An unintended jump on CAV also keeps the angle, so the line timing
+     goes on; only the field's picture changes mid-field.
+   - The FM demodulator follows the carrier's phase step at the splice
+     within a microsecond.
+2. **On CLV, a jump moves the line and its time** (the `to` position differs
+   from the `from` one). The field containing the splice is shorter or
+   longer than a field, and the field order after it may repeat or skip a
+   parity. The prediction is that every whole field after it is still
+   output (J1 confirmed), and that the spliced field gives at most one
+   decoded field. This is the least certain prediction: a decoder that
+   keeps the field order by dropping or repeating a field refutes it.
+3. **J2 confirmed** on every paired whole programme read, within each
+   threshold. A whole field after a splice is the forward read's RF from
+   its first line, apart from the state the decoder's filters carry
+   across. NTSC's 4-field sequence breaks at a still frame (field 2 of
+   frame *n* is followed by field 1 of frame *n* again, whose subcarrier
+   is 180° off). The chroma measurements refer to the same line's burst,
+   so that changes nothing in them.
+4. **J3.**
+   - Commanded jumps: 0 lines (the splice is in the blanking).
+   - Unintended jumps on CAV: the splice line itself at most, 1 line.
+   - CLV: the lines the decoder takes to find the new line timing, a few
+     lines.
+5. **J4 confirmed** on every whole read, including the lead-in, lead-out
+   and picture stop codes.
+6. **The decoder's start.** ld-decode leaves out the first 2 frames
+   (4 fields) of a run, as on every baseline. `random_start` begins
+   mid-field: its first partial field adds at most one more.
+7. **J5.**
+   - Every segment's gain within ±0.1 dB of −11.39 dB, residual below
+     −60 dB.
+   - At each splice, the subcarriers' phase steps, and the residual's peak
+     there stands above the segment's residual rms: a click, reported.
+8. **J6.**
+   - BLER 0 outside the windows: away from a splice, the EFM is a forward
+     read's, which the ideal disc's decode reads with no error.
+   - ld-decode relocks within the run-in, as after the data gap (E1).
+   - decode-orc's PCM identical outside the windows.
+9. **The reference demodulator** recovers every whole field within the
+   thresholds, as on the baseline. It decodes fixed periods of the RF, so
+   it has no recovery to make.
+
 ## Results
 
 For each baseline (carrier diagnostic; CAV at 55 mm; CAV at 145 mm; CLV), the
@@ -3984,6 +4158,138 @@ frequency, and every VBI code is unchanged.
    - The run is therefore judged against `v4300d`, for the A/B and DO4:
      every A/B mean over the untouched frames is 0.00, and DO4's worst is
      the 0.250 IRE above.
+
+### Playback events (playback-events plan Task 2.2)
+
+`round_trip.py --baselines cav_inner clv --playback` on the ideal discs
+(`build/round_trip_playback/results.md`), with the method and predictions
+of [Playback events](#playback-events). Each run's reference is its
+forward read; the J2 verdicts are against it.
+
+**Time.** The plan estimated an hour or two for about 30 runs. All 23 runs
+with the two baselines took 37 min 57 s (peak 1.21 GB). Re-judging from the
+decodes (`--reuse`) takes 1 min 26 s.
+
+**The trial run.** A first run, with the baselines and `still` only, took
+12 min 1 s (peak 1.02 GB). Its comparator check failed: the field it
+removed was inside the 40 fields every run reads before its events,
+where J1 does not judge. The check now removes the middle frame. The
+trial also showed ld-decode's chroma DG servo changing once, about 15
+frames after the decode's start, with the chroma phase 2.5–3° apart
+before it; the 40 fields cover it ([Test material](#test-material_2)).
+
+| Run | J1 paired | J2 | J3 (lines) | J4 | Verdict |
+|-----|-----------|----|-----------|----|---------|
+| `still` | 88 of 88 | confirmed | 1 at each of 20 splices | confirmed | confirmed |
+| `step_forward` | 86 of 86 | confirmed | 0–1 | confirmed | confirmed |
+| `step_back` | 86 of 86 | C3p, 1 field (+1.08°) | 0–1 | confirmed | refuted |
+| `slow_half` | 86 of 86 | C3p, 1 field (−1.20°) | 0–1 | confirmed | refuted |
+| `fast_3` | 66 of 66 | confirmed | 0–5 | confirmed | confirmed |
+| `reverse_1` | 88 of 88 | C3p, 1 field (−1.01°) | 0–1 | confirmed | refuted |
+| `random_start` | 60 of 60 | not judged (no splice) | — | confirmed | confirmed |
+| `picture_stop` | 60 of 60 | confirmed | 0 | confirmed | confirmed |
+| `skip_forward` | 85 of 85 | C3p, 1 field (−1.39°) | 0 | confirmed | refuted |
+| `skip_back` | 85 of 85 | C3p, 1 field (−1.39°) | 0 | confirmed | refuted |
+| `sticking` | 76 of 76 | confirmed | 0 | confirmed | confirmed |
+| `clv_skip_forward` | 87 of 87 | C3p, 3 fields (−1.30°) | 45, at its own number | confirmed | refuted |
+| `clv_skip_back` | 85 of 85 | C3p, 2 fields (+1.30°) | 2, in sequence | confirmed | refuted |
+| `clv_sticking` | 76 of 76 | C3p, 4 fields (±1.11°) | 2 at each, at its own number | confirmed | refuted |
+| `lead_in`, `lead_out` | 42 of 42 | not judged | — | confirmed | confirmed |
+| `clv_lead_in`, `clv_lead_out` | 42 of 42 | not judged | — | confirmed | confirmed |
+| `audio_skips` | 92 of 92 | C2 3, C3a 7, C3p 14 fields (up to +3.32°) | 0 | confirmed | refuted |
+
+No run invents a field, and every lead-in, lead-out, picture stop and
+chapter code is read (J4).
+
+**J5** (`audio_skips`): every segment's gain is within −0.008 to
++0.006 dB of AU1's. One delay of +0.9 to +1.7 samples fits every segment,
+with ld-decode's negative polarity. The residual is −40.6 to −31.8 dB,
+flagged against −60 dB; segment 0, a forward read, has the same, which is
+A2's distortion and noise. The clicks at the splices stand 21.8–47.5 dB
+above the residual.
+
+**J6** (`audio_skips`): all 6 segments are found. BLER is 1.17 × 10⁻³
+over 10 285 blocks, and all 12 erroneous blocks lie in the run-ins (7)
+and run-outs (5). decode-orc's PCM is identical in 25 604 samples, with 44
+sections left out. EF5 (reported) is refuted: 9 sections out of order,
+at the still frame and the jumps back, and 12 missing, at the splices.
+
+**The reference demodulator** is refuted on C2 and C3p, as on its own
+forward baseline (P6), and confirmed on the CLV lead runs.
+
+**The predictions.**
+
+1. J1 on CAV: **confirmed**, every run.
+2. J1 on CLV, and at most one decoded field per spliced field:
+   **confirmed**.
+3. J2: **refuted** on 7 runs and `audio_skips`, by C3p alone on 1–4
+   fields of 50–90 (C2 and C3a also on `audio_skips`). Noise class (below).
+4. J3: **refuted** for commanded jumps (0 lines predicted): line 1 of the
+   field after the jump differs, so most splices take 1 line, and one of
+   `fast_3`'s 5. Unintended jumps on CAV: **confirmed** (0 lines). CLV:
+   2 lines back, as predicted, but 45 forward (below).
+5. J4: **confirmed**, every run.
+6. The decoder's start: **confirmed**. Every run's first 4 reads are not
+   in the decode, `random_start`'s 3 (its first is partial).
+7. J5: gains **confirmed**; the residual below −60 dB **refuted**, as on
+   every forward read (A2). The clicks are as predicted.
+8. J6: **confirmed**. BLER is 0 outside the run-ins and run-outs, and the
+   PCM is identical.
+9. The reference demodulator within every threshold: **refuted**, on its
+   own forward baseline's C2 and C3p.
+
+**Triage.**
+
+- **J2's C3p (Noise).** The fields outside ±1° scatter about 0: every
+  run's mean is within 0.26°. Reads of the same field at the same
+  sampling-grid phase decode identically. A jump moves that phase by a
+  fraction of a sample (a field is 667 333⅓ samples at 40 MHz), and the
+  RF of the same field, shifted by that fraction, matches to −52 to
+  −56 dB, the 10-bit quantisation. `random_start`, which has no jump but
+  starts at another phase, scatters as much against the baseline: C3p
+  rms 0.40°, against 0.32–0.50° on the runs with jumps. So these are
+  the decode's noise at a new grid phase, not the splice. The threshold
+  is kept and the verdicts stay refuted. On `audio_skips` the 3–4° fields
+  of frames 120–123 come before the first splice and are not judged.
+  They are where the two decodes' servo changes fall at different disc
+  frames, 15 frames after each one's start. After the splice, one field
+  reaches 3.3°.
+- **Line 1 after a commanded jump (Unattributed).** On some frames
+  (58 and 62 of `step_forward`) line 1 differs from the forward read's
+  by 1.2–2.1 IRE rms, at its first samples, against 0.2 IRE on other
+  lines. The splice is in the field blanking, so the RF of line 1 is the
+  forward read's. [ld-decode findings](ld-decode-findings.md#p2-line-1-after-a-commanded-jump).
+- **CLV recovery (Decoder characteristic).** After a jump forward on CLV,
+  ld-decode places each line at its own number in the picture, filling
+  about 47 lines, rather than carrying them on in sequence; after a jump
+  back it carries them on. [ld-decode findings](ld-decode-findings.md#p1-lines-after-a-jump-on-clv).
+- **`picture_stop`'s J3 "field not in the decode"**: the last splice's
+  field is after the decode's end (2 reads after the last pair), not a
+  recovery.
+
+**Measurement fixes**, each found by these runs and checked by the
+comparator's own check:
+
+- J3 compared each line only in sequence; on CLV ld-decode also places
+  lines at their own numbers, and both now count.
+- J2 reported "no data" on a run without a splice; it is not judged
+  there.
+- The reference demodulator's programme test was per field, and NTSC's
+  field 2 carries no biphase code, so every field 2 was left out. It is
+  per frame.
+- J5 found each segment's delay alone; the 1 kHz tone repeats every 48
+  samples, so the delays and polarities were ambiguous. One delay for the
+  decode, from the sum over segments, is found now.
+- J6 compared decode-orc's PCM next to the splices, where 1 464 samples
+  differed. The sections either side of each segment's first and last Q
+  address, and the decode's end, are left out now.
+- ld-decode stops at the first lead-out frame unless given
+  `--ignoreleadout` (its `--help`), so the lead-out runs paired 28 of 42
+  reads. The lead runs now pass it; they pair 42 of 42.
+- The field parity compared the samples of the test-signal lines. The
+  subcarrier's phase on a line changes from frame to frame (PAL's
+  8-field sequence), which failed PAL's comparator check. Means of each 4
+  samples, which cancel the subcarrier, are compared now.
 
 ## Triage classes
 

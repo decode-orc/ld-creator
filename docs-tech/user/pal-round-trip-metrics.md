@@ -647,6 +647,54 @@ in them. In addition:
   model's BLER against the dropout rate is reported without a real disc to
   compare.
 
+## Playback events
+
+The NTSC document's [Playback events](ntsc-round-trip-metrics.md#playback-events)
+applies: the same comparator (`scripts/playback_compare.py`), runs,
+alignment, measurements J1–J6, comparator check and predictions
+(playback-events plan, Task 2.1). `round_trip.py --standard pal --playback`
+runs them. What PAL changes:
+
+- **Test material.** The runs and their frames are NTSC's. The lead-in and
+  lead-out programmes are `scripts/projects/pal_{cav,clv}_lead_in_out_videosynth.yaml`,
+  with the same frames (the picture stop at frame 39 on CAV), the IEC 60856
+  §10.1 codes and the round trip's test signals on lines 19, 20, 332 and
+  333 (§9.1.3), on which J2 and the reference demodulator measure. The CLV
+  disc is at 8.4 m/s. IEC 60856
+  Amendment 2 §13.4 puts analogue audio and EFM on separate discs, so J5
+  runs on the analogue disc (`analogue_skips`, against `analogue_forward`)
+  and J6 on the EFM audio disc (`efm_audio_skips`, against
+  `efm_audio_forward`), each with NTSC's `audio_skips` play.
+- **The decodes.** Each run and its reference are decoded with ld-decode's
+  defaults. Its servos (MTF, chroma DG, chroma level) settle during its
+  calibration, in the first 6 frames of the baselines' logs, before the
+  first event.
+- **The fields.** A frame's fields are lines 1–312 and 314–625 (line 313 is
+  shared and left out). A read's identity is its biphase codes on lines
+  16–18 or 329–331. Its parity is from line 19 (field 1's B2, D1, 2T and
+  20T signals) and line 332 (field 2's), 313 lines apart. A frame whose
+  two lines are the same (one without test signals) gives no parity of its
+  own, and a decoded field's slot stands for it.
+- **J2** is L1–P1 on the field's own lines: lines 19 and 20 on field 1,
+  332 and 333 on field 2, and T2 (from field 1's bursts) on field 1.
+- **J3.** A line is within the threshold when its rms over 11–62 µs is
+  within L1's ±7 mV.
+- **J4** is V3: PAL has no FM code or white flag.
+- **J6.** The run-in after a splice is one PAL video frame, 294 EFM
+  frames.
+
+### Predictions
+
+Written 2026-12-10, before the runs. NTSC's predictions 1–9 hold as
+written, with these PAL differences:
+
+- **The 4-frame sequence.** A still frame, a step and every jump by an
+  odd number of tracks break PAL's 4-frame (8-field) sequence. The
+  chroma measurements refer to the same line's burst, and ld-decode's
+  CVBS output keeps each line's own subcarrier, so J2 is unaffected.
+- **The decoder's start.** ld-decode leaves out the first 4 frames
+  (8 fields) of a run, as on every PAL baseline.
+
 ## Results
 
 For each baseline and measurement, the comparator writes the minimum, mean
@@ -2228,6 +2276,110 @@ the `sweep_time_base_profile_` prefix.
     is within 0.01 of zero, and DO4's worst is 1.71 mV (defaults) and
     1.70 mV (servos off), none over 7 mV.
 
+### Playback events (playback-events plan Task 2.2)
+
+`round_trip.py --standard pal --baselines cav_inner clv --playback` on the
+ideal discs (`build/round_trip_playback_pal/results.md`), with the method
+of the [NTSC metrics](ntsc-round-trip-metrics.md#playback-events) and the
+predictions of [Playback events](#playback-events).
+
+**Time.** A trial with the baselines and `still` took 26 min 53 s (peak
+1.8 GB); its comparator check failed (below). All 24 runs, with the
+baselines reused, took 1 h 20 min 22 s (peak 2.14 GB). Re-rendering the
+seven runs of the lead-in and lead-out programmes and re-judging the
+rest took 16 min 20 s (peak 1.72 GB).
+
+| Run | J1 paired | J2 outside | J3 (lines) | Verdict |
+|-----|-----------|------------|-----------|---------|
+| `still` | 84 of 84 | C3a 4, C3p 25 fields | 0 | refuted |
+| `step_forward` | 82 of 82 | C3a 20, C3p 24 | 0 | refuted |
+| `step_back` | 82 of 82 | C3a 19, C3p 22 | 0 | refuted |
+| `slow_half` | 82 of 82 | C3a 20, C3p 22 | 0 | refuted |
+| `fast_3` | 62 of 62 | C3a 1, C3p 4 | 0 | refuted |
+| `reverse_1` | 88 of 88 | C3a 21, C3p 21 | 0 | refuted |
+| `random_start` | 60 of 60 | not judged (no splice) | — | confirmed |
+| `picture_stop` | 56 of 56 | C3a 10, C3p 2 | 0 | refuted |
+| `skip_forward` | 81 of 81 | C3p 9 | 0 | refuted |
+| `skip_back` | 81 of 81 | C3a 17, C3p 22 | 0 | refuted |
+| `sticking` | 72 of 72 | C3a 13, C3p 15 | 0 | refuted |
+| `clv_skip_forward` | 83 of 83 | C3a 21, C3p 26 (+2.98 to +3.97°) | 194 | refuted |
+| `clv_skip_back` | 81 of 81 | C3a 20, C3p 23 | 196 | refuted |
+| `clv_sticking` | 72 of 72 | C3a 19, C3p 25 | 196 at each | refuted |
+| `lead_in`, `lead_out` | 42 of 42 | not judged | — | confirmed |
+| `clv_lead_in`, `clv_lead_out` | 38 of 38 | not judged | — | confirmed |
+| `analogue_skips` | 88 of 88 | none | 0 | confirmed |
+| `efm_audio_skips` | 88 of 88 | C3p 5 | 0 | refuted |
+
+J4 is confirmed on every run, and no run invents a field. Outside
+`clv_skip_forward`, C3a reaches +1.37 % and C3p +0.93°.
+
+**J5** (`analogue_skips`): every segment's gain is −0.003 dB from AU1's.
+The residual is −55.0 to −53.5 dB, flagged against −60 dB, as on the
+forward read (PAL-A2).
+
+**J6** (`efm_audio_skips`): all 6 segments are found. BLER is
+1.70 × 10⁻⁴ over 11 753 blocks, its errors in the run-in and run-out.
+decode-orc's PCM is identical in 32 835 samples, with 48 sections left
+out. EF5 (reported) is refuted, as on NTSC.
+
+**The predictions** (NTSC's 1–9 with the PAL differences):
+
+1. J1 on CAV: **confirmed**. 2. On CLV: **confirmed**.
+3. J2: **refuted** on every run with a splice but `analogue_skips`, by
+   C3a and C3p (Noise, as NTSC's), and on `clv_skip_forward` by ld-decode's
+   servo (below).
+4. J3: **confirmed** on CAV, 0 lines after every commanded and unintended
+   jump (NTSC's line 1 does not occur). On CLV, **refuted**: no line of
+   the spliced field matches (below).
+5. J4: **confirmed**.
+6. The decoder's start (4 frames left out): **confirmed** on 15 runs. On
+   `reverse_1`, `random_start`, `lead_in` and `lead_out` 4 reads are left
+   out, and on `picture_stop` 6.
+7. J5: gain **confirmed**; residual flagged as on the forward read.
+8. J6: **confirmed**.
+9. The reference demodulator: **refuted** on C3a and C3p, as on its own
+   forward baselines, and on one frame of `slow_half` (below).
+- The 4-frame sequence: **confirmed**. Breaking it moves no chroma
+  measurement beyond the scatter that `random_start`'s forward read also
+  has.
+
+**Triage.**
+
+- **J2's C3a and C3p (Noise)**, as NTSC's: single fields scattered about
+  0, by a few tenths beyond ±0.5 % and ±0.2°.
+- **`clv_skip_forward` (Decoder characteristic).** ld-decode's own C3p
+  against the truth falls from about 3.4° to about 0.5° at frame 53,
+  before the splice, and stays there; its forward reference stays at
+  3.4°. Its log shows its chroma DG servo making a second change, a phase
+  term of −0.0352°/IRE (+3.5° at 100 IRE), which neither the reference
+  nor `clv_skip_back` and `clv_sticking` make. J2 therefore compares two
+  servo states, not the splice.
+  [ld-decode findings](ld-decode-findings.md#p3-a-second-chroma-dg-servo-change).
+- **CLV recovery (Decoder characteristic).** ld-decode carries the lines
+  after a CLV jump on in sequence, with their luma within 3.6 mV of the
+  reference's, but on the output's sampling grid the subcarrier is
+  rotated by the line shift times PAL's 0.7516 cycles a line.
+  [ld-decode findings](ld-decode-findings.md#p1-lines-after-a-jump-on-clv).
+- **The reference demodulator on `slow_half` (Measurement).** Its frame 34
+  (reads 68 and 69) is noise between the output's limits. A fresh decode
+  of the frame gives the same samples, the RF's level there is as its
+  neighbours', and ld-decode decodes those reads within J2. The fit
+  diverges on that frame, with the readout inverse; open item 18.
+
+**Measurement fixes**, besides NTSC's:
+
+- The lead-in and lead-out programmes had no test signals, so J2 on
+  `picture_stop` measured blank lines (C3p +305°, F3d −16 µs) and the
+  reference demodulator had nothing to measure on the lead runs. They
+  carry the round trip's test lines now.
+- J6's decode-orc comparison included the decode's last sections, which
+  the de-interleaver fills from EFM frames after the decode's end (486
+  samples differed); they are left out now, as the metrics say.
+- The comparator's check failed on PAL until the parity used means of 4
+  samples, and until J2's exactness allowed floating-point rounding
+  (10⁻⁹) and left out the reported measurements (N1's reported SNR is
+  capped at 120 dB).
+
 ## Open items
 
 1. **videosynth's SC/H**: resolved. The truth's +U phase at 0H of line 1
@@ -2344,3 +2496,10 @@ the `sweep_time_base_profile_` prefix.
     145 mm reads +0.114 dB under t₂ 98 ns, S4's prediction, and moves by
     −0.007 dB under surface noise: the RF carries S4's response and no
     rise (HLD open-points plan Task 5.3).
+18. **The reference demodulator's fit on one frame**: open. On the
+    playback run `slow_half`, its frame 34 is noise (Results, Playback
+    events), deterministically, where the RF is as its neighbours' and
+    ld-decode decodes it. Decoding that frame with each step of
+    `demodulate` traced (the carrier level, the fade, each Gauss-Newton
+    pass) would show where the fit leaves the carrier. The demodulator
+    is reported only on the playback runs, so no verdict depends on it.

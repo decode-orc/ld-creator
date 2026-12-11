@@ -349,3 +349,124 @@ class AbCompare(unittest.TestCase):
         self.assertEqual(rt.dropout_verdict(rows, scores), "confirmed")
         scores["control"]["verdict"] = "refuted"
         self.assertEqual(rt.dropout_verdict(rows, scores), "refuted")
+
+
+def frames_read(block: dict) -> list:
+    """The frame read at each field of a CAV playback with commanded jumps:
+    a field-aligned jump of n tracks moves the spot n frames (S10 note)."""
+    jumps = {}
+    for j in block.get("jumps", []):
+        assert j["kind"] == "commanded"
+        for k in range(j.get("repeat", 0) + 1):
+            at = j["field"] + k * j.get("every_fields", 0)
+            jumps[at] = jumps.get(at, 0) + j["tracks"]
+    out, offset = [], 0
+    for f in range(block["field_count"]):
+        offset += jumps.get(f, 0)
+        out.append(block["start_frame"] + f // 2 + offset)
+    return out
+
+
+class PlaybackModes(unittest.TestCase):
+    """Playback-events plan Task 2.2: each mode's jump list against the mode."""
+
+    events = rt.LEAD_FIELDS  # the field the events begin at
+
+    def reads(self, mode, setup=rt.NTSC):
+        return frames_read(rt.playback_block(mode, setup))
+
+    def test_still_holds_one_frame(self):
+        f = self.reads("still")
+        self.assertEqual(set(f[self.events:self.events + 42]), {58})
+        self.assertEqual(f[self.events + 42], 59)
+
+    def test_step_forward_holds_each_frame_eight_fields(self):
+        f = self.reads("step_forward")
+        for k in range(5):
+            start = self.events + 8 * k
+            self.assertEqual(set(f[start:start + 8]), {58 + k})
+
+    def test_step_back_holds_each_frame_eight_fields(self):
+        f = self.reads("step_back")
+        for k in range(5):
+            start = self.events + 8 * k
+            self.assertEqual(set(f[start:start + 8]), {58 - k})
+
+    def test_slow_half_reads_each_frame_twice(self):
+        f = self.reads("slow_half")
+        for k in range(10):
+            start = self.events + 4 * k
+            self.assertEqual(set(f[start:start + 4]), {58 + k})
+
+    def test_fast_3_moves_three_frames_a_frame(self):
+        f = self.reads("fast_3")
+        steps = {f[self.events + 2 * k + 2] - f[self.events + 2 * k] for k in range(9)}
+        self.assertEqual(steps, {3})
+
+    def test_reverse_1_moves_back_a_frame_a_frame(self):
+        f = self.reads("reverse_1")
+        self.assertEqual(f[self.events], 76)
+        steps = {f[self.events + 2 * k + 2] - f[self.events + 2 * k] for k in range(20)}
+        self.assertEqual(steps, {-1})
+
+    def test_picture_stop_holds_the_stop_frame_to_the_end(self):
+        f = self.reads("picture_stop")
+        self.assertEqual(set(f[self.events:]), {rt.PICTURE_STOP_FRAME})
+
+    def test_whole_frames_and_frames_within_the_programmes(self):
+        for setup in (rt.NTSC, rt.PAL):
+            for run in rt.playback_runs(setup).values():
+                if not run.mode:
+                    continue
+                block = rt.playback_block(run.mode, setup)
+                self.assertEqual(block["field_count"] % 2, 0, run.name)
+                if run.mode in ("lead_in", "lead_out", "random_start") \
+                        or "unintended" in str(block):
+                    continue
+                frames = frames_read(block)
+                last = (79 if run.programme.startswith("lead_") else
+                        99 if run.programme == "round_trip" else 329)
+                self.assertTrue(0 <= min(frames) and max(frames) <= last, run.name)
+
+    def test_unintended_jumps_fall_mid_field_and_sticking_every_revolution(self):
+        for setup in (rt.NTSC, rt.PAL):
+            t_field = rt.field_period_s(setup)
+            for mode in ("skip_forward", "skip_back"):
+                jump, = rt.playback_block(mode, setup)["jumps"]
+                self.assertAlmostEqual(jump["time_s"] / t_field,
+                                       rt.LEAD_FIELDS + rt.SPLICE_AT_FIELDS, places=12)
+            cav = rt.playback_block("sticking", setup, setup.cutters["cav_inner"])["jumps"][0]
+            self.assertAlmostEqual(cav["every_s"], 2 * t_field, places=15)
+            clv_cutter = setup.cutters["clv"]
+            clv = rt.playback_block("sticking", setup, clv_cutter)["jumps"][0]
+            r = clv["every_s"] * clv_cutter["linear_velocity_m_s"] / (2 * math.pi)
+            self.assertTrue(55e-3 < r < 55.1e-3, r)
+            self.assertEqual(clv["repeat"], 9)
+
+    def test_random_start_is_seeded(self):
+        a = rt.playback_block("random_start", rt.NTSC)
+        self.assertEqual(a, rt.playback_block("random_start", rt.NTSC))
+        self.assertIn(a["start_field"], (1, 2))
+        self.assertTrue(52 <= a["start_frame"] <= 60)
+        self.assertTrue(0 <= a["start_offset_us"] < rt.field_period_s(rt.NTSC) * 1e6)
+
+    def test_lead_programmes_start_their_programme_at_55_mm(self):
+        for setup in (rt.NTSC, rt.PAL):
+            for fmt in rt.LEAD_PROGRAMMES:
+                c = rt.lead_cutter(setup, fmt)
+                p_mm = c["track_pitch_um"] / 1000
+                t = rt.LEAD_IN_FRAMES / rt.frame_rate(setup)
+                if fmt == "cav":
+                    r = c["start_radius_mm"] + rt.LEAD_IN_FRAMES * p_mm
+                else:
+                    v_mm = c["linear_velocity_m_s"] * 1000
+                    r = math.sqrt(c["start_radius_mm"] ** 2 + p_mm * v_mm * t / math.pi)
+                self.assertTrue(55.0 <= r < 55.0 + 1e-4, (setup.name, fmt, r))
+
+    def test_references_come_first_and_resolve(self):
+        for setup in (rt.NTSC, rt.PAL):
+            runs = rt.playback_runs(setup)
+            for run in runs.values():
+                if run.reference:
+                    self.assertTrue(run.reference in runs or run.reference in setup.baselines,
+                                    run.name)

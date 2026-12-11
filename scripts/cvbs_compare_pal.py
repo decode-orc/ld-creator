@@ -469,10 +469,21 @@ def sequence_position(phase: float | None) -> int | None:
     return (round(phase / 90.0) * 3) % 4
 
 
-def measure_pair(label, truth, decoded, metrics, score_signal: bool):
-    tv_codes = {ln: decode_biphase(truth, ln) for ln in BIPHASE_LINES}
-    dv_codes = {ln: decode_biphase(decoded, ln) for ln in BIPHASE_LINES}
-    metrics["V3"].add(label, sum(tv_codes[ln] != dv_codes[ln] for ln in BIPHASE_LINES))
+def measure_pair(label, truth, decoded, metrics, score_signal: bool, lines=None):
+    """Adds one frame pair's measurements to `metrics`.
+
+    `lines`, a set of frame lines, restricts every measurement to them: one
+    field's lines (FIELD_LINES) score that field alone (NTSC metrics
+    document, "Playback events", J2 and J4).
+    """
+    def kept(of):
+        return [ln for ln in of if lines is None or ln in lines]
+
+    codes = kept(BIPHASE_LINES)
+    tv_codes = {ln: decode_biphase(truth, ln) for ln in codes}
+    dv_codes = {ln: decode_biphase(decoded, ln) for ln in codes}
+    if codes:
+        metrics["V3"].add(label, sum(tv_codes[ln] != dv_codes[ln] for ln in codes))
     if not score_signal:
         return
 
@@ -482,7 +493,9 @@ def measure_pair(label, truth, decoded, metrics, score_signal: bool):
 
     # L1, L2, PB1, T1 over the normal-sync lines.
     porch_d, porch_t, tips, zero_d, zero_t, scales = [], [], [], [], [], []
-    for ln in NORMAL_SYNC_LINES:
+    sync_lines = kept(NORMAL_SYNC_LINES)
+    field_one, field_two = bool(kept([LINE_19])), bool(kept([LINE_332]))
+    for ln in sync_lines:
         bt, bd = level(truth, ln, *BACK_PORCH), level(decoded, ln, *BACK_PORCH)
         porch_t.append(bt)
         porch_d.append(bd)
@@ -498,29 +511,32 @@ def measure_pair(label, truth, decoded, metrics, score_signal: bool):
     ok = ~np.isnan(dt)
     each("T1", dt[ok])
     if ok.sum() > 2:
-        each("T1s", np.polyfit(np.array(NORMAL_SYNC_LINES)[ok], dt[ok], 1)[0])
+        each("T1s", np.polyfit(np.array(sync_lines)[ok], dt[ok], 1)[0])
 
     # Levels.
-    for ln in (LINE_19, LINE_332):
+    for ln in kept((LINE_19, LINE_332)):
         each("L3", level(decoded, ln, *WHITE_BAR) - level(truth, ln, *WHITE_BAR))
-    steps = {}
-    for name, frame in (("t", truth), ("d", decoded)):
-        steps[name] = [level(frame, LINE_19, *w) for w in D1_TREADS]
-    each("L4", np.array(steps["d"]) - np.array(steps["t"]))
 
     def inequality(levels):
         h = np.diff(levels)
         return 100 * (h.max() - h.min()) / h.mean()
 
-    each("L4i", inequality(steps["d"]) - inequality(steps["t"]))
-    for w in (BAR_C1, BAR_C2):
-        each("L5", level(decoded, LINE_20, *w) - level(truth, LINE_20, *w))
-    grey_t, grey_d = level(truth, LINE_333, *GREY), level(decoded, LINE_333, *GREY)
-    each("L6", grey_d - grey_t)
-    for _, w, _, _ in G1:
-        each("L7", (level(decoded, LINE_333, *w) - grey_d) - (level(truth, LINE_333, *w) - grey_t))
-    for w in D2_TREADS:
-        each("L8", level(decoded, LINE_332, *w) - level(truth, LINE_332, *w))
+    if field_one:
+        steps = {}
+        for name, frame in (("t", truth), ("d", decoded)):
+            steps[name] = [level(frame, LINE_19, *w) for w in D1_TREADS]
+        each("L4", np.array(steps["d"]) - np.array(steps["t"]))
+        each("L4i", inequality(steps["d"]) - inequality(steps["t"]))
+        for w in (BAR_C1, BAR_C2):
+            each("L5", level(decoded, LINE_20, *w) - level(truth, LINE_20, *w))
+    if field_two:
+        grey_t, grey_d = level(truth, LINE_333, *GREY), level(decoded, LINE_333, *GREY)
+        each("L6", grey_d - grey_t)
+        for _, w, _, _ in G1:
+            each("L7", (level(decoded, LINE_333, *w) - grey_d)
+                 - (level(truth, LINE_333, *w) - grey_t))
+        for w in D2_TREADS:
+            each("L8", level(decoded, LINE_332, *w) - level(truth, LINE_332, *w))
 
     # Chroma, each against its own line's burst.
     def chroma(frame, line, w):
@@ -529,43 +545,44 @@ def measure_pair(label, truth, decoded, metrics, score_signal: bool):
         # no burst to refer the phase to.
         return abs(c), (math.degrees(np.angle(c / b)) if b else math.nan), abs(b)
 
-    (te, tp, tb), (de, dp, db) = chroma(truth, LINE_333, REFERENCE_E), \
-        chroma(decoded, LINE_333, REFERENCE_E)
-    each("C1", 100 * (de / te - 1))
-    each("C1b", 100 * ((de / db) / (te / tb) - 1) if db else math.nan)
-    each("C2e", cc.wrap_degrees(dp - tp))
-    ratios, phases = [], []
-    for w in D2_TREADS:
-        (ta, tph, _), (da, dph, _) = chroma(truth, LINE_332, w), chroma(decoded, LINE_332, w)
-        ratios.append(100 * (da / ta - 1))
-        phases.append(cc.wrap_degrees(dph - tph))
-    each("C2", float(np.mean(phases)))
-    each("C3a", max(ratios) - min(ratios))
-    each("C3p", max(phases) - min(phases))
-    each("C3m", float(np.mean(ratios)))
-    g1 = {}
-    for name, w, _, _ in G1:
-        ta = abs(fsc_phasor(truth, LINE_333, *w))
-        da = abs(fsc_phasor(decoded, LINE_333, *w))
-        g1[name] = da / ta
-        each(f"C4 {name}", 100 * (da / ta - 1))
-    ref = g1["60 %"]
-    each("C4n", [100 * (g1["20 %"] / ref - 1) if ref else math.nan,
-                 100 * (g1["100 %"] / ref - 1) if ref else math.nan])
+    if field_two:
+        (te, tp, tb), (de, dp, db) = chroma(truth, LINE_333, REFERENCE_E), \
+            chroma(decoded, LINE_333, REFERENCE_E)
+        each("C1", 100 * (de / te - 1))
+        each("C1b", 100 * ((de / db) / (te / tb) - 1) if db else math.nan)
+        each("C2e", cc.wrap_degrees(dp - tp))
+        ratios, phases = [], []
+        for w in D2_TREADS:
+            (ta, tph, _), (da, dph, _) = chroma(truth, LINE_332, w), chroma(decoded, LINE_332, w)
+            ratios.append(100 * (da / ta - 1))
+            phases.append(cc.wrap_degrees(dph - tph))
+        each("C2", float(np.mean(phases)))
+        each("C3a", max(ratios) - min(ratios))
+        each("C3p", max(phases) - min(phases))
+        each("C3m", float(np.mean(ratios)))
+        g1 = {}
+        for name, w, _, _ in G1:
+            ta = abs(fsc_phasor(truth, LINE_333, *w))
+            da = abs(fsc_phasor(decoded, LINE_333, *w))
+            g1[name] = da / ta
+            each(f"C4 {name}", 100 * (da / ta - 1))
+        ref = g1["60 %"]
+        each("C4n", [100 * (g1["20 %"] / ref - 1) if ref else math.nan,
+                     100 * (g1["100 %"] / ref - 1) if ref else math.nan])
     bursts = []
-    for ln in NORMAL_SYNC_LINES:
+    for ln in sync_lines:
         tb, db = abs(fsc_phasor(truth, ln, *BURST)), abs(fsc_phasor(decoded, ln, *BURST))
         if tb > 50.0:  # lines with a burst (BT.1700 burst blanking)
             bursts.append(100 * (db / tb - 1))
     each("B1", bursts)
 
     # Response.
-    for f, (b0, b1) in MULTIBURST:
+    for f, (b0, b1) in MULTIBURST if field_one else ():
         key = f"F1 {f / 1e6:g}" if f <= F1_JUDGED_HZ else f"F1h {f / 1e6:g}"
         w = (b0 + PACKET_MARGIN_US, b1 - PACKET_MARGIN_US)
         each(key, 20 * math.log10(tone_amplitude(decoded, LINE_20, *w, f)
                                   / tone_amplitude(truth, LINE_20, *w, f)))
-    for ln in (LINE_19, LINE_332):
+    for ln in kept((LINE_19, LINE_332)):
         k_factor = {}
         had = {}
         for name, frame in (("t", truth), ("d", decoded)):
@@ -575,19 +592,21 @@ def measure_pair(label, truth, decoded, metrics, score_signal: bool):
             had[name] = h
         each("F2k", k_factor["d"] - k_factor["t"])
         each("F2d", had["d"] - had["t"])
-    ty, tc, tty, ttc = pulse_20t(truth, LINE_19)
-    dy, dc, dty, dtc = pulse_20t(decoded, LINE_19)
-    each("F3g", 100 * ((dc / dy) / (tc / ty) - 1))
-    each("F3d", 1e3 * ((dtc - dty) - (ttc - tty)))
+    if field_one:
+        ty, tc, tty, ttc = pulse_20t(truth, LINE_19)
+        dy, dc, dty, dtc = pulse_20t(decoded, LINE_19)
+        each("F3g", 100 * ((dc / dy) / (tc / ty) - 1))
+        each("F3d", 1e3 * ((dtc - dty) - (ttc - tty)))
 
-    # SC/H, noise, picture.
-    ut, ud = u_phase_at_line_1(truth), u_phase_at_line_1(decoded)
+    # SC/H (from field 1's bursts), noise, picture.
+    ut, ud = (u_phase_at_line_1(truth), u_phase_at_line_1(decoded)) if field_one \
+        else (None, None)
     if ut is not None and ud is not None:
         each("T2", cc.wrap_degrees(ud - ut))
-    for ln in NOISE_LINES:
+    for ln in kept(NOISE_LINES):
         each("N1", min(video_snr_db(decoded, ln), 120.0))
     sq = []
-    for ln in ACTIVE_LINES:
+    for ln in kept(ACTIVE_LINES):
         n = window(ln, *ACTIVE, False)
         sq.append(np.mean((decoded[n] - truth[n]) ** 2))
     each("P1", math.sqrt(float(np.mean(sq))))

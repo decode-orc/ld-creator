@@ -1720,6 +1720,416 @@ def ab_table(rows: list) -> str:
     return "\n".join(out)
 
 
+# --- Playback events (playback-events plan, Phase 2) -----------------------------------------
+
+# Metrics document, "Playback events", "Test material". Every run plays this
+# many fields forward from its start before its events, so that ld-decode
+# has settled: it leaves out the first 2 frames of every NTSC baseline (4 on
+# PAL), and its chroma DG servo makes its one change about 15 frames after
+# its start (its log; the trial run of `still`).
+LEAD_FIELDS = 40
+# An unintended jump's place in its field (line 97 of NTSC field 1, 116 of PAL's).
+SPLICE_AT_FIELDS = 0.37
+# The random start's seed: the standard's number, so that it is not a tuned value.
+PLAYBACK_SEEDS = {"NTSC": 60857, "PAL": 60856}
+# The lead-in and lead-out programmes (playback-events plan Task 1.8): 10
+# frames of lead-in, the programme (frames 10-69, a picture stop at 39 on
+# CAV) and 10 frames of lead-out.
+LEAD_IN_FRAMES, LAST_PROGRAMME_FRAME, PICTURE_STOP_FRAME = 10, 69, 39
+PROGRAMME_START_MM = 55.0  # IEC 60857 and IEC 60856 §4.11
+LEAD_PROGRAMMES = ("cav", "clv")
+
+
+def field_period_s(setup: Setup) -> float:
+    return 1001 / 60000 if setup.name == "NTSC" else 1 / 50
+
+
+def frame_rate(setup: Setup) -> float:
+    return 1 / (2 * field_period_s(setup))
+
+
+def commanded(field_: int, tracks: int, repeat: int = 0, every: int = 2) -> dict:
+    jump = {"kind": "commanded", "field": field_, "tracks": tracks}
+    if repeat:
+        jump.update(repeat=repeat, every_fields=every)
+    return jump
+
+
+def unintended(time_s: float, tracks: int, repeat: int = 0, every_s: float = 0.0) -> dict:
+    jump = {"kind": "unintended", "time_s": time_s, "tracks": tracks}
+    if repeat:
+        jump.update(repeat=repeat, every_s=every_s)
+    return jump
+
+
+def revolution_s(cutter: dict, recording_s: float) -> float:
+    """A revolution's period at a recording time: a frame on CAV; on CLV
+    2πr/v, with r from the spiral's area, r² = r₀² + p·v·t/π."""
+    if cutter["format"] == "cav":
+        return math.nan  # the caller uses the frame period
+    p, v = cutter["track_pitch_um"] * 1e-6, cutter["linear_velocity_m_s"]
+    r = math.sqrt((cutter["start_radius_mm"] * 1e-3) ** 2 + p * v * recording_s / math.pi)
+    return 2 * math.pi * r / v
+
+
+def playback_block(mode: str, setup: Setup, cutter: dict | None = None) -> dict:
+    """A mode of play as a D1 jump list (metrics document, "Playback events").
+
+    Fields count from the playback's start; the events begin after
+    LEAD_FIELDS of forward play, at frame 52 + 6 = 58 for most runs.
+    """
+    t_field = field_period_s(setup)
+    splice_s = (LEAD_FIELDS + SPLICE_AT_FIELDS) * t_field
+    first = LEAD_FIELDS + 2  # the first frame boundary after the lead
+    lead_frames = LEAD_FIELDS // 2
+    start = 58 - lead_frames  # the events begin on frame 58
+    tail = 12  # fields of forward play after the events
+    if mode == "still":
+        return {"start_frame": start, "field_count": LEAD_FIELDS + 42 + tail,
+                "jumps": [commanded(first, -1, 19)]}
+    if mode == "step_forward":
+        return {"start_frame": start, "field_count": LEAD_FIELDS + 40 + tail,
+                "jumps": [commanded(first + 8 * k, -1, 2) for k in range(5)]}
+    if mode == "step_back":
+        return {"start_frame": start, "field_count": LEAD_FIELDS + 40 + tail,
+                "jumps": [commanded(first + 8 * k, -1, 2) for k in range(5)]
+                + [commanded(first + 6 + 8 * k, -2) for k in range(4)]}
+    if mode == "slow_half":
+        return {"start_frame": start, "field_count": LEAD_FIELDS + 40 + tail,
+                "jumps": [commanded(first, -1, 9, 4)]}
+    if mode == "fast_3":
+        return {"start_frame": start, "field_count": LEAD_FIELDS + 20 + tail,
+                "jumps": [commanded(LEAD_FIELDS, 2, 9)]}
+    if mode == "reverse_1":
+        return {"start_frame": 76 - lead_frames, "field_count": LEAD_FIELDS + 42 + tail,
+                "jumps": [commanded(first, -2, 19)]}
+    if mode == "picture_stop":
+        # Forward to the picture stop frame, read from the end of the lead,
+        # then still on it to the end.
+        return {"start_frame": PICTURE_STOP_FRAME - lead_frames,
+                "field_count": LEAD_FIELDS + 24, "jumps": [commanded(first, -1, 10)]}
+    if mode in ("skip_forward", "skip_back"):
+        return {"start_frame": start, "field_count": LEAD_FIELDS + 52,
+                "jumps": [unintended(splice_s, 3 if mode == "skip_forward" else -3)]}
+    if mode == "sticking":
+        period = 2 * t_field
+        if cutter is not None and cutter["format"] == "clv":
+            period = revolution_s(cutter, start * 2 * t_field + splice_s)
+        return {"start_frame": start, "field_count": LEAD_FIELDS + 52,
+                "jumps": [unintended(splice_s, -1, 9, period)]}
+    if mode == "random_start":
+        rng = np.random.default_rng(PLAYBACK_SEEDS[setup.name])
+        return {"start_frame": int(rng.integers(52, 61)), "start_field": int(rng.integers(1, 3)),
+                "start_offset_us": round(float(rng.uniform(0, t_field * 1e6)), 3),
+                "field_count": 64}
+    if mode == "lead_in":
+        return {"start_frame": 0, "field_count": 48}
+    if mode == "lead_out":
+        return {"start_frame": 56, "field_count": 48}
+    if mode == "audio_skips":
+        return {"start_frame": 128 - lead_frames, "field_count": LEAD_FIELDS + 60,
+                "jumps": [unintended(splice_s, 3), commanded(LEAD_FIELDS + 20, -1, 2),
+                          unintended((LEAD_FIELDS + 38 + SPLICE_AT_FIELDS) * t_field, -5)]}
+    if mode == "audio_forward":
+        return {"start_frame": 104, "field_count": 104}
+    raise ValueError(f"no mode of play {mode}")
+
+
+@dataclass(frozen=True)
+class PlaybackRun:
+    """One playback run: a mode of play on a disc and programme."""
+    name: str
+    title: str
+    mode: str
+    programme: str  # "round_trip", "lead_cav", "lead_clv", or an audio programme key
+    disc: str  # "cav_inner" or "clv"
+    reference: str  # the forward read whose decode J2 and J3 compare with
+    analogue: bool = False
+    efm: bool = False
+
+
+def playback_runs(setup: Setup) -> dict:
+    cav, clv = "CAV 55 mm", "CLV from 55 mm"
+    runs = [PlaybackRun(m, f"{cav}, {title}", m, "round_trip", "cav_inner", "cav_inner")
+            for m, title in (("still", "still frame"), ("step_forward", "step forward"),
+                             ("step_back", "step back"), ("slow_half", "slow ×½"),
+                             ("fast_3", "fast ×3"), ("reverse_1", "reverse ×1"),
+                             ("random_start", "a start at a random angle"))]
+    runs.append(PlaybackRun("picture_stop", f"{cav}, a picture stop", "picture_stop",
+                            "lead_cav", "cav_inner", "lead_cav_forward"))
+    for disc, prefix, where in (("cav_inner", "", cav), ("clv", "clv_", clv)):
+        for m, title in (("skip_forward", "an unintended jump of 3 tracks"),
+                         ("skip_back", "an unintended jump back 3 tracks"),
+                         ("sticking", "sticking: back 1 track every revolution")):
+            runs.append(PlaybackRun(prefix + m, f"{where}, {title}", m, "round_trip", disc,
+                                    disc))
+    for fmt, disc in (("cav", "cav_inner"), ("clv", "clv")):
+        prefix = "" if fmt == "cav" else "clv_"
+        where = cav if fmt == "cav" else clv
+        runs += [PlaybackRun(f"lead_{fmt}_forward", f"{where}, lead-in, programme and lead-out "
+                             "read forward (reference)", "", f"lead_{fmt}", disc, ""),
+                 PlaybackRun(f"{prefix}lead_in", f"{where}, from the lead-in into the programme",
+                             "lead_in", f"lead_{fmt}", disc, f"lead_{fmt}_forward"),
+                 PlaybackRun(f"{prefix}lead_out", f"{where}, from the programme into the "
+                             "lead-out", "lead_out", f"lead_{fmt}", disc, f"lead_{fmt}_forward")]
+    # J5 and J6: the audio programme with jumps and a still frame. A PAL disc
+    # carries analogue audio or EFM, never both (IEC 60856 Amendment 2 §13.4).
+    audio = ((("audio", True, True),) if setup.name == "NTSC"
+             else (("analogue", True, False), ("efm_audio", False, True)))
+    for programme, analogue, efm in audio:
+        runs += [PlaybackRun(f"{programme}_forward", f"{cav}, {programme} programme read "
+                             "forward (reference)", "audio_forward", programme, "cav_inner", "",
+                             analogue, efm),
+                 PlaybackRun(f"{programme}_skips", f"{cav}, {programme} programme, jumps and "
+                             "a still frame", "audio_skips", programme, "cav_inner",
+                             f"{programme}_forward", analogue, efm)]
+    return {r.name: r for r in runs}
+
+
+def lead_programme(setup: Setup, fmt: str) -> str:
+    return f"{setup.prefix}_{fmt}_lead_in_out"
+
+
+def lead_cutter(setup: Setup, fmt: str) -> dict:
+    """The disc of a lead-in and lead-out programme: its programme (frame
+    LEAD_IN_FRAMES on) starts at 55 mm, so the run starts that far inside."""
+    cutter = dict(setup.cutters["cav_inner" if fmt == "cav" else "clv"])
+    p_mm = cutter["track_pitch_um"] / 1000
+    lead_s = LEAD_IN_FRAMES / frame_rate(setup)
+    if fmt == "cav":
+        start = PROGRAMME_START_MM - LEAD_IN_FRAMES * p_mm
+    else:
+        v_mm = cutter["linear_velocity_m_s"] * 1000
+        start = math.sqrt(PROGRAMME_START_MM ** 2 - p_mm * v_mm * lead_s / math.pi)
+    # Rounded up, so that the programme starts at 55 mm or just outside.
+    cutter["start_radius_mm"] = math.ceil(start * 1e5) / 1e5
+    cutter.update(first_programme_frame=LEAD_IN_FRAMES,
+                  last_programme_frame=LAST_PROGRAMME_FRAME)
+    return cutter
+
+
+def playback_truth_name(run: PlaybackRun, setup: Setup) -> str:
+    if run.programme == "round_trip":
+        return TRUTH.removesuffix(".cvbs")
+    if run.programme.startswith("lead_"):
+        return lead_programme(setup, run.programme.removeprefix("lead_"))
+    return setup.programmes[run.programme]
+
+
+def playback_project(run: PlaybackRun, rf_path: str, setup: Setup) -> dict:
+    if run.programme == "round_trip":
+        project = baseline_project(run.disc, setup.cutters)
+    elif run.programme.startswith("lead_"):
+        project = {"input": {"video_path": f"{{output}}/{playback_truth_name(run, setup)}.cvbs"},
+                   "disc_cutter": lead_cutter(setup, run.programme.removeprefix("lead_")),
+                   "allow_out_of_tolerance": ["disc_cutter.last_programme_frame"]}
+    else:
+        name = ("audio_efm" if setup.name == "NTSC" else run.programme) + f"_{run.disc}"
+        project = audio_run_project(setup.audio_runs[name], rf_path, setup)
+    project["project"] = {"name": run.name, "description": run.title}
+    if run.mode:
+        cutter = project["disc_cutter"]
+        project.setdefault("playback_mechanics", {})["playback"] = \
+            playback_block(run.mode, setup, cutter)
+    project["output"] = {"rf_path": rf_path}
+    return project
+
+
+def reference_demodulator_applies(project: dict) -> bool:
+    """Whether every read starts on the RF's field periods from field 1: the
+    reference demodulator decodes fixed periods of the RF."""
+    playback = project.get("playback_mechanics", {}).get("playback", {})
+    if playback.get("start_field", 1) != 1 or playback.get("start_offset_us", 0):
+        return False
+    return project["disc_cutter"]["format"] == "cav" or not playback.get("jumps")
+
+
+def reference_scores(truth, playback: dict, reference_cvbs, setup: Setup) -> dict:
+    """The reference demodulator's decode: RF frame k holds playback fields
+    2k and 2k + 1; each whole read scored against the input truth on its own
+    lines (reported)."""
+    import playback_compare as pc
+    lay = pc.layout_of(truth)
+    measure = pc._measure(lay)
+    table = pc._metric_tables(lay)
+    field_samples = playback["field_period_s"] * playback["rf_sample_rate_hz"]
+    for i, r in enumerate(playback["fields"]):
+        if not r["whole"]:
+            continue
+        period = int(math.floor(r["first_rf_sample"] / field_samples + 0.5))
+        k, slot = divmod(period, 2)
+        if k >= reference_cvbs.frame_count or slot + 1 != r["field"]:
+            continue
+        programme = pc.is_programme(lay, truth.frame(r["frame"]))
+        one = pc.empty_like(table)
+        try:
+            measure(f"read {i}", truth.frame(r["frame"]), reference_cvbs.frame(k), one,
+                    programme, lay.lines[r["field"] - 1])
+        except (ArithmeticError, IndexError, ValueError):
+            continue
+        for key, m in one.items():
+            table[key].values += m.values
+    summaries = [m.summary() for m in table.values()]
+    judged = [s["verdict"] for s in summaries if s["threshold"] is not None]
+    verdict = ("no data" if not judged or "no data" in judged
+               else "refuted" if "refuted" in judged else "confirmed")
+    return {"metrics": summaries, "verdict": verdict}
+
+
+def decode_start_s(result, playback: dict) -> float | None:
+    """The playback time of the decode's first sample, from J1's first pair
+    of a whole read: the decode's audio is synchronous to its frames."""
+    t_field = playback["field_period_s"]
+    rate = playback["rf_sample_rate_hz"]
+    for r, f in result.alignment.get("pairs", []):
+        read = playback["fields"][r]
+        if read["whole"]:
+            return read["first_rf_sample"] / rate - f * t_field
+    return None
+
+
+def run_playback(run: PlaybackRun, out: Path, ld_creator: Path, args, log, setup: Setup,
+                 decoded_of: dict) -> dict:
+    """ld-creator, ld-decode and the playback comparator on one playback run."""
+    import playback_compare as pc
+    directory = out / "playback"
+    directory.mkdir(exist_ok=True)
+    rf = directory / f"{run.name}{RF_SUFFIX}"
+    project_path = directory / f"{run.name}.yaml"
+    project = playback_project(run, str(rf), setup)
+    project_path.write_text(json.dumps(project, indent=2) + "\n")
+    decoded = directory / f"{run.name}_decoded"
+    ld_decode = ["ld-decode", setup.ld_decode_flag, *setup.baselines[run.disc].ld_decode_args,
+                 rf.name, decoded.name]
+    if run.programme.startswith("lead_"):
+        # ld-decode stops at the first lead-out frame unless told otherwise
+        # (its --help), and J4 judges the lead-out codes.
+        ld_decode[1:1] = ["--ignoreleadout"]
+    if not (args.reuse and decoded.with_suffix(".cvbs").exists()):
+        command = [ld_creator, "--project", project_path, "--output-root", out]
+        if args.threads:
+            command += ["--threads", args.threads]
+        log.run(command)
+        log.run(ld_decode, cwd=directory)
+    decoded_of[run.name] = decoded.with_suffix(".cvbs")
+    result = {"title": run.title, "mode": run.mode, "disc": run.disc,
+              "project": str(project_path.relative_to(out)), "ld_decode": " ".join(ld_decode),
+              "rf_samples_sha256": samples_sha256(rf)}
+    if not run.reference:
+        result["verdict"] = "reference"
+        return result
+    stem = rf_stem(rf)
+    playback = json.loads(stem.with_name(stem.name + ".playback.json").read_text())
+    truth = cc.read_cvbs(out / f"{playback_truth_name(run, setup)}.cvbs")
+    comparison = pc.compare(truth, playback, cc.read_cvbs(decoded.with_suffix(".cvbs")),
+                            cc.read_cvbs(decoded_of[run.reference]))
+    result.update(comparison.to_json())
+    result["table"] = pc.markdown(comparison)
+    result["reference_run"] = run.reference
+    verdicts = [comparison.verdict()]
+    if run.analogue:
+        played = ac.read_wav(stem.with_name(stem.name + ".played.wav"))
+        wav = ac.read_wav(Path(str(decoded) + "_audio_0.wav"))
+        start = decode_start_s(comparison, playback)
+        result["j5"] = (pc.audio_checks(played, wav, playback, start) if start is not None
+                        else {"verdict": "no data"})
+        verdicts.append(result["j5"]["verdict"])
+    if run.efm:
+        played_efm = stem.with_name(stem.name + ".played.efm")
+        j6 = pc.efm_checks(ec.read_efm(played_efm), ec.read_efm(Path(str(decoded) + ".efm")),
+                           playback, setup.name)
+        j6["orc"] = pc.decode_orc_pcm(decoded.with_suffix(".cvbs"), played_efm, playback,
+                                      directory, log, setup.name)
+        result["j6"] = j6
+        verdicts.append(j6["verdict"])
+        if "verdict" in j6["orc"]:
+            verdicts.append(j6["orc"]["verdict"])
+    if not args.no_reference and reference_demodulator_applies(project):
+        reference = directory / f"{run.name}_reference.cvbs"
+        options = ["--playback-equaliser"]
+        if setup.baselines[run.disc].has_mtf:
+            options += ["--mtf", str(stem.with_name(stem.name + ".resolved.yaml"))]
+        if not (args.reuse and reference.exists()):
+            log.file.write(f"# reference_demod {rf.name} {' '.join(options)}\n")
+            rd.main([str(rf), str(out / f"{playback_truth_name(run, setup)}.cvbs"),
+                     str(reference), *options])
+        result["reference"] = {"options": " ".join(options),
+                               **reference_scores(truth, playback, cc.read_cvbs(reference),
+                                                  setup)}
+    result["verdict"] = ("refuted" if "refuted" in verdicts
+                         else "no data" if "no data" in verdicts else "confirmed")
+    return result
+
+
+def playback_markdown(results: dict, check: dict | None) -> list:
+    out = ["## Playback events", ""]
+    if check is not None:
+        out += [f"Comparator check (metrics document, \"Playback events\"): truth-built decode "
+                f"{'exact' if check['built'] else 'NOT exact'}; a removed field "
+                f"{'found' if check['removed'] else 'NOT found'}; a doubled field "
+                f"{'found' if check['doubled'] else 'NOT found'}; swapped fields "
+                f"{'found' if check['swapped'] else 'NOT found'}.", ""]
+    for name, r in results.items():
+        out += [f"### {r['title']}", "",
+                f"Run `{name}`, project `{r['project']}`; RF samples SHA-256 "
+                f"`{r['rf_samples_sha256']}`. Verdict: **{r['verdict']}**.", ""]
+        if "table" not in r:
+            continue
+        out += r["table"] + [""]
+        if r["j1"]["missing"] or r["j1"]["invented"]:
+            out += ["Missing: " + (", ".join(r["j1"]["missing"]) or "none") + ". Invented: "
+                    + (", ".join(r["j1"]["invented"]) or "none") + ".", ""]
+        bad = [s for part in ("j2", "j4") for s in r[part]["metrics"]
+               if s["verdict"] == "refuted"]
+        for s in bad:
+            out.append(f"- {s['key']} ({s['description']}): {s['min']:+.3f} to {s['max']:+.3f} "
+                       f"{s['unit']}, {s.get('frames_outside', '—')} fields outside "
+                       f"±{s['threshold']:g}")
+        if bad:
+            out.append("")
+        j3 = [f"{x['kind']} {x['tracks']:+d} at sample {x['rf_sample']}: "
+              + (f"{x['lines']} lines" if x["lines"] is not None else x["note"])
+              + (f", placed {x['placement']}" if x.get("placement") else "")
+              for x in r["j3"]]
+        if j3:
+            out += ["J3: " + "; ".join(j3) + ".", ""]
+        if "j5" in r:
+            rows = [c for s in r["j5"].get("segments", []) for c in s.get("channels", [])
+                    if c.get("signal")]
+            if rows:
+                err = [c["error_db"] for c in rows]
+                res = [c["residual_db"] for c in rows]
+                out.append(f"J5: {len(rows)} segment channels, gain error {min(err):+.3f} to "
+                           f"{max(err):+.3f} dB, residual {min(res):.1f} to {max(res):.1f} dB; "
+                           f"verdict {r['j5']['verdict']}.")
+            peaks = [p["peak_over_rms_db"] for s in r["j5"].get("splices", [])
+                     for p in s["peaks"]]
+            if peaks:
+                out.append(f"At the splices, the residual's peak is {min(peaks):.1f} to "
+                           f"{max(peaks):.1f} dB above the segment's residual rms.")
+            out.append("")
+        if "j6" in r:
+            e = r["j6"]["ef2"]
+            orc = r["j6"]["orc"]
+            out += [f"J6: {sum(r['j6']['located'])} of {len(r['j6']['located'])} segments "
+                    f"found in the decode; BLER {e['bler']:.2e} over {e['blocks']} blocks "
+                    f"({e['erroneous']} erroneous; run-in {e['run_in_erroneous']} of "
+                    f"{e['run_in_blocks']}, run-out {e['run_out_erroneous']}); EF1 "
+                    f"{r['j6']['ef1'].get('error_rate')}; EF5 {r['j6']['ef5'].get('verdict')}; "
+                    "decode-orc PCM "
+                    + (orc.get("skipped") or f"{orc['differing']} of {orc['compared']} samples "
+                       f"differ ({orc['left_out_sections']} sections left out): "
+                       f"{orc['verdict']}") + ".", ""]
+        if "reference" in r:
+            ref = r["reference"]
+            bad = [s["key"] for s in ref["metrics"]
+                   if s["verdict"] in ("refuted", "no data") and s["threshold"] is not None]
+            out += [f"Reference demodulator (`{ref['options'].replace(str(REPO) + '/', '')}`), "
+                    f"every whole read against the truth: {ref['verdict']}"
+                    + (f" ({', '.join(bad)})" if bad else "") + " (reported).", ""]
+    return out
+
+
 class Log:
     def __init__(self, path: Path):
         self.file = path.open("w")
@@ -1899,6 +2309,11 @@ def main(argv=None) -> int:
                         help="the audio and EFM discs with dropouts at the captures' densities "
                              "(HLD open-points plan Task 3.2; none named: all), each against "
                              "the same disc without them")
+    parser.add_argument("--playback", nargs="*",
+                        choices=sorted({*playback_runs(NTSC), *playback_runs(PAL)}),
+                        help="the playback-event runs (playback-events plan Task 2.2; none "
+                             "named: all), each judged against its forward read by "
+                             "J1-J6 (metrics document, \"Playback events\")")
     args = parser.parse_args(argv)
     setup = PAL if args.standard == "pal" else NTSC
     runs_of_standard = setup.audio_runs
@@ -1909,6 +2324,8 @@ def main(argv=None) -> int:
                 for n in (names or []) if n not in runs_of_standard]
     unknown += [n for n in (args.variants or []) if n not in setup.variants]
     unknown += [n for n in (args.sweep or []) if n not in sweeps]
+    all_playback = playback_runs(setup)
+    unknown += [n for n in (args.playback or []) if n not in all_playback]
     if unknown:
         parser.error(f"not a {setup.name} run: {', '.join(unknown)}")
 
@@ -1950,6 +2367,22 @@ def main(argv=None) -> int:
     for v in variants:
         if v.baseline not in baselines:
             baselines.append(v.baseline)
+    # A playback run follows its reference, the forward read it is judged
+    # against: a baseline, or a forward run of its programme.
+    playback_list = []
+
+    def place_playback(run):
+        if run in playback_list:
+            return
+        if run.reference in all_playback:
+            place_playback(all_playback[run.reference])
+        elif run.reference and run.reference not in baselines:
+            baselines.append(run.reference)
+        playback_list.append(run)
+
+    if args.playback is not None:
+        for name in args.playback or list(all_playback):
+            place_playback(all_playback[name])
 
     build = args.build_dir.resolve()
     ld_creator = build / "ld-creator"
@@ -2154,14 +2587,48 @@ def main(argv=None) -> int:
                 audio[run.name] = r
                 print(f"{run.title}: {r['verdict']} (video {r['video']['verdict']}"
                       + (f", A/B {r['ab']['verdict']}" if "ab" in r else "") + ")")
+        playback, playback_check = {}, None
+        if playback_list:
+            programmes = {r.programme for r in playback_list}
+            for fmt in LEAD_PROGRAMMES:
+                if f"lead_{fmt}" in programmes:
+                    log.run(["videosynth", "--project",
+                             REPO / "scripts" / "projects"
+                             / f"{lead_programme(setup, fmt)}_videosynth.yaml",
+                             "--output-root", out])
+            audio_programmes = sorted(programmes - {"round_trip", "lead_cav", "lead_clv"})
+            if audio_programmes:
+                log.file.write(f"# audio_efm_test_media.py {out} "
+                               f"{' '.join(setup.media_arguments)}\n")
+                media.main(["audio_efm_test_media.py", str(out), *setup.media_arguments])
+                for programme in audio_programmes:
+                    log.run(["videosynth", "--project", setup.videosynth_projects[programme],
+                             "--output-root", out])
+            decoded_of = {n: p for n, p in decoded_cvbs.items() if n in setup.baselines}
+            for run in playback_list:
+                r = run_playback(run, out, ld_creator, args, log, setup, decoded_of)
+                if playback_check is None and "pairs" in r:
+                    import playback_compare as pc
+                    stem = rf_stem(out / "playback" / f"{run.name}{RF_SUFFIX}")
+                    playback_check = pc.self_check(
+                        cc.read_cvbs(out / f"{playback_truth_name(run, setup)}.cvbs"),
+                        json.loads(stem.with_name(stem.name + ".playback.json").read_text()))
+                    print(f"Playback comparator check: {playback_check}")
+                    if not playback_check["ok"]:
+                        print("The playback comparator's own check failed", file=sys.stderr)
+                        return 2
+                playback[run.name] = r
+                print(f"{run.title}: {r['verdict']}")
     except (subprocess.CalledProcessError, OSError, ValueError) as error:
         print(f"Round trip failed: {error}", file=sys.stderr)
         return 2
     finally:
         log.file.close()
 
-    (out / "results.md").write_text(report(versions, check, results, ab, audio, audio_check,
-                                           setup, titles, conformance))
+    text = report(versions, check, results, ab, audio, audio_check, setup, titles, conformance)
+    if playback:
+        text += "\n" + "\n".join(playback_markdown(playback, playback_check))
+    (out / "results.md").write_text(text)
     (out / "results.json").write_text(json.dumps(
         {"versions": versions, "self_check": check,
          "baselines": {k: {x: (y if x != "reference" else
@@ -2171,14 +2638,18 @@ def main(argv=None) -> int:
          "ab": {k: {x: y for x, y in v.items() if x != "table"} for k, v in ab.items()},
          "audio_self_check": audio_check,
          "audio": {k: {x: y for x, y in v.items() if x != "video_table"}
-                   for k, v in audio.items()}},
-        indent=1))
+                   for k, v in audio.items()},
+         "playback_check": playback_check,
+         "playback": {k: {x: y for x, y in v.items() if x != "table"}
+                      for k, v in playback.items()}},
+        indent=1, default=float))
     print(f"Results: {out / 'results.md'}")
     confirmed = all(r["verdict"] == "confirmed" for r in results.values())
     confirmed &= all(r["verdict"] == "confirmed" for r in ab.values())
     # An audio or EFM run is judged on its audio, EFM and AV1 verdicts; the
     # video-only references are judged through the A/B alone.
     confirmed &= all(r["verdict"] == "confirmed" for r in audio.values())
+    confirmed &= all(r["verdict"] in ("confirmed", "reference") for r in playback.values())
     return 0 if confirmed else 1
 
 

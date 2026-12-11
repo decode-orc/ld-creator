@@ -493,12 +493,22 @@ def _pulse_12t5(line):
     return ay, abs(ac), ty, tc
 
 
-def measure_pair(label, truth, decoded, metrics, score_signal: bool):
-    """Adds one frame pair's measurements to `metrics`."""
+def measure_pair(label, truth, decoded, metrics, score_signal: bool, lines=None):
+    """Adds one frame pair's measurements to `metrics`.
+
+    `lines`, a set of frame lines, restricts every measurement to them: one
+    field's lines (FIELD_LINES) score that field alone (metrics document,
+    "Playback events", J2 and J4).
+    """
+    def kept(of):
+        return [ln for ln in of if lines is None or ln in lines]
+
     tv, dv = read_vbi(truth), read_vbi(decoded)
-    metrics["V1"].add(label, sum(tv.fm[ln] != dv.fm[ln] for ln in FM_LINES))
-    metrics["V2"].add(label, sum(tv.flags[ln] != dv.flags[ln] for ln in FLAG_LINES))
-    metrics["V3"].add(label, sum(tv.biphase[ln] != dv.biphase[ln] for ln in BIPHASE_LINES))
+    for key, codes, of in (("V1", "fm", FM_LINES), ("V2", "flags", FLAG_LINES),
+                           ("V3", "biphase", BIPHASE_LINES)):
+        if kept(of):
+            metrics[key].add(label, sum(getattr(tv, codes)[ln] != getattr(dv, codes)[ln]
+                                        for ln in kept(of)))
     if not score_signal:
         return
 
@@ -506,16 +516,18 @@ def measure_pair(label, truth, decoded, metrics, score_signal: bool):
         for v in np.atleast_1d(values):
             metrics[key].add(label, v)
 
-    lines = NORMAL_SYNC_LINES
-    each("L1", _levels(decoded, lines, BACK_PORCH) - _levels(truth, lines, BACK_PORCH))
-    each("L2", _levels(decoded, lines, SYNC_TIP) - _levels(truth, lines, SYNC_TIP))
-    each("L3b", _levels(decoded, VIRS_LINES, VIRS_BLACK) - _levels(truth, VIRS_LINES, VIRS_BLACK))
-    each("L3l", _levels(decoded, VIRS_LINES, VIRS_LUMINANCE)
-         - _levels(truth, VIRS_LINES, VIRS_LUMINANCE))
+    sync_lines, virs = kept(NORMAL_SYNC_LINES), kept(VIRS_LINES)
+    composite, combination = bool(kept([COMPOSITE_LINE])), bool(kept([COMBINATION_LINE]))
+    each("L1", _levels(decoded, sync_lines, BACK_PORCH) - _levels(truth, sync_lines, BACK_PORCH))
+    each("L2", _levels(decoded, sync_lines, SYNC_TIP) - _levels(truth, sync_lines, SYNC_TIP))
+    if virs:
+        each("L3b", _levels(decoded, virs, VIRS_BLACK) - _levels(truth, virs, VIRS_BLACK))
+        each("L3l", _levels(decoded, virs, VIRS_LUMINANCE) - _levels(truth, virs, VIRS_LUMINANCE))
     tl, dl = truth[row(COMPOSITE_LINE)], decoded[row(COMPOSITE_LINE)]
-    each("L4", level(dl, *WHITE_BAR) - level(tl, *WHITE_BAR))
-    for tread in STAIRCASE_TREADS:
-        each("L5", level(dl, *tread) - level(tl, *tread))
+    if composite:
+        each("L4", level(dl, *WHITE_BAR) - level(tl, *WHITE_BAR))
+        for tread in STAIRCASE_TREADS:
+            each("L5", level(dl, *tread) - level(tl, *tread))
 
     def chroma(line, t):
         c, b = fsc_phasor(line, *t), fsc_phasor(line, *BURST)
@@ -523,35 +535,36 @@ def measure_pair(label, truth, decoded, metrics, score_signal: bool):
         # no burst to refer the phase to.
         return abs(c), (math.degrees(np.angle(c / b)) if b else math.nan)
 
-    for ln in VIRS_LINES:
+    for ln in virs:
         (ta, tp), (da, dp) = chroma(truth[row(ln)], VIRS_CHROMA), chroma(decoded[row(ln)], VIRS_CHROMA)
         each("C1", 100 * (da / ta - 1))
         each("C2", wrap_degrees(dp - tp))
         tb, db = abs(fsc_phasor(truth[row(ln)], *BURST)), abs(fsc_phasor(decoded[row(ln)], *BURST))
         each("B1", 100 * (db / tb - 1))
         each("C1b", 100 * ((da / db) / (ta / tb) - 1) if db else math.nan)
-    for tread in STAIRCASE_TREADS:
+    for tread in STAIRCASE_TREADS if composite else ():
         (ta, tp), (da, dp) = chroma(tl, tread), chroma(dl, tread)
         each("C3a", 100 * (da / ta - 1))
         each("C3p", wrap_degrees(dp - tp))
 
     tc, dc = truth[row(COMBINATION_LINE)], decoded[row(COMBINATION_LINE)]
-    for f, t in MULTIBURST:
+    for f, t in MULTIBURST if combination else ():
         name = "3.58" if f == FSC_HZ else f"{f / 1e6:g}"
         each(f"F1 {name}", 20 * math.log10(tone_amplitude(dc, *t, f) / tone_amplitude(tc, *t, f)))
 
-    (tpk, thad), (dpk, dhad) = _pulse_2t(tl), _pulse_2t(dl)
-    each("F2a", 100 * (dpk / tpk - 1))
-    each("F2d", dhad - thad)
-    ty, tcp, tty, ttc = _pulse_12t5(tl)
-    dy, dcp, dty, dtc = _pulse_12t5(dl)
-    each("F3g", 100 * ((dcp / dy) / (tcp / ty) - 1))
-    each("F3d", 1e3 * ((dtc - dty) - (ttc - tty)))
+    if composite:
+        (tpk, thad), (dpk, dhad) = _pulse_2t(tl), _pulse_2t(dl)
+        each("F2a", 100 * (dpk / tpk - 1))
+        each("F2d", dhad - thad)
+        ty, tcp, tty, ttc = _pulse_12t5(tl)
+        dy, dcp, dty, dtc = _pulse_12t5(dl)
+        each("F3g", 100 * ((dcp / dy) / (tcp / ty) - 1))
+        each("F3d", 1e3 * ((dtc - dty) - (ttc - tty)))
 
-    th, dh = _zero_h(truth, lines), _zero_h(decoded, lines)
+    th, dh = _zero_h(truth, sync_lines), _zero_h(decoded, sync_lines)
     each("T1", (dh - th) * SAMPLE_US * 1e3)
     sch = []
-    for i, ln in enumerate(lines):
+    for i, ln in enumerate(sync_lines):
         bt, bd = fsc_phasor(truth[row(ln)], *BURST), fsc_phasor(decoded[row(ln)], *BURST)
         # Phase at sample position s is π·s/2 + arg A; evaluate at 0H.
         pt = math.degrees(np.angle(bt)) + 90.0 * th[i]
@@ -560,7 +573,7 @@ def measure_pair(label, truth, decoded, metrics, score_signal: bool):
     each("T2", sch)
 
     s = window(*ACTIVE, whole_cycles=False)
-    rows = [row(ln) for ln in ACTIVE_LINES]
+    rows = [row(ln) for ln in kept(ACTIVE_LINES)]
     each("P1", math.sqrt(np.mean((decoded[rows, s] - truth[rows, s]) ** 2)))
 
 

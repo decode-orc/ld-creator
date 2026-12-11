@@ -154,6 +154,14 @@ and C3a, within U4's scatter (NTSC) and the comparator's floor (PAL)
   chroma at 55 mm. The equaliser tapers to zero between 0.833·fc and fc,
   10.9 to 13.09 MHz, where the upper chroma sideband lies (Measurement class;
   metrics document, "Readout MTF and decoder settings").
+- **The playback comparator** (playback-events plan Task 2.2). The runs
+  found seven errors in `playback_compare.py` and its use, each fixed
+  before the results: J3's placement of lines on CLV, J2 on runs without
+  a splice, the reference demodulator's programme test, J5's delay on a
+  repeating tone, J6's PCM next to the splices and at the decode's end,
+  the field parity on PAL, and PAL's lead-in and lead-out programmes
+  without test signals (Measurement class; NTSC and PAL metrics, Results,
+  "Playback events").
 
 ## The colour burst
 
@@ -1019,6 +1027,81 @@ no dropout touches, most of one field (frames 268–269), change by
 16–18 mV rms against the ideal disc's decode (DO4's threshold is 7 mV).
 Their mean does not change; the difference is a component at 6.4 MHz,
 above the video band. The EFM disc with the same defects does not show it.
+
+## Playback events
+
+Playback-events plan Task 2.2: ld-decode's decode of discs read with
+track jumps, a still frame, a start at any angle and across the lead-in
+and lead-out, judged against what the player read (NTSC metrics
+document, "Playback events"; results in its Results and the PAL
+document's). Everything here is from ld-decode's output files and log.
+
+**What is confirmed.** On both standards ld-decode outputs every whole
+field the player read, in the order read, and invents none (J1). That
+holds through still frames, steps, slow, fast and reverse play, picture
+stops, unintended jumps forward and back on CAV and CLV, a repeating jump
+back, a start at any angle, and reads into and out of the lead-in and
+lead-out. Every code it decodes is right, including the lead-in,
+lead-out and picture stop codes (J4). On CAV the line after a jump
+matches the forward read's within J3's threshold at once (PAL) or after
+line 1 (NTSC, P2). Away from the splices the analogue audio's level is
+the forward read's, the EFM's errors stay in the run-in and run-out, and
+decode-orc's PCM is identical.
+
+ld-decode stops at the first lead-out frame unless given
+`--ignoreleadout` (its `--help`). That is a setting, not a finding: the
+lead runs pass it, as a capture of a whole disc side would need.
+
+### P1: Lines after a jump on CLV
+
+**Class: decoder characteristic.** A jump on CLV lands on another line of
+the picture, so the field holding the splice is shorter (forward) or
+longer (back) than a field.
+- **NTSC.** After a jump forward of 3 tracks (from line 98 to 141, 43
+  lines short), ld-decode places each line at its own number in the
+  picture; the 45 lines from the splice match neither the lines read nor
+  the forward read's. After a jump back (43 lines long) it carries the
+  lines on in sequence, matching within 2 lines.
+- **PAL.** After a jump back of 3 tracks (from line 116 to 59, landing
+  62.5 µs into line 59) ld-decode carries the lines on in sequence: each
+  one's luma, averaged over 4 samples, is within 3.6 mV of the forward
+  read's line it holds. Its composite differs by about 98 mV rms, from
+  the chroma: on the output's sampling grid the subcarrier is rotated
+  by 33° or 57° (bursts at 57° and 147° against 0° and 90°). That is the
+  line shift, 56 or 57 lines, times PAL's 0.7516 cycles of subcarrier a
+  line beyond a whole number, as when the output grid carries on from the
+  field's start. On lines of the same V-switch state the chroma's phase
+  relative to its own burst agrees within 4° (28° against 32°). J3
+  compares composite samples, so no line of the spliced field
+  recovers by it (194–196 lines on every PAL CLV splice). The jump forward
+  and the sticking run were not examined line by line.
+
+NTSC's subcarrier is 227.5 cycles a line, so lines carried on by an odd
+shift are inverted on the grid in the same way.
+
+### P2: Line 1 after a commanded jump
+
+**Class: unattributed.** On NTSC, line 1 of the field after a commanded
+jump differs from the forward read's on some frames, by 1.2–2.1 IRE rms
+(frames 58 and 62 of `step_forward`), against 0.2 IRE on other lines and
+other frames. The difference is largest at the line's first samples. The
+jump is in the field blanking, so the RF of line 1 is the forward read's
+apart from the readout's state. J3 counts it as 1 line on most
+commanded splices. PAL does not show it.
+
+### P3: A second chroma DG servo change
+
+**Class: decoder characteristic.** ld-decode's log shows its chroma DG
+servo changing once on every playback decode but three (on NTSC about 15
+frames after the start). On three PAL decodes it changes a second time, setting a phase term: `clv_skip_forward`, `efm_audio_forward` and
+`efm_audio_skips` (−0.035 to −0.036°/IRE, 3.5–3.6° at 100 IRE). On
+`clv_skip_forward` its C3p against the truth falls from about 3.4° to
+about 0.5° at frame 53, before the jump, while its forward reference, and
+`clv_skip_back` and `clv_sticking`, which start at the same frame, stay
+at 3.4°. So ld-decode's output for a field depends on the servo's
+history, not only on that field's RF, and two decodes of the same fields
+can differ by its correction. What triggers the second change is not
+known from the log.
 
 ## PAL
 

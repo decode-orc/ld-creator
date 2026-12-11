@@ -336,6 +336,17 @@ the truth ld-creator writes beside the RF by `scripts/dropout_compare.py`
 defect must not change from the baseline. The metrics are the Dropouts
 sections of the two metrics documents.
 
+Playback events are tested by `--playback`, on both standards: the
+player's modes of play on CAV (still, step, slow, fast and reverse play, a
+picture stop), unintended jumps and sticking on CAV and CLV, a start at a
+random angle, reads into the lead-in and lead-out, and the audio programme
+with jumps. Each run's jump list comes from `round_trip.py`'s
+`playback_block` (its self-tests check each mode's reads), and each decode
+is scored by `scripts/playback_compare.py` against the playback truth
+ld-creator writes beside the RF, and against the same programme's forward
+read. The metrics (J1–J6) are the Playback events sections of the two
+metrics documents.
+
 Real players' time-base errors are tested by the `sweep_time_base_profile_*`
 points: each player profile fitted on captures, on the baselines of both
 standards, against the same disc without it. The run with defects and a

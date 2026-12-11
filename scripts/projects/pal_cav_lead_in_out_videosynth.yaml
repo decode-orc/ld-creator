@@ -20,6 +20,20 @@ laserdisc:
   disc_type: CAV
   pilot_burst: true
 
+# IEC 60856 §9.1.3: the test lines on lines 19, 20, 332 and 333, as the PAL
+# round trip uses them (pal-round-trip-metrics.md, "Test material").
+line_injections:
+  placement: laserdisc
+  vits:
+    - vits_type: vits17
+      target_lines: [19]
+    - vits_type: laserdisc-multiburst
+      target_lines: [20]
+    - vits_type: itu-composite
+      target_lines: [332]
+    - vits_type: itu-combination
+      target_lines: [333]
+
 output:
   video_path: "{output}/pal_cav_lead_in_out.cvbs"
 
