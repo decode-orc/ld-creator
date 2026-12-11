@@ -2338,7 +2338,7 @@ out. EF5 (reported) is refuted, as on NTSC.
 7. J5: gain **confirmed**; residual flagged as on the forward read.
 8. J6: **confirmed**.
 9. The reference demodulator: **refuted** on C3a and C3p, as on its own
-   forward baselines, and on one frame of `slow_half` (below).
+   forward baselines.
 - The 4-frame sequence: **confirmed**. Breaking it moves no chroma
   measurement beyond the scatter that `random_start`'s forward read also
   has.
@@ -2360,11 +2360,16 @@ out. EF5 (reported) is refuted, as on NTSC.
   reference's, but on the output's sampling grid the subcarrier is
   rotated by the line shift times PAL's 0.7516 cycles a line.
   [ld-decode findings](ld-decode-findings.md#p1-lines-after-a-jump-on-clv).
-- **The reference demodulator on `slow_half` (Measurement).** Its frame 34
-  (reads 68 and 69) is noise between the output's limits. A fresh decode
-  of the frame gives the same samples, the RF's level there is as its
-  neighbours', and ld-decode decodes those reads within J2. The fit
-  diverges on that frame, with the readout inverse; open item 18.
+- **The reference demodulator on `slow_half` (Measurement, corrected).**
+  The first decodes, by the demodulator's Python implementation, gave
+  noise between the output's limits on frame 34 (reads 68 and 69), where
+  the RF's level is as its neighbours' and ld-decode decodes those reads
+  within J2. The C++ `reference-demod` decodes the frame like its
+  neighbours, with or without its shorter PAL fit window, and matches
+  the Python decodes byte for byte on frames 33 and 35. Every run's
+  reference decode was redone with it: `slow_half` is now outside only
+  on C3a (2 fields) and C3p (4), as the other runs are, and no other
+  run's verdict or ld-decode result changed. Open item 18.
 
 **Measurement fixes**, besides NTSC's:
 
@@ -2496,10 +2501,11 @@ out. EF5 (reported) is refuted, as on NTSC.
     145 mm reads +0.114 dB under t₂ 98 ns, S4's prediction, and moves by
     −0.007 dB under surface noise: the RF carries S4's response and no
     rise (HLD open-points plan Task 5.3).
-18. **The reference demodulator's fit on one frame**: open. On the
-    playback run `slow_half`, its frame 34 is noise (Results, Playback
-    events), deterministically, where the RF is as its neighbours' and
-    ld-decode decodes it. Decoding that frame with each step of
-    `demodulate` traced (the carrier level, the fade, each Gauss-Newton
-    pass) would show where the fit leaves the carrier. The demodulator
-    is reported only on the playback runs, so no verdict depends on it.
+18. **The reference demodulator's fit on one frame**: resolved, the
+    Python implementation's. On the playback run `slow_half` its frame 34
+    was noise (Results, Playback events). The C++ `reference-demod`, the
+    same method, decodes that frame like its neighbours, before and after
+    its PAL fit window was shortened, and is byte-identical to the Python
+    decodes on the frames either side. The Python implementation is no
+    longer used, and why its fit left the carrier on that frame was not
+    traced.
