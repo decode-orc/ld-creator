@@ -23,6 +23,8 @@ The sample rate is **40 MHz**, the Domesday Duplicator's (its hardware guide) an
 | NTSC | \( \lceil F \cdot 4\,004\,000 / 3 \rceil \) | 1 334 667 | **Derived**: 40 MHz × 1001/30 000 s per frame, SMPTE 170M-2004 |
 | PAL | \( 1\,600\,000 \cdot F \) | 1 600 000 | **Derived**: 40 MHz × 1/25 s per frame |
 
+With [`playback_mechanics.playback`](project-file.md#playback_mechanicsplayback) the file holds instead every sample before the end of the playback's last field: \( \lceil N \cdot 40\ \text{MHz} \cdot T_\text{field} \rceil \) for its `field_count` \( N \).
+
 The file does not record the standard; ld-decode is told it on its command line (`--NTSC` or `--PAL`).
 
 ### Sample words

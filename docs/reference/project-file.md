@@ -413,7 +413,7 @@ A `commanded` jump takes `field` and `every_fields`, and an `unintended` one `ti
 The checks against the run:
 
 - every field the spot reads must lie within the run's frames;
-- the pit edges held for reads back must fit in 4 GB (about 8.5 s of recording on NTSC, 9.6 s on PAL; **Model choice**);
+- the pit edges held for reads back must fit in 4 GB (about 8.5 s of recording on NTSC, 10.5 s on PAL; **Model choice**);
 - taps of `playback_mechanics` and later stages count frames from the playback's start, and must lie within its fields.
 
 For example, a still frame of input frame 40 for 120 fields (about two seconds of NTSC), then 60 fields of reverse play through frames 39 down to 10:
@@ -492,7 +492,7 @@ diagnostics:
 | Key | Type | Required | Default | Description |
 |-----|------|----------|---------|-------------|
 | `taps` | list | Yes | — | One entry per tap |
-| `taps[].stage` | string | Yes | — | `cvbs_input`, `video_rate_converter`, `group_delay_predistorter`, `video_pre_emphasis`, `fm_phase_modulator`, `audio_input`, `audio_compressor`, `audio_subcarrier_modulator`, `efm_input`, `efm_signal_shaper`, `recording_signal_combiner`, `recording_limiter`, `disc_cutter`, `playback_mechanics`, `optical_readout`, `player_front_end` or `rf_capture`. `audio_input`, `audio_compressor` and `audio_subcarrier_modulator` need `input.audio_pair`; `efm_input` and `efm_signal_shaper` need `input.efm_path` |
+| `taps[].stage` | string | Yes | — | `cvbs_input`, `video_rate_converter`, `group_delay_predistorter`, `video_pre_emphasis`, `fm_phase_modulator`, `audio_input`, `audio_compressor`, `audio_subcarrier_modulator`, `efm_input`, `efm_signal_shaper`, `recording_signal_combiner`, `recording_limiter`, `disc_cutter`, `disc_replicator`, `playback_mechanics`, `optical_readout`, `player_front_end` or `rf_capture`. `audio_input`, `audio_compressor` and `audio_subcarrier_modulator` need `input.audio_pair`; `efm_input` and `efm_signal_shaper` need `input.efm_path` |
 | `taps[].path` | string | Yes | — | Base path, not empty; each tap needs its own |
 | `taps[].first_frame` | integer | No | 0 | First frame to write, counted from `input.first_frame`; 0 or more |
 | `taps[].frame_count` | integer | No | 1 | Frames to write, 1 or more; the range must lie within the run |
@@ -513,7 +513,7 @@ allow_out_of_tolerance:
 
 Key paths whose values may lie outside their IEC tolerance, but still inside their range. Each must be one of the keys with a tolerance above:
 
-`group_delay_predistorter.enabled`, `group_delay_predistorter.delay_ns`, `video_pre_emphasis.t1_ns`, `video_pre_emphasis.t2_ns`, `fm_phase_modulator.blanking_hz`, `fm_phase_modulator.deviation_hz`, `audio_pre_emphasis.t1_us`, `audio_subcarrier_modulator.deviation_khz_at_full_scale`, `audio_subcarrier_modulator.polarity`, `efm_signal_shaper.high_pass_t1_us`, `efm_signal_shaper.pre_emphasis_t2_us`, `efm_signal_shaper.pre_emphasis_t3_ns`, `efm_signal_shaper.low_pass_cutoff_mhz`, `recording_signal_combiner.analogue_level_db`, `recording_signal_combiner.efm_level_db`, `disc_cutter.start_radius_mm`, `disc_cutter.track_pitch_um`, `disc_cutter.linear_velocity_m_s`, `disc_replicator.pit_width_um`, `disc_replicator.defects.spots.size_max_um`, `disc_replicator.defects.scratches.width_um`, `disc_replicator.defects.defocused.diameter_um`, `playback_mechanics.eccentricity_um`, `playback_mechanics.time_base.sinusoid.us_pp`, `playback_mechanics.time_base.rotation_harmonics`, `playback_mechanics.time_base.wander`, `playback_mechanics.focus_error_um`, `playback_mechanics.radial_tilt_mrad`, `playback_mechanics.tangential_tilt_mrad`, `disc_replicator.noise_cnr_db`, `optical_readout.numerical_aperture`, `optical_readout.rim_intensity`, `optical_readout.hfmi`.
+`group_delay_predistorter.enabled`, `group_delay_predistorter.delay_ns`, `video_pre_emphasis.t1_ns`, `video_pre_emphasis.t2_ns`, `fm_phase_modulator.blanking_hz`, `fm_phase_modulator.deviation_hz`, `audio_pre_emphasis.t1_us`, `audio_subcarrier_modulator.deviation_khz_at_full_scale`, `audio_subcarrier_modulator.polarity`, `efm_signal_shaper.high_pass_t1_us`, `efm_signal_shaper.pre_emphasis_t2_us`, `efm_signal_shaper.pre_emphasis_t3_ns`, `efm_signal_shaper.low_pass_cutoff_mhz`, `recording_signal_combiner.analogue_level_db`, `recording_signal_combiner.efm_level_db`, `disc_cutter.start_radius_mm`, `disc_cutter.first_programme_frame`, `disc_cutter.last_programme_frame`, `disc_cutter.track_pitch_um`, `disc_cutter.linear_velocity_m_s`, `disc_replicator.pit_width_um`, `disc_replicator.defects.spots.size_max_um`, `disc_replicator.defects.scratches.width_um`, `disc_replicator.defects.defocused.diameter_um`, `playback_mechanics.eccentricity_um`, `playback_mechanics.time_base.sinusoid.us_pp`, `playback_mechanics.time_base.rotation_harmonics`, `playback_mechanics.time_base.wander`, `playback_mechanics.focus_error_um`, `playback_mechanics.radial_tilt_mrad`, `playback_mechanics.tangential_tilt_mrad`, `disc_replicator.noise_cnr_db`, `optical_readout.numerical_aperture`, `optical_readout.rim_intensity`, `optical_readout.hfmi`.
 
 Listing any other path, or a path twice, is an error. Listing a key whose value is within tolerance is a warning, so a stale entry is noticed. A key the run does not check gives no warning: `audio_subcarrier_modulator.polarity` on PAL (IEC 60856 §8.2 allows either polarity), and `recording_signal_combiner.analogue_level_db` without `input.audio_pair`.
 
@@ -526,6 +526,7 @@ Each run writes `<rf_path>` with its `.ddd.flac` or `.s16` replaced by `.resolve
 - writes the audio and EFM blocks, with `analogue_level_db` as its effective value, only when the run has their input;
 - leaves out the keys that have no default and are unset (`disc_replicator.pit_width_um`, the `noise_cnr_db` keys), with a comment, writes `disc_replicator.pit_depth_nm` as its effective value when there is pit geometry, and always writes the seeds;
 - writes `disc_replicator.defects` only when the project has it, with every class and key at its effective value;
+- writes `disc_cutter.first_programme_frame` and `disc_cutter.last_programme_frame` only when the project sets them, and `playback_mechanics.playback` only when the project has it (its `jumps` only when there are any);
 - writes numbers in their shortest exact form, so every value reads back bit for bit;
 - ends with a `resolved:` block.
 

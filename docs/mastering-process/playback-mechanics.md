@@ -10,7 +10,7 @@ The player spins the disc, and its servos keep the reading spot focused and on t
 
 This step decides which point of the track is under the reading spot at each moment of playback. It also passes the focus, tilt and tracking offset to the [optical readout](optical-readout.md).
 
-At the ideal setting the player is locked to the disc: playback time equals recording time, and the spot follows the track exactly as it was cut (**Model choice**: the ideal player).
+At the ideal setting the player is locked to the disc: playback time equals recording time, and the spot follows the track exactly as it was cut (**Model choice**: the ideal player). With [playback events](#playback-events), each stretch read between jumps is offset in recording time by the jump.
 
 The player model for the effects below has no tangential correction. The spindle turns at its nominal speed, which is how IEC 60857 §4.18 and §4.19 (IEC 60856 §4.18 and §4.19 on PAL) are measured, so the RF carries the disc's whole time-base error (**Model choice**: a real player phase-locks its motor to the replayed syncs and corrects the rest with a tangential mirror, BBC Research Report RD 1986/01 §3.2.1). A decoder's time-base correction has to remove it.
 
@@ -72,25 +72,25 @@ On CAV a revolution is a frame, so a jump of *n* tracks moves the spot exactly *
 | Reverse | back 2 tracks every 2 fields |
 | A sticking player | an unintended jump back 1 track, repeated every revolution |
 
-The jump itself is instantaneous: the spot crosses no tracks between and the servos do not settle (**Model choice**: no source gives the RF during a jump). The spindle keeps turning through a jump, so the eccentricity and time-base error carry on at the disc's angle.
+The jump itself is instantaneous: the spot crosses no tracks between and the servos do not settle (**Model choice**: no source gives the RF during a jump). The spindle keeps turning through a jump, so the eccentricity and the rotation harmonics, which are fixed to the disc, carry on at the disc's angle, and the sinusoid, the wander and the speed error, which are the spindle's, carry on in playback time.
 
-A read back needs the pits already read, so ld-creator holds the cut pit edges of every stretch of disc that is read again. The project is refused if that would take more than 4 GB, about 8.5 s of recording on NTSC and 9.6 s on PAL (**Model choice**): a reverse play over 100 frames holds about 1.3 GB.
+A read back needs the pits already read, so ld-creator holds the cut pit edges of every stretch of disc that is read again. The project is refused if that would take more than 4 GB, about 8.5 s of recording on NTSC and 10.5 s on PAL (**Model choice**): a reverse play over 100 frames holds about 1.3 GB.
 
-With a playback, ld-creator writes what was played beside the RF: the fields in playback order, each splice, the dropouts as read, and the audio as played ([RF output](../reference/rf-output.md#the-playback-truth)).
+With a playback, ld-creator writes what was played beside the RF: the fields in playback order, each splice, the dropouts as read, and the audio and the EFM as played ([RF output](../reference/rf-output.md#the-playback-truth)).
 
 ### The equations
 
 **Where the spot is.** At playback time \(\tau\) the spot reads the point of the track that was cut at recording time \(t'\), shifted along the track by the eccentricity. The time-base error moves \(t'\) (**Model choice**, as above):
 
 \[
-t'(\tau) = \tau + \frac{A}{2} \sin\bigl(2\pi\,(f_w \tau + \phi_w)\bigr)
-+ \sum_k \frac{A_k(r)}{2} \sin\bigl(2\pi\,(k\,n(\tau) + \phi_k)\bigr)
+t'(\tau) = \tau + \Delta + \frac{A}{2} \sin\bigl(2\pi\,(f_w \tau + \phi_w)\bigr)
++ \sum_k \frac{A_k(r)}{2} \sin\bigl(2\pi\,(k\,n(\tau + \Delta) + \phi_k)\bigr)
 + \sum_{i=1}^{64} a_i \sin\bigl(2\pi\,(f_i \tau + \theta_i)\bigr)
 + \varepsilon\,\tau + \frac{d}{2}\,\tau^2,
 \qquad A_k(r) = A_k + s_k\,(r - 55\ \text{mm})
 \]
 
-with \(r\) the radius at \(\tau\). The wander's frequencies \(f_i\) are drawn one in each of 64 bands equal in log frequency between `low_hz` and `high_hz`, and its phases \(\theta_i\) uniformly, from `seed`; its amplitudes follow \(a_i^2 \propto f_i^{-\alpha}\,\Delta f_i\), scaled so that \(\sum a_i^2/2\) is `ns_rms` squared. Every term is explicit in \(\tau\), so the inverse is exact.
+with \(r\) the radius at \(\tau + \Delta\). \(\Delta\) is the recording-time offset of the stretch being read: 0 on a forward read, and changed at each [track jump](#playback-events) by the time the jump skips (CAV: whole revolutions; CLV: the time at which the spiral has grown by the tracks jumped). The wander's frequencies \(f_i\) are drawn one in each of 64 bands equal in log frequency between `low_hz` and `high_hz`, and its phases \(\theta_i\) uniformly, from `seed`; its amplitudes follow \(a_i^2 \propto f_i^{-\alpha}\,\Delta f_i\), scaled so that \(\sum a_i^2/2\) is `ns_rms` squared. Every term is explicit in \(\tau\), so the inverse is exact.
 
 The spot stays at a fixed place in the player, on the track, at radius \(r\) from the track's centre. Seen from the disc, the spindle axis is a distance \(e\) from that centre, at the disc angle \(\psi\). The law of sines, in the triangle formed by the spindle axis, the track centre and the spot, gives the angle \(\gamma\) by which the point under the spot moves along the track, \(r \sin\gamma = e \sin\psi\). So the spot's arc length is (**Derived**: plane geometry)
 
@@ -98,7 +98,7 @@ The spot stays at a fixed place in the player, on the track, at radius \(r\) fro
 x_s(\tau) = x(t') + r(t') \arcsin\!\left(\frac{e}{r(t')} \sin\psi\right), \qquad \psi = 2\pi\,\bigl(n(t') + \phi_e\bigr)
 \]
 
-At the ideal setting, \(e = 0\) and \(A = 0\), this is \(x_s(\tau) = x(\tau)\): playback time equals recording time.
+At the ideal setting, \(e = 0\) and \(A = 0\), this is \(x_s(\tau) = x(\tau + \Delta)\): on a forward read, playback time equals recording time.
 
 | Symbol | Meaning | Value | Source |
 |--------|---------|-------|--------|

@@ -100,10 +100,11 @@ and `-E` ignores it; `-B` keeps the bytecode cache out of the source tree.
 # Self-tests of the analysis tools
 nix develop "git+file://$PWD" --command python3 -E -B -m unittest discover -s scripts -p 'test_*.py'
 
-# Stage-by-stage checks and RF occupancy survey (needs build/ld-creator)
+# Stage-by-stage checks and RF occupancy survey (needs build/ld-creator and
+# build/tools/reference_demod/reference-demod)
 nix develop "git+file://$PWD" --command python3 -E -B scripts/verify_stages.py
 
-# NTSC round trip through the pinned ld-decode (needs build/ld-creator)
+# NTSC round trip through the pinned ld-decode (needs the same two binaries)
 nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py
 
 # The same with audio and EFM: every audio and EFM disc, and decode-orc's EFM decode
@@ -111,7 +112,8 @@ nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py --ba
 ```
 
 Plain shell, with Python 3, NumPy and SciPy installed:
-`python3 -E -B scripts/verify_stages.py --build-dir build`. The round trip
+`python3 -E -B scripts/verify_stages.py --build-dir build`, with both
+binaries built (or `REFERENCE_DEMOD` naming the reference demodulator). The round trip
 also needs `videosynth` and `ld-decode` on `PATH`, and its audio and EFM runs
 use `orc-cli` when it is there (without it, the PCM and sector comparisons are
 skipped).

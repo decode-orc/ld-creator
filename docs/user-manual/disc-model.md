@@ -94,6 +94,8 @@ Each impairment is off until its keys are set, so a project that leaves them out
 | [Player profile](../mastering-process/player-front-end.md#player-profile) | `player_front_end.profile: bbc_vlp830` | A measured player's photodiode and preamplifier response, Fitted to BBC Research Report RD 1986/01 §3.2.2, Fig. 8: −0.23 dB at 8.1 MHz (−0.19 dB at PAL's 7.1 MHz), about 22 ns of delay. The measured player, the VLP830, is a PAL player (BBC RD 1986/01 §3.2.1) | none |
 | [Detector noise](../mastering-process/player-front-end.md#detector-noise) | `player_front_end.noise_cnr_db`, `seed` | White noise from the photodiode, preamplifier and laser, the same at every radius | none |
 
+| [Playback events](../mastering-process/playback-mechanics.md#playback-events) | `playback_mechanics.playback` (`start_frame`, `start_field`, `start_offset_us`, `field_count`, `jumps`) | The player starts at any field and angle, and jumps tracks: commanded jumps for still, step, slow, fast and reverse play (CAV only, in the field blanking), and unintended jumps, forward or back, at any instant or repeated (a sticking player). Each jump is instantaneous. The run writes the played fields and each splice to `<name>.playback.json`, and the audio and EFM as played. Not with `player_front_end.mtf_equaliser: inverse` | none (CLV has no still pictures, IEC 60857 and IEC 60856 introduction) |
+
 The player has no tangential correction: the spindle turns at the nominal speed, as when §4.18 and §4.19 are measured, so the RF carries the disc's whole time-base error. A decoder's time-base correction has to remove it.
 
 ## Capture

@@ -64,11 +64,15 @@ disc_cutter:
   # cosine, with gaussian_spot and a run without audio or EFM only.
   aperture_corrector: none
   aperture_corrector_delay_ns: 33
+  # first_programme_frame and last_programme_frame have no default:
+  # without them every input frame is programme.
 
 # The ideal disc, pits read as stripes and no surface noise. Pit geometry
 # starts with pit_width_um, which has no default; then pit_depth_nm
 # (default 103.74, the optimum), depth_transfer (1.0) and wall_angle_deg
 # (0). Surface noise starts with noise_cnr_db, which has no default.
+# Defects (disc_replicator.defects: seed, spots, scratches, defocused) have
+# no default and are absent on the ideal disc.
 disc_replicator:
   seed: 0
 
@@ -96,6 +100,8 @@ playback_mechanics:
   tangential_tilt_mrad: 0.0
   # Needs disc_replicator.pit_width_um when not 0.
   tracking_offset_um: 0.0
+  # playback (start_frame, start_field, start_offset_us, field_count,
+  # jumps) has no default: without it the run is one forward read.
 
 optical_readout:
   numerical_aperture: 0.40

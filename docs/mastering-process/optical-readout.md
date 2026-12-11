@@ -477,7 +477,7 @@ Each effect's equations are in its own subsection:
 
 Both models build the photocurrent from the same pit edges, as follows.
 
-**Samples.** Sample \(\ell\) is taken at \(\tau = \ell/F_r\) from the start of the run, with the spot at arc length \(x_s(\tau)\) along the spiral, from the [playback mechanics](playback-mechanics.md).
+**Samples.** Sample \(\ell\) is taken at \(\tau = \ell/F_r\) from the start of the run, with the spot at arc length \(x_s(\tau)\) along the spiral, from the [playback mechanics](playback-mechanics.md). At a [track jump](playback-mechanics.md#playback-events) \(x_s\) steps: the next sample reads the new track, with no blend across the jump, and an edge read again after a jump back is read again.
 
 **The pattern as steps.** The pit pattern is \(p(x) = \tfrac12 + d(x)\), with \(d = +\tfrac12\) on a pit and \(-\tfrac12\) on land. At each pit edge \(x_j\) from the [disc cutting](disc-cutting.md), \(d\) steps by \(\Delta_j = +1\) at a pit start and \(-1\) at a pit end. Inside the record \(d\) is the limited FM carrier, which has no content at low frequencies, so the kernel's far tails see only the mean \(\tfrac12\), which reaches the photocurrent with the readout's gain at zero frequency, \(G_0\). Only \(d\) needs the kernel. The photocurrent is the pattern convolved with the line-spread function, written as a sum of edge responses (Derived; the linear model keeps only this term, and the phase-pit model adds the bilinear one):
 

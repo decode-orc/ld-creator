@@ -20,6 +20,26 @@ events to the model, writes their truth, and judges a decode against it.
 
 Scope: NTSC and PAL, CAV and CLV, video with analogue audio or EFM.
 
+**Status.** Phases 1 and 2 are done (Phase 1 on 2026-12-10, `18274cd`;
+Phase 2 on 2026-12-11, `faa3184` and `49beb34`). Nothing in them is open;
+the jump crossing (D4) is not scheduled, and is an open question in HLD §7.
+The model is in the [S10](disc-model/s10-playback-mechanics.md#playback-events)
+and [S11](disc-model/s11-optical-readout.md#playback-events) notes, the
+truth in the published RF output reference, and the results in the
+metrics documents, "Playback events", and the
+[findings](ld-decode-findings.md#playback-events). Where the work departs
+from a task below:
+
+- Task 1.2's unit tests use the real `CuttingTrajectory`, not a mock: its
+  closed-form spirals give the expected offsets exactly.
+- Task 1.4's independent check compares the RF carrier's phase with S5's,
+  sample by sample in every segment, rather than its instantaneous
+  frequency either side of each splice: the phase difference is the same
+  constant in every segment, and is lost if the previous segment's offset
+  is used instead.
+- The time-base limit is checked over the run's whole radius range, which
+  holds every radius a playback visits.
+
 ---
 
 ## Ground rules
@@ -89,6 +109,8 @@ The plan therefore uses an instantaneous jump, and leaves the crossing
 
 ## What exists and what changes
 
+The state before Phase 1, and what the plan changes in it.
+
 - **S10, the spot's path.** `ISpotTrajectory` (`spot_trajectory.h`) maps
   playback time to arc length along the track, x_s(τ). The interface
   requires x_s to be strictly increasing and invertible, and every
@@ -136,7 +158,7 @@ Taken with the user on 2026-12-10, before Phase 1.
 | D4 | The jump itself | Instantaneous: the spot leaves one track and reads the same disc angle on the other. A commanded jump is placed in the field blanking (BBC RD 1986/01 §1.1). The crossing and the servo's settling are [not scheduled](#not-scheduled-the-jump-crossing-d4) |
 | D5 | Lead-in and lead-out geometry | Two new `disc_cutter` keys give the input's programme frames, the first and the last. The validator applies §4.10–4.14 per area: the programme from at least 55 mm to at most 145 mm, the lead-in up to the programme, the lead-out at least 2 mm long. Without the keys every frame is programme, as today |
 | D6 | What a decode is judged on | The order of fields it outputs, against the played sequence. Each whole field's content, with the existing metrics. The VBI codes of every field, including the lead-in, lead-out and picture stop codes. Audio and EFM errors confined to a window around each splice. A field containing a splice is reported, not judged, because no source says what a decoder should output for one. The comparator's notes on repeats and gaps become metrics |
-| D7 | Holding the edges a jump needs | A retained store, bounded at 4 GB of edges (Task 1.1, with the user). S10 passes on only the edges within the arc intervals the schedule reads, each widened by a revolution and the 2 mm defect margin; the S11 renderers keep every edge from the lowest arc still to be read, and find their window again after a jump. Measured: 1.628 × 10⁷ edges/s on NTSC and 1.415 × 10⁷ on PAL, the same on CAV inner, outer and CLV (the prediction of 1.6–2.0 × 10⁷ held on NTSC; PAL is below it, its carrier being lower), about 13–14 MB of edges per frame at 24 bytes an edge. A disc run takes 0.23 s/frame (NTSC) and 0.33 s/frame (PAL) with the ideal readout, about 0.5–0.7 s/frame with the phase-pit model and 2.3–2.8 s/frame with crosstalk (peak 0.65 GB); S1–S9 take at most 0.17 s/frame. The cases: a 300-frame still frame holds three revolutions of edges (about 40 MB); a 2× reverse play over 100 frames holds the 100 frames (about 1.3 GB); a forward jump of 1000 tracks holds little, and S1–S9 still pass the skipped frames (about 3 minutes); a 900-track lead-in is a forward read. The validator refuses a schedule whose retained recording time, at the bound of two edges per cycle of the highest carrier, exceeds 4 GB: about 8.5 s of recording on NTSC and 9.6 s on PAL. A per-segment pass of S1–S9 was rejected: the integrator and IIR states of S4, S5, S7 and A2–A4 cannot be restored at a segment's start without replaying the run from its beginning |
+| D7 | Holding the edges a jump needs | A retained store, bounded at 4 GB of edges (Task 1.1, with the user). S10 passes on only the edges within the arc intervals the schedule reads, each widened by a revolution and the 2 mm defect margin; the S11 renderers keep every edge from the lowest arc still to be read, and find their window again after a jump. Measured: 1.628 × 10⁷ edges/s on NTSC and 1.415 × 10⁷ on PAL, the same on CAV inner, outer and CLV (the prediction of 1.6–2.0 × 10⁷ held on NTSC; PAL is below it, its carrier being lower), about 13–14 MB of edges per frame at 24 bytes an edge. A disc run takes 0.23 s/frame (NTSC) and 0.33 s/frame (PAL) with the ideal readout, about 0.5–0.7 s/frame with the phase-pit model and 2.3–2.8 s/frame with crosstalk (peak 0.65 GB); S1–S9 take at most 0.17 s/frame. The cases: a 300-frame still frame holds three revolutions of edges (about 40 MB); a 2× reverse play over 100 frames holds the 100 frames (about 1.3 GB); a forward jump of 1000 tracks holds little, and S1–S9 still pass the skipped frames (about 3 minutes); a 900-track lead-in is a forward read. The validator refuses a schedule whose retained recording time, at the bound of two edges per cycle of the highest carrier, exceeds 4 GB: about 8.5 s of recording on NTSC and 10.5 s on PAL. A per-segment pass of S1–S9 was rejected: the integrator and IIR states of S4, S5, S7 and A2–A4 cannot be restored at a segment's start without replaying the run from its beginning |
 
 ---
 

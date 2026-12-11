@@ -16,9 +16,11 @@ keeps Python's bytecode cache out of the source tree.
 |------|----------|
 | `rf_analysis.py` | The tools: tap reader, RF reader (`read_rf_words`: a `.ddd.flac` or an `.s16`, the same words), analytic-signal instantaneous frequency, phase-slope frequency over a window, sinusoid and harmonic fits, sub-sample level and phase crossings, Welch spectra, transfer functions and group delay, occupied band, the spectral measurement library of the real-disc validation plan (Task 1.4: Welch PSD, cross-spectra, coherence, the H1 transfer function and the residual spectrum, each with its confidence interval; per-line carrier-band power; the dropout detector and its good-sample and good-line masks), the readout transfer H(ν), the aberrated readout transfer (focus and tilt), the pit transfer at a cross-track offset (crosstalk, tracking offset), the surface-noise spectrum and calibration, the detector-noise density, the predicted video signal-to-noise ratio and audio noise (AU4) of an FM subcarrier with additive noise, the `bbc_vlp830` response, the S8 disc geometry, the line amplitudes and cell averages of the recorded pulse train integrated exactly from D4 edges, and the phase-pit photocurrent of a pit train, by pupil integration (`phase_pit_train`) and by a brute-force field simulation of the exact pit (`phase_pit_train_brute`). The standard-dependent values (frame and line period, levels, carrier, pre-emphasis, video and carrier bands, subcarriers, the CAV spiral) are a `VideoStandard`, `NTSC` or `PAL` (IEC 60856), and `standard_of_cvbs` reads which one from a CVBS `.meta` (PAL plan Task 6.1) |
 | `test_rf_analysis.py` | Self-tests on synthetic signals (plan Task 6.1; PAL cases, PAL plan Task 6.1), including the exact pulse-train transforms of a D4 tap, the seeded Monte Carlo coverage of the spectral confidence intervals and the dropout detector on a synthetic FM carrier |
-| `verify_stages.py` | Stage-by-stage checks and the RF occupancy survey (plan Tasks 6.2 and 6.3), the disc-impairment checks (plan Phase 8), the phase-pit readout check (plan Task 10.1), the noise, crosstalk and player checks (plan Phase 9), and the audio and EFM checks of `audio_efm_checks.py`, and the disc defect checks of `defect_checks.py`; `--standard pal` runs them on PAL from IEC 60856, with the pilot-burst and reference-demodulator checks (PAL plan Phase 6) |
+| `verify_stages.py` | Stage-by-stage checks and the RF occupancy survey (plan Tasks 6.2 and 6.3), the disc-impairment checks (plan Phase 8), the phase-pit readout check (plan Task 10.1), the noise, crosstalk and player checks (plan Phase 9), and the audio and EFM checks of `audio_efm_checks.py`, the disc defect checks of `defect_checks.py`, and the playback-event checks of `playback_checks.py`; `--standard pal` runs them on PAL from IEC 60856, with the pilot-burst and reference-demodulator checks (PAL plan Phase 6) |
 | `projects/` | The videosynth projects `verify_stages.py` runs (`pal_*` for `--standard pal`); `projects/end_to_end/` holds the programme and disc projects `end_to_end.py` runs |
 | `defect_checks.py` | The disc defect checks `verify_stages.py` runs (S9 and S11 notes, "Disc defects"): the dropout truth's schema and rows, each isolated dropout's ends against the truth through the S10 model, its length and depth against the keys, the defocused edge against the footprint, nothing outside the crossings, and the map's crossings in the `disc_replicator` tap against the density, size and share laws |
+| `test_defect_checks.py` | Self-tests of the defect checks: the truth rows rebuilt from crossings, the projected footprint's edge, the playback time under eccentricity and time-base error, and the measurement of a synthetic dip |
+| `playback_checks.py` | The playback-event checks `verify_stages.py` runs (S10 note, "Playback events"): on a CAV disc with commanded and unintended track jumps and a CLV disc with unintended ones, the playback truth's segment offsets against the disc geometry, the RF carrier in every segment against the S5 phase at the recording time the truth names, and the splices recomputed from the segments; on an EFM disc (run with the audio and EFM checks), each segment's channel bits and the played t-values against the input `.efm` |
 | `audio_efm_checks.py` | The audio and EFM checks `verify_stages.py` runs (audio and EFM plan, Phase 5): the projects' validation, the S6 lines and the subcarrier frequencies from the D4 edges, the A4 deviation from its tap, the A3 pre-emphasis of the sweep from the RF, the reference demodulator's audio against the WAV, the EFM checks of `efm_measure.py`, and the audio and EFM occupancy. `run_pal_checks` is the PAL counterpart (PAL plan Task 6.4): analogue audio and EFM on separate discs, as IEC 60856 Amendment 2 §13.4 requires |
 | `audio_efm_test_media.py` | Seeded media the audio and EFM videosynth projects read (audio and EFM plan Tasks 5.1 and 7.2): a one-second stereo multitone WAV, the same 20 dB down for the CX programme, and an EFM data sector image whose every sector holds its own address. Writes into a given directory, which must be the projects' output root; `--standard pal` gives the sector image PAL's addresses (picture p at 3p + 150) |
 | `efm_measure.py` | The EFM recovered from the pit pattern (D4) or the captured RF with an ideal clock, against the `.efm` truth placed by the E1 timing contract; the Figure 25 EFM level; the recorded EFM spectrum against \|H_E\|² times the truth NRZ's (audio and EFM plan Task 5.4). The contract is the standard's (`EfmClock`, NTSC or PAL), from the run's CVBS `.meta` |
@@ -165,6 +167,8 @@ Options:
   (Phase 9).
 - `--skip-audio`: leave out the audio and EFM checks.
 - `--skip-defects`: leave out the disc defect checks.
+- `--skip-playback`: leave out the playback-event checks (their played-EFM
+  check runs with the audio and EFM checks).
 - `--only-audio`: run only the audio and EFM checks.
 
 The script does the following:
@@ -248,12 +252,30 @@ The script does the following:
      the spot chords against the law's length-biased chord distribution
      (two-sample Kolmogorov–Smirnov, p ≥ 0.001), the modulation share,
      and every defect's values inside its keys.
-5. It runs videosynth on `projects/patterns_videosynth.yaml`, and each
+5. The playback-event checks (`playback_checks.py`). Frames of
+   `projects/patterns_videosynth.yaml` are run on a CAV disc at 55 mm,
+   read from frame 1 for 12 fields with a jump back a track, a jump on a
+   track and an unintended jump mid-field, and on a CLV disc for 6 fields
+   with two unintended jumps. From the S5 phase tap and the RF alone it
+   checks:
+   - each segment's recording-time offset in `.playback.json` against
+     the disc geometry (CAV: whole revolutions; CLV: the time at which
+     the spiral's radius has grown by the tracks jumped);
+   - the RF carrier, sample by sample in every segment, against the S5
+     phase at the recording time the truth names: the same constant
+     phase difference in every segment, lost if the previous segment's
+     offset is used instead;
+   - each splice's frame, field and line, recomputed from the segments.
+
+   With the audio and EFM checks, an EFM disc with jumps is checked too:
+   each segment's channel bits, and `.played.efm` against the input
+   `.efm` placed by the E1 timing contract and cut at those spans.
+6. It runs videosynth on `projects/patterns_videosynth.yaml`, and each
    legal-range pattern (100 % bars and the full-range ramp are left out)
    through ld-creator three times: at 55 mm and 144.99 mm with the
    DdD profile, and at 144.99 mm with the ideal profile. It records each
    pattern's frequency range, occupied band and residual above 20 MHz.
-6. The audio and EFM checks (audio and EFM plan, Phase 5;
+7. The audio and EFM checks (audio and EFM plan, Phase 5;
    `audio_efm_checks.py`). It writes the seeded media of
    `audio_efm_test_media.py`, then runs videosynth and ld-creator
    `--validate` and videosynth on the two committed projects,
@@ -377,6 +399,10 @@ Options:
   references in turn, are run first.
 - `--audio-dropouts [<name>…]`: the audio and EFM discs with disc defects
   (Dropouts, below); all of them when none is named.
+- `--playback [<name>…]`: the playback-event runs (Playback events, below);
+  all of them when none is named.
+- `--reuse`: keep each run's existing RF and decode instead of rerunning
+  ld-creator and ld-decode, and score them again.
 
 A/B runs also run the baselines they compare with. A run whose effect needs
 a setting the baseline lacks (crosstalk and tracking offset need the pit
@@ -572,6 +598,37 @@ systemd-run --user --scope -p MemoryMax=12G -p MemorySwapMax=0 \
 On PAL, `--standard pal --output-dir build/round_trip_pal_profiles` with
 `sweep_time_base_profile_ggv1011`, `…_ggv1011_145mm`, `…_ggv1011_clv`,
 `…_ggv1011_eccentric` and `sweep_time_base_profile_dropouts`.
+
+### Playback events
+
+The `--playback` runs (playback-events plan Task 2.2) read a disc as a
+player does when it does not play forward: still, step, slow, fast and
+reverse play and a picture stop on CAV, unintended jumps of 3 tracks and a
+sticking player on CAV and CLV (`clv_…`), a random start, reads from the
+lead-in into the programme and from the programme into the lead-out on
+both disc types, and the audio programme with jumps (`audio_skips`; on
+PAL `analogue_skips` and `efm_audio_skips`, since a PAL disc carries one
+or the other). Each mode is written as `playback_mechanics.playback` on
+a baseline, decoded by ld-decode, and scored by `playback_compare.py`
+against the run's `.playback.json` and the decode of its forward read
+(J1–J6, metrics document, "Playback events"). The comparator first checks
+itself on a decode built from the truth, with fields removed, doubled and
+swapped.
+
+```bash
+systemd-run --user --scope -p MemoryMax=12G -p MemorySwapMax=0 \
+    nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py \
+    --baselines cav_inner clv --output-dir build/round_trip_playback --playback
+```
+
+`--standard pal --output-dir build/round_trip_playback_pal` runs PAL's.
+`--reuse` scores the existing decodes again in a few minutes. One decode
+can be scored on its own:
+
+```bash
+nix develop "git+file://$PWD" --command python3 -E -B scripts/playback_compare.py \
+    <truth.cvbs> <name.playback.json> <decoded.cvbs> <reference.cvbs> [--json out.json]
+```
 
 ## End to end
 

@@ -337,7 +337,7 @@ holds about 13–14 MB per frame of recording; the measured edge rate is
 inner, outer and CLV. The validator bounds it from the schedule: the
 longest recording time held at once (S10, the read intervals), times twice
 the highest carrier (`2·(f_blank + Δf)`, two edges per cycle), times 24
-bytes, must stay within 4 GB: about 8.5 s of recording on NTSC and 9.6 s on
+bytes, must stay within 4 GB: about 8.5 s of recording on NTSC and 10.5 s on
 PAL. A 2× reverse play over 100 frames holds about 1.3 GB; a still frame,
 three revolutions.
 
@@ -1449,6 +1449,15 @@ results on both standards). Within 0.011 (NTSC) and 0.020 (PAL) the
 plateaus are 1 − δ. The defocused edges are within 1.8 % of 2·u₉₀·ρ_f/v,
 and the ratio stays at 1 outside every reach.
 
+**Playback events** (`tests/unit/test_readout_jumps.cpp`): the edge-sum
+and multi-track renderers, read along a trajectory that jumps back and
+then forward, give in each segment the samples of a forward read of that
+segment's arc lengths, for any block size and with or without the read
+margin: an edge read again after a jump back is read again, and the
+window is found again after each jump. No test reads the phase-pit
+renderer across a jump. The RF across jumps is checked independently by
+`scripts/playback_checks.py` (S10 note, "Playback events").
+
 ## Diagnostic tap
 
 `optical_readout`: D8 as `float64` at Fr with a descriptor. With crosstalk,
@@ -1561,6 +1570,8 @@ surface noise or disc defects it carries them.
   the derivation's periodic line +29.4 ns. The reference demodulator's
   frame decode reads 9.5 ns more on the same edges; that departure is the
   reference's, and its next step is a frame-length RF of one repeated line.
+  It was measured on the demodulator's Python implementation; the C++
+  `reference-demod` that replaced it has not been measured on these runs.
 
 ## PAL (IEC 60856)
 

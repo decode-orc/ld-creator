@@ -33,7 +33,10 @@ decode chain.
 > disc is ideal by default; cutting, pit geometry (read as phase pits),
 > playback mechanics (with a time-base error of real players' spectrum),
 > noise and crosstalk can be impaired, disc defects give dropouts with
-> their truth, and the analogue audio can be CX-compressed. The RF is
+> their truth, the player can start anywhere and jump tracks (still, step,
+> slow, fast and reverse play, unintended jumps, a sticking player, reads
+> into the lead-in and lead-out) with the played sequence as truth, and
+> the analogue audio can be CX-compressed. The RF is
 > written as a DomesdayDuplicator `.ddd.flac` capture, or as raw `.s16`.
 
 ---

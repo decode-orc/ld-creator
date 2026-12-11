@@ -751,13 +751,13 @@ holds a run-time timing object for both standards
 | ✔ recording_limiter | `src/recording_limiter/` | S7, with the slice level, including vanished pits and lands past the carrier's peak |
 | ✔ disc_cutter | `src/disc_cutter/` | S8: cutting trajectory and cutter, Gaussian-spot exposure, aperture corrector (default delay NTSC 33 ns, PAL 37.65 ns) |
 | ✔ disc_replicator | `src/disc_replicator/` | S9: exact copy, pit cross-section, surface noise; the defect map and its crossings (`defect_map`), the modulation loss (`DefectReplicator`) |
-| ✔ playback_mechanics | `src/playback_mechanics/` | S10: spot trajectories (locked; eccentricity, the time-base spectrum, focus error, tilt and tracking offset) |
+| ✔ playback_mechanics | `src/playback_mechanics/` | S10: spot trajectories (locked; eccentricity, the time-base spectrum, focus error, tilt and tracking offset); the playback schedule of a start and track jumps (`playback_schedule`) and the trajectory that joins its reads (`ScheduledSpotTrajectory`) |
 | ✔ optical_readout | `src/optical_readout/` | S11: transfer function, aberrated pupil, pit cross-section and cross-track offset (`readout_optics`), line-spread kernel, edge-sum renderer, multi-track renderer with neighbours and noise, noise spectra and calibration (`readout_noise`), phase-pit field, periodic response and modes (`phase_pit_optics`), phase-pit kernel banks and renderer (`phase_pit_renderer`), the defects' reflectivity loss (`defect_reflectivity`) |
 | ✔ player_front_end | `src/player_front_end/` | S12: reference front end, inverse MTF equaliser, profiled front end (detector noise, `bbc_vlp830`) |
 | ✔ rf_capture | `src/rf_capture/` | S13: capture filters, level, decimation, quantisers |
 | ✔ rf_sample_writer | `src/rf_sample_writer/` | S14: the word mapping and the samples' hash (`rf_sample_writer`), the `.s16` sink and the `.ddd.flac` sink on libFLAC (`ddd_flac_word_sink`) |
 | ✔ diagnostics | `src/diagnostics/` | Byte sinks and diagnostic tap writers (single- and multi-channel sampled taps, edge taps) |
-| ✔ pipeline | `src/pipeline/`, `include/ld_creator/pipeline/` | D1–D10 types, stage interfaces, block chain and threading (✔); run setup against the input (✔); the carrier-diagnostic and disc runs with taps and resolved project (✔); the analogue audio and EFM chains behind S6 (✔); the dropout truth, the defect tap and the run's defect summary (`dropout_truth`, ✔) |
+| ✔ pipeline | `src/pipeline/`, `include/ld_creator/pipeline/` | D1–D10 types, stage interfaces, block chain and threading (✔); run setup against the input (✔); the carrier-diagnostic and disc runs with taps and resolved project (✔); the analogue audio and EFM chains behind S6 (✔); the dropout truth, the defect tap and the run's defect summary (`dropout_truth`, ✔); the playback truth, the played audio and the played EFM (`playback_truth`, ✔) |
 
 All modules are built into the `ld_creator_core` library; `src/main.cpp` is
 the only source outside it. Modules depend on interfaces (`I`-prefixed) and
@@ -796,7 +796,14 @@ the projects in `scripts/projects/` into `build/verification/`. It checks:
   defects over that of the same run without, each dropout's ends against
   the truth file through the S10 model, its length and depth against the
   keys, the defocused edge against the footprint, and the map's crossings
-  in the `disc_replicator` tap against the density and size laws.
+  in the `disc_replicator` tap against the density and size laws;
+- playback events (`playback_checks.py`): on a CAV disc with commanded
+  and unintended jumps and a CLV disc with unintended ones, the playback
+  truth's segment offsets against the disc geometry, the RF carrier in
+  every segment against the S5 phase at the recording time the truth
+  names, the splices recomputed from the segments, and, on an EFM disc,
+  the played t-values against the input `.efm` cut at each segment's
+  channel bits.
 
 It then surveys each test pattern's instantaneous-frequency range, occupied
 bandwidth and residual above the capture Nyquist frequency. The results are
@@ -988,6 +995,22 @@ eccentricity, and one with defects, which is judged against the same
 profile without them so that the run measures the dropouts. Results are in the metrics documents, "Round trip
 with player profiles" (NTSC) and "Round trip with the profile" (PAL).
 
+Playback events (playback-events plan Phase 2) run on both standards with
+`--playback`: still, step, slow, fast and reverse play and a picture stop
+on CAV, unintended jumps and a sticking player on CAV and CLV, a random
+start, reads from the lead-in into the programme and from the programme
+into the lead-out, and the audio programme with jumps (on PAL, the
+analogue and EFM audio discs apart). `scripts/playback_compare.py` aligns
+the decode's fields with `<name>.playback.json` by their VBI codes and
+parity and judges six measurements: the field sequence (J1), each whole
+field against the same field of a forward read's decode (J2), the lines
+to recover after a splice (J3), the VBI codes (J4), and the audio and EFM
+away from the splices against `.played.wav` and `.played.efm` (J5, J6,
+with decode-orc). A field holding a splice is reported, not judged. The
+reference demodulator decodes the runs its time base allows. `--reuse`
+re-judges existing decodes. Results are in the metrics documents,
+"Playback events"; the decoder's handling is in the findings.
+
 `efm_compare.py` lists, and does not score, every sector within the CIRC
 interleave's reach of a stream's stop (111 EFM frames, ECMA-130 Annex C), in
 the truth and the decode alike, on both standards (EF4).
@@ -1011,7 +1034,7 @@ it covers and what would close it. All but the reference demodulator's
 (P6) wait on a source, a capture or a measurement from outside this
 repository
 ([HLD open-points plan](../user/hld-open-points-plan.md#open-points-this-plan-cannot-close));
-P6 waits on a trace of the reference demodulator itself.
+P6 waits on measurements of the reference demodulator itself.
 Settled choices are stated where they apply: the 4fsc-only input (§2.2),
 the rms EFM detector, the linear interpolation of §4.19.1 and §11.3.2
 between 55 and 145 mm, and the ideal capture (§3.5).
@@ -1026,7 +1049,7 @@ between 55 and 145 mm, and the ideal capture (§3.5).
 | The time base of real players. The speed error at the rotation rate (CLV's once-around error rising with radius) and the 2nd harmonic rising with radius are modelled, but where they come from is not known, and the fitted player profiles do not hold from disc to disc or between clampings ([S10 note](../user/disc-model/s10-playback-mechanics.md)) | R9, PAL-R5, G9 | The same CLV disc on a second player; a disc whose warp or strain is measured; GGV1011 on a second player |
 | Noise. No capture is near the §12.2.2 noise limit, and the block errors of real discs are above what the model's noise and the surveyed defects give, except on one disc; the detector noise of a real player, the surface noise's spectrum and the phase noise on two discs are not separated | P3, G7, PAL-R4 | A capture near the §12.2.2 noise limit; the same disc on a second player, or a dropout survey below its 0.2 depth threshold; a player's detector-noise measurement; Heemskerk 1978 |
 | Crosstalk against pitch and tracking offset is not measured; real CLV discs bound it below −45 dB per neighbour | G8 | Velzel 1978; crosstalk measured against pitch and tracking offset |
-| The reference demodulator, the round trip's judge, departs from its own algorithm in three places: under tilt its frame decode reads the chroma–luma delay about 9.5 ns longer than a periodic line, it fails line by line on NTSC surface noise at 145 mm, and its fit adds 11–16 % to the noise below 0.5 MHz | P6 | A frame-length RF of one repeated line, with `decode_frame`'s padding and rate varied; the noisy 145 mm decode traced line by line |
+| The reference demodulator, the round trip's judge, departs from its own algorithm in three places: under tilt its frame decode reads the chroma–luma delay about 9.5 ns longer than a periodic line, it fails line by line on NTSC surface noise at 145 mm, and its fit adds 11–16 % to the noise below 0.5 MHz. These were measured on its Python implementation, which the C++ `reference-demod` replaced; one of that implementation's fit failures (PAL `slow_half`, frame 34) does not occur in the C++ tool, and the three have not been measured again | P6 | The three measurements repeated with `reference-demod`; then a frame-length RF of one repeated line, with `DecodeFrame`'s padding and rate varied (constants of `reference-demod`, so a rebuild each), and the noisy 145 mm decode traced line by line |
 | ld-decode's unattributed discrepancies (NTSC U1–U4, A2; PAL-U1 to PAL-U5, PAL-A2, PAL-A3): no catalogued disc documents its recorded test-signal values | P11, PAL-P5 | A test disc that documents its recorded values (on PAL with IEC 60856 Figures 8 and 10), and a PAL capture whose carrier is below 7.06 MHz |
 | The NTSC Figure 5 transcription gives no formula and no t₁; 75 µs is from Isailović | G12 | The upstream answer to analogue-video-specifications issue 3 |
 | Playback events outside the model: scan and search across many tracks, spin-up, focus acquisition and spin-down are not simulated, because no source gives the RF while the spot sweeps across tracks or while the servos acquire ([playback events plan, D2](../user/playback-events-plan.md#decisions)) | — | A capture of a real player scanning or searching, and of its spin-up and focus acquisition, with the player's servo documentation |

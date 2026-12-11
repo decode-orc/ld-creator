@@ -67,7 +67,9 @@ Two time axes run through the model:
 - **Playback time `τ`** (S10–S14): the time at which the player reads the
   disc. On the ideal disc the player is locked to the recorded syncs, so
   `τ = t` (S10). With eccentricity or a time-base error, `τ` differs from
-  `t` by the disc's time-base error.
+  `t` by the disc's time-base error. With playback events, each segment
+  of the playback adds its own recording-time offset, which changes at
+  each track jump (S10, "Playback events").
 
 | D | Produced by | Contents | Units | Representation |
 |---|-------------|----------|-------|----------------|

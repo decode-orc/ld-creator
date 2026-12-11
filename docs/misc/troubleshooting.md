@@ -282,7 +282,7 @@ A jump, or the start, takes the spot off the recorded frames: before the run's f
 
 #### `playback_mechanics.playback reads back over … s of recording, whose pit edges would take up to … MB, more than the limit of 4000 MB; …`
 
-To read a stretch of disc again, ld-creator holds its pit edges, and the most it holds at once is bounded at 4 GB: about 8.5 s of recording on NTSC and 9.6 s on PAL. Reverse or repeated play over that span at once is refused; read back over fewer frames, or split the playback into runs.
+To read a stretch of disc again, ld-creator holds its pit edges, and the most it holds at once is bounded at 4 GB: about 8.5 s of recording on NTSC and 10.5 s on PAL. Reverse or repeated play over that span at once is refused; read back over fewer frames, or split the playback into runs.
 
 #### `diagnostics.taps[N] frames …–… are beyond the playback's N frames`
 

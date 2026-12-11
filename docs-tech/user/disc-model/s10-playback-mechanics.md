@@ -322,9 +322,11 @@ Examples, with `T_frame` a revolution on CAV:
 **Trajectory.** Each segment is the trajectory of the sections above
 (locked, or with eccentricity, time-base error and the rest) with its
 offset: `x_s(τ) = x(t′(τ + Δ_k))` within the segment. The eccentricity and
-the time-base terms are evaluated at the disc time `τ + Δ_k`, so the disc's
-rotation phase carries across a jump, as it does on a player whose spindle
-keeps turning. Within a segment the trajectory is strictly increasing, so
+the rotation harmonics, which are fixed to the disc, are evaluated at the
+disc time `τ + Δ_k`, so the disc's rotation phase carries across a jump, as
+it does on a player whose spindle keeps turning. The sinusoid, the wander
+and the speed offset and drift are the spindle's, and run on playback
+time `τ`. Within a segment the trajectory is strictly increasing, so
 the Newton inverse applies unchanged. Over the whole playback the spot's
 arc length steps at each jump, and two functions replace the inverse's
 role:

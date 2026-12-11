@@ -240,14 +240,10 @@ How they relate to the model:
   record, not an input: a rerun measures them again from the same input,
   and so writes the same values.
 
-## Reserved for later phases
+## Reserved keys
 
-| Block or key | Phase | Purpose |
-|--------------|-------|---------|
-| `disc_replicator` defect keys | later | dropouts (S9 note, open items) |
-
-The impairment
-keys of `disc_cutter`, `disc_replicator`, `playback_mechanics`,
+None. The impairment keys of `disc_cutter`, `disc_replicator`
+(defects included), `playback_mechanics` (playback events included),
 `optical_readout` and `player_front_end` are implemented and defined in
 the published reference.
 
@@ -257,7 +253,9 @@ the published reference.
   [examples/ideal-pal-cav.yaml](examples/ideal-pal-cav.yaml): the ideal CAV
   disc on each standard, with only the required blocks.
 - [examples/all-keys.yaml](examples/all-keys.yaml): every key, at its default
-  where it has one.
+  where it has one; the optional blocks without a default (pit geometry,
+  surface noise, defects, the programme frames and the playback) are named
+  in comments.
 
 All three are validated by the functional test
 `tests/functional/test_example_projects.cpp`.

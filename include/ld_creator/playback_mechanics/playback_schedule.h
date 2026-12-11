@@ -123,7 +123,7 @@ double EdgeRateBound(double blanking_hz, double deviation_hz);
 // pattern after it, three doubles (register S11.retained_edges).
 inline constexpr double kRetainedBytesPerEdge = 24.0;
 
-// The most memory the retained edges may take: 4 × 10⁹ bytes, about 300
+// The most memory the retained edges may take: 4 × 10⁹ bytes, about 250
 // frames, inside the 12 GB a run is capped at with its other buffers
 // (register S11.retained_edges).
 inline constexpr double kRetainedEdgeBytesLimit = 4.0e9;

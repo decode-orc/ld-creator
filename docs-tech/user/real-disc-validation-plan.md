@@ -56,7 +56,7 @@ apply unchanged. In addition:
 ### The judge is the standard, not ld-decode
 
 - Measurements on real RF use the independent tools: the IEC reference
-  demodulator (`scripts/reference_demod.py`), `scripts/vits_measure.py` and
+  demodulator (`tools/reference_demod`, run by `scripts/reference_decoder.py`), `scripts/vits_measure.py` and
   `scripts/rf_analysis.py`. ld-decode's results are reported next to them,
   as in the modulation plan, but never serve as the reference.
 - In the closed loop (Phase 5) the source video is estimated with the

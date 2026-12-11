@@ -196,7 +196,10 @@ ld-creator or ld-decode (`scripts/`, see `scripts/README.md`):
   the PAL plan's Phase 9 measurements on GGV1011; `capture_survey.py`,
   which runs ld-decode and these tools, and `audio_efm_levels.py` have no
   self-tests), and
-  `scripts/test_chroma_prediction.py` the prediction's aperture corrector
+  `scripts/test_chroma_prediction.py` the prediction's aperture corrector,
+  `scripts/test_defect_checks.py` the defect checks,
+  `scripts/test_playback_compare.py` the playback comparator, and
+  `scripts/test_round_trip.py` the round-trip runner's tables
   (`python3 -E -B -m unittest discover -s scripts -p 'test_*.py'`).
 - `scripts/verify_stages.py` runs the pinned videosynth and the built
   ld-creator on `scripts/projects/` and, for audio and EFM, on the
@@ -205,7 +208,9 @@ ld-creator or ld-decode (`scripts/`, see `scripts/README.md`):
   `build/verification/`. It checks each stage's tap against its note, and
   the EFM recovered from the pit pattern against the `.efm` truth, and the
   disc defects' dropouts in the RF against the `.dropouts.meta` truth and
-  the keys (`scripts/defect_checks.py`, both standards), and exits
+  the keys (`scripts/defect_checks.py`, both standards), and the RF across
+  track jumps against the `.playback.json` truth and the S5 phase
+  (`scripts/playback_checks.py`, both standards), and exits
   non-zero on a failure. Its results are recorded in the stage notes.
 - `scripts/verify_stages.py --standard pal` does the same for PAL from
   IEC 60856, into `build/verification/pal/`:
