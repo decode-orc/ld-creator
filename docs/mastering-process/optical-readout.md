@@ -355,6 +355,21 @@ The phase-pit model reads the three tracks as one phase object: the \(y_k\) ente
 
 At the run's ends the record is padded with the pattern's mean, so the first revolution's inner neighbour and the last one's outer neighbour lower the photocurrent by only \(\tfrac12 m G_k\), about 3.8·10⁻³ each at 1.67 µm (from the equation above; Model choice, register S11.record_boundary).
 
+### Loss of tracking
+
+When the spot [loses the track](playback-mechanics.md#loss-of-tracking-and-start-up), its offset from the followed track changes during the read, by whole pitches across a crossing or an open loop. The readout then reads three recorded tracks about the track nearest the spot, \(j\), \(j - 1\) and \(j + 1\), at the residual offset \(\varepsilon\) from track \(j\) (\(\lvert\varepsilon\rvert \le p/2\)), with the same crosstalk equations as above. This needs [pit geometry](replication.md#pit-geometry) and `adjacent_tracks: recorded`.
+
+- **What changes in the RF.** Halfway between two tracks the spot reads both equally and the carrier falls. With the linear model at 782 cycles/mm (CAV 55 mm, 0.8 µm pits, 45° walls), the predicted envelope, the power sum of the three tracks' carriers, is 0, −0.82, −3.34, −7.75 and −11.85 dB at offsets of 0, \(p/8\), \(p/4\), \(3p/8\) and \(p/2\) (Derived, from the cross-track response). The followed track alone falls to −14.9 dB at \(p/2\); two tracks carrying the same signal in phase would give −8.9 dB. On a crossing the envelope dips once for each track crossed.
+- **Nodes.** The kernels are computed at fixed offsets, every \(p/32\) in \(\varepsilon\) and every 0.25 µm in focus error, and the photocurrent is blended linearly between the two nearest nodes. The blend's error is largest midway between nodes: at most 4.2·10⁻³ of the carrier at 8.1 MHz near \(p/2\), and 5.6·10⁻³ of the pits' share in the mean level (Model choice; register S11.tracking_nodes). A fixed offset still uses one kernel, as before.
+- **Out of focus.** During the start-up's focus acquisition, the spot is so far out of focus that the readout cannot separate the tracks. Beyond the focus limit, \(\min\bigl(10\ \mu\text{m},\ 2p/\tan(\arcsin(\mathrm{NA}/1.525))\bigr)\), 10 µm on every standard disc, the photocurrent is the record's mean level: no signal. Those samples are written to the dropout truth (Model choice; register S11.focus_limit).
+- **Both models.** The phase-pit model blends its three-track read the same way, with nodes in \(\varepsilon\) and focus.
+
+\[
+i(\tau) = (1 - w)\,i_{n}(\tau) + w\,i_{n+1}(\tau), \qquad w = \frac{\varepsilon - \varepsilon_n}{\varepsilon_{n+1} - \varepsilon_n}
+\]
+
+where \(i_n\) is the photocurrent read with the kernels of node \(n\), from the crosstalk equation above with \(\delta = \varepsilon_n\).
+
 ### Surface noise
 
 The disc's [surface noise](replication.md#surface-noise) is read here, through the same spot, so it is shaped by the readout response and depends on the focus and tilt. With either model it is added to the signal through the linear response.
@@ -574,6 +589,8 @@ The readout and the capture filter take most of a run's time: about 1.05 s per f
 ## Checking it
 
 The `optical_readout` [diagnostic tap](../reference/diagnostic-taps.md) writes the photodiode signal at 80 MHz, land = 1, with any crosstalk and surface noise. Subtracting the tap of the same project without `adjacent_tracks: recorded` gives the crosstalk alone.
+
+`scripts/verify_stages.py` checks loss of tracking against the prediction above: the carrier power of static runs at offsets from 0 to \(p/2\) is within 0.2 dB of it (at \(p/2\), −11.64 dB measured against −11.73 dB predicted on NTSC, and −11.08 dB against −11.22 dB on PAL), and a crossing matches the static run at the same offset, within the blend error predicted between nodes.
 
 ## Technical detail
 

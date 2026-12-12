@@ -18,6 +18,7 @@
 
 #include "ld_creator/audio_input/audio_input.h"
 #include "ld_creator/efm_input/efm_input.h"
+#include "ld_creator/optical_readout/tracking_nodes.h"
 #include "ld_creator/project/number_format.h"
 #include "ld_creator/rf_capture/capture_quantiser.h"
 
@@ -108,15 +109,104 @@ std::string PlayedEfmPath(const std::string& rf_path) {
   return RfPathStem(rf_path) + ".played.efm";
 }
 
+bool HasPlaybackDisturbances(const PlaybackSchedule& schedule) {
+  if (schedule.HasTrackingSpans()) {
+    return true;
+  }
+  return std::any_of(
+      schedule.Segments().begin(), schedule.Segments().end(),
+      [](const PlaybackSegment& segment) { return segment.IsWarped(); });
+}
+
+std::vector<PlaybackDisturbance> PlaybackDisturbances(
+    const PlaybackSchedule& schedule, double focus_limit_m,
+    double static_focus_m) {
+  const auto rate = static_cast<double>(kCaptureRateHz);
+  std::vector<PlaybackDisturbance> spans;
+  const auto add = [&](const char* kind, double start_s, double end_s) {
+    if (end_s > start_s) {
+      spans.push_back({.kind = kind,
+                       .start_s = start_s,
+                       .end_s = end_s,
+                       .first_rf_sample = FirstSampleAtOrAfter(start_s, rate),
+                       .end_rf_sample = FirstSampleAtOrAfter(end_s, rate)});
+    }
+  };
+  for (const PlaybackSegment& segment : schedule.Segments()) {
+    if (segment.IsWarped()) {
+      const double from_s = segment.start_s + segment.hold_s;
+      add("run_up", from_s, std::min(from_s + segment.ramp_s, segment.end_s));
+    }
+  }
+  for (const TrackingSpan& span : schedule.TrackingSpans()) {
+    switch (span.kind) {
+      case TrackingSpanKind::kFocus:
+        add("focus", span.start_s, span.end_s);
+        break;
+      case TrackingSpanKind::kOpenLoop:
+        add("open_loop", span.start_s, span.end_s);
+        break;
+      case TrackingSpanKind::kCrossing:
+        add("crossing", span.start_s, span.end_s);
+        break;
+      case TrackingSpanKind::kSettling:
+        add("settling", span.start_s, span.end_s);
+        break;
+    }
+  }
+  for (const RunDropout& dropout :
+       NoSignalDropouts(schedule, focus_limit_m, static_focus_m)) {
+    add("no_signal", dropout.start_s, dropout.end_s);
+  }
+  std::stable_sort(
+      spans.begin(), spans.end(),
+      [](const PlaybackDisturbance& a, const PlaybackDisturbance& b) {
+        return a.start_s < b.start_s;
+      });
+  return spans;
+}
+
+std::vector<RunDropout> NoSignalDropouts(const PlaybackSchedule& schedule,
+                                         double focus_limit_m,
+                                         double static_focus_m) {
+  std::vector<RunDropout> dropouts;
+  for (const TrackingSpan& span : schedule.TrackingSpans()) {
+    if (span.kind != TrackingSpanKind::kFocus) {
+      continue;
+    }
+    // The focus error moves linearly from f + z₀ towards f, which the
+    // validator keeps within the limit, so the span with no signal is at
+    // the path's start (S11 note, "Loss of tracking").
+    const double beyond =
+        std::abs(static_focus_m + span.focus_from_m) - focus_limit_m;
+    if (beyond > 0.0 && span.focus_rate_m_per_s > 0.0) {
+      dropouts.push_back(
+          {.start_s = span.start_s,
+           .end_s = std::min(span.end_s,
+                             span.start_s + (beyond / span.focus_rate_m_per_s)),
+           .depth = 1.0,
+           .defect = kNoSignalDefect});
+    }
+  }
+  return dropouts;
+}
+
 std::vector<PlayedField> PlayedFields(const PlaybackSchedule& schedule,
                                       const StandardTiming& timing,
                                       std::int64_t first_frame) {
   const double field_s = FieldPeriod(timing);
   const auto rate = static_cast<double>(kCaptureRateHz);
+  // The disturbed spans in RF samples (the no-signal span lies within a
+  // focus span, so the limit does not matter here).
+  std::vector<std::pair<std::int64_t, std::int64_t>> disturbed;
+  for (const PlaybackDisturbance& span :
+       PlaybackDisturbances(schedule, 0.0, 0.0)) {
+    disturbed.emplace_back(span.first_rf_sample, span.end_rf_sample);
+  }
   std::vector<PlayedField> fields;
   for (const PlaybackSegment& segment : schedule.Segments()) {
-    const double begin = segment.start_s + segment.disc_offset_s;
-    const double end = segment.end_s + segment.disc_offset_s;
+    const double begin = segment.DiscTimeAt(segment.start_s);
+    const double end = segment.DiscTimeAt(segment.end_s);
     for (std::int64_t field = DiscFieldAt(begin, field_s);
          static_cast<double>(field) * field_s < end - kBoundarySlackS;
          ++field) {
@@ -125,18 +215,23 @@ std::vector<PlayedField> PlayedFields(const PlaybackSchedule& schedule,
       const double from = std::max(begin, field_begin);
       const double to = std::min(end, field_end);
       const std::int64_t first_sample =
-          FirstSampleAtOrAfter(from - segment.disc_offset_s, rate);
+          FirstSampleAtOrAfter(segment.PlaybackTimeAt(from), rate);
       const std::int64_t end_sample =
-          FirstSampleAtOrAfter(to - segment.disc_offset_s, rate);
+          FirstSampleAtOrAfter(segment.PlaybackTimeAt(to), rate);
       if (end_sample <= first_sample) {
         continue;
       }
+      const bool on_track = std::none_of(
+          disturbed.begin(), disturbed.end(), [&](const auto& span) {
+            return span.first < end_sample && first_sample < span.second;
+          });
       fields.push_back({.first_rf_sample = first_sample,
                         .end_rf_sample = end_sample,
                         .frame = first_frame + (field / 2),
                         .field = static_cast<int>(field % 2) + 1,
                         .whole = from - field_begin < kBoundarySlackS &&
-                                 field_end - to < kBoundarySlackS});
+                                 field_end - to < kBoundarySlackS,
+                        .on_track = on_track});
     }
   }
   return fields;
@@ -156,9 +251,10 @@ std::vector<PlaybackSplice> PlaybackSplices(const PlaybackSchedule& schedule,
              FirstSampleAtOrAfter(time_s, static_cast<double>(kCaptureRateHz)),
          .playback_time_s = time_s,
          .commanded = after.commanded,
+         .loop_closed = after.loop_closed,
          .tracks = after.tracks,
-         .from = PositionAt(time_s + before.disc_offset_s, timing, first_frame),
-         .to = PositionAt(time_s + after.disc_offset_s, timing, first_frame)});
+         .from = PositionAt(before.DiscTimeAt(time_s), timing, first_frame),
+         .to = PositionAt(after.DiscTimeAt(time_s), timing, first_frame)});
   }
   return splices;
 }
@@ -167,8 +263,8 @@ std::vector<RunDropout> PlayedDropouts(const std::vector<RunDropout>& disc,
                                        const PlaybackSchedule& schedule) {
   std::vector<RunDropout> played;
   for (const PlaybackSegment& segment : schedule.Segments()) {
-    const double begin = segment.start_s + segment.disc_offset_s;
-    const double end = segment.end_s + segment.disc_offset_s;
+    const double begin = segment.DiscTimeAt(segment.start_s);
+    const double end = segment.DiscTimeAt(segment.end_s);
     for (const RunDropout& dropout : disc) {
       const double from = std::max(begin, dropout.start_s);
       const double to = std::min(end, dropout.end_s);
@@ -176,8 +272,8 @@ std::vector<RunDropout> PlayedDropouts(const std::vector<RunDropout>& disc,
         continue;
       }
       RunDropout row = dropout;
-      row.start_s = from - segment.disc_offset_s;
-      row.end_s = to - segment.disc_offset_s;
+      row.start_s = segment.PlaybackTimeAt(from);
+      row.end_s = segment.PlaybackTimeAt(to);
       played.push_back(row);
     }
   }
@@ -193,9 +289,9 @@ std::vector<EfmBitSpan> PlayedEfmBits(const PlaybackSchedule& schedule,
   for (const PlaybackSegment& segment : schedule.Segments()) {
     spans.push_back(
         {.first_bit = FirstSampleAtOrAfter(
-             segment.start_s + segment.disc_offset_s - origin_s, bit_rate),
+             segment.DiscTimeAt(segment.start_s) - origin_s, bit_rate),
          .end_bit = FirstSampleAtOrAfter(
-             segment.end_s + segment.disc_offset_s - origin_s, bit_rate)});
+             segment.DiscTimeAt(segment.end_s) - origin_s, bit_rate)});
   }
   return spans;
 }
@@ -286,6 +382,9 @@ std::string SerializePlaybackTruth(const PreparedRun& run,
   const StandardTiming& timing = TimingFor(run.standard);
   const std::int64_t first_frame = run.config.input.first_frame;
   const auto rate = static_cast<double>(kCaptureRateHz);
+  // The loss-of-tracking keys are written only for a playback that has
+  // them, so a playback without them is written as before.
+  const bool disturbed = HasPlaybackDisturbances(schedule);
   std::string json = "{\n";
   json += "  \"format\": \"ld-creator-playback\",\n";
   json += "  \"format_version\": 1,\n";
@@ -316,6 +415,11 @@ std::string SerializePlaybackTruth(const PreparedRun& run,
             std::to_string(FirstSampleAtOrAfter(segment.start_s, rate)) +
             ", \"end_rf_sample\": " +
             std::to_string(FirstSampleAtOrAfter(segment.end_s, rate));
+    if (segment.IsWarped()) {
+      json += ", \"speed_start\": " + FormatDouble(segment.speed_start) +
+              ", \"hold_s\": " + FormatDouble(segment.hold_s) +
+              ", \"ramp_s\": " + FormatDouble(segment.ramp_s);
+    }
     if (audio) {
       const auto audio_rate = static_cast<double>(kAudioSampleRateHz);
       const double origin_s = AudioSampleTimeS(timing, 0, 0);
@@ -329,7 +433,7 @@ std::string SerializePlaybackTruth(const PreparedRun& run,
           ", \"first_input_audio_sample\": " +
           std::to_string(AudioSampleNearest(
               timing,
-              AudioSampleTimeS(timing, first_played, 0) + segment.disc_offset_s,
+              segment.DiscTimeAt(AudioSampleTimeS(timing, first_played, 0)),
               first_frame));
     }
     if (efm != nullptr) {
@@ -358,7 +462,11 @@ std::string SerializePlaybackTruth(const PreparedRun& run,
             ", \"end_rf_sample\": " + std::to_string(field.end_rf_sample) +
             ", \"frame\": " + std::to_string(field.frame) +
             ", \"field\": " + std::to_string(field.field) +
-            ", \"whole\": " + (field.whole ? "true" : "false") + "}";
+            ", \"whole\": " + (field.whole ? "true" : "false") +
+            (disturbed ? std::string(", \"on_track\": ") +
+                             (field.on_track ? "true" : "false")
+                       : std::string()) +
+            "}";
   }
   json += "\n  ],\n";
 
@@ -370,12 +478,37 @@ std::string SerializePlaybackTruth(const PreparedRun& run,
     json += std::string(k == 0 ? "\n" : ",\n") +
             "    {\"rf_sample\": " + std::to_string(splice.rf_sample) +
             ", \"playback_time_s\": " + FormatDouble(splice.playback_time_s) +
-            ", \"kind\": \"" + (splice.commanded ? "commanded" : "unintended") +
+            ", \"kind\": \"" +
+            (splice.loop_closed ? "loop_closed"
+             : splice.commanded ? "commanded"
+                                : "unintended") +
             "\", \"tracks\": " + std::to_string(splice.tracks) +
             ", \"from\": " + PositionJson(splice.from) +
             ", \"to\": " + PositionJson(splice.to) + "}";
   }
-  json += splices.empty() ? "]\n" : "\n  ]\n";
+  if (!disturbed) {
+    json += splices.empty() ? "]\n" : "\n  ]\n";
+    json += "}\n";
+    return json;
+  }
+  json += splices.empty() ? "],\n" : "\n  ],\n";
+  constexpr double kMetresPerUm = 1e-6;
+  const ProjectConfig& config = run.config;
+  const std::vector<PlaybackDisturbance> spans = PlaybackDisturbances(
+      schedule,
+      FocusSignalLimit(config.disc_cutter.track_pitch_um * kMetresPerUm,
+                       config.optical_readout.numerical_aperture),
+      config.playback_mechanics.focus_error_um * kMetresPerUm);
+  json += "  \"disturbances\": [";
+  for (std::size_t k = 0; k < spans.size(); ++k) {
+    const PlaybackDisturbance& span = spans[k];
+    json += std::string(k == 0 ? "\n" : ",\n") + "    {\"kind\": \"" +
+            span.kind + "\", \"start_s\": " + FormatDouble(span.start_s) +
+            ", \"end_s\": " + FormatDouble(span.end_s) +
+            ", \"first_rf_sample\": " + std::to_string(span.first_rf_sample) +
+            ", \"end_rf_sample\": " + std::to_string(span.end_rf_sample) + "}";
+  }
+  json += spans.empty() ? "]\n" : "\n  ]\n";
   json += "}\n";
   return json;
 }

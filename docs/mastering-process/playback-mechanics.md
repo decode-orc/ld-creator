@@ -51,7 +51,7 @@ Both are static over a run. Focus changes during playback, the vertical deviatio
 
 The tracking servo keeps the spot on the track, but a real player holds it slightly off the centre. `tracking_offset_um` sets a static offset, positive outward. It moves the spot off its own pits, so the signal falls slightly (−0.19 dB at 0.1 µm with 0.8 µm pits, computed by the [optical readout](optical-readout.md) model; S11 note), and towards one neighbour and away from the other, which changes the [crosstalk](optical-readout.md#crosstalk).
 
-Pits read as stripes span every track, so the offset needs [pit geometry](replication.md#pit-geometry). Neither IEC 60857 nor IEC 60856 sets a limit on it (Amendment 1 §12.1.4.5 of each bounds only the servo's noise during a measurement); the range is ±0.5 µm (**Model choice**: it keeps the spot nearer its own track than a neighbour at the smallest pitch).
+Pits read as stripes span every track, so the offset needs [pit geometry](replication.md#pit-geometry). Neither IEC 60857 nor IEC 60856 sets a limit on it (Amendment 1 §12.1.4.5 of each bounds only the servo's noise during a measurement); the range is half the track pitch, 0.83 µm at 1.6667 µm (**Model choice**: beyond it the spot is nearer the next track than its own, and the servo would hold that one).
 
 ### Playback events
 
@@ -72,11 +72,24 @@ On CAV a revolution is a frame, so a jump of *n* tracks moves the spot exactly *
 | Reverse | back 2 tracks every 2 fields |
 | A sticking player | an unintended jump back 1 track, repeated every revolution |
 
-The jump itself is instantaneous: the spot crosses no tracks between and the servos do not settle (**Model choice**: no source gives the RF during a jump). The spindle keeps turning through a jump, so the eccentricity and the rotation harmonics, which are fixed to the disc, carry on at the disc's angle, and the sinusoid, the wander and the speed error, which are the spindle's, carry on in playback time.
+By default the jump itself is instantaneous: the spot crosses no tracks between and the servos do not settle (**Model choice**). A jump can instead take time to cross, below. The spindle keeps turning through a jump, so the eccentricity and the rotation harmonics, which are fixed to the disc, carry on at the disc's angle, and the sinusoid, the wander and the speed error, which are the spindle's, carry on in playback time.
 
 A read back needs the pits already read, so ld-creator holds the cut pit edges of every stretch of disc that is read again. The project is refused if that would take more than 4 GB, about 8.5 s of recording on NTSC and 10.5 s on PAL (**Model choice**): a reverse play over 100 frames holds about 1.3 GB.
 
 With a playback, ld-creator writes what was played beside the RF: the fields in playback order, each splice, the dropouts as read, and the audio and the EFM as played ([RF output](../reference/rf-output.md#the-playback-truth)).
+
+### Loss of tracking and start-up
+
+A real player does not always hold the spot on a track. During a jump it opens the tracking loop and throws the mirror across the tracks (Philips VP415 service guide); with the loop open the tracks drift past the spot; and when it starts, it finds focus and runs the turntable up to speed before it closes the loop (VP415 service guide, "Start-up sequence"). In each case the RF loses the picture for a while. ld-creator models all three, so a decoder can be judged on what it does when no field is there to read. None is on by default, and each needs [pit geometry](replication.md#pit-geometry) and the [recorded neighbouring tracks](optical-readout.md#crosstalk), so that the readout reads the tracks the spot passes:
+
+![A crossing of two tracks and the carrier's envelope through it, the tracking servo's settling, and the spindle's speed through a start-up](images/loss-of-tracking.svg)
+
+- **A crossing** (`crossing_us`). The spot moves across the tracks from the jump's instant, speeding up to half way and slowing to the landing, so it arrives at rest (**Model choice**: no source gives the path). Each time it passes half a pitch the carrier dips, by about 12 dB with 0.8 µm pits, as the two tracks either side are read equally. A commanded jump must cross within the field blanking: 1272.6 µs on NTSC, 1612 µs on PAL (ITU-R BT.1700).
+- **Settling** (`residual_um`, `tracking_servo`). A jump can land off the track's centre. The tracking servo then pulls the spot in as a damped spring, overshooting by about a third and settling over some tens of milliseconds (Isailović 1985 §3.7.3: damping 0.35, natural frequency 250 rad/s).
+- **An open loop** (`open_loop`). The spot holds its distance from the spindle while the disc turns under it. The spiral carries the tracks outward past the spot, one pitch a revolution, and the eccentricity swings them in and out by twice its size each revolution, so at 50 µm the spot crosses about 60 tracks each way, every revolution (**Derived** from the spiral and the eccentricity, with no new setting). When the loop closes, the spot is held by the nearest track, and settles.
+- **A start-up** (`start_up`). The disc starts turning at a fraction of its speed while the focus servo pulls the focus in, at a set rate, with the spot held over the first track. Then the turntable runs up to speed with the tracking loop open, rising smoothly to arrive at speed without a jerk; then the loop closes (**Model choice**: the VP415 gives the order and the motor's three regimes, but not the times or the curve). Throughout the run-up every frequency the disc carries is read slow: the carrier, the line rate, the audio carriers and the EFM, in proportion to the speed. While the focus error is beyond what the [optical readout](optical-readout.md#loss-of-tracking) renders (10 µm at the standard's pitch and aperture), the RF has no signal.
+
+The [playback truth](../reference/rf-output.md#the-playback-truth) lists each of these spans, marks each field read on or off the track, and names the splice where the loop closes; a span with no signal is a dropout in the [dropout truth](../reference/rf-output.md#dropout-truth).
 
 ### The equations
 
@@ -180,7 +193,36 @@ with the depth of focus DOF 1.3 µm at 55 mm rising linearly to 2.5 µm at 145 m
 H(\nu; y_0) = S(\nu) \int_{-Y}^{Y} H_2(\nu, \nu_y)\, Q(\nu_y)\, e^{2\pi i \nu_y y_0}\, d\nu_y
 \]
 
-For pits read as stripes the integral is \(H_2(\nu, 0)\) and \(y_0\) has no effect, which is why the offset needs pit geometry. The default is 0, the ideal, and the range ±0.5 µm is a **Model choice**: it keeps the spot nearer its own track than a neighbour at the smallest pitch in tolerance, 1.4 µm (IEC 60857 §4.15, IEC 60856 §4.15) ([register `S10.tracking_offset`](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/parameter-register.md){target="_blank"}).
+For pits read as stripes the integral is \(H_2(\nu, 0)\) and \(y_0\) has no effect, which is why the offset needs pit geometry. The default is 0, the ideal, and the range, half the pitch, is a **Model choice**: it keeps the spot nearer its own track than a neighbour ([register `S10.tracking_offset`](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/parameter-register.md){target="_blank"}).
+
+**Loss of tracking.** The spot's offset \(q(\tau)\) across the tracks, from the centre of the track being read, adds to \(\delta\). A crossing of \(n\) tracks from \(\tau_a\) over a time \(T\), landing with a residual \(r\) (**Model choice**: the least peak acceleration from rest to rest):
+
+\[
+q(\tau) = q_a + (n p + r - q_a)\, S\!\left(\frac{\tau - \tau_a}{T}\right), \qquad
+S(s) = \begin{cases} 2 s^2 & s \le \tfrac12 \\ 1 - 2 (1 - s)^2 & s > \tfrac12 \end{cases}
+\]
+
+The settling from \(r\), with damping \(\zeta\) and natural frequency \(\omega_n\) (Isailović 1985 §3.7.3), \(\omega_d = \omega_n \sqrt{1 - \zeta^2}\) and \(t = \tau - \tau_a\):
+
+\[
+q(\tau) = r\, e^{-\zeta \omega_n t} \left(\cos \omega_d t + \frac{\zeta}{\sqrt{1 - \zeta^2}} \sin \omega_d t\right)
+\]
+
+It ends when its envelope falls to 0.1 nm. With the loop open, the track under a spot fixed at its radius has radius \(R\), from the spiral's radius \(r(t')\) and the eccentricity \(e\) at the disc angle \(\alpha\) (**Derived**: the triangle of the spindle axis, the track's centre and the spot):
+
+\[
+R(t') = e \cos \alpha + \sqrt{r(t')^2 - e^2 \sin^2 \alpha}, \qquad q(\tau) = q_a + R(t'_a) - R(t'(\tau))
+\]
+
+and the loop closes on the track \(m = \mathrm{round}(q/p)\), settling from \(q - m p\).
+
+**Start-up.** The focus error moves from \(z_0\) to the static one at the rate \(\dot z\), over \(T_h = \lvert z_0 \rvert / \dot z\), while the disc turns at \(s_0\) of its speed; then the speed rises over \(T_r\) (**Model choice**: smooth, arriving with no acceleration):
+
+\[
+s(d) = s_0 + (1 - s_0)(2x - x^2), \qquad x = \frac{d - T_h}{T_r} \in [0, 1]
+\]
+
+and the spot reads recording time \(t' = t_0 + W(\tau)\), the integral of the speed: \(W(d) = s_0 d\) during the focus path, \(s_0 d + (1 - s_0) T_r (x^2 - x^3/3)\) during the run-up, and \(d - (1 - s_0)(T_h + T_r/3)\) after it. Every frequency read is scaled by \(s\).
 
 ### Numerical settings
 
@@ -198,14 +240,14 @@ For pits read as stripes the integral is \(H_2(\nu, 0)\) and \(y_0\) has no effe
 
 | Block | Keys |
 |-------|------|
-| [`playback_mechanics`](../reference/project-file.md#playback_mechanics) | `eccentricity_um`, `eccentricity_phase_deg`, `time_base` (`sinusoid`, `rotation_harmonics`, `wander`, `speed_offset_ppm`, `speed_drift_ppm_per_s`), `focus_error_um`, `radial_tilt_mrad`, `tangential_tilt_mrad`, `tracking_offset_um`, `playback` (`start_frame`, `start_field`, `start_offset_us`, `field_count`, `jumps`). All 0 or empty by default, with no `playback` (one forward read of the run), except `time_base.sinusoid.hz` (30 Hz on NTSC, 25 Hz on PAL; it matters only when `time_base.sinusoid.us_pp` is set) and the wander's band and slope (0.5–30 Hz, 2; they matter only when `time_base.wander.ns_rms` is set) |
+| [`playback_mechanics`](../reference/project-file.md#playback_mechanics) | `eccentricity_um`, `eccentricity_phase_deg`, `time_base` (`sinusoid`, `rotation_harmonics`, `wander`, `speed_offset_ppm`, `speed_drift_ppm_per_s`), `focus_error_um`, `radial_tilt_mrad`, `tangential_tilt_mrad`, `tracking_offset_um`, `playback` (`start_frame`, `start_field`, `start_offset_us`, `field_count`, `jumps` with `crossing_us` and `residual_um`, `open_loop`, `start_up`, `tracking_servo`). All 0 or empty by default, with no `playback` (one forward read of the run), except `time_base.sinusoid.hz` (30 Hz on NTSC, 25 Hz on PAL; it matters only when `time_base.sinusoid.us_pp` is set) and the wander's band and slope (0.5–30 Hz, 2; they matter only when `time_base.wander.ns_rms` is set) |
 
 Focus error, tilt, tracking offset and a playback cannot be combined with the diagnostic `player_front_end.mtf_equaliser: inverse`, which inverts the nominal readout of one forward read only.
 
 ## Checking it
 
-The `playback_mechanics` [diagnostic tap](../reference/diagnostic-taps.md) writes the playback time at which the spot reaches each pit edge. With a playback, the [playback truth](../reference/rf-output.md#the-playback-truth) lists the fields played and each splice, and `scripts/verify_stages.py` checks the RF's carrier against the frames it names.
+The `playback_mechanics` [diagnostic tap](../reference/diagnostic-taps.md) writes the playback time at which the spot reaches each pit edge. With a playback, the [playback truth](../reference/rf-output.md#the-playback-truth) lists the fields played and each splice, and `scripts/verify_stages.py` checks the RF's carrier against the frames it names. It also checks the readout at tracking offsets up to half the pitch against a prediction from the cross-track transfer, a slow crossing against those static reads, and the RF carrier through a run-up against the speed, which it matches to 1.4 × 10⁻⁷.
 
 ## Technical detail
 
-[S10 developer note](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/s10-playback-mechanics.md){target="_blank"}: the eccentric geometry, the reading of §4.19.1, the limits, the tracking offset and the playback events.
+[S10 developer note](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/s10-playback-mechanics.md){target="_blank"}: the eccentric geometry, the reading of §4.19.1, the limits, the tracking offset, the playback events and the loss of tracking.

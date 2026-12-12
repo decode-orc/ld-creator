@@ -802,9 +802,10 @@ void ParseTrackJumps(const YAML::Node& node, NodeReader* reader,
       reader->Error(path + " must be a mapping");
       continue;
     }
-    if (!reader->CheckMap(entry, path,
-                          {"kind", "field", "time_s", "tracks", "repeat",
-                           "every_fields", "every_s"})) {
+    if (!reader->CheckMap(
+            entry, path,
+            {"kind", "field", "time_s", "tracks", "repeat", "every_fields",
+             "every_s", "crossing_us", "residual_um"})) {
       continue;
     }
     reader->Require(entry, path, "kind");
@@ -835,16 +836,83 @@ void ParseTrackJumps(const YAML::Node& node, NodeReader* reader,
     }
     reader->ReadInteger(entry, path, "every_fields", &jump.every_fields);
     reader->ReadDouble(entry, path, "every_s", &jump.every_s);
+    reader->ReadDouble(entry, path, "crossing_us", &jump.crossing_us);
+    reader->ReadDouble(entry, path, "residual_um", &jump.residual_um);
     jumps->push_back(jump);
   }
+}
+
+void ParseOpenLoop(const YAML::Node& node, NodeReader* reader,
+                   std::vector<OpenLoopConfig>* spans) {
+  const std::string list_path = "playback_mechanics.playback.open_loop";
+  if (node.IsNull()) {
+    return;
+  }
+  if (!node.IsSequence()) {
+    reader->Error(list_path + " must be a list");
+    return;
+  }
+  for (std::size_t index = 0; index < node.size(); ++index) {
+    const std::string path = list_path + "[" + std::to_string(index) + "]";
+    const YAML::Node entry = node[index];
+    if (entry.IsNull() || !entry.IsMap()) {
+      reader->Error(path + " must be a mapping");
+      continue;
+    }
+    if (!reader->CheckMap(entry, path, {"time_s", "duration_ms"})) {
+      continue;
+    }
+    reader->Require(entry, path, "time_s");
+    reader->Require(entry, path, "duration_ms");
+    OpenLoopConfig span;
+    reader->ReadDouble(entry, path, "time_s", &span.time_s);
+    reader->ReadDouble(entry, path, "duration_ms", &span.duration_ms);
+    spans->push_back(span);
+  }
+}
+
+void ParseStartUp(const YAML::Node& node, NodeReader* reader,
+                  StartUpConfig* config) {
+  const std::string path = "playback_mechanics.playback.start_up";
+  if (!reader->CheckMap(node, path,
+                        {"speed_fraction", "focus_start_um",
+                         "focus_rate_um_per_ms", "run_up_ms"})) {
+    return;
+  }
+  reader->Require(node, path, "speed_fraction");
+  reader->Require(node, path, "run_up_ms");
+  if (node.IsNull()) {
+    return;
+  }
+  reader->ReadDouble(node, path, "speed_fraction", &config->speed_fraction);
+  reader->ReadDouble(node, path, "focus_start_um", &config->focus_start_um);
+  if (node["focus_start_um"] && config->focus_start_um != 0.0) {
+    reader->Require(node, path, "focus_rate_um_per_ms");
+  }
+  reader->ReadDouble(node, path, "focus_rate_um_per_ms",
+                     &config->focus_rate_um_per_ms);
+  reader->ReadDouble(node, path, "run_up_ms", &config->run_up_ms);
+}
+
+void ParseTrackingServo(const YAML::Node& node, NodeReader* reader,
+                        TrackingServoConfig* config) {
+  const std::string path = "playback_mechanics.playback.tracking_servo";
+  if (!reader->CheckMap(node, path, {"damping", "natural_frequency_rad_s"}) ||
+      node.IsNull()) {
+    return;
+  }
+  reader->ReadDouble(node, path, "damping", &config->damping);
+  reader->ReadDouble(node, path, "natural_frequency_rad_s",
+                     &config->natural_frequency_rad_s);
 }
 
 void ParsePlayback(const YAML::Node& node, NodeReader* reader,
                    PlaybackConfig* config) {
   const std::string path = "playback_mechanics.playback";
-  if (!reader->CheckMap(node, path,
-                        {"start_frame", "start_field", "start_offset_us",
-                         "field_count", "jumps"})) {
+  if (!reader->CheckMap(
+          node, path,
+          {"start_frame", "start_field", "start_offset_us", "field_count",
+           "jumps", "open_loop", "start_up", "tracking_servo"})) {
     return;
   }
   reader->Require(node, path, "field_count");
@@ -857,6 +925,15 @@ void ParsePlayback(const YAML::Node& node, NodeReader* reader,
   reader->ReadInteger(node, path, "field_count", &config->field_count);
   if (const YAML::Node jumps = node["jumps"]) {
     ParseTrackJumps(jumps, reader, &config->jumps);
+  }
+  if (const YAML::Node open_loop = node["open_loop"]) {
+    ParseOpenLoop(open_loop, reader, &config->open_loop);
+  }
+  if (const YAML::Node start_up = node["start_up"]) {
+    ParseStartUp(start_up, reader, &config->start_up.emplace());
+  }
+  if (const YAML::Node servo = node["tracking_servo"]) {
+    ParseTrackingServo(servo, reader, &config->tracking_servo);
   }
 }
 

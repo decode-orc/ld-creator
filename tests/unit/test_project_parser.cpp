@@ -681,6 +681,68 @@ TEST(ProjectParserTest, RefusesPlaybackKeysOfTheOtherJumpKind) {
       "playback_mechanics.playback.jumps[0].kind"));
 }
 
+TEST(ProjectParserTest, ReadsTheLossOfTrackingAndTheStartUp) {
+  const ProjectConfig config = ParseValid(
+      kRequired +
+      "playback_mechanics:\n"
+      "  playback:\n"
+      "    field_count: 30\n"
+      "    jumps:\n"
+      "      - {kind: commanded, field: 2, tracks: -1, crossing_us: 600,"
+      " residual_um: 0.15}\n"
+      "    open_loop: [{time_s: 0.3, duration_ms: 12.5}]\n"
+      "    start_up: {speed_fraction: 0.3, focus_start_um: 8,"
+      " focus_rate_um_per_ms: 2, run_up_ms: 50}\n"
+      "    tracking_servo: {damping: 0.5, natural_frequency_rad_s: 300}\n");
+  if (!config.playback_mechanics.playback.has_value()) {
+    FAIL();
+  }
+  const PlaybackConfig& playback = config.playback_mechanics.playback.value();
+  ASSERT_TRUE(playback.HasLossOfTracking());
+  EXPECT_EQ(playback.jumps[0].crossing_us, 600.0);
+  EXPECT_EQ(playback.jumps[0].residual_um, 0.15);
+  ASSERT_EQ(playback.open_loop.size(), 1U);
+  EXPECT_EQ(playback.open_loop[0].time_s, 0.3);
+  EXPECT_EQ(playback.open_loop[0].duration_ms, 12.5);
+  if (!playback.start_up.has_value()) {
+    FAIL();
+  }
+  EXPECT_EQ(playback.start_up->speed_fraction, 0.3);
+  EXPECT_EQ(playback.start_up->focus_start_um, 8.0);
+  EXPECT_EQ(playback.start_up->focus_rate_um_per_ms, 2.0);
+  EXPECT_EQ(playback.start_up->run_up_ms, 50.0);
+  EXPECT_EQ(playback.tracking_servo.damping, 0.5);
+  EXPECT_EQ(playback.tracking_servo.natural_frequency_rad_s, 300.0);
+
+  const ProjectConfig plain = ParseValid(kRequired +
+                                         "playback_mechanics:\n"
+                                         "  playback: {field_count: 4}\n");
+  if (!plain.playback_mechanics.playback.has_value()) {
+    FAIL();
+  }
+  EXPECT_FALSE(plain.playback_mechanics.playback->HasLossOfTracking());
+  EXPECT_EQ(plain.playback_mechanics.playback->tracking_servo.damping,
+            kTrackingServoDefaultDamping);
+}
+
+TEST(ProjectParserTest, RequiresTheStartUpsRunUpAndFocusRate) {
+  const std::string head = kRequired +
+                           "playback_mechanics:\n"
+                           "  playback:\n"
+                           "    field_count: 4\n";
+  EXPECT_TRUE(
+      HasError(ParseProjectText(head + "    start_up: {speed_fraction: 0.3}\n"),
+               "playback_mechanics.playback.start_up.run_up_ms is required"));
+  EXPECT_TRUE(
+      HasError(ParseProjectText(head + "    start_up: {speed_fraction: 0.3,"
+                                       " run_up_ms: 10, focus_start_um: 5}\n"),
+               "playback_mechanics.playback.start_up.focus_rate_um_per_ms is "
+               "required"));
+  EXPECT_TRUE(HasError(
+      ParseProjectText(head + "    open_loop: [{time_s: 0.01}]\n"),
+      "playback_mechanics.playback.open_loop[0].duration_ms is required"));
+}
+
 TEST(ProjectParserTest, ReadsTheProgrammeArea) {
   std::string text = kRequired;
   const std::string pitch = "  track_pitch_um: 1.6667\n";

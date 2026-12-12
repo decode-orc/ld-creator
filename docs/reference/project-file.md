@@ -349,7 +349,7 @@ The player's view of the disc. Every default is the ideal player.
 | `focus_error_um` | float | 0 | −10 to 10 | within the §11.3.2 depth of focus (IEC 60857 or IEC 60856, the same values) | Model choice: the ideal player |
 | `radial_tilt_mrad` | float | 0 | −50 to 50 | \( \sqrt{\text{radial}^2 + \text{tangential}^2} \le 10 \) mrad (IEC 60857 §11.3.1; IEC 60856 §11.3.1), checked on each non-zero tilt key | Model choice: the ideal player |
 | `tangential_tilt_mrad` | float | 0 | −50 to 50 | as `radial_tilt_mrad` | Model choice: the ideal player |
-| `tracking_offset_um` | float | 0 | −0.5 to 0.5; needs `disc_replicator.pit_width_um` | — | Model choice: the ideal player |
+| `tracking_offset_um` | float | 0 | at most half the track pitch; needs `disc_replicator.pit_width_um` | — | Model choice: the ideal player |
 
 `eccentricity_um` is the offset of the track's centre from the spindle axis, so the radial deviation per revolution is twice it. The spindle turns at the nominal angular velocity and the player has no tangential correction, so the RF carries the whole time-base error (**Model choice**: the §4.18 and §4.19 measurement condition). The phase is the disc angle of the offset at the start of the run.
 
@@ -385,7 +385,7 @@ The time-base error is checked against §4.19.1 at the run's first and last radi
 
 The focus error and tilt are static. Changing focus during playback, the vertical deviation of §4.16 (IEC 60857; IEC 60856), is followed by the player's focus servo and is not modelled. A positive radial tilt tilts the disc normal outward.
 
-`tracking_offset_um` is a static offset of the spot from the track's centre, positive outward. It lowers the signal and changes the crosstalk from the neighbouring tracks (`optical_readout.adjacent_tracks`). Pits read as stripes span every track, so it needs `disc_replicator.pit_width_um`. Neither IEC 60857 nor IEC 60856 sets a limit on it.
+`tracking_offset_um` is a static offset of the spot from the track's centre, positive outward. It lowers the signal and changes the crosstalk from the neighbouring tracks (`optical_readout.adjacent_tracks`). Pits read as stripes span every track, so it needs `disc_replicator.pit_width_um`. Neither IEC 60857 nor IEC 60856 sets a limit on it; at more than half the track pitch the spot would be nearer the next track than its own, so the range stops there (**Model choice**).
 
 None of focus error, tilt, tracking offset, pit geometry, noise or a playback can be combined with `player_front_end.mtf_equaliser: inverse`. That diagnostic equaliser inverts the nominal, noiseless readout of one forward read only.
 
@@ -407,6 +407,18 @@ Where the spot starts and the track jumps on the way ([playback mechanics](../ma
 | `jumps[].repeat` | integer | 0 | 0 or more | Further jumps after the first |
 | `jumps[].every_fields` | integer | required when a `commanded` jump repeats | 1 or more | Fields between a jump and its next repeat |
 | `jumps[].every_s` | float | required when an `unintended` jump repeats | more than 0 | Seconds between a jump and its next repeat |
+| `jumps[].crossing_us` | float | 0 | 0 to 100000; a `commanded` jump's within the field blanking | The time the spot takes to cross to the new track; 0 is instantaneous |
+| `jumps[].residual_um` | float | 0 | −1 to 1, and at most half the track pitch | The offset from the new track's centre the spot lands with, which the tracking servo then settles |
+| `open_loop` | list | empty | — | Spans with the tracking loop open |
+| `open_loop[].time_s` | float | required | after the start | The playback time the loop opens |
+| `open_loop[].duration_ms` | float | required | 0.001 to 10000 | How long it stays open |
+| `start_up` | map | none | — | The player's start: focus, run-up, then the loop closes |
+| `start_up.speed_fraction` | float | required | 0.05 to 0.99 | The spindle's speed at the start, as a fraction of nominal |
+| `start_up.focus_start_um` | float | 0 | −100 to 100 | The focus error at the start, relative to `focus_error_um`; 0 is in focus, with no focus path |
+| `start_up.focus_rate_um_per_ms` | float | required when `focus_start_um` is not 0 | 0.001 to 100 | How fast the focus servo removes it |
+| `start_up.run_up_ms` | float | required | 1 to 10000 | The spindle's run-up from `speed_fraction` to nominal |
+| `tracking_servo.damping` | float | 0.35 | 0.05 to 0.95 | The tracking servo's damping ratio ζ |
+| `tracking_servo.natural_frequency_rad_s` | float | 250 | 10 to 10000 | Its natural frequency ω_n |
 
 A `commanded` jump takes `field` and `every_fields`, and an `unintended` one `time_s` and `every_s`; the other kind's keys are an error. Jumps at the same instant are applied in the order listed. Every jump, with its repeats, must fall after the playback's start and before its end. A jump of *n* tracks moves the spot by exactly *n* frames on CAV, and by *n* track pitches at the same disc angle on CLV.
 
@@ -415,6 +427,41 @@ The checks against the run:
 - every field the spot reads must lie within the run's frames;
 - the pit edges held for reads back must fit in 4 GB (about 8.5 s of recording on NTSC, 10.5 s on PAL; **Model choice**);
 - taps of `playback_mechanics` and later stages count frames from the playback's start, and must lie within its fields.
+
+#### Loss of tracking and start-up
+
+By default a jump is instantaneous and lands on the track's centre, and a playback starts at speed, in focus and on track. These keys move the spot off the track or out of focus ([playback mechanics](../mastering-process/playback-mechanics.md#loss-of-tracking-and-start-up)):
+
+- **A crossing.** With `crossing_us`, the spot moves across the tracks from the jump's instant, accelerating to the midpoint and decelerating to the landing (**Model choice**). It reads the tracks it passes: the RF dips by about 12 dB at each half pitch it crosses. With `residual_um` it lands off the centre, and the tracking servo settles as a second-order system (`tracking_servo`; Isailović 1985: ζ 0.35, ω_n 250 rad/s), overshooting by about a third. Jumps at the same instant cross once, with the last one's `crossing_us` and `residual_um`.
+- **An open loop.** The spot holds its radius while the spiral, and the eccentricity, carry the tracks past it: one track a revolution inward, plus a swing of twice the eccentricity. At the end the loop closes on the nearest track and settles.
+- **A start-up.** The disc turns at `speed_fraction` while focus is pulled in from `focus_start_um` at `focus_rate_um_per_ms`, with the spot held over the first track; then the spindle runs up to nominal over `run_up_ms` with the loop open (both shapes are a **Model choice**); then the loop closes on the nearest track. During the run-up the carrier, the audio subcarriers and the EFM are all read slow, in proportion to the speed. Where the focus error is beyond the readout's limit (10 µm at the nominal pitch and aperture) the RF has no signal.
+
+They need `disc_replicator.pit_width_um` and `optical_readout.adjacent_tracks: recorded`, so that the readout reads the tracks the spot crosses. The checks:
+
+- a `commanded` jump's crossing fits the field blanking: 1272.6 µs on NTSC (20H + 1.5 µs), 1612 µs on PAL (25H + 12 µs; ITU-R BT.1700);
+- each event (a jump with its crossing, an open loop, the start-up) ends before the playback does and before the next starts;
+- with a focus path, `focus_error_um` is within the readout's focus limit, where the path ends;
+- where an open loop or the start-up closes the loop, the read stays within the run's frames.
+
+The playback truth names each span and whether each field was read on track ([RF output](rf-output.md#the-playback-truth)), and a span with no signal is a dropout in the dropout truth.
+
+For example, a player starting from 6 µm out of focus, running up from a third of its speed over 60 ms, then a still frame whose jumps cross in 800 µs:
+
+```yaml
+disc_replicator:
+  pit_width_um: 0.6
+optical_readout:
+  adjacent_tracks: recorded
+playback_mechanics:
+  playback:
+    start_frame: 40
+    field_count: 60
+    start_up: {speed_fraction: 0.33, focus_start_um: 6, focus_rate_um_per_ms: 2, run_up_ms: 60}
+    jumps:
+      - {kind: commanded, field: 8, tracks: -1, repeat: 25, every_fields: 2, crossing_us: 800}
+```
+
+#### Examples
 
 For example, a still frame of input frame 40 for 120 fields (about two seconds of NTSC), then 60 fields of reverse play through frames 39 down to 10:
 
@@ -526,7 +573,7 @@ Each run writes `<rf_path>` with its `.ddd.flac` or `.s16` replaced by `.resolve
 - writes the audio and EFM blocks, with `analogue_level_db` as its effective value, only when the run has their input;
 - leaves out the keys that have no default and are unset (`disc_replicator.pit_width_um`, the `noise_cnr_db` keys), with a comment, writes `disc_replicator.pit_depth_nm` as its effective value when there is pit geometry, and always writes the seeds;
 - writes `disc_replicator.defects` only when the project has it, with every class and key at its effective value;
-- writes `disc_cutter.first_programme_frame` and `disc_cutter.last_programme_frame` only when the project sets them, and `playback_mechanics.playback` only when the project has it (its `jumps` only when there are any);
+- writes `disc_cutter.first_programme_frame` and `disc_cutter.last_programme_frame` only when the project sets them, and `playback_mechanics.playback` only when the project has it (its `jumps` only when there are any; `crossing_us`, `residual_um`, `open_loop`, `start_up` and `tracking_servo` only when the playback moves the spot off the track);
 - writes numbers in their shortest exact form, so every value reads back bit for bit;
 - ends with a `resolved:` block.
 
@@ -541,7 +588,7 @@ Each run writes `<rf_path>` with its `.ddd.flac` or `.s16` replaced by `.resolve
 | `resolved.efm_meta_sha256` | With `input.efm_path` only: SHA-256 of the `.efm.meta` |
 | `resolved.rf_sha256` | SHA-256 of the RF file |
 | `resolved.rf_samples_sha256` | SHA-256 of the RF's samples, as the bytes of the same samples written as `.s16` (equal to `rf_sha256` for an `.s16`). A `.ddd.flac`'s bytes depend on the FLAC encoder's version and the build, its samples do not ([RF output](rf-output.md#the-dddflac-file)) |
-| `resolved.dropouts_sha256` | With `disc_replicator.defects`, on a disc run: SHA-256 of the `.dropouts.meta` |
+| `resolved.dropouts_sha256` | With `disc_replicator.defects`, or a `start_up` whose focus path starts beyond the readout's focus limit, on a disc run: SHA-256 of the `.dropouts.meta` |
 | `resolved.capture_peak_to_peak` | Disc runs: the captured RF's peak-to-peak that the first pass measured, before scaling (see `rf_capture.level_fraction`) |
 | `resolved.capture_scale` | Disc runs: the scale applied, so that the peak-to-peak fills `level_fraction` of the converter's range |
 

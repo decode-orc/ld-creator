@@ -12,9 +12,11 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <vector>
 
+#include "ld_creator/dsp/parallel_for.h"
 #include "ld_creator/optical_readout/readout_kernel.h"
 #include "ld_creator/optical_readout/readout_noise.h"
 #include "ld_creator/optical_readout/readout_transfer.h"
@@ -104,10 +106,64 @@ bool LinearOpticalReadout::Drain(ReadoutBlock* output) {
 MultiTrackOpticalReadout::MultiTrackOpticalReadout(
     const ProjectConfig& config, const CuttingTrajectory* cutting,
     const ISpotTrajectory* trajectory, ReadoutExtent extent,
-    const DefectReflectivity* reflectivity, unsigned int threads)
+    const DefectReflectivity* reflectivity, unsigned int threads,
+    const PlaybackSchedule* schedule)
     : contrast_(ReadoutContrastFor(config)),
       renderer_(BuildTracks(config), cutting, trajectory, contrast_, extent,
-                BuildNoise(config), reflectivity, threads) {}
+                BuildNoise(config), reflectivity, threads) {
+  if (schedule != nullptr && schedule->HasTrackingSpans()) {
+    renderer_.SetTracking(BuildTrackingNodes(config, *schedule, threads));
+  }
+}
+
+LinearTrackingNodes MultiTrackOpticalReadout::BuildTrackingNodes(
+    const ProjectConfig& config, const PlaybackSchedule& schedule,
+    unsigned int threads) {
+  LinearTrackingNodes nodes{
+      .geometry = TrackingGeometryFor(config, schedule),
+      // The mean level a static spot reads.
+      .no_signal_level = 1.0 - (0.5 * contrast_ * dc_gain_)};
+  const std::vector<int> turns = {0, -1, 1};
+  // Every (node, track) model, offsets first, then focus errors.
+  std::vector<ReadoutTransferModel> models;
+  for (std::size_t i = 0; i < nodes.geometry.offset_grid.count; ++i) {
+    const ProjectConfig node =
+        OffsetNodeConfig(config, nodes.geometry.offset_grid.ValueAt(i));
+    for (const int turn : turns) {
+      models.push_back(ReadoutModelFor(node, turn));
+    }
+  }
+  for (std::size_t i = 0; i < nodes.geometry.focus_grid.count; ++i) {
+    const ProjectConfig node =
+        FocusNodeConfig(config, nodes.geometry.focus_grid.ValueAt(i));
+    for (const int turn : turns) {
+      models.push_back(ReadoutModelFor(node, turn));
+    }
+  }
+  node_responses_.resize(models.size());
+  ParallelForInterleaved(
+      threads, models.size(), [&](std::size_t /*worker*/, std::size_t k) {
+        node_responses_[k] = std::make_unique<EdgeResponseTable>(
+            MakeReadoutEdgeResponse(models[k]));
+      });
+  std::size_t k = 0;
+  for (auto* grid : {&nodes.offset_nodes, &nodes.focus_nodes}) {
+    const std::size_t count = grid == &nodes.offset_nodes
+                                  ? nodes.geometry.offset_grid.count
+                                  : nodes.geometry.focus_grid.count;
+    for (std::size_t i = 0; i < count; ++i) {
+      std::vector<ReadTrack> tracks;
+      for (const int turn : turns) {
+        tracks.push_back({.response = node_responses_[k].get(),
+                          .turns = turn,
+                          .dc_gain = DcGainOf(models[k])});
+        ++k;
+      }
+      grid->push_back(std::move(tracks));
+    }
+  }
+  return nodes;
+}
 
 std::vector<ReadTrack> MultiTrackOpticalReadout::BuildTracks(
     const ProjectConfig& config) {
@@ -182,14 +238,68 @@ PhasePitPupilField PhasePitFieldFor(const ProjectConfig& config) {
 PhasePitOpticalReadout::PhasePitOpticalReadout(
     const ProjectConfig& config, const CuttingTrajectory* cutting,
     const ISpotTrajectory* trajectory, ReadoutExtent extent,
-    unsigned int threads, const DefectReflectivity* reflectivity)
+    unsigned int threads, const DefectReflectivity* reflectivity,
+    const PlaybackSchedule* schedule)
     : field_(PhasePitFieldFor(config)),
       spectra_(BuildPhasePitSpectra(field_, threads)),
       mean_level_(
           PhasePitPeriodicResponse(field_, kHfmiReferenceFrequencyPerM).mean),
       renderer_(BuildTracks(config), spectra_.modes.size(), spectra_.contrast,
                 cutting, trajectory, extent, BuildNoise(config), threads,
-                reflectivity) {}
+                reflectivity) {
+  if (schedule != nullptr && schedule->HasTrackingSpans()) {
+    renderer_.SetTracking(BuildTrackingNodes(config, *schedule, threads));
+  }
+}
+
+PhasePitTrackingNodes PhasePitOpticalReadout::BuildTrackingNodes(
+    const ProjectConfig& config, const PlaybackSchedule& schedule,
+    unsigned int threads) {
+  PhasePitTrackingNodes nodes{
+      .geometry = TrackingGeometryFor(config, schedule),
+      // The mean level the static spot reads (MeanLevel()).
+      .no_signal_level = mean_level_};
+  const std::vector<int> turns = ReadTurns(config);
+  const ReadoutNodeGrid& offsets = nodes.geometry.offset_grid;
+  const ReadoutNodeGrid& focus = nodes.geometry.focus_grid;
+  const std::size_t count = offsets.count + focus.count;
+  // Each node is built on one worker (its spectra single-threaded), so the
+  // nodes, not the quadrature, are shared over the threads.
+  std::vector<std::size_t> mode_counts(count);
+  node_kernels_.resize(count * turns.size());
+  ParallelForInterleaved(
+      threads, count, [&](std::size_t /*worker*/, std::size_t i) {
+        const ProjectConfig node =
+            i < offsets.count
+                ? OffsetNodeConfig(config, offsets.ValueAt(i))
+                : FocusNodeConfig(config, focus.ValueAt(i - offsets.count));
+        const PhasePitSpectra spectra =
+            BuildPhasePitSpectra(PhasePitFieldFor(node), 1);
+        mode_counts[i] = spectra.modes.size();
+        for (std::size_t k = 0; k < turns.size(); ++k) {
+          node_kernels_[(i * turns.size()) + k] =
+              std::make_unique<PhasePitTrackKernels>(
+                  MakePhasePitTrackKernels(spectra, k));
+        }
+      });
+  for (std::size_t i = 0; i < count; ++i) {
+    std::vector<PhasePitTrack> tracks;
+    for (std::size_t k = 0; k < turns.size(); ++k) {
+      const PhasePitTrackKernels& kernels =
+          *node_kernels_[(i * turns.size()) + k];
+      tracks.push_back({.bank = &kernels.bank,
+                        .mode_of = kernels.mode_of,
+                        .mean = kernels.mean,
+                        .turns = turns[k]});
+    }
+    const bool offset = i < offsets.count;
+    (offset ? nodes.offset_nodes : nodes.focus_nodes)
+        .push_back(std::move(tracks));
+    (offset ? nodes.offset_mode_counts : nodes.focus_mode_counts)
+        .push_back(mode_counts[i]);
+  }
+  return nodes;
+}
 
 std::vector<PhasePitTrack> PhasePitOpticalReadout::BuildTracks(
     const ProjectConfig& config) {

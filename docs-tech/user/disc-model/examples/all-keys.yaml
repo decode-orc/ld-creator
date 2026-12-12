@@ -101,7 +101,10 @@ playback_mechanics:
   # Needs disc_replicator.pit_width_um when not 0.
   tracking_offset_um: 0.0
   # playback (start_frame, start_field, start_offset_us, field_count,
-  # jumps) has no default: without it the run is one forward read.
+  # jumps) has no default: without it the run is one forward read. Its
+  # loss-of-tracking keys (jumps[].crossing_us, jumps[].residual_um,
+  # open_loop, start_up and tracking_servo) need disc_replicator
+  # pit geometry and optical_readout.adjacent_tracks: recorded.
 
 optical_readout:
   numerical_aperture: 0.40

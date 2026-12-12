@@ -11,7 +11,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "ld_creator/disc_cutter/cutting_trajectory.h"
@@ -22,8 +24,21 @@ namespace ld_creator {
 
 // One forward read of the playback (S10 note, "Playback events"): from
 // playback time `start_s` to `end_s`, the spot follows the track at
-// recording time τ + `disc_offset_s` (before the time-base error and the
-// eccentricity, which S10 adds as for a run without events).
+// recording time t′(τ) = τ + `disc_offset_s` (before the time-base error and
+// the eccentricity, which S10 adds as for a run without events).
+//
+// A start-up segment (S10 note, "Start-up") reads at a reduced spindle
+// speed: with s₀ = `speed_start`, T_h = `hold_s` and T_r = `ramp_s`,
+//
+//   t′(τ) = τ_s + Δ + W(τ − τ_s),
+//   W(d) = s₀·d                                   for d ≤ T_h,
+//        = s₀·d + (1 − s₀)·T_r·R((d − T_h)/T_r)   for T_h < d ≤ T_h + T_r,
+//        = d − (1 − s₀)·(T_h + T_r/3)             beyond,
+//   R(x) = x² − x³/3,
+//
+// so the speed s₀ holds for T_h, then rises as s₀ + (1 − s₀)·(2x − x²) to
+// nominal with zero acceleration at its end. A segment at nominal speed has
+// s₀ = 1, and W(d) = d.
 struct PlaybackSegment {
   double start_s = 0.0;
   double end_s = 0.0;
@@ -32,7 +47,134 @@ struct PlaybackSegment {
   // jumps at the same instant, and whether the last of them was commanded.
   std::int64_t tracks = 0;
   bool commanded = false;
+  // Started by the tracking loop closing on the nearest track, after an
+  // open loop or the start-up (S10 note, "Loss of tracking").
+  bool loop_closed = false;
+  // The spindle's speed profile (start-up only).
+  double speed_start = 1.0;
+  double hold_s = 0.0;
+  double ramp_s = 0.0;
+
+  // t′(τ), dt′/dτ, and the inverse of t′ (Newton's method on the warped
+  // part). O(1).
+  [[nodiscard]] double DiscTimeAt(double playback_time_s) const;
+  [[nodiscard]] double DiscRateAt(double playback_time_s) const;
+  [[nodiscard]] double PlaybackTimeAt(double disc_time_s) const;
+  // Whether the speed differs from nominal anywhere in the segment.
+  [[nodiscard]] bool IsWarped() const { return speed_start != 1.0; }
+  // W(d) for a time d from the segment's start, and dW/dd.
+  [[nodiscard]] double Warp(double from_start_s) const;
+  [[nodiscard]] double WarpRate(double from_start_s) const;
 };
+
+// What moves the spot off the track or out of focus (S10 note, "Loss of
+// tracking", "Start-up"). Each is a span of playback time.
+enum class TrackingSpanKind {
+  // The focus servo pulling in from a focus error (start-up); the
+  // cross-track offset is held at 0.
+  kFocus,
+  // The tracking loop open: the spot keeps its radius.
+  kOpenLoop,
+  // A jump's crossing from one track to another.
+  kCrossing,
+  // The tracking servo settling from a residual offset.
+  kSettling,
+};
+
+// One span of TrackingSpanKind. The cross-track offset q is the spot's,
+// relative to the centre of segment `segment`'s track, positive outward,
+// on top of the static tracking offset:
+//
+//   crossing  q(τ) = q_a + (q_b − q_a)·S((τ − τ_a)/T),
+//             S(s) = 2s² for s ≤ ½, 1 − 2(1 − s)² above;
+//   settling  q(τ) = r·e^{−ζω_n t}·(cos ω_d t + ζ/√(1 − ζ²)·sin ω_d t),
+//             t = τ − τ_a, ω_d = ω_n·√(1 − ζ²);
+//   open loop q(τ) = q_a + R(t′_a) − R(t′(τ)),
+//             R(t) = e·cos α + √(r(t)² − e²·sin² α), α = 2π·(n(t) + φ_e),
+//             the radius of the track under the fixed spot;
+//   focus     q = 0, Δz(τ) = z₀ − sgn(z₀)·ż·(τ − τ_a).
+struct TrackingSpan {
+  TrackingSpanKind kind = TrackingSpanKind::kSettling;
+  double start_s = 0.0;
+  double end_s = 0.0;
+  std::size_t segment = 0;
+  // q_a (crossing, open loop), r (settling).
+  double from_m = 0.0;
+  // q_b (crossing).
+  double to_m = 0.0;
+  // R(t′_a) (open loop).
+  double radius_from_m = 0.0;
+  // z₀ and ż (focus).
+  double focus_from_m = 0.0;
+  double focus_rate_m_per_s = 0.0;
+  // The lowest and highest q the span reaches.
+  double lowest_m = 0.0;
+  double highest_m = 0.0;
+};
+
+// The spot's place across the track and in focus at one playback time.
+struct TrackingState {
+  // false: on the track and in focus, at the static offsets.
+  bool disturbed = false;
+  // A focus span: `focus_m` holds; otherwise `offset_m`.
+  bool focus_path = false;
+  // q (m), relative to the segment's track, on top of the static offset.
+  double offset_m = 0.0;
+  // Δz relative to the static focus error (m).
+  double focus_m = 0.0;
+};
+
+// The track's radial runout under a fixed spot: the eccentricity e and its
+// phase φ_e in turns (S10 note, "Eccentricity").
+struct TrackRunout {
+  double eccentricity_m = 0.0;
+  double phase_turns = 0.0;
+};
+
+// The runout of a playback_mechanics block.
+TrackRunout TrackRunoutFor(const PlaybackMechanicsConfig& config);
+
+// q of a span at playback time `playback_time_s`, with t′ from `segment`.
+// Pure function.
+double TrackingSpanOffset(const TrackingSpan& span,
+                          const PlaybackSegment& segment,
+                          const CuttingTrajectory& cutting,
+                          const TrackRunout& runout,
+                          const TrackingServoConfig& servo,
+                          double playback_time_s);
+
+// R(t): the radius of the track at recording time t under a spot fixed to
+// the player, with the eccentricity. Pure function.
+double RunoutRadius(const CuttingTrajectory& cutting, const TrackRunout& runout,
+                    double disc_time_s);
+
+// A settling's offset at time t after it starts from offset r at rest.
+// Pure function.
+double SettlingOffset(double residual_m, const TrackingServoConfig& servo,
+                      double elapsed_s);
+
+// How long a settling from r takes to bring its envelope
+// |r|·e^{−ζω_n t}/√(1 − ζ²) within kSettledOffsetM (0 if it starts there).
+double SettlingDuration(double residual_m, const TrackingServoConfig& servo);
+
+// The offset at which the servo is taken to be settled (register
+// S10.tracking_servo): 0.1 nm.
+inline constexpr double kSettledOffsetM = 1e-10;
+
+// One event of a playback's loss of tracking, as the validator checks it:
+// the span of playback time from `start_s` to `end_s` in which it moves the
+// spot, and what it is.
+struct PlaybackEventSpan {
+  double start_s = 0.0;
+  double end_s = 0.0;
+  std::string what;
+};
+
+// The jumps (each repeat), the open-loop spans and the start-up of
+// `playback`, with the span each takes, by start. Jumps at the same
+// instant are one entry. Pure function.
+std::vector<PlaybackEventSpan> PlaybackEventSpans(
+    const PlaybackConfig& playback, const StandardTiming& timing);
 
 // An arc-length interval of the record, in metres.
 struct ReadArcInterval {
@@ -61,9 +203,12 @@ class PlaybackSchedule {
   // events.
   explicit PlaybackSchedule(double duration_s);
 
+  // `runout` places the tracks under the spot with the tracking loop open
+  // (TrackRunoutFor); it has no other effect.
   PlaybackSchedule(const PlaybackConfig& playback,
                    const CuttingTrajectory& cutting,
-                   const StandardTiming& timing);
+                   const StandardTiming& timing,
+                   const TrackRunout& runout = {});
 
   [[nodiscard]] const std::vector<PlaybackSegment>& Segments() const {
     return segments_;
@@ -76,6 +221,28 @@ class PlaybackSchedule {
 
   // The recording time the locked spot reads at `playback_time_s`.
   [[nodiscard]] double DiscTimeAt(double playback_time_s) const;
+
+  // The spans in which the spot is off the track or out of focus, in
+  // order and disjoint. Empty without loss of tracking.
+  [[nodiscard]] const std::vector<TrackingSpan>& TrackingSpans() const {
+    return spans_;
+  }
+  [[nodiscard]] bool HasTrackingSpans() const { return !spans_.empty(); }
+  // The state at `playback_time_s`. O(log N) in the spans.
+  [[nodiscard]] TrackingState TrackingStateAt(double playback_time_s) const;
+  // The lowest revolution, relative to the track of the segment then
+  // played, that the readout reaches at or after `playback_time_s`: −1 on
+  // track (the inner neighbour), lower while a span carries the spot
+  // inward. O(log N).
+  [[nodiscard]] std::int64_t LowestTurnFrom(double playback_time_s) const;
+  // The lowest and highest cross-track offset q (relative to a segment's
+  // track) any span reaches, and the largest |Δz| of a focus span: what the
+  // readout's nodes must cover. 0 without spans.
+  [[nodiscard]] double LowestOffset() const;
+  [[nodiscard]] double HighestOffset() const;
+  [[nodiscard]] double LargestFocusOffset() const;
+  // The track pitch the offsets are measured in.
+  [[nodiscard]] double TrackPitch() const { return pitch_m_; }
 
   // The lowest and highest recording time any segment reads.
   [[nodiscard]] double EarliestDiscTime() const;
@@ -97,8 +264,24 @@ class PlaybackSchedule {
       const CuttingTrajectory& cutting, double margin_m) const;
 
  private:
+  // Builds the segments and spans of the loss of tracking.
+  void Build(const PlaybackConfig& playback, const CuttingTrajectory& cutting,
+             const StandardTiming& timing, const TrackRunout& runout);
+  // The revolutions segment k's reads reach, relative to its track: [−1, 1]
+  // on track, wider where a span carries the spot across.
+  [[nodiscard]] std::pair<std::int64_t, std::int64_t> TurnRange(
+      std::size_t segment) const;
+
   std::vector<PlaybackSegment> segments_;
   double duration_s_ = 0.0;
+  std::vector<TrackingSpan> spans_;
+  // The lowest turn of span k onward (suffix minimum of each span's).
+  std::vector<std::int64_t> later_lowest_turn_;
+  double pitch_m_ = 0.0;
+  // What TrackingSpanOffset needs.
+  std::optional<CuttingTrajectory> cutting_;
+  TrackRunout runout_;
+  TrackingServoConfig servo_;
 };
 
 // The playback time of the start of playback field `field` of a run that

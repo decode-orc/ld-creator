@@ -84,17 +84,19 @@ std::string Range(DefectRange range) {
 
 // playback_mechanics.playback, every key with its effective value. The
 // jumps' list is written only when it has entries, and each jump writes
-// the keys of its kind.
+// the keys of its kind. The loss-of-tracking keys (crossing, residual, open
+// loop, start-up, servo) are written only when the playback uses one of
+// them, so a playback without them resolves as before.
 void EmitPlayback(const PlaybackConfig& playback, YamlText* yaml) {
+  const bool loss = playback.HasLossOfTracking();
   yaml->Line("  playback:");
   yaml->Line("    start_frame: " + std::to_string(playback.start_frame));
   yaml->Line("    start_field: " + std::to_string(playback.start_field));
   yaml->Line("    start_offset_us: " + FormatDouble(playback.start_offset_us));
   yaml->Line("    field_count: " + std::to_string(playback.field_count));
-  if (playback.jumps.empty()) {
-    return;
+  if (!playback.jumps.empty()) {
+    yaml->Line("    jumps:");
   }
-  yaml->Line("    jumps:");
   for (const TrackJumpConfig& jump : playback.jumps) {
     const bool commanded = jump.kind == TrackJumpKind::kCommanded;
     yaml->Line(std::string("      - kind: ") +
@@ -111,7 +113,33 @@ void EmitPlayback(const PlaybackConfig& playback, YamlText* yaml) {
     } else {
       yaml->Line("        every_s: " + FormatDouble(jump.every_s));
     }
+    if (loss) {
+      yaml->Line("        crossing_us: " + FormatDouble(jump.crossing_us));
+      yaml->Line("        residual_um: " + FormatDouble(jump.residual_um));
+    }
   }
+  if (!loss) {
+    return;
+  }
+  if (!playback.open_loop.empty()) {
+    yaml->Line("    open_loop:");
+    for (const OpenLoopConfig& span : playback.open_loop) {
+      yaml->Line("      - time_s: " + FormatDouble(span.time_s));
+      yaml->Line("        duration_ms: " + FormatDouble(span.duration_ms));
+    }
+  }
+  if (const std::optional<StartUpConfig>& start = playback.start_up) {
+    yaml->Line("    start_up:");
+    yaml->Line("      speed_fraction: " + FormatDouble(start->speed_fraction));
+    yaml->Line("      focus_start_um: " + FormatDouble(start->focus_start_um));
+    yaml->Line("      focus_rate_um_per_ms: " +
+               FormatDouble(start->focus_rate_um_per_ms));
+    yaml->Line("      run_up_ms: " + FormatDouble(start->run_up_ms));
+  }
+  yaml->Line("    tracking_servo:");
+  yaml->Line("      damping: " + FormatDouble(playback.tracking_servo.damping));
+  yaml->Line("      natural_frequency_rad_s: " +
+             FormatDouble(playback.tracking_servo.natural_frequency_rad_s));
 }
 
 // playback_mechanics.time_base, every key with its effective value. The

@@ -44,6 +44,9 @@ struct PlayedField {
   // 1 or 2.
   int field = 1;
   bool whole = false;
+  // No part of the span is off the track, out of focus or at a speed
+  // other than nominal (S10 note, "Loss of tracking").
+  bool on_track = true;
 };
 
 // The disc position on one side of a splice.
@@ -60,6 +63,9 @@ struct PlaybackSplice {
   std::int64_t rf_sample = 0;
   double playback_time_s = 0.0;
   bool commanded = false;
+  // The tracking loop closing on the nearest track (S10 note, "Loss of
+  // tracking").
+  bool loop_closed = false;
   std::int64_t tracks = 0;
   SplicePosition from;
   SplicePosition to;
@@ -80,6 +86,39 @@ std::vector<PlayedField> PlayedFields(const PlaybackSchedule& schedule,
 std::vector<PlaybackSplice> PlaybackSplices(const PlaybackSchedule& schedule,
                                             const StandardTiming& timing,
                                             std::int64_t first_frame);
+
+// A span of the playback in which the spot is off the track or out of
+// focus, the spindle is off its speed, or the readout has no signal (RF
+// output, "The playback truth"; S10 note, "Loss of tracking").
+struct PlaybackDisturbance {
+  // "focus", "run_up", "open_loop", "crossing", "settling" or
+  // "no_signal".
+  std::string kind;
+  double start_s = 0.0;
+  double end_s = 0.0;
+  std::int64_t first_rf_sample = 0;
+  std::int64_t end_rf_sample = 0;
+};
+
+// Whether `schedule` has anything PlaybackDisturbances reports.
+bool HasPlaybackDisturbances(const PlaybackSchedule& schedule);
+
+// The disturbances of `schedule`, by start: its tracking spans, the
+// start-up's run-up, and where the focus error exceeds `focus_limit_m`
+// (FocusSignalLimit) with the static focus error `static_focus_m`, the
+// span with no signal. Pure function.
+std::vector<PlaybackDisturbance> PlaybackDisturbances(
+    const PlaybackSchedule& schedule, double focus_limit_m,
+    double static_focus_m);
+
+// The defect index of a dropout that is a span with no signal.
+inline constexpr std::size_t kNoSignalDefect = static_cast<std::size_t>(-1);
+
+// The spans with no signal as dropouts at full depth, in playback time
+// (defect kNoSignalDefect). Pure function.
+std::vector<RunDropout> NoSignalDropouts(const PlaybackSchedule& schedule,
+                                         double focus_limit_m,
+                                         double static_focus_m);
 
 // The disc's dropouts as played: each dropout of `disc` (recording time)
 // once for every segment that reads it, in playback time, clipped to the

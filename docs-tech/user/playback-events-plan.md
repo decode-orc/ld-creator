@@ -349,6 +349,13 @@ still, step forward and back, slow, fast and reverse. Unit tests in
 
 ## Not scheduled: the jump crossing (D4)
 
+**Now modelled** by Phase 1 of the
+[signal loss plan](signal-loss-and-artefacts-plan.md): a jump with a
+`crossing_us` moves the spot across the tracks, and the servo settles after
+it ([S10 note](disc-model/s10-playback-mechanics.md#loss-of-tracking)). A
+jump without one is still instantaneous. The notes below are kept as the
+record of what was planned.
+
 Phases 1 and 2 use an instantaneous jump. Modelling the crossing itself is
 left until a decode shows that it matters, or a source gives the crossing's
 duration and the RF during it. It would take:

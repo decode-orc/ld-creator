@@ -341,6 +341,110 @@ bytes, must stay within 4 GB: about 8.5 s of recording on NTSC and 10.5 s on
 PAL. A 2× reverse play over 100 frames holds about 1.3 GB; a still frame,
 three revolutions.
 
+### Loss of tracking
+
+Signal-loss plan Task 1.2 ([plan](../signal-loss-and-artefacts-plan.md)).
+With S10's loss of tracking the spot's offset across the tracks and its
+focus error change along the playback (S10 note, "Loss of tracking",
+"Start-up"). The readout reads them through the same transfer as a static
+offset or focus error, built at nodes and blended between them (register
+`S11.tracking_nodes`).
+
+**Which tracks.** At playback time τ the spot is `u = δ + q(τ)` from the
+centre of the segment's track (δ the static offset, q from S10). The
+nearest track is `j = round(u/p)`, and the spot is `ε = u − j·p` from it,
+within ±p/2. The readout reads tracks `j − 1`, `j` and `j + 1` (revolutions
+from the segment's track, at the same disc angle), each through the
+transfer at its distance: `H(ν; k·p − ε)` for the linear model ("Adjacent
+tracks"), or the three tracks as one phase object at `k·p − ε` for the
+phase-pit model ("Phase-pit readout"). This is the static readout with δ
+replaced by ε and the tracks moved by `j`, so the spot can pass any number
+of tracks, and on track (`q = 0`) it is the static readout exactly.
+
+**Nodes.** Building the kernels for every ε would cost too much, so they
+are built at nodes: ε every p/32 (0.052 µm at 1.6667 µm), through δ and
+covering the residuals the schedule's spans reach, and the focus error
+every 0.25 µm within the focus limit below. A sample between two nodes is
+the blend of their photocurrents:
+
+```
+i(τ) = (1 − w)·i_a(τ) + w·i_b(τ),   w = (ε − ε_a)/(ε_b − ε_a)
+```
+
+with `i_a` and `i_b` each the full readout (all three tracks, the mean
+level and the defect gains) at the node's offset. The error is of second
+order in the node spacing, about `(Δε)²/8·|∂²H/∂ε²|` relative to `H`. At
+55 mm with 0.8 µm pits, half-way between two nodes, the three tracks'
+transfers blended against the exact ones differ by 1.5·10⁻³ near the
+track, 7·10⁻⁴ at 0.27 p and 3.7·10⁻³ at 0.45 p at the blanking carrier
+(8.1 MHz). Near half the pitch the followed track's carrier has fallen by
+13 dB and the error is relatively larger: up to 6.4·10⁻³ at 5 MHz (the
+check below measures it). The
+phase-pit model builds each node's joint modes and their kernels, so its
+mode count can differ from node to node; the linear model builds three
+edge-response tables a node. The nodes are built in parallel, one per
+thread.
+
+**Focus.** On the start-up's focus path (S10) the offset is held at 0 and
+the focus error `f + Δz(τ)` changes; the readout blends the focus nodes as
+above, each the aberrated readout ("Aberrations") at its focus error. The
+defocused spot spreads over more tracks than the three read. The readout
+renders a focus error up to
+
+```
+z_max = min(10 µm, 2·p/tan(asin(NA/n)))
+```
+
+(register `S11.focus_limit`): the static range of `focus_error_um`, and no
+further than where the geometric blur radius in the substrate,
+`Δz·tan(asin(NA/n))` with n = 1.525, reaches the track two pitches out,
+which the readout does not read. At 1.6667 µm and NA 0.40 that is 12.3 µm,
+so the limit is 10 µm. Beyond it there is no signal: the photocurrent is
+the static mean level (`1 − ½·m·G₀` for the linear model, the phase-pit
+model's mean), with S12's detector noise if set, and the truth marks the
+span "no signal" (S10 plan D3). At 10 µm the defocused carrier is already
+small: in the start-up run at 0.6 µm pits the RF steps from about 8 % of
+its in-focus peak-to-peak to the mean level, not from full scale.
+
+**Surface noise and defects** are read on track `j`: the noise at the
+track's arc length beside the spot, and the defect gains at each track
+read, as on track ("Disc noise", "Disc defects").
+
+**When a sample is rendered.** A sample off the track waits for the edges
+up to the outer track's arc length plus the reach (`j + 1` revolutions
+on), and the store keeps every edge from the lowest track any later span
+reaches (S10's `LowestTurnFrom`). A crossing inward of `n` tracks keeps
+about `n + 1` revolutions more.
+
+**Prediction** (Task 1.2: before the run). The carrier's envelope against
+the offset over one pitch, from the cross-track transfer of "Adjacent
+tracks" at the blanking carrier (782 cycles/mm, CAV 55 mm, 1.6667 µm, 0.8
+µm pits with 45° walls, linear model). The followed track's transfer
+falls as the spot leaves it, and the neighbour's rises; with the two
+tracks' carriers uncorrelated (different frames) the power adds:
+
+| Offset | Followed track | Nearer neighbour | Both tracks, power sum |
+|--------|----------------|------------------|------------------------|
+| 0 | 0 dB | −56.6 dB | 0 dB |
+| p/8 (0.21 µm) | −0.82 dB | −48.0 dB | −0.82 dB |
+| p/4 (0.42 µm) | −3.34 dB | below −80 dB | −3.34 dB |
+| 3p/8 (0.63 µm) | −7.81 dB | −26.3 dB | −7.75 dB |
+| p/2 (0.83 µm) | −14.86 dB | −14.86 dB | −11.85 dB |
+
+The envelope is symmetric about half the pitch, where it is lowest:
+−11.9 dB for uncorrelated carriers, −8.9 dB for carriers in phase, and
+no carrier at all in antiphase. A crossing of one track therefore dips by
+about 12 dB at its midpoint and recovers, and a crossing of `n` tracks
+dips `n` times. The static `tracking_offset_um` now reaches half the
+pitch (S10 note, "Tracking offset"), so the static runs check the
+prediction, and the crossing is checked against them (Verification).
+
+**Cost.** Kernels for the nodes the spans reach: for a crossing of one
+track, 33 offset nodes. A phase-pit node costs as much as a static
+phase-pit readout's kernels; the crossing check run (8 fields, 0.6 µm
+pits, phase-pit) took 41 s and 1.1 GB against 15 s for the run without
+the crossing. A linear node costs three edge-response tables.
+
 ### Aberrations (focus error and tilt)
 
 Plan Task 8.4. S10 gives a static focus error `Δz` and tilts. The spot is
@@ -1135,6 +1239,8 @@ the ideal disc carried 0.5–0.8 dB more chroma
 | `S11.vlp830_equivalent_optics` | NA_eff 0.386 with +4.5 dB at 17 MHz (0.4 µm phase pits; 0.379–0.386 over the models), fitted to BBC RD 1986/01 Fig. 6 (calibrated) |
 | `S11.phase_pit_rendering` | window 5.0 µm flat, raised cosine to 10.0 µm; tables at Per/8192, Boole's rule on 4 sub-steps (declared) |
 | `S11.retained_edges` | edges from the lowest arc length read again, 24 bytes each; at most 4 GB at the edge-rate bound 2·(f_blank + Δf) (declared) |
+| `S11.tracking_nodes` | cross-track offset nodes every p/32 from the static offset, focus nodes every 0.25 µm; photocurrents blended linearly between two nodes; tracks j − 1, j, j + 1 about the nearest (declared) |
+| `S11.focus_limit` | min(10 µm, 2p/tan(asin(NA/n))), n = 1.525; beyond it no signal, the mean level (declared) |
 
 ## Assumptions and approximations
 
@@ -1187,6 +1293,11 @@ the ideal disc carried 0.5–0.8 dB more chroma
 - The edge-response table's interpolation error is below 10⁻¹⁰ per edge,
   so below 10⁻⁸ in `i` (Rendering).
 - **The record's ends** are padded with the pattern's mean (Rendering).
+- **Loss of tracking** ("Loss of tracking"). Off the track the readout
+  reads the three tracks about the nearest, and blends the photocurrents
+  of nodes p/32 apart; beyond the focus limit it gives the mean level
+  alone. The defocused spot's reach beyond the tracks read, and any
+  signal beyond the limit, are not modelled.
 - **Disc defects** ("Disc defects"). Across the track the spot sees a
   defect only through the lines the model reads: the followed track, and
   the neighbours with `adjacent_tracks: recorded`. A defect that passes
@@ -1457,6 +1568,45 @@ margin: an edge read again after a jump back is read again, and the
 window is found again after each jump. No test reads the phase-pit
 renderer across a jump. The RF across jumps is checked independently by
 `scripts/playback_checks.py` (S10 note, "Playback events").
+
+**Loss of tracking** (`tests/unit/test_tracking_readout.cpp`): the node
+grid in residual and focus, the focus limit, the three tracks read about
+the nearest one; with identical kernels at every node the blended read
+equals the static read; with different kernels it lies between them; the
+output is the same on 1 and 4 threads; for the linear and phase-pit
+models.
+
+`scripts/verify_stages.py` (`playback_checks.py`) renders static offsets
+of 0, p/8, 8.5p/32, 3p/8, 14.5p/32 and p/2 (CAV 55 mm, 0.8 µm pits, 45°
+walls, recorded neighbours) and a two-frame crossing of one track, on each
+standard, and checks:
+
+- the carrier power from 3 MHz to 12.5 MHz or 0.95 of the optical cut-off,
+  whichever is lower (12.44 MHz NTSC, 10.38 MHz PAL), against the
+  prediction from the on-track spectra and the cross-track response,
+  within 0.2 dB:
+
+  | Offset | NTSC predicted | NTSC measured | PAL predicted | PAL measured |
+  |---|---|---|---|---|
+  | 0 | 0.00 dB | 0.00 dB | 0.00 dB | 0.00 dB |
+  | p/8 | −0.82 dB | −0.82 dB | −0.79 dB | −0.79 dB |
+  | 8.5p/32 | −3.78 dB | −3.78 dB | −3.66 dB | −3.66 dB |
+  | 3p/8 | −7.73 dB | −7.70 dB | −7.46 dB | −7.43 dB |
+  | 14.5p/32 | −10.91 dB | −10.83 dB | −10.46 dB | −10.34 dB |
+  | p/2 | −11.73 dB | −11.64 dB | −11.22 dB | −11.08 dB |
+
+- the crossing, at the sample where its offset equals each static run's,
+  against that run over ±0.25 µs: at the nodes (0, p/8, 3p/8, p/2) within
+  10⁻³ (largest 4.1·10⁻⁴ NTSC, 3.2·10⁻⁴ PAL); midway between nodes
+  within twice the predicted blend error, 7.5·10⁻⁴ and 3.5·10⁻³ against
+  predicted 9·10⁻⁴ and 5.7·10⁻³ (NTSC; PAL 8.0·10⁻⁴ and 3.7·10⁻³ against
+  8.9·10⁻⁴ and 5.6·10⁻³) in the carrier; the mean level is off by the
+  predicted 2.9·10⁻⁴ and 5.6·10⁻³, to two figures. At p/2 only the half
+  before the centre is compared: there the crossing's nearest track
+  changes, and it reads tracks 0, +1 and +2 where the static read keeps
+  −1, 0 and +1. Across that change the read differs by the track
+  1.5 pitches away, 3.8·10⁻³ of the carrier on PAL and 7.7·10⁻⁴ on NTSC,
+  which the three-track read leaves out.
 
 ## Diagnostic tap
 

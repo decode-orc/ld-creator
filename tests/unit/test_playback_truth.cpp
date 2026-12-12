@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "ld_creator/audio_input/audio_input.h"
@@ -354,6 +355,99 @@ TEST(PlayedEfmTest, AGapHasNoTValues) {
     EXPECT_LE(static_cast<int>(t_value), kEfmLongestRun);
   }
   EXPECT_EQ(played[0].end_t_value, static_cast<std::int64_t>(file.size()));
+}
+
+// A start-up from 12 µm out of focus at 4 µm/ms, then a 20 ms run-up.
+PlaybackSchedule StartUp(double focus_start_um) {
+  const PlaybackConfig playback{
+      .field_count = 6,
+      .start_up = StartUpConfig{.speed_fraction = 0.3,
+                                .focus_start_um = focus_start_um,
+                                .focus_rate_um_per_ms = 4.0,
+                                .run_up_ms = 20.0}};
+  return {playback, PalCav(), PalTiming()};
+}
+
+TEST(PlaybackDisturbancesTest, ARunWithoutLossOfTrackingHasNone) {
+  EXPECT_FALSE(HasPlaybackDisturbances(StillFrame()));
+  EXPECT_TRUE(PlaybackDisturbances(StillFrame(), 10e-6, 0.0).empty());
+  EXPECT_TRUE(NoSignalDropouts(StillFrame(), 10e-6, 0.0).empty());
+}
+
+TEST(PlaybackDisturbancesTest, StartUpListsEachStageByStart) {
+  const PlaybackSchedule schedule = StartUp(12.0);
+  ASSERT_TRUE(HasPlaybackDisturbances(schedule));
+  const std::vector<PlaybackDisturbance> spans =
+      PlaybackDisturbances(schedule, 10e-6, 0.0);
+  ASSERT_EQ(spans.size(), 5U);
+  const std::vector<std::string> kinds = {"focus", "no_signal", "run_up",
+                                          "open_loop", "settling"};
+  for (std::size_t k = 0; k < kinds.size(); ++k) {
+    EXPECT_EQ(spans[k].kind, kinds[k]) << k;
+  }
+  // 12 µm at 4 µm/ms: 3 ms of focus path, the first 0.5 ms beyond 10 µm.
+  EXPECT_NEAR(spans[0].end_s, 0.003, 1e-15);
+  EXPECT_EQ(spans[1].first_rf_sample, 0);
+  EXPECT_EQ(spans[1].end_rf_sample, 20'000);
+  EXPECT_NEAR(spans[2].start_s, 0.003, 1e-15);
+  EXPECT_NEAR(spans[2].end_s, 0.023, 1e-15);
+  EXPECT_EQ(spans[3].start_s, spans[2].start_s);
+  EXPECT_EQ(spans[3].end_s, spans[2].end_s);
+  EXPECT_EQ(spans[4].start_s, spans[3].end_s);
+  EXPECT_EQ(spans[3].end_rf_sample, 920'000);
+}
+
+TEST(PlaybackDisturbancesTest, NoSignalIsAFullDepthDropoutWhileBeyondTheLimit) {
+  // With a static focus error of −1 µm, −12 µm more is 3 µm beyond the
+  // 10 µm limit: 0.75 ms.
+  const std::vector<RunDropout> dropouts =
+      NoSignalDropouts(StartUp(-12.0), 10e-6, -1e-6);
+  ASSERT_EQ(dropouts.size(), 1U);
+  EXPECT_EQ(dropouts[0].start_s, 0.0);
+  EXPECT_NEAR(dropouts[0].end_s, 0.00075, 1e-15);
+  EXPECT_EQ(dropouts[0].depth, 1.0);
+  EXPECT_EQ(dropouts[0].defect, kNoSignalDefect);
+  // Within the limit throughout: none.
+  EXPECT_TRUE(NoSignalDropouts(StartUp(8.0), 10e-6, 0.0).empty());
+}
+
+TEST(PlaybackDisturbancesTest, FieldsTouchedByACrossingAreNotOnTrack) {
+  const PlaybackConfig playback{.field_count = 10,
+                                .jumps = {{.kind = TrackJumpKind::kCommanded,
+                                           .field = 2,
+                                           .tracks = 1,
+                                           .crossing_us = 500.0,
+                                           .residual_um = 0.1}}};
+  const PlaybackSchedule schedule(playback, PalCav(), PalTiming());
+  const std::vector<PlayedField> fields =
+      PlayedFields(schedule, PalTiming(), 0);
+  // The settling from 0.1 µm lasts about 80 ms after landing at 40.5 ms.
+  const double settled_s = schedule.TrackingSpans().back().end_s;
+  ASSERT_GT(settled_s, 0.1);
+  ASSERT_LT(settled_s, 0.2);
+  for (const PlayedField& field : fields) {
+    const double begin = static_cast<double>(field.first_rf_sample) / 40e6;
+    const double end = static_cast<double>(field.end_rf_sample) / 40e6;
+    EXPECT_EQ(field.on_track, end <= 0.04 || begin >= settled_s) << begin;
+  }
+  const std::vector<PlaybackSplice> splices =
+      PlaybackSplices(schedule, PalTiming(), 0);
+  ASSERT_EQ(splices.size(), 1U);
+  EXPECT_NEAR(splices[0].playback_time_s, 0.0405, 1e-15);
+  EXPECT_FALSE(splices[0].loop_closed);
+}
+
+TEST(PlaybackDisturbancesTest, OpenLoopEndsInALoopClosedSplice) {
+  const PlaybackConfig playback{
+      .field_count = 10, .open_loop = {{.time_s = 0.05, .duration_ms = 90.0}}};
+  const PlaybackSchedule schedule(playback, PalCav(), PalTiming());
+  const std::vector<PlaybackSplice> splices =
+      PlaybackSplices(schedule, PalTiming(), 0);
+  ASSERT_EQ(splices.size(), 1U);
+  EXPECT_TRUE(splices[0].loop_closed);
+  EXPECT_FALSE(splices[0].commanded);
+  EXPECT_EQ(splices[0].tracks, -2);
+  EXPECT_EQ(splices[0].rf_sample, 5'600'000);
 }
 
 }  // namespace

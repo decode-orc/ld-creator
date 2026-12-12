@@ -22,6 +22,7 @@
 #include "ld_creator/optical_readout/defect_reflectivity.h"
 #include "ld_creator/optical_readout/edge_sum_renderer.h"
 #include "ld_creator/optical_readout/spot_samples.h"
+#include "ld_creator/optical_readout/tracking_nodes.h"
 #include "ld_creator/pipeline/pit_edges.h"
 #include "ld_creator/pipeline/sampled_signal.h"
 #include "ld_creator/playback_mechanics/spot_trajectory.h"
@@ -45,6 +46,18 @@ struct SurfaceNoise {
   const EdgeResponseTable* kernel = nullptr;
   double scale = 0.0;
   std::uint64_t seed = 0;
+};
+
+// The linear readout of a spot off the track or out of focus (S11 note,
+// "Loss of tracking"): per node of each grid of `geometry`, the tracks read
+// (turns 0, −1, +1 about the nearest track, each with its kernel at the
+// node's offset or focus error), and the photocurrent with no signal.
+// The tables the tracks point to must outlive the renderer.
+struct LinearTrackingNodes {
+  TrackingGeometry geometry;
+  std::vector<std::vector<ReadTrack>> offset_nodes;
+  std::vector<std::vector<ReadTrack>> focus_nodes;
+  double no_signal_level = 0.0;
 };
 
 // The linear readout of several tracks with optional surface noise:
@@ -83,6 +96,15 @@ struct SurfaceNoise {
 //
 // which is g₀ times the defect-free sample when every g_k = g₀.
 //
+// Loss of tracking (S11 note, "Loss of tracking"; SetTracking): a sample
+// that LinearTrackingNodes places off the track or on the focus path is
+// read from the tracks j − 1, j, j + 1 about the nearest track j (their
+// arc lengths CuttingTrajectory::NeighbourArcLength of x_s), with the
+// kernels of the two nodes about its offset or focus error, and the two
+// photocurrents blended linearly; its surface noise is that of track j at
+// its own arc length. Each window is found by binary search. Beyond the
+// focus limit the sample is the mean level alone.
+//
 // Ownership: borrows the tables, `cutting`, `trajectory` and
 // `reflectivity` (may be null: no defects), which must outlive the
 // renderer. Thread safety: one caller thread at a time.
@@ -94,6 +116,10 @@ class MultiTrackRenderer {
                      ReadoutExtent extent, std::optional<SurfaceNoise> noise,
                      const DefectReflectivity* reflectivity = nullptr,
                      unsigned int threads = 1);
+
+  // Adds the readout of a spot off the track or out of focus. Before the
+  // first Process().
+  void SetTracking(LinearTrackingNodes tracking);
 
   void Process(const ScanBlock& scan, PhotocurrentBlock* output);
   void Finish(PhotocurrentBlock* output);
@@ -125,8 +151,23 @@ class MultiTrackRenderer {
   // Track t's edge sum at `position_m`, whose window starts at step `first`.
   [[nodiscard]] double TrackSum(std::size_t t, double position_m,
                                 std::int64_t first) const;
+  // The edge sum of `response` at `position_m`, window found by search.
+  [[nodiscard]] double SumAt(const EdgeResponseTable& response,
+                             double position_m) const;
   // n(spot_m) from the block's grid values.
   [[nodiscard]] double NoiseAt(double spot_m) const;
+  // n(position_m) from the noise's sequence directly.
+  [[nodiscard]] double NoiseFromSequence(double position_m) const;
+  // A sample placed off the track or on the focus path.
+  [[nodiscard]] double TrackingSampleAt(const NodeSample& place,
+                                        double spot_m) const;
+  // One node's photocurrent, without noise, about track `turn`; `kept` is
+  // g at the nearest track.
+  [[nodiscard]] double NodeLevel(const std::vector<ReadTrack>& tracks,
+                                 std::int64_t turn, double spot_m,
+                                 double kept) const;
+  // The arc length beside the spot `turns` revolutions out.
+  [[nodiscard]] double ArcOnTurn(double spot_m, std::int64_t turns) const;
   // Drops the steps before absolute index `keep`.
   void DropUnusedSteps(std::int64_t keep);
 
@@ -171,6 +212,10 @@ class MultiTrackRenderer {
   std::vector<std::int64_t> firsts_;
   std::vector<double> grid_;
   std::int64_t first_grid_ = 0;
+
+  // Loss of tracking: the nodes, and each ready sample's place among them.
+  std::optional<LinearTrackingNodes> tracking_;
+  std::vector<NodeSample> places_;
 };
 
 }  // namespace ld_creator

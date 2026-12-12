@@ -771,6 +771,69 @@ def eccentricity() -> str:
     return svg.write()
 
 
+def loss_of_tracking() -> str:
+    """S10 → S11: a crossing with its carrier envelope, the settling and the run-up."""
+    pitch = 1.6667e-6
+    depth = rf_analysis.READOUT_WAVELENGTH_M / (4 * rf_analysis.SUBSTRATE_INDEX)
+    width, wall = 0.8e-6, depth * math.tan(math.radians(45))
+    svg = Svg(720, 500, "Loss of tracking and start-up")
+    # Left: a jump of two tracks crossing in 1 ms, landing 0.15 µm out.
+    crossing_ms, tracks, residual = 1.0, 2, 0.15e-6
+    t = np.linspace(0.0, 1.2, 241)
+    s_ = np.clip(t / crossing_ms, 0.0, 1.0)
+    shape = np.where(s_ <= 0.5, 2 * s_ ** 2, 1 - 2 * (1 - s_) ** 2)
+    q = (tracks * pitch + residual) * shape
+    top = Plot(svg, 80, 40, 260, 150, (0, 1.2), (-0.2, 2.4))
+    top.axes([0, 0.4, 0.8, 1.2], [0, 1, 2], "", "Offset (tracks)",
+             xfmt=lambda v: f"{v:g}")
+    top.curve(t, q / pitch, stroke=BLUE, width=2.5)
+    svg.text(80, 30, "A jump of 2 tracks crossing in 1 ms", size=12)
+    v = 2 * math.pi * 0.055 / rf_analysis.NTSC_FRAME_PERIOD_S
+    nu = 8.1e6 / v
+    on = rf_analysis.readout_transfer_pit(nu, width, wall)
+    envelope = []
+    for u in q[::2]:
+        j = round(u / pitch)
+        eps = u - j * pitch
+        power = sum(rf_analysis.readout_transfer_pit(nu, width, wall, offset_m=k * pitch - eps) ** 2
+                    for k in (-1, 0, 1))
+        envelope.append(10 * math.log10(power / on ** 2))
+    bottom = Plot(svg, 80, 250, 260, 150, (0, 1.2), (-14, 1))
+    bottom.axes([0, 0.4, 0.8, 1.2], [-12, -8, -4, 0], "Time (ms)", "Carrier (dB)",
+                xfmt=lambda v: f"{v:g}")
+    bottom.curve(t[::2], envelope, stroke=ORANGE, width=2.5)
+    svg.text(80, 466, "The carrier dips each time the spot is half-way between two tracks",
+             size=11, fill=MUTED)
+    svg.text(80, 482, "(8.1 MHz at 55 mm, 0.8 µm pits, the tracks' carriers uncorrelated).",
+             size=11, fill=MUTED)
+    # Right top: the settling from 0.2 µm.
+    zeta, wn, r = 0.35, 250.0, 0.2
+    ts = np.linspace(0.0, 0.04, 201)
+    wd = wn * math.sqrt(1 - zeta ** 2)
+    qs = r * np.exp(-zeta * wn * ts) * (np.cos(wd * ts) + zeta / math.sqrt(1 - zeta ** 2)
+                                        * np.sin(wd * ts))
+    settle = Plot(svg, 430, 40, 250, 150, (0, 40), (-0.1, 0.22))
+    settle.axes([0, 10, 20, 30, 40], [-0.1, 0, 0.1, 0.2], "", "Offset (µm)",
+                yfmt=lambda v: f"{v:g}")
+    settle.curve(ts * 1e3, qs, stroke=GREEN, width=2.5)
+    svg.text(430, 30, "Settling from 0.2 µm (ζ 0.35, ω_n 250 rad/s)", size=12)
+    # Right bottom: the start-up's speed.
+    s0, hold, ramp = 0.3, 4.0, 50.0
+    d = np.linspace(0.0, 70.0, 281)
+    x = np.clip((d - hold) / ramp, 0.0, 1.0)
+    speed = np.where(d <= hold, s0, s0 + (1 - s0) * (2 * x - x * x))
+    run_up = Plot(svg, 430, 250, 250, 150, (0, 70), (0, 1.1))
+    run_up.axes([0, 20, 40, 60], [0, 0.5, 1], "Time (ms)", "Speed (× nominal)",
+                yfmt=lambda v: f"{v:g}")
+    svg.rect(run_up.x(0), run_up.y0, run_up.x(hold) - run_up.x(0), run_up.h, fill=RED,
+             opacity=0.1)
+    run_up.curve(d, speed, stroke=PURPLE, width=2.5)
+    svg.text(430, 240, "Start-up: focus path (shaded), then run-up", size=12)
+    svg.text(430, 466, "Every frequency read, carrier, audio and EFM,", size=11, fill=MUTED)
+    svg.text(430, 482, "is scaled by the speed.", size=11, fill=MUTED)
+    return svg.write()
+
+
 def focus_and_tilt() -> str:
     """S10 → S11: the reading cone in focus, defocused and through a tilted disc."""
     svg = Svg(720, 330, "Focus error and tilt")
@@ -1374,6 +1437,7 @@ FIGURES = {
     "phase-pits.svg": phase_pits,
     "eccentricity.svg": eccentricity,
     "focus-and-tilt.svg": focus_and_tilt,
+    "loss-of-tracking.svg": loss_of_tracking,
     "readout-spot.svg": readout_spot,
     "pupil-orders.svg": pupil_orders,
     "readout-transfer.svg": readout_transfer,

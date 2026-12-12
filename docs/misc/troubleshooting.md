@@ -288,6 +288,26 @@ To read a stretch of disc again, ld-creator holds its pit edges, and the most it
 
 With a playback, taps of `playback_mechanics` and the stages after it are of the RF, and count frames from the playback's start. Keep their frames within `field_count / 2`, rounded up.
 
+#### `playback_mechanics.playback moves the spot off the track (crossing_us, residual_um, open_loop or start_up): that needs disc_replicator.pit_width_um and optical_readout.adjacent_tracks = recorded, …`
+
+When the spot leaves the track, the readout reads the tracks it crosses, so the pits need a width and the neighbouring tracks must be read. Set `disc_replicator.pit_width_um` and `optical_readout.adjacent_tracks: recorded`, or remove the loss-of-tracking keys.
+
+#### `playback_mechanics.playback.jumps[N].crossing_us = … is longer than the field-blanking interval, … µs (ITU-R BT.1700 Table 2 item j): …`
+
+A commanded jump is placed in the field blanking, so it must also land there: at most 1272.6 µs on NTSC (20 lines and 1.5 µs) and 1612 µs on PAL (25 lines and 12 µs). Shorten `crossing_us`, or make the jump `unintended`, which may cross for up to 100 ms.
+
+#### `….residual_um = … is more than half the track pitch, … µm: the servo would capture the neighbouring track` / `playback_mechanics.tracking_offset_um = … is more than half the track pitch, … µm: the servo would hold the neighbouring track`
+
+Past half the pitch the spot is nearer the next track, so the servo would settle on that one instead. Keep the residual or offset within half `disc_cutter.track_pitch_um`, and use a jump's `tracks` to land on another track.
+
+#### `playback_mechanics.playback: … at … s lasts until … s, beyond the playback's end, … s` / `… starts before … has finished, at … s`
+
+Each crossing, open loop and the start-up must finish, settling included, before the playback ends and before the next one starts. Move the events apart, shorten them, or lengthen `field_count`. The settling lasts until the spot is within 0.1 nm of the track: about 30 ms with the default servo.
+
+#### `playback_mechanics.playback.start_up.focus_start_um needs |playback_mechanics.focus_error_um| within the readout's focus limit, … µm …`
+
+The focus path ends at the static focus error, so that error must be one the readout can render: within 10 µm, or less with a fine pitch and a wide aperture ([Optical readout](../mastering-process/optical-readout.md#loss-of-tracking)). Reduce `focus_error_um`.
+
 #### `playback_mechanics.focus_error_um = … is outside the IEC 60857 §11.3.2 depth of focus …` (or `IEC 60856`)
 
 The focus error exceeds the depth of focus at one end of the run: ±1.3 µm at 55 mm, rising to ±2.5 µm at 145 mm for CAV, and ±1.3 µm for CLV (§11.3.2, the same on both standards).
@@ -330,9 +350,9 @@ The largest defect the keys allow would hide the signal for longer than the stan
 
 The defocused defaults reach 128.6 µs at 55 mm on NTSC, as the longest dropouts on damaged discs do (S9 note, "Disc defects"). So a project that turns them on either lists `disc_replicator.defects.defocused.diameter_um` in `allow_out_of_tolerance` or narrows their ranges.
 
-#### `resolved.dropouts_sha256 is required when disc_replicator.defects is set` / `resolved.dropouts_sha256 needs disc_replicator.defects`
+#### `resolved.dropouts_sha256 is required when disc_replicator.defects is set` / `resolved.dropouts_sha256 needs disc_replicator.defects` (or `playback_mechanics.playback.start_up …`)
 
-A resolved project from a disc run with defects records the hash of its dropout truth, and one without defects does not. The `resolved` block or the `defects` block was edited by hand; run the original project again.
+A resolved project from a disc run with defects, or with a start-up whose focus path starts beyond the readout's focus limit, records the hash of its dropout truth, and one without either does not. The `resolved` block or the `defects` block was edited by hand; run the original project again.
 
 ### Analogue audio and EFM
 

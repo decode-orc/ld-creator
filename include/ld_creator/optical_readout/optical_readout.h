@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -20,7 +21,9 @@
 #include "ld_creator/optical_readout/phase_pit_optics.h"
 #include "ld_creator/optical_readout/phase_pit_renderer.h"
 #include "ld_creator/optical_readout/readout_optics.h"
+#include "ld_creator/optical_readout/tracking_nodes.h"
 #include "ld_creator/pipeline/stage_interfaces.h"
+#include "ld_creator/playback_mechanics/playback_schedule.h"
 #include "ld_creator/playback_mechanics/spot_trajectory.h"
 #include "ld_creator/project/project_config.h"
 
@@ -91,16 +94,22 @@ class LinearOpticalReadout final : public IOpticalReadout {
 // 0.1–0.5 s each). Block-size and thread-count independent: the samples
 // are shared over `threads` workers. Ownership: borrows `cutting` and
 // `trajectory`. Thread safety: one caller thread at a time.
+//
+// With a `schedule` whose spot leaves the track or the focus (S11 note,
+// "Loss of tracking"), it also builds three kernels at every node of the
+// geometry's grids (TrackingGeometryFor), shared over `threads`.
 class MultiTrackOpticalReadout final : public IOpticalReadout {
  public:
   // `config` must be valid, with NeedsMultiTrackReadout() true.
-  // `reflectivity`: the disc's defects (null: none; borrowed).
+  // `reflectivity`: the disc's defects (null: none; borrowed). `schedule`:
+  // the playback (null: none; borrowed).
   MultiTrackOpticalReadout(const ProjectConfig& config,
                            const CuttingTrajectory* cutting,
                            const ISpotTrajectory* trajectory,
                            ReadoutExtent extent,
                            const DefectReflectivity* reflectivity = nullptr,
-                           unsigned int threads = 1);
+                           unsigned int threads = 1,
+                           const PlaybackSchedule* schedule = nullptr);
 
   void Process(const ScanBlock& input, ReadoutBlock* output) override;
   void Finish(ReadoutBlock* output) override;
@@ -113,12 +122,17 @@ class MultiTrackOpticalReadout final : public IOpticalReadout {
   // Builds responses_ and noise_kernel_, and returns the tracks to read.
   std::vector<ReadTrack> BuildTracks(const ProjectConfig& config);
   std::optional<SurfaceNoise> BuildNoise(const ProjectConfig& config);
+  // Builds node_responses_ and the nodes' tracks.
+  LinearTrackingNodes BuildTrackingNodes(const ProjectConfig& config,
+                                         const PlaybackSchedule& schedule,
+                                         unsigned int threads);
 
   double contrast_;
   double dc_gain_ = 0.0;
   // Fixed once built: the renderer holds pointers into them.
   std::vector<EdgeResponseTable> responses_;
   std::optional<EdgeResponseTable> noise_kernel_;
+  std::vector<std::unique_ptr<EdgeResponseTable>> node_responses_;
   MultiTrackRenderer renderer_;
 };
 
@@ -139,12 +153,16 @@ PhasePitPupilField PhasePitFieldFor(const ProjectConfig& config);
 class PhasePitOpticalReadout final : public IOpticalReadout {
  public:
   // `config` must be valid, with the phase-pit model. `reflectivity`: the
-  // disc's defects (null: none; borrowed).
+  // disc's defects (null: none; borrowed). `schedule`: the playback (null:
+  // none; borrowed); with a spot that leaves the track or the focus, the
+  // spectra and kernels are also built at every node of its geometry (S11
+  // note, "Loss of tracking").
   PhasePitOpticalReadout(const ProjectConfig& config,
                          const CuttingTrajectory* cutting,
                          const ISpotTrajectory* trajectory,
                          ReadoutExtent extent, unsigned int threads,
-                         const DefectReflectivity* reflectivity = nullptr);
+                         const DefectReflectivity* reflectivity = nullptr,
+                         const PlaybackSchedule* schedule = nullptr);
 
   void Process(const ScanBlock& input, ReadoutBlock* output) override;
   void Finish(ReadoutBlock* output) override;
@@ -158,6 +176,10 @@ class PhasePitOpticalReadout final : public IOpticalReadout {
  private:
   std::vector<PhasePitTrack> BuildTracks(const ProjectConfig& config);
   std::optional<SurfaceNoise> BuildNoise(const ProjectConfig& config);
+  // Builds node_kernels_ and the nodes' tracks.
+  PhasePitTrackingNodes BuildTrackingNodes(const ProjectConfig& config,
+                                           const PlaybackSchedule& schedule,
+                                           unsigned int threads);
 
   PhasePitPupilField field_;
   PhasePitSpectra spectra_;
@@ -165,6 +187,7 @@ class PhasePitOpticalReadout final : public IOpticalReadout {
   // Fixed once built: the renderer holds pointers into them.
   std::vector<PhasePitTrackKernels> kernels_;
   std::optional<EdgeResponseTable> noise_kernel_;
+  std::vector<std::unique_ptr<PhasePitTrackKernels>> node_kernels_;
   PhasePitRenderer renderer_;
 };
 

@@ -25,6 +25,7 @@
 #include "ld_creator/group_delay_predistorter/group_delay_predistorter.h"
 #include "ld_creator/optical_readout/optical_readout.h"
 #include "ld_creator/optical_readout/readout_kernel.h"
+#include "ld_creator/optical_readout/tracking_nodes.h"
 #include "ld_creator/pipeline/audio_chain.h"
 #include "ld_creator/pipeline/dropout_truth.h"
 #include "ld_creator/pipeline/playback_truth.h"
@@ -237,7 +238,8 @@ ChainResult RunDiscChain(
   std::optional<PlaybackMechanics> mechanics_storage;
   if (const std::optional<PlaybackConfig>& playback =
           config.playback_mechanics.playback) {
-    schedule.emplace(*playback, cutting, timing);
+    schedule.emplace(*playback, cutting, timing,
+                     TrackRunoutFor(config.playback_mechanics));
     mechanics_storage.emplace(cutting, config.playback_mechanics, *schedule,
                               schedule->ReadIntervals(cutting, kReadMarginM));
   } else {
@@ -255,12 +257,14 @@ ChainResult RunDiscChain(
   double capture_mean = 0.0;
   if (EffectiveReadoutModel(config) == ReadoutModel::kPhasePit) {
     auto phase_pit = std::make_unique<PhasePitOpticalReadout>(
-        config, &cutting, &spot, extent, threads, reflectivity);
+        config, &cutting, &spot, extent, threads, reflectivity,
+        schedule ? &*schedule : nullptr);
     capture_mean = phase_pit->MeanLevel();
     readout = std::move(phase_pit);
   } else if (NeedsMultiTrackReadout(config)) {
     auto multi_track = std::make_unique<MultiTrackOpticalReadout>(
-        config, &cutting, &spot, extent, reflectivity, threads);
+        config, &cutting, &spot, extent, reflectivity, threads,
+        schedule ? &*schedule : nullptr);
     contrast = multi_track->Contrast();
     capture_mean = CaptureMean(contrast * multi_track->DcGain());
     readout = std::move(multi_track);
@@ -411,22 +415,31 @@ ChainResult RunDiscChain(
           .vanished_lands = limiter.VanishedLands()};
 }
 
-// The dropout truth, the defect taps and the summary of a run with defects.
+// The dropout truth, and with defects the defect taps and the summary.
 //
 // With a playback schedule, the truth is of the RF as played: each dropout
 // once for every read of it, in playback time, and frame_id counts the
-// playback's frames from 0 (RF output, "Dropout truth").
-void WriteDefectOutputs(const PreparedRun& run, const RunDefects& defects,
-                        const PlaybackSchedule* schedule,
-                        IByteSinkFactory* sinks, ResolvedRecord* record,
-                        RfRunResult* result) {
+// playback's frames from 0 (RF output, "Dropout truth"). The spans in
+// which the readout has no signal (`no_signal`, playback time) are
+// dropouts at full depth.
+void WriteDropoutOutputs(const PreparedRun& run, const RunDefects* defects,
+                         const PlaybackSchedule* schedule,
+                         const std::vector<RunDropout>& no_signal,
+                         IByteSinkFactory* sinks, ResolvedRecord* record,
+                         RfRunResult* result) {
   const StandardTiming& timing = TimingFor(run.standard);
   const ProjectConfig& config = run.config;
-  const std::vector<RunDropout> played =
-      schedule != nullptr ? PlayedDropouts(defects.dropouts, *schedule)
-                          : defects.dropouts;
-  const std::vector<DropoutRunRow> rows = DropoutTruthRows(
-      played, timing, schedule != nullptr ? 0 : config.input.first_frame);
+  std::vector<RunDropout> played;
+  if (defects != nullptr) {
+    played = schedule != nullptr ? PlayedDropouts(defects->dropouts, *schedule)
+                                 : defects->dropouts;
+  }
+  std::vector<RunDropout> truth_dropouts = played;
+  truth_dropouts.insert(truth_dropouts.end(), no_signal.begin(),
+                        no_signal.end());
+  const std::vector<DropoutRunRow> rows =
+      DropoutTruthRows(truth_dropouts, timing,
+                       schedule != nullptr ? 0 : config.input.first_frame);
   const std::vector<std::byte> truth =
       SerializeDropoutTruth(run.cvbs_file_id, rows);
   result->dropouts_path = DropoutTruthPath(config.output.rf_path);
@@ -434,12 +447,15 @@ void WriteDefectOutputs(const PreparedRun& run, const RunDefects& defects,
   truth_sink.Write(truth);
   truth_sink.Close();
   record->dropouts_sha256 = truth_sink.HexDigest();
+  if (defects == nullptr) {
+    return;
+  }
   for (const TapConfig& tap : config.taps) {
     if (tap.stage != "disc_replicator") {
       continue;
     }
     const std::string text = DefectTapCsv(
-        defects.map, defects.dropouts, FrameTime(timing, tap.first_frame),
+        defects->map, defects->dropouts, FrameTime(timing, tap.first_frame),
         FrameTime(timing, tap.first_frame + tap.frame_count));
     const std::unique_ptr<IByteSink> sink =
         sinks->Create(DefectTapPath(tap.path));
@@ -574,12 +590,21 @@ RfRunResult RunDisc(const PreparedRun& run,
   if (const std::optional<PlaybackConfig>& playback =
           config.playback_mechanics.playback) {
     schedule.emplace(*playback, CuttingTrajectory(config.disc_cutter, timing),
-                     timing);
+                     timing, TrackRunoutFor(config.playback_mechanics));
     WritePlaybackOutputs(run, *schedule, result.rf_samples, services, &result);
   }
-  if (defects != nullptr) {
-    WriteDefectOutputs(run, *defects, schedule ? &*schedule : nullptr,
-                       services.byte_sinks, &record, &result);
+  std::vector<RunDropout> no_signal;
+  if (schedule) {
+    constexpr double kMetresPerUm = 1e-6;
+    no_signal = NoSignalDropouts(
+        *schedule,
+        FocusSignalLimit(config.disc_cutter.track_pitch_um * kMetresPerUm,
+                         config.optical_readout.numerical_aperture),
+        config.playback_mechanics.focus_error_um * kMetresPerUm);
+  }
+  if (defects != nullptr || !no_signal.empty()) {
+    WriteDropoutOutputs(run, defects.get(), schedule ? &*schedule : nullptr,
+                        no_signal, services.byte_sinks, &record, &result);
   }
   result.resolved_path =
       WriteResolvedProjectFile(run, record, services.byte_sinks);

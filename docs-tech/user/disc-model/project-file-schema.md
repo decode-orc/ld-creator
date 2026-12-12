@@ -68,6 +68,16 @@ relates to the model, and the keys reserved for later phases.
 - A commanded track jump (`playback_mechanics.playback.jumps[].kind:
   commanded`) is refused on CLV, which IEC 60857 and IEC 60856 say does not
   allow still pictures.
+- The loss of tracking (`playback_mechanics.playback.jumps[].crossing_us`,
+  `.residual_um`, `.open_loop` and `.start_up`) needs
+  `disc_replicator.pit_width_um` and `optical_readout.adjacent_tracks:
+  recorded`. A commanded jump's crossing must fit the field blanking
+  (20H + 1.5 µs NTSC, 25H + 12 µs PAL, ITU-R BT.1700); a residual, like
+  `tracking_offset_um`, may be at most half the track pitch; each event
+  must end before the playback does and before the next starts; with a
+  focus path, the static focus error must lie within S11's focus limit
+  ([S10](s10-playback-mechanics.md#loss-of-tracking)). Without these keys
+  the resolved project writes none of them, nor `tracking_servo`.
 - Each stage with a random process has its own `seed` (default 0), so
   turning one effect on or off does not change another's noise:
   `disc_replicator.seed` and `player_front_end.seed`.

@@ -21,6 +21,7 @@
 
 #include "ld_creator/optical_readout/readout_noise.h"
 #include "ld_creator/optical_readout/readout_transfer.h"
+#include "ld_creator/optical_readout/tracking_nodes.h"
 #include "ld_creator/project/project_validator.h"
 #include "ntsc_constants.h"
 
@@ -755,9 +756,16 @@ TEST(ProjectValidatorTest, CrosstalkAndTrackingOffsetNeedPitGeometry) {
                        "disc_replicator.pit_width_um"));
   config.disc_replicator.pit_width_um = 0.8;
   EXPECT_TRUE(Validate(config).errors.empty());
-  config.playback_mechanics.tracking_offset_um = 0.6;
+  // Up to half the pitch: 0.83335 µm.
+  config.playback_mechanics.tracking_offset_um = -0.83335;
+  EXPECT_TRUE(Validate(config).errors.empty());
+  config.playback_mechanics.tracking_offset_um = 0.84;
   EXPECT_TRUE(Contains(Validate(config).errors,
-                       "tracking_offset_um = 0.6 is outside the range"));
+                       "tracking_offset_um = 0.84 is more than half the track "
+                       "pitch, 0.83335"));
+  config.playback_mechanics.tracking_offset_um = 2.6;
+  EXPECT_TRUE(Contains(Validate(config).errors,
+                       "tracking_offset_um = 2.6 is outside the range"));
 }
 
 TEST(ProjectValidatorTest, RejectsTheInverseEqualiserWithNoiseOrOffset) {
@@ -1739,6 +1747,160 @@ TEST(ProjectValidatorTest, ChecksPlayedTapsAgainstThePlayback) {
                        "diagnostics.taps[0] frames 1–2 are beyond the "
                        "playback's 2 frames"));
   EXPECT_EQ(diagnostics.errors.size(), 1U);
+}
+
+// A playback of eight fields that moves the spot off the track, with the
+// pit geometry and recorded neighbours it needs.
+ProjectConfig WithLossOfTracking(PlaybackConfig playback) {
+  ProjectConfig config = IdealCav();
+  playback.field_count = 8;
+  config.playback_mechanics.playback = std::move(playback);
+  config.disc_replicator.pit_width_um = 0.6;
+  config.optical_readout.adjacent_tracks = AdjacentTracks::kRecorded;
+  return config;
+}
+
+ProjectConfig WithLossOfTracking(std::vector<TrackJumpConfig> jumps,
+                                 std::vector<OpenLoopConfig> open_loop = {}) {
+  return WithLossOfTracking(PlaybackConfig{.jumps = std::move(jumps),
+                                           .open_loop = std::move(open_loop)});
+}
+
+TrackJumpConfig CrossingJump(std::int64_t field, double crossing_us,
+                             double residual_um = 0.0) {
+  return {.kind = TrackJumpKind::kCommanded,
+          .field = field,
+          .tracks = -1,
+          .crossing_us = crossing_us,
+          .residual_um = residual_um};
+}
+
+TEST(LossOfTrackingValidationTest, AcceptsACrossingWithinTheFieldBlanking) {
+  const ProjectDiagnostics diagnostics =
+      Validate(WithLossOfTracking({CrossingJump(3, 1200.0, 0.2)}));
+  EXPECT_TRUE(diagnostics.errors.empty())
+      << (diagnostics.errors.empty() ? "" : diagnostics.errors[0]);
+}
+
+TEST(LossOfTrackingValidationTest, NeedsTheRecordedNeighbours) {
+  ProjectConfig config = WithLossOfTracking({CrossingJump(3, 600.0)});
+  config.optical_readout.adjacent_tracks = AdjacentTracks::kBlank;
+  EXPECT_TRUE(Contains(Validate(config).errors,
+                       "optical_readout.adjacent_tracks = recorded"));
+  config = WithLossOfTracking({CrossingJump(3, 600.0)});
+  config.disc_replicator.pit_width_um.reset();
+  EXPECT_TRUE(
+      Contains(Validate(config).errors, "needs disc_replicator.pit_width_um"));
+}
+
+TEST(LossOfTrackingValidationTest, CommandedCrossingFitsTheFieldBlanking) {
+  // NTSC: 20H + 1.5 µs = 1272.61 µs.
+  EXPECT_TRUE(
+      Contains(Validate(WithLossOfTracking({CrossingJump(3, 1300.0)})).errors,
+               "longer than the field-blanking interval, 1272.61"));
+  // An unintended jump may take longer.
+  EXPECT_TRUE(Validate(WithLossOfTracking({{.kind = TrackJumpKind::kUnintended,
+                                            .time_s = 0.05,
+                                            .tracks = 1,
+                                            .crossing_us = 1300.0}}))
+                  .errors.empty());
+}
+
+TEST(LossOfTrackingValidationTest, ResidualIsWithinHalfThePitch) {
+  EXPECT_TRUE(Contains(
+      Validate(WithLossOfTracking({CrossingJump(3, 600.0, 0.9)})).errors,
+      "more than half the track pitch, 0.83335"));
+  EXPECT_TRUE(Contains(
+      Validate(WithLossOfTracking({CrossingJump(3, 600.0, 1.5)})).errors,
+      "jumps[0].residual_um"));
+}
+
+TEST(LossOfTrackingValidationTest, EventsMustNotOverlapOrOutlastThePlayback) {
+  // Eight NTSC fields: 133.47 ms.
+  EXPECT_TRUE(Contains(
+      Validate(WithLossOfTracking({{.kind = TrackJumpKind::kUnintended,
+                                    .time_s = 0.1,
+                                    .tracks = 1}},
+                                  {{.time_s = 0.05, .duration_ms = 60.0}}))
+          .errors,
+      "a jump at 0.1 s starts before an open loop at 0.05 s has finished"));
+  EXPECT_TRUE(Contains(
+      Validate(WithLossOfTracking({}, {{.time_s = 0.1, .duration_ms = 40.0}}))
+          .errors,
+      "beyond the playback's end"));
+  EXPECT_TRUE(
+      Validate(WithLossOfTracking({}, {{.time_s = 0.05, .duration_ms = 40.0}}))
+          .errors.empty());
+}
+
+TEST(LossOfTrackingValidationTest, ChecksTheStartUpAndTheServo) {
+  StartUpConfig start{.speed_fraction = 0.3,
+                      .focus_start_um = 8.0,
+                      .focus_rate_um_per_ms = 2.0,
+                      .run_up_ms = 50.0};
+  EXPECT_TRUE(Validate(WithLossOfTracking(PlaybackConfig{.start_up = start}))
+                  .errors.empty());
+  start.speed_fraction = 1.0;
+  start.focus_rate_um_per_ms = 0.0;
+  const ProjectDiagnostics diagnostics = Validate(WithLossOfTracking(
+      PlaybackConfig{.start_up = start, .tracking_servo = {.damping = 1.0}}));
+  EXPECT_TRUE(Contains(diagnostics.errors, "start_up.speed_fraction"));
+  EXPECT_TRUE(Contains(diagnostics.errors, "start_up.focus_rate_um_per_ms"));
+  EXPECT_TRUE(Contains(diagnostics.errors, "tracking_servo.damping"));
+  // A start-up longer than the playback.
+  EXPECT_TRUE(
+      Contains(Validate(WithLossOfTracking(PlaybackConfig{
+                            .start_up = StartUpConfig{.speed_fraction = 0.3,
+                                                      .run_up_ms = 200.0}}))
+                   .errors,
+               "the start-up at 0 s lasts until 0.2 s"));
+  // The focus path ends at the static focus error: within the limit, here
+  // 2p/tan(asin(0.5/1.525)) = 9.61 µm.
+  ProjectConfig config = WithLossOfTracking(
+      PlaybackConfig{.start_up = StartUpConfig{.speed_fraction = 0.3,
+                                               .focus_start_um = -4.0,
+                                               .focus_rate_um_per_ms = 2.0,
+                                               .run_up_ms = 50.0}});
+  config.optical_readout.numerical_aperture = 0.5;
+  config.allow_out_of_tolerance = {"optical_readout.numerical_aperture"};
+  config.playback_mechanics.focus_error_um = 9.5;
+  EXPECT_FALSE(
+      Contains(Validate(config).errors, "within the readout's focus limit"));
+  config.playback_mechanics.focus_error_um = 9.7;
+  EXPECT_TRUE(Contains(Validate(config).errors,
+                       "within the readout's focus limit, 9.6"));
+}
+
+TEST(LossOfTrackingValidationTest, ResolvedDropoutHashGoesWithANoSignalSpan) {
+  // 12 µm out of focus: beyond the 10 µm limit, so the run writes the
+  // dropout truth.
+  ProjectConfig config = WithLossOfTracking(
+      PlaybackConfig{.start_up = StartUpConfig{.speed_fraction = 0.3,
+                                               .focus_start_um = 12.0,
+                                               .focus_rate_um_per_ms = 4.0,
+                                               .run_up_ms = 20.0}});
+  EXPECT_TRUE(HasNoSignalSpan(config));
+  config.resolved = ResolvedRecord{.ld_creator_version = "1",
+                                   .cvbs_sha256 = std::string(64, 'a'),
+                                   .meta_sha256 = std::string(64, 'b'),
+                                   .rf_sha256 = std::string(64, 'c')};
+  EXPECT_TRUE(Contains(Validate(config).errors,
+                       "resolved.dropouts_sha256 is required when "
+                       "playback_mechanics.playback.start_up"));
+  config.resolved->dropouts_sha256 = std::string(64, 'd');
+  EXPECT_TRUE(Validate(config).errors.empty());
+  // Within the limit: no span, and no hash.
+  const ResolvedRecord record = *config.resolved;
+  config = WithLossOfTracking(
+      PlaybackConfig{.start_up = StartUpConfig{.speed_fraction = 0.3,
+                                               .focus_start_um = 8.0,
+                                               .focus_rate_um_per_ms = 4.0,
+                                               .run_up_ms = 20.0}});
+  config.resolved = record;
+  EXPECT_FALSE(HasNoSignalSpan(config));
+  EXPECT_TRUE(Contains(Validate(config).errors,
+                       "resolved.dropouts_sha256 needs "
+                       "disc_replicator.defects"));
 }
 
 TEST(ProjectValidatorTest, ChecksTheProgrammeArea) {

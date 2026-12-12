@@ -40,6 +40,10 @@ constexpr double kNtscIreAtWhite = 100.0;
 // SMPTE 170M-2004: the NTSC luminance band, 4.2 MHz (register
 // S9.video_snr_band).
 constexpr double kNtscVideoBandHz = 4.2e6;
+// ITU-R BT.1700 Table 2 item j (525 lines): the field-blanking interval,
+// 20H + 1.5 µs (1 272.62 µs).
+constexpr double kNtscFieldBlankingLines = 20.0;
+constexpr double kNtscFieldBlankingExtraS = 1.5e-6;
 // CVBS spec, "Synchronous Audio": 8008 samples every 5 NTSC frames.
 constexpr std::int64_t kNtscAudioSamplesPerSequence = 8008;
 constexpr std::int64_t kNtscAudioFramesPerSequence = 5;
@@ -75,6 +79,10 @@ constexpr double kPalMillivoltsAtWhite = 700.0;
 // ITU-R BT.1700 (System I): the PAL luminance band, 5.5 MHz (register
 // S9.video_snr_band (PAL); plan Task 1.5, decision 3).
 constexpr double kPalVideoBandHz = 5.5e6;
+// ITU-R BT.1700 Table 2 item j: the field-blanking interval, 25H + a, with
+// the line-blanking interval a = 12 µs (Table 1 item a).
+constexpr double kPalFieldBlankingLines = 25.0;
+constexpr double kPalLineBlankingS = 12e-6;
 // CVBS spec, audio data: 1920 samples in every PAL frame.
 constexpr std::int64_t kPalAudioSamplesPerFrame = 1920;
 // IEC 60856-1986 Amendment 2 13.2: Fs = 1764/625 fH = 44 100 Hz, so 1764
@@ -144,6 +152,9 @@ StandardTiming BuildNtscTiming() {
                                kNtscSubcarrierPerLineDenominator),
                   kNtscLinesPerFrame * kNtscSamplesPerLine,
                   MakeRational(kNtscOriginNumerator, kNtscOriginDenominator));
+  timing.field_blanking_s =
+      (kNtscFieldBlankingLines / timing.line_frequency_hz_value) +
+      kNtscFieldBlankingExtraS;
   timing.blanking_code = kNtscBlankingCode;
   timing.white_code = kNtscWhiteCode;
   timing.level_unit = "IRE";
@@ -171,6 +182,9 @@ StandardTiming BuildPalTiming() {
                                kPalSubcarrierPerLineDenominator),
                   kPalSamplesPerFrame,
                   MakeRational(kPalOriginNumerator, kPalOriginDenominator));
+  timing.field_blanking_s =
+      (kPalFieldBlankingLines / timing.line_frequency_hz_value) +
+      kPalLineBlankingS;
   timing.blanking_code = kPalBlankingCode;
   timing.white_code = kPalWhiteCode;
   timing.level_unit = "mV";

@@ -90,6 +90,8 @@ sqlite3 disc.dropouts.meta \
 
 **Under a playback** ([`playback_mechanics.playback`](project-file.md#playback_mechanicsplayback)), the truth is of the RF as played: a dropout appears once for every read of it, clipped to that read, at its playback time, and a dropout on a stretch the spot jumps over does not appear. `frame_id` then counts the playback's frames from 0, and `sample_start` the 4fsc samples from 0H of that playback frame, so the rows are in the RF's coordinates rather than the input's. The [playback truth](#the-playback-truth) maps each playback field to the input frame read.
 
+**A span with no signal.** When a playback's `start_up` begins further out of focus than the readout renders, the RF carries no signal until the focus servo has pulled in to the limit ([playback mechanics](../mastering-process/playback-mechanics.md#loss-of-tracking-and-start-up)). That span is a row too, with `severity` 100, written in the playback's coordinates as above, and the file is written for it even without `disc_replicator.defects`. Its hash is then `resolved.dropouts_sha256`.
+
 Without a playback, since the rows are in the input's coordinates, a tool that reads the CVBS dropout extension takes the file as the input's own sidecar: copy it beside a copy of the input as `<cvbs name>.dropouts.meta`. decode-orc's CVBS source reads it so (a symbolic link to the `.cvbs` is resolved to its target's name, so copy the `.cvbs` rather than link it).
 
 ## The playback truth
@@ -106,6 +108,7 @@ A disc run with [`playback_mechanics.playback`](project-file.md#playback_mechani
 | `segments` | The forward reads between jumps, in playback order (below) |
 | `fields` | The disc fields read, in playback order (below) |
 | `splices` | The jumps, in playback order (below) |
+| `disturbances` | Only when the spot leaves the track or the focus, or the spindle is off its speed: those spans, by start (below) |
 
 Each **segment** is a stretch of playback between two jumps, over which the spot reads recording time \( \tau + \) `disc_offset_s` at playback time \( \tau \) (recording time counts from 0H of the run's first frame):
 
@@ -119,6 +122,7 @@ Each **segment** is a stretch of playback between two jumps, over which the spot
 | `first_efm_bit`, `end_efm_bit` | With EFM: the EFM channel bits it reads, counted as the input `.efm`'s placement counts them, from channel bit 0 of the file's frame 0 (a CD decoder's input splices from one segment's span to the next) |
 | `first_played_t_value`, `end_played_t_value` | With EFM: its t-values in the [played EFM](#the-played-efm) |
 | `first_whole_run_bit`, `end_whole_run_bit` | With EFM: the channel bits of those t-values, from the start of the first to the end of the last. The bits of the segment outside them belong to runs a jump cuts. With no whole run, the segment's own span |
+| `speed_start`, `hold_s`, `ramp_s` | Only for a segment read at a speed other than nominal, a `start_up`: the speed at the start s₀ as a fraction of nominal, how long it holds (the focus path) and the run-up's length. The spot then reads recording time \( t_s + \) `disc_offset_s` \( + W(\tau - t_s) \), with \( t_s \) = `start_s` and \( W(d) = s_0 d \) for \( d \le \) `hold_s`, \( s_0 d + (1 - s_0) T_r (x^2 - x^3/3) \) with \( x = (d - \) `hold_s`\( )/T_r \) during the run-up, \( T_r \) = `ramp_s`, and \( d - (1 - s_0)(\) `hold_s` \( + T_r/3) \) after it |
 
 Each **field** is one field of one input frame, as read by one segment. It is `whole` when the segment reads it from its start to its end, and partial when a jump cuts it:
 
@@ -128,21 +132,32 @@ Each **field** is one field of one input frame, as read by one segment. It is `w
 | `frame` | The input file's frame (`input_first_frame` + the frame of the run) |
 | `field` | 1 or 2 |
 | `whole` | `true` when read whole |
+| `on_track` | Only with `disturbances`: `true` when no part of it is in a disturbance, so it was read on the track, in focus and at nominal speed |
 
 Each **splice** is a jump in the RF:
 
 | Key | Description |
 |-----|-------------|
 | `rf_sample`, `playback_time_s` | Where it is: the first RF sample after the jump |
-| `kind` | `commanded` or `unintended` |
+| `kind` | `commanded`, `unintended`, or `loop_closed` where the tracking loop closes on the nearest track after an open loop or a start-up |
 | `tracks` | Revolutions jumped, outward positive; jumps at one instant are one splice |
 | `from`, `to` | The disc position on either side: `frame`, `field`, `line` (1 to the lines of a frame) and `line_time_s` (the time from that line's 0H) |
 
-A commanded jump falls at the start of a field, so its fields are whole; an unintended one may cut a field in two. Positions are those of the locked player: the truth holds no time-base error, like the dropout truth. On CAV a jump keeps the line and its time; on CLV it moves them.
+A commanded jump falls at the start of a field, so its fields are whole; an unintended one may cut a field in two. With a `crossing_us`, the splice is at the landing, the end of the crossing, and the crossing itself is a disturbance. Positions are those of the locked player: the truth holds no time-base error, like the dropout truth. On CAV a jump keeps the line and its time; on CLV it moves them.
 
 ```sh
 python3 -c 'import json; t = json.load(open("disc.playback.json")); print([(f["frame"], f["field"], f["whole"]) for f in t["fields"]])'
 ```
+
+Each **disturbance** is a span in which the readout is not that of a player on the track, in focus and at speed ([playback mechanics](../mastering-process/playback-mechanics.md#loss-of-tracking-and-start-up)):
+
+| Key | Description |
+|-----|-------------|
+| `kind` | `focus` (the start-up's focus path), `no_signal` (the part of it beyond the readout's focus limit), `run_up` (the spindle's run-up), `open_loop` (the tracking loop open, during an `open_loop` or the run-up), `crossing` (a jump's crossing) or `settling` (the tracking servo settling from a residual offset) |
+| `start_s`, `end_s` | Its playback times |
+| `first_rf_sample`, `end_rf_sample` | Its RF samples |
+
+Spans of different kinds overlap: the run-up's span is also an open loop, and `no_signal` lies within `focus`. A decoder can be judged on producing no field where no field was read `on_track`, and on recovering after.
 
 ## The played audio
 

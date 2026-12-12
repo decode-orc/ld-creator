@@ -468,6 +468,47 @@ struct TrackJumpConfig {
   std::int64_t repeat = 0;
   std::int64_t every_fields = 0;
   double every_s = 0.0;
+  // Register S10.crossing: the time the spot takes to cross to the new
+  // track (0: instantaneous), and the cross-track offset it lands with,
+  // which the tracking servo then settles (S10 note, "Loss of tracking").
+  double crossing_us = 0.0;
+  double residual_um = 0.0;
+};
+
+// Register S10.open_loop: a span with the tracking loop open, from
+// playback time `time_s` for `duration_ms`. The spot keeps its radius while
+// the spiral and the eccentricity move the tracks under it; at the end the
+// loop closes on the nearest track (S10 note, "Loss of tracking").
+struct OpenLoopConfig {
+  double time_s = 0.0;
+  double duration_ms = 0.0;
+};
+
+// Register S10.tracking_servo: the tracking loop's settling, a
+// second-order response (Isailović 1985 §3.7.3: ξ ≈ 0.35, ω_n ≈ 250 rad/s).
+inline constexpr double kTrackingServoDefaultDamping = 0.35;
+inline constexpr double kTrackingServoDefaultNaturalRadS = 250.0;
+
+struct TrackingServoConfig {
+  double damping = kTrackingServoDefaultDamping;
+  double natural_frequency_rad_s = kTrackingServoDefaultNaturalRadS;
+};
+
+// Register S10.start_up: the player's start at the playback's start (S10
+// note, "Start-up"; VP415 service guide, "Start-up sequence"): the focus
+// path with the disc turning at `speed_fraction` of nominal, then the
+// spindle's run-up to nominal with the tracking loop open, then the loop
+// closes on the nearest track.
+struct StartUpConfig {
+  // The spindle's speed during the focus path and at the run-up's start,
+  // as a fraction of nominal.
+  double speed_fraction = 0.0;
+  // The focus error at the start, relative to focus_error_um (0: in focus,
+  // no focus path), and the rate at which the focus servo removes it.
+  double focus_start_um = 0.0;
+  double focus_rate_um_per_ms = 0.0;
+  // The run-up's duration.
+  double run_up_ms = 0.0;
 };
 
 // Register S10.playback: where the spot starts, how long it plays and the
@@ -483,6 +524,26 @@ struct PlaybackConfig {
   // The playback's length in fields: the RF's length.
   std::int64_t field_count = 0;
   std::vector<TrackJumpConfig> jumps;
+  // Loss of tracking and start-up (S10 note, "Loss of tracking",
+  // "Start-up"). Absent or empty: the spot is on track and in focus
+  // throughout, and jumps are instantaneous.
+  std::vector<OpenLoopConfig> open_loop;
+  std::optional<StartUpConfig> start_up;
+  TrackingServoConfig tracking_servo;
+
+  // Whether the spot ever leaves the track or the focus: a crossing, a
+  // residual, an open loop or a start-up.
+  [[nodiscard]] bool HasLossOfTracking() const {
+    if (!open_loop.empty() || start_up.has_value()) {
+      return true;
+    }
+    for (const TrackJumpConfig& jump : jumps) {
+      if (jump.crossing_us != 0.0 || jump.residual_um != 0.0) {
+        return true;
+      }
+    }
+    return false;
+  }
 };
 
 struct PlaybackMechanicsConfig {

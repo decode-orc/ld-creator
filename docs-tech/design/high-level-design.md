@@ -50,7 +50,10 @@ In scope:
 - **Playback events**: where the player starts, and the track jumps of
   still, step, slow, fast and reverse play (commanded, CAV only) and of a
   player that skips or sticks (unintended, CAV or CLV), each an
-  instantaneous jump to the same disc angle on another track. S10 resolves
+  jump to the same disc angle on another track, instantaneous or across
+  the tracks between; the loss of tracking (a crossing, an open tracking
+  loop and the servo's settling) and the start-up (focus acquisition and the
+  spindle's run-up). S10 resolves
   them into forward reads before the run; S11 reads across the jumps from
   the edges it holds, and the run writes the played sequence as a truth
   (§2.3; [S10](../user/disc-model/s10-playback-mechanics.md), "Playback
@@ -62,8 +65,10 @@ Non-goals:
 
 - Modelling a specific player's servo or tracking dynamics. Only their
   residual effects within the limits of IEC 60856/60857 §4 and §12 are in
-  scope. A track jump's crossing and the servo's settling are not modelled,
-  nor scan and search across many tracks, nor spin-up and spin-down.
+  scope. A jump's crossing, an open tracking loop, the servo's settling,
+  focus acquisition and the spindle's run-up are modelled generically, as
+  Model choices with stated bounds (S10, "Loss of tracking" and
+  "Start-up"); scan and search across many tracks, and spin-down, are not.
 - **CVBS-domain impairments.** These stay in videosynth, which puts them in
   the truth. Round-trip inputs do not use videosynth's `laserdisc.channel`
   impairments or its CVBS dropouts, so that disc effects come only from
@@ -188,8 +193,8 @@ All inputs follow the CVBS file format specification
 | `<name>.ddd.flac` (`output.format: ddd_flac`, the default) | The RF as the DomesdayDuplicator writes a capture: native FLAC, mono, 16 bits, compression level 8, STREAMINFO rate labelled 40 000 Hz (FLAC cannot state 40 MHz) and Vorbis comments giving the real rate. ld-decode reads it by its `.flac` ending |
 | `<name>.s16` (`output.format: s16`) | The same words with no header: signed 16-bit little-endian mono RF at 40 MHz, ld-decode's default rate |
 | `<name>.resolved.yaml` | The **resolved project**: every key with its effective value, the ld-creator version, and SHA-256 hashes of the input media, the RF file (`rf_sha256`) and the RF's samples (`rf_samples_sha256`) |
-| `<name>.dropouts.meta` | With `disc_replicator.defects`: the dropout truth, in the CVBS dropout extension's schema (`dropout_run`, user_version 5), in the input's frames and 4fsc samples ([S9](../user/disc-model/s09-disc-replicator.md), Disc defects). Its SHA-256 is in the resolved project |
-| `<name>.playback.json` | With `playback_mechanics.playback`: the playback truth, the forward reads with their recording-time offsets, the input fields read in playback order (whole or cut by a jump) and each splice with the frame, field and line on either side ([RF output](../../docs/reference/rf-output.md#the-playback-truth)). The dropout truth is then in the playback's frames, one row for every read of a dropout |
+| `<name>.dropouts.meta` | With `disc_replicator.defects`, or a start-up whose focus path begins beyond the readout's focus limit (its no-signal samples): the dropout truth, in the CVBS dropout extension's schema (`dropout_run`, user_version 5), in the input's frames and 4fsc samples ([S9](../user/disc-model/s09-disc-replicator.md), Disc defects). Its SHA-256 is in the resolved project |
+| `<name>.playback.json` | With `playback_mechanics.playback`: the playback truth, the forward reads with their recording-time offsets, the input fields read in playback order (whole or cut by a jump) and each splice with the frame, field and line on either side; with loss of tracking or a start-up, the disturbances (focus, no signal, run-up, crossing, open loop, settling) with their sample spans, and whether each field was read on track ([RF output](../../docs/reference/rf-output.md#the-playback-truth)). The dropout truth is then in the playback's frames, one row for every read of a dropout |
 | `<name>.played.wav` | With a playback and analogue audio: the input's audio as played, the nearest input sample to the recording time read at each 48 kHz sample |
 | `<name>.played.efm` | With a playback and EFM: the input's t-values as played, those of the runs wholly within each segment's channel bits, in playback order; the playback truth gives each segment's part |
 | Diagnostic taps | Optional per-stage data declared in the project's `diagnostics:` block. They never change the RF |
@@ -281,8 +286,8 @@ parameter.
 | S7 | `recording_limiter` | Binary cut: pit-edge times at cos φ = s | implemented | implemented |
 | S8 | `disc_cutter` | Laser beam recorder: time → track position (§4.7, §4.15); cutting exposure; aperture corrector | implemented (perfect step; Gaussian-spot exposure; US 4,616,356 aperture corrector) | implemented |
 | S9 | `disc_replicator` | Master → stamper → pressed disc | implemented (exact copy; optional pit cross-section, surface noise and disc defects) | implemented |
-| S10 | `playback_mechanics` | Spindle and tracking: playback time → track position; focus and tilt | implemented (locked; eccentricity, a time-base error with a sinusoid, rotation harmonics, servo wander and a speed offset and drift, static focus error, tilt and tracking offset; playback events: a start at any field or angle and track jumps) | implemented |
-| S11 | `optical_readout` | §11.1 reference optics: pits → photocurrent | implemented (linear model; phase-pit model with pit geometry; aberrated pupil; pit cross-section; crosstalk; surface noise; disc defects' reflectivity loss) | implemented |
+| S10 | `playback_mechanics` | Spindle and tracking: playback time → track position; focus and tilt | implemented (locked; eccentricity, a time-base error with a sinusoid, rotation harmonics, servo wander and a speed offset and drift, static focus error, tilt and tracking offset; playback events: a start at any field or angle and track jumps; loss of tracking: crossings, an open loop and settling; a start-up with focus acquisition and run-up) | implemented |
+| S11 | `optical_readout` | §11.1 reference optics: pits → photocurrent | implemented (linear model; phase-pit model with pit geometry; aberrated pupil; pit cross-section; crosstalk; surface noise; disc defects' reflectivity loss; a time-varying cross-track offset read about the nearest track, blended between nodes, and no signal beyond the focus limit) | implemented |
 | S12 | `player_front_end` | Photodiode, preamplifier (§11.2); diagnostic MTF equaliser | implemented (with detector noise and the `bbc_vlp830` profile) | implemented |
 | S13 | `rf_capture` | Capture device (DomesdayDuplicator by default) | implemented | implemented |
 | S14 | `rf_sample_writer` | `.ddd.flac` or `.s16`, and resolved project | implemented | implemented |
@@ -751,8 +756,8 @@ holds a run-time timing object for both standards
 | ✔ recording_limiter | `src/recording_limiter/` | S7, with the slice level, including vanished pits and lands past the carrier's peak |
 | ✔ disc_cutter | `src/disc_cutter/` | S8: cutting trajectory and cutter, Gaussian-spot exposure, aperture corrector (default delay NTSC 33 ns, PAL 37.65 ns) |
 | ✔ disc_replicator | `src/disc_replicator/` | S9: exact copy, pit cross-section, surface noise; the defect map and its crossings (`defect_map`), the modulation loss (`DefectReplicator`) |
-| ✔ playback_mechanics | `src/playback_mechanics/` | S10: spot trajectories (locked; eccentricity, the time-base spectrum, focus error, tilt and tracking offset); the playback schedule of a start and track jumps (`playback_schedule`) and the trajectory that joins its reads (`ScheduledSpotTrajectory`) |
-| ✔ optical_readout | `src/optical_readout/` | S11: transfer function, aberrated pupil, pit cross-section and cross-track offset (`readout_optics`), line-spread kernel, edge-sum renderer, multi-track renderer with neighbours and noise, noise spectra and calibration (`readout_noise`), phase-pit field, periodic response and modes (`phase_pit_optics`), phase-pit kernel banks and renderer (`phase_pit_renderer`), the defects' reflectivity loss (`defect_reflectivity`) |
+| ✔ playback_mechanics | `src/playback_mechanics/` | S10: spot trajectories (locked; eccentricity, the time-base spectrum, focus error, tilt and tracking offset); the playback schedule of a start and track jumps (`playback_schedule`), with its tracking spans and start-up warp, and the trajectory that joins its reads (`ScheduledSpotTrajectory`, `WarpedSpotTrajectory`) |
+| ✔ optical_readout | `src/optical_readout/` | S11: transfer function, aberrated pupil, pit cross-section and cross-track offset (`readout_optics`), line-spread kernel, edge-sum renderer, multi-track renderer with neighbours and noise, noise spectra and calibration (`readout_noise`), phase-pit field, periodic response and modes (`phase_pit_optics`), phase-pit kernel banks and renderer (`phase_pit_renderer`), the defects' reflectivity loss (`defect_reflectivity`), the loss-of-tracking node grid, focus limit and blended read (`tracking_nodes`) |
 | ✔ player_front_end | `src/player_front_end/` | S12: reference front end, inverse MTF equaliser, profiled front end (detector noise, `bbc_vlp830`) |
 | ✔ rf_capture | `src/rf_capture/` | S13: capture filters, level, decimation, quantisers |
 | ✔ rf_sample_writer | `src/rf_sample_writer/` | S14: the word mapping and the samples' hash (`rf_sample_writer`), the `.s16` sink and the `.ddd.flac` sink on libFLAC (`ddd_flac_word_sink`) |
@@ -803,7 +808,10 @@ the projects in `scripts/projects/` into `build/verification/`. It checks:
   every segment against the S5 phase at the recording time the truth
   names, the splices recomputed from the segments, and, on an EFM disc,
   the played t-values against the input `.efm` cut at each segment's
-  channel bits.
+  channel bits; loss of tracking: the carrier power at static offsets up to
+  half the pitch against the prediction from the cross-track response, a
+  crossing against those static reads, and the carrier frequency during a
+  start-up's run-up against the script's own integration of the warp.
 
 It then surveys each test pattern's instantaneous-frequency range, occupied
 bandwidth and residual above the capture Nyquist frequency. The results are
@@ -1052,6 +1060,6 @@ between 55 and 145 mm, and the ideal capture (§3.5).
 | The reference demodulator, the round trip's judge, departs from its own algorithm in three places: under tilt its frame decode reads the chroma–luma delay about 9.5 ns longer than a periodic line, it fails line by line on NTSC surface noise at 145 mm, and its fit adds 11–16 % to the noise below 0.5 MHz. These were measured on its Python implementation, which the C++ `reference-demod` replaced; one of that implementation's fit failures (PAL `slow_half`, frame 34) does not occur in the C++ tool, and the three have not been measured again | P6 | The three measurements repeated with `reference-demod`; then a frame-length RF of one repeated line, with `DecodeFrame`'s padding and rate varied (constants of `reference-demod`, so a rebuild each), and the noisy 145 mm decode traced line by line |
 | ld-decode's unattributed discrepancies (NTSC U1–U4, A2; PAL-U1 to PAL-U5, PAL-A2, PAL-A3): no catalogued disc documents its recorded test-signal values | P11, PAL-P5 | A test disc that documents its recorded values (on PAL with IEC 60856 Figures 8 and 10), and a PAL capture whose carrier is below 7.06 MHz |
 | The NTSC Figure 5 transcription gives no formula and no t₁; 75 µs is from Isailović | G12 | The upstream answer to analogue-video-specifications issue 3 |
-| Playback events outside the model: scan and search across many tracks, spin-up, focus acquisition and spin-down are not simulated, because no source gives the RF while the spot sweeps across tracks or while the servos acquire ([playback events plan, D2](../user/playback-events-plan.md#decisions)) | — | A capture of a real player scanning or searching, and of its spin-up and focus acquisition, with the player's servo documentation |
-| The jump crossing. A jump is instantaneous: the spot leaves one track and reads the same disc angle on the next, with no crossing and no servo settling ([S10 note](../user/disc-model/s10-playback-mechanics.md)); no source gives a crossing's duration or the RF during it | — | A capture of a real player's jumps with the field blanking resolved; a player's documentation of its jump pulse and settling; a decode that shows the crossing matters ([the plan's unscheduled section](../user/playback-events-plan.md#not-scheduled-the-jump-crossing-d4)) |
+| Playback events outside the model: scan and search across many tracks and spin-down are not simulated. A crossing, an open loop, focus acquisition and run-up are, as generic Model choices: no source gives a real player's RF while the spot sweeps across tracks or while the servos acquire ([playback events plan, D2](../user/playback-events-plan.md#decisions)) | — | A capture of a real player scanning or searching, and of its spin-up and focus acquisition, with the player's servo documentation |
+| The jump crossing. A jump with `crossing_us` crosses the tracks on a generic profile and the servo settles as Isailović's second-order loop ([S10 note](../user/disc-model/s10-playback-mechanics.md#loss-of-tracking)); no source gives a real player's crossing duration or the RF during it | — | A capture of a real player's jumps with the field blanking resolved; a player's documentation of its jump pulse and settling; a decode that shows the crossing matters ([the plan's unscheduled section](../user/playback-events-plan.md#not-scheduled-the-jump-crossing-d4)) |
 | PAL real-disc coverage: only GGV1011 (CAV, no EFM, to 94.2 mm, player not recorded) is compared; PAL CLV, PAL EFM, the outer radius and a second player are untested | PAL-G1 | Further PAL captures: a CLV disc, an EFM disc, one reaching 145 mm, a disc on a recorded player |

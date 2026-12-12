@@ -64,6 +64,19 @@ MultiTrackRenderer::MultiTrackRenderer(std::vector<ReadTrack> tracks,
   assert(!has_noise_ || noise_.kernel != nullptr);
 }
 
+void MultiTrackRenderer::SetTracking(LinearTrackingNodes tracking) {
+  assert(tracking.geometry.schedule != nullptr);
+  for (const auto* nodes : {&tracking.offset_nodes, &tracking.focus_nodes}) {
+    for (const std::vector<ReadTrack>& tracks : *nodes) {
+      for (const ReadTrack& track : tracks) {
+        assert(track.response != nullptr);
+        reach_ahead_m_ = std::max(reach_ahead_m_, track.response->HalfWidth());
+      }
+    }
+  }
+  tracking_.emplace(std::move(tracking));
+}
+
 void MultiTrackRenderer::Accept(const ScanBlock& scan) {
   for (const PitEdge& edge : scan.edges) {
     if (!started_) {
@@ -152,6 +165,7 @@ void MultiTrackRenderer::Render(double limit_m, PhotocurrentBlock* output) {
   spots_.clear();
   positions_.clear();
   firsts_.clear();
+  places_.clear();
   std::vector<std::int64_t> next(track_count);
   for (std::size_t t = 0; t < track_count; ++t) {
     next[t] = tracks_[t].next;
@@ -176,6 +190,16 @@ void MultiTrackRenderer::Render(double limit_m, PhotocurrentBlock* output) {
       ready = ready && (!limited ||
                         position + state.track.response->HalfWidth() < limit_m);
     }
+    NodeSample place;
+    if (tracking_) {
+      place = tracking_->geometry.Locate(static_cast<double>(sample) /
+                                         kReadoutRateHz);
+      // Off the track, the outermost track read is the nearest one's outer
+      // neighbour.
+      ready =
+          ready && (!limited || place.kind != NodeSample::Kind::kOffset ||
+                    ArcOnTurn(spot, place.turn + 1) + reach_ahead_m_ < limit_m);
+    }
     if (!ready) {
       positions_.resize(base);
       break;
@@ -194,6 +218,7 @@ void MultiTrackRenderer::Render(double limit_m, PhotocurrentBlock* output) {
       firsts_.push_back(next[t]);
     }
     spots_.push_back(spot);
+    places_.push_back(place);
     previous = spot;
     has_previous = true;
     ++sample;
@@ -245,13 +270,105 @@ void MultiTrackRenderer::Render(double limit_m, PhotocurrentBlock* output) {
       keep = std::min(keep, StepAfter(PositionOf(state, lowest) -
                                       state.track.response->HalfWidth()));
     }
+    if (tracking_) {
+      // A later read off the track may reach further in.
+      const std::int64_t turn = tracking_->geometry.schedule->LowestTurnFrom(
+          static_cast<double>(next_sample_) / kReadoutRateHz);
+      keep =
+          std::min(keep, StepAfter(ArcOnTurn(lowest, turn) - reach_ahead_m_));
+    }
   }
   DropUnusedSteps(keep);
+}
+
+double MultiTrackRenderer::ArcOnTurn(double spot_m, std::int64_t turns) const {
+  return turns == 0
+             ? spot_m
+             : cutting_->NeighbourArcLength(spot_m, static_cast<int>(turns));
+}
+
+double MultiTrackRenderer::TrackingSampleAt(const NodeSample& place,
+                                            double spot_m) const {
+  if (!tracking_) {
+    return 0.0;  // Not reached: only placed samples come here.
+  }
+  const LinearTrackingNodes& tracking = *tracking_;
+  if (place.kind == NodeSample::Kind::kNoSignal) {
+    return tracking.no_signal_level;
+  }
+  const std::vector<std::vector<ReadTrack>>& nodes =
+      place.kind == NodeSample::Kind::kOffset ? tracking.offset_nodes
+                                              : tracking.focus_nodes;
+  const double centre = ArcOnTurn(spot_m, place.turn);
+  const double kept =
+      reflectivity_ == nullptr ? 1.0 : reflectivity_->At(centre);
+  double level = NodeLevel(nodes[place.node], place.turn, spot_m, kept);
+  if (place.weight != 0.0) {
+    level = ((1.0 - place.weight) * level) +
+            (place.weight *
+             NodeLevel(nodes[place.node + 1], place.turn, spot_m, kept));
+  }
+  if (has_noise_) {
+    level += kept * NoiseFromSequence(centre);
+  }
+  return level;
+}
+
+double MultiTrackRenderer::NodeLevel(const std::vector<ReadTrack>& tracks,
+                                     std::int64_t turn, double spot_m,
+                                     double kept) const {
+  double sum = 0.0;
+  for (const ReadTrack& track : tracks) {
+    const double position = ArcOnTurn(spot_m, turn + track.turns);
+    const double amplitude =
+        reflectivity_ == nullptr || track.turns == 0
+            ? kept
+            : std::sqrt(kept * reflectivity_->At(position));
+    sum += amplitude *
+           ((kPatternMean * track.dc_gain) + SumAt(*track.response, position));
+  }
+  return kept - (contrast_ * sum);
+}
+
+double MultiTrackRenderer::SumAt(const EdgeResponseTable& response,
+                                 double position_m) const {
+  const double reach = response.HalfWidth();
+  const std::int64_t first = StepAfter(position_m - reach);
+  const auto end = first_step_ + static_cast<std::int64_t>(steps_.size());
+  double sum = response.Mass() * LeftOf(first);
+  for (std::int64_t index = first; index < end; ++index) {
+    const Step& step = steps_[static_cast<std::size_t>(index - first_step_)];
+    const double offset = position_m - step.arc_length_m;
+    if (offset <= -reach) {
+      break;
+    }
+    sum += step.delta * response(offset);
+  }
+  return sum;
+}
+
+double MultiTrackRenderer::NoiseFromSequence(double position_m) const {
+  const EdgeResponseTable& kernel = *noise_.kernel;
+  const double reach = kernel.HalfWidth();
+  const auto low = static_cast<std::int64_t>(
+      std::ceil((position_m - reach) / kNoiseGridSpacingM));
+  const auto high = static_cast<std::int64_t>(
+      std::floor((position_m + reach) / kNoiseGridSpacingM));
+  double sum = 0.0;
+  for (std::int64_t j = low; j <= high; ++j) {
+    sum += noise_values_(j) *
+           kernel.Slope(position_m -
+                        (static_cast<double>(j) * kNoiseGridSpacingM));
+  }
+  return noise_.scale * sum;
 }
 
 double MultiTrackRenderer::SampleAt(std::size_t n) const {
   const std::size_t track_count = tracks_.size();
   const double spot = spots_[n];
+  if (tracking_ && places_[n].kind != NodeSample::Kind::kStatic) {
+    return TrackingSampleAt(places_[n], spot);
+  }
   const double* positions = positions_.data() + (n * track_count);
   const std::int64_t* firsts = firsts_.data() + (n * track_count);
   if (reflectivity_ == nullptr) {

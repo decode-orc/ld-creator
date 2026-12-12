@@ -11,6 +11,7 @@
 
 #include <string>
 
+#include "ld_creator/project/project_config.h"
 #include "ld_creator/project/project_parser.h"
 #include "ld_creator/project/project_validator.h"
 #include "ld_creator/project/resolved_project.h"
@@ -131,6 +132,53 @@ TEST(ResolvedProjectTest, RoundTripsTheNoiseAndCrosstalkKeys) {
   EXPECT_NE(ideal.find("# No detector noise"), std::string::npos);
   EXPECT_NE(ideal.find("  seed: 0\n"), std::string::npos);
   EXPECT_NE(ideal.find("  adjacent_tracks: blank\n"), std::string::npos);
+}
+
+TEST(ResolvedProjectTest, RoundTripsTheLossOfTrackingKeys) {
+  const std::string head =
+      "input: {video_path: /m/in.cvbs}\n"
+      "disc_cutter: {format: cav, start_radius_mm: 55, track_pitch_um: "
+      "1.6667}\n"
+      "disc_replicator: {pit_width_um: 0.6}\n"
+      "optical_readout: {adjacent_tracks: recorded}\n"
+      "output: {rf_path: /m/out.ddd.flac}\n"
+      "playback_mechanics:\n"
+      "  playback:\n"
+      "    field_count: 20\n";
+  const std::string text =
+      head +
+      "    jumps: [{kind: commanded, field: 4, tracks: -1, crossing_us: 600,"
+      " residual_um: 0.125}]\n"
+      "    open_loop: [{time_s: 0.2, duration_ms: 12.5}]\n"
+      "    start_up: {speed_fraction: 0.25, focus_start_um: 6,"
+      " focus_rate_um_per_ms: 3, run_up_ms: 40}\n"
+      "    tracking_servo: {damping: 0.5, natural_frequency_rad_s: 400}\n";
+  const std::string emitted = EmitResolvedProject(Load(text), 9, Record());
+  const ProjectConfig reloaded = Load(emitted);
+  if (!reloaded.playback_mechanics.playback.has_value()) {
+    FAIL();
+  }
+  const PlaybackConfig& playback = reloaded.playback_mechanics.playback.value();
+  EXPECT_EQ(playback.jumps[0].crossing_us, 600.0);
+  EXPECT_EQ(playback.jumps[0].residual_um, 0.125);
+  ASSERT_EQ(playback.open_loop.size(), 1U);
+  EXPECT_EQ(playback.open_loop[0].duration_ms, 12.5);
+  if (!playback.start_up.has_value()) {
+    FAIL();
+  }
+  EXPECT_EQ(playback.start_up->speed_fraction, 0.25);
+  EXPECT_EQ(playback.start_up->focus_rate_um_per_ms, 3.0);
+  EXPECT_EQ(playback.tracking_servo.natural_frequency_rad_s, 400.0);
+  EXPECT_EQ(EmitResolvedProject(reloaded, 9, Record()), emitted);
+
+  // Without loss of tracking none of the keys is written.
+  const std::string plain = EmitResolvedProject(
+      Load(head + "    jumps: [{kind: commanded, field: 4, tracks: -1}]\n"), 9,
+      Record());
+  for (const char* key : {"crossing_us", "residual_um", "open_loop", "start_up",
+                          "tracking_servo"}) {
+    EXPECT_EQ(plain.find(key), std::string::npos) << key;
+  }
 }
 
 TEST(ResolvedProjectTest, WritesComputedHfmiAndEffectiveFrameCount) {

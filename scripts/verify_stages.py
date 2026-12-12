@@ -257,7 +257,7 @@ class Runner:
             self.log)
 
     def disc(self, name, cvbs, frame, geometry, profile, stages, blocks=None,
-             cutter_keys=None, frames=1, inputs=None) -> Run:
+             cutter_keys=None, frames=1, inputs=None, tap_frames=None) -> Run:
         directory = self.out / name
         (directory / "taps").mkdir(parents=True, exist_ok=True)
         taps = {s: directory / "taps" / s for s in stages}
@@ -274,7 +274,8 @@ class Runner:
             "disc_cutter": cutter,
             "rf_capture": {"profile": profile},
             "output": {"rf_path": str(directory / "rf.ddd.flac")},
-            **({"diagnostics": {"taps": [{"stage": s, "path": str(p), "frame_count": frames}
+            **({"diagnostics": {"taps": [{"stage": s, "path": str(p),
+                                          "frame_count": tap_frames or frames}
                                          for s, p in taps.items()]}} if taps else {}),
             **(blocks or {}),
         }
@@ -1391,6 +1392,8 @@ def report(results) -> str:
         lines += defect_checks.report(results["defects"])
     if "playback" in results:
         lines += playback_checks.report(results["playback"])
+    if "tracking" in results:
+        lines += playback_checks.tracking_report(results["tracking"])
     if "audio_efm" in results:
         lines += (audio_efm_checks.report_pal if P is PAL
                   else audio_efm_checks.report)(results["audio_efm"])
@@ -1643,6 +1646,9 @@ def main() -> int:
             results["playback"], playback_results = playback_checks.run_checks(
                 runner, P, cav(INNER_MM), clv(P.clv_speeds[0]), patterns)
             results["checks"] += playback_results
+            results["tracking"], tracking_results = playback_checks.run_tracking_checks(
+                runner, P, cav(INNER_MM), patterns)
+            results["checks"] += tracking_results
 
         if not args.skip_patterns:
             print("videosynth: test patterns", flush=True)

@@ -89,6 +89,9 @@ struct StandardTiming {
   double line_frequency_hz_value = 0.0;
   // Lines per frame: 525 or 625.
   std::int64_t lines_per_frame = 0;
+  // The field-blanking interval in seconds (ITU-R BT.1700 Table 2 item j):
+  // NTSC 20H + 1.5 µs, PAL 25H + a with the line blanking a = 12 µs.
+  double field_blanking_s = 0.0;
   // Colour subcarrier as a multiple of fH (register S1.fsc): NTSC 455/2,
   // PAL 1135/4 + 1/625 = 709 379/2500.
   Rational subcarrier_per_line;

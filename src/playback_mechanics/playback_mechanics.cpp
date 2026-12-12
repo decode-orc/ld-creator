@@ -199,13 +199,34 @@ std::unique_ptr<ISpotTrajectory> MakeSpotTrajectory(
                                                   disc_offset_s);
 }
 
+double WarpedSpotTrajectory::ArcLengthAt(double playback_time_s) const {
+  return inner_->ArcLengthAt(InnerTime(playback_time_s));
+}
+
+double WarpedSpotTrajectory::SpeedAt(double playback_time_s) const {
+  return inner_->SpeedAt(InnerTime(playback_time_s)) *
+         segment_.WarpRate(playback_time_s - segment_.start_s);
+}
+
+double WarpedSpotTrajectory::TimeAtArcLength(double arc_length_m) const {
+  // The inner time τ_e = τ_s + W(d) has disc time τ_e + Δ, which
+  // PlaybackTimeAt inverts.
+  return segment_.PlaybackTimeAt(inner_->TimeAtArcLength(arc_length_m) +
+                                 segment_.disc_offset_s);
+}
+
 ScheduledSpotTrajectory::ScheduledSpotTrajectory(
     const CuttingTrajectory& cutting, const PlaybackMechanicsConfig& config,
     const PlaybackSchedule& schedule) {
   for (const PlaybackSegment& segment : schedule.Segments()) {
     starts_.push_back(segment.start_s);
-    segments_.push_back(
-        MakeSpotTrajectory(cutting, config, segment.disc_offset_s));
+    std::unique_ptr<ISpotTrajectory> trajectory =
+        MakeSpotTrajectory(cutting, config, segment.disc_offset_s);
+    if (segment.IsWarped()) {
+      trajectory = std::make_unique<WarpedSpotTrajectory>(std::move(trajectory),
+                                                          segment);
+    }
+    segments_.push_back(std::move(trajectory));
     start_arcs_.push_back(segments_.back()->ArcLengthAt(segment.start_s));
     end_arcs_.push_back(segments_.back()->ArcLengthAt(segment.end_s));
   }

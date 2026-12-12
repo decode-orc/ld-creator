@@ -21,6 +21,7 @@
 #include "ld_creator/optical_readout/multi_track_renderer.h"
 #include "ld_creator/optical_readout/phase_pit_optics.h"
 #include "ld_creator/optical_readout/spot_samples.h"
+#include "ld_creator/optical_readout/tracking_nodes.h"
 #include "ld_creator/pipeline/pit_edges.h"
 #include "ld_creator/pipeline/sampled_signal.h"
 #include "ld_creator/playback_mechanics/spot_trajectory.h"
@@ -107,6 +108,20 @@ PhasePitTrackKernels MakePhasePitTrackKernels(
     const PhasePitSpectra& spectra, std::size_t track,
     const PhasePitKernelSettings& settings = {});
 
+// The phase-pit readout of a spot off the track or out of focus (S11 note,
+// "Loss of tracking"): per node of each grid of `geometry`, the tracks read
+// (turns 0, −1, +1 about the nearest track, with the kernels of the node's
+// joint modes) and its mode count, and the photocurrent with no signal.
+// The banks the tracks point to must outlive the renderer.
+struct PhasePitTrackingNodes {
+  TrackingGeometry geometry;
+  std::vector<std::vector<PhasePitTrack>> offset_nodes;
+  std::vector<std::size_t> offset_mode_counts;
+  std::vector<std::vector<PhasePitTrack>> focus_nodes;
+  std::vector<std::size_t> focus_mode_counts;
+  double no_signal_level = 0.0;
+};
+
 // The phase-pit photocurrent (S11 note, "Phase-pit readout"):
 //
 //   i(τ) = 1 + 2·Re[c·Σ_k u_k,0] + |c|²·Σ_j |Σ_k u_k,j|² + n(x_s(τ)),
@@ -133,6 +148,10 @@ PhasePitTrackKernels MakePhasePitTrackKernels(
 //
 // which is g₀ times the defect-free sample when every g_k = g₀.
 //
+// Loss of tracking (SetTracking): as MultiTrackRenderer, a sample off the
+// track or on the focus path reads the tracks about the nearest one with
+// the two nodes about its offset or focus error, blended linearly.
+//
 // Ownership: borrows the banks, `cutting`, `trajectory`, the noise kernel
 // and `reflectivity` (may be null: no defects), which must outlive the
 // renderer. Thread safety: one thread calls Process and Finish; they use
@@ -144,6 +163,10 @@ class PhasePitRenderer {
                    const ISpotTrajectory* trajectory, ReadoutExtent extent,
                    std::optional<SurfaceNoise> noise, unsigned int threads,
                    const DefectReflectivity* reflectivity = nullptr);
+
+  // Adds the readout of a spot off the track or out of focus. Before the
+  // first Process().
+  void SetTracking(PhasePitTrackingNodes tracking);
 
   void Process(const ScanBlock& scan, PhotocurrentBlock* output);
   void Finish(PhotocurrentBlock* output);
@@ -157,6 +180,30 @@ class PhasePitRenderer {
     // d just after this step.
     double after;
   };
+  // Per-thread work space: kernel and mode sums.
+  struct Scratch {
+    std::vector<double> re;
+    std::vector<double> im;
+    std::vector<double> mode_re;
+    std::vector<double> mode_im;
+  };
+
+  // re[q] and im[q] of track `track` at `position_m`: M_q·d_left plus the
+  // window's sum.
+  void TrackSums(const PhasePitTrack& track, double position_m, double* re,
+                 double* im) const;
+  // The photocurrent without noise of `tracks` (with `mode_count` modes)
+  // about track `turn`; `kept` is g at the nearest track.
+  [[nodiscard]] double NodeLevel(const std::vector<PhasePitTrack>& tracks,
+                                 std::size_t mode_count, std::int64_t turn,
+                                 double spot_m, double kept,
+                                 Scratch* scratch) const;
+  // A sample placed off the track or on the focus path.
+  [[nodiscard]] double TrackingSampleAt(const NodeSample& place, double spot_m,
+                                        Scratch* scratch) const;
+  [[nodiscard]] double ArcOnTurn(double spot_m, std::int64_t turns) const;
+  // n(position_m) from the noise's sequence directly.
+  [[nodiscard]] double NoiseFromSequence(double position_m) const;
 
   void Accept(const ScanBlock& scan);
   void Render(double limit_m, PhotocurrentBlock* output);
@@ -199,6 +246,9 @@ class PhasePitRenderer {
   // The limit of the latest Process() or Finish(), for Drain().
   double limit_m_ = 0.0;
   bool finished_ = false;
+  // Loss of tracking, and the most modes any node has.
+  std::optional<PhasePitTrackingNodes> tracking_;
+  std::size_t widest_modes_ = 0;
 };
 
 }  // namespace ld_creator

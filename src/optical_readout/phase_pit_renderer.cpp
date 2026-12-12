@@ -314,6 +314,143 @@ std::int64_t PhasePitRenderer::WindowStart(double position_m) const {
   return first_step_ + (it - steps_.begin());
 }
 
+void PhasePitRenderer::TrackSums(const PhasePitTrack& track, double position_m,
+                                 double* re, double* im) const {
+  const ComplexEdgeResponseBank& bank = *track.bank;
+  const std::size_t kernels = bank.KernelCount();
+  const auto end = first_step_ + static_cast<std::int64_t>(steps_.size());
+  const std::int64_t start = WindowStart(position_m);
+  const double left =
+      start > first_step_
+          ? steps_[static_cast<std::size_t>(start - 1 - first_step_)].after
+          : before_;
+  for (std::size_t q = 0; q < kernels; ++q) {
+    const ComplexValue mass = bank.Mass(q);
+    re[q] = mass.re * left;
+    im[q] = mass.im * left;
+  }
+  for (std::int64_t index = start; index < end; ++index) {
+    const Step& step = steps_[static_cast<std::size_t>(index - first_step_)];
+    const double offset = position_m - step.arc_length_m;
+    if (offset <= -bank.HalfWidth()) {
+      break;
+    }
+    bank.Accumulate(offset, step.delta, re, im);
+  }
+}
+
+void PhasePitRenderer::SetTracking(PhasePitTrackingNodes tracking) {
+  assert(tracking.geometry.schedule != nullptr);
+  for (const auto* nodes : {&tracking.offset_nodes, &tracking.focus_nodes}) {
+    for (const std::vector<PhasePitTrack>& tracks : *nodes) {
+      for (const PhasePitTrack& track : tracks) {
+        assert(track.bank != nullptr);
+        // Every window is the same (WindowStart relies on it).
+        assert(track.bank->HalfWidth() == half_width_);
+        widest_bank_ = std::max(widest_bank_, track.bank->KernelCount());
+      }
+    }
+  }
+  for (const auto* counts :
+       {&tracking.offset_mode_counts, &tracking.focus_mode_counts}) {
+    for (const std::size_t count : *counts) {
+      widest_modes_ = std::max(widest_modes_, count);
+    }
+  }
+  tracking_.emplace(std::move(tracking));
+}
+
+double PhasePitRenderer::ArcOnTurn(double spot_m, std::int64_t turns) const {
+  return turns == 0
+             ? spot_m
+             : cutting_->NeighbourArcLength(spot_m, static_cast<int>(turns));
+}
+
+double PhasePitRenderer::NodeLevel(const std::vector<PhasePitTrack>& tracks,
+                                   std::size_t mode_count, std::int64_t turn,
+                                   double spot_m, double kept,
+                                   Scratch* scratch) const {
+  double* re = scratch->re.data();
+  double* im = scratch->im.data();
+  double* mode_re = scratch->mode_re.data();
+  double* mode_im = scratch->mode_im.data();
+  for (std::size_t j = 0; j < mode_count; ++j) {
+    mode_re[j] = 0.0;
+    mode_im[j] = 0.0;
+  }
+  const double land_amplitude = std::sqrt(kept);
+  ComplexValue linear;
+  for (const PhasePitTrack& track : tracks) {
+    const double position = ArcOnTurn(spot_m, turn + track.turns);
+    TrackSums(track, position, re, im);
+    // Track t's pit field, attenuated by √g_t.
+    const double amplitude = reflectivity_ == nullptr || track.turns == 0
+                                 ? land_amplitude
+                                 : std::sqrt(reflectivity_->At(position));
+    const double cross = land_amplitude * amplitude;
+    linear.re += cross * (track.mean[0].re + re[0]);
+    linear.im += cross * (track.mean[0].im + im[0]);
+    for (std::size_t q = 1; q < track.bank->KernelCount(); ++q) {
+      const std::size_t j = track.mode_of[q];
+      mode_re[j] += amplitude * (track.mean[q].re + re[q]);
+      mode_im[j] += amplitude * (track.mean[q].im + im[q]);
+    }
+  }
+  double bilinear = 0.0;
+  for (std::size_t j = 0; j < mode_count; ++j) {
+    bilinear += (mode_re[j] * mode_re[j]) + (mode_im[j] * mode_im[j]);
+  }
+  return kept + (2.0 * (contrast_ * linear).re) + (contrast_power_ * bilinear);
+}
+
+double PhasePitRenderer::TrackingSampleAt(const NodeSample& place,
+                                          double spot_m,
+                                          Scratch* scratch) const {
+  if (!tracking_) {
+    return 0.0;  // Not reached: only placed samples come here.
+  }
+  const PhasePitTrackingNodes& tracking = *tracking_;
+  if (place.kind == NodeSample::Kind::kNoSignal) {
+    return tracking.no_signal_level;
+  }
+  const bool offset = place.kind == NodeSample::Kind::kOffset;
+  const std::vector<std::vector<PhasePitTrack>>& nodes =
+      offset ? tracking.offset_nodes : tracking.focus_nodes;
+  const std::vector<std::size_t>& modes =
+      offset ? tracking.offset_mode_counts : tracking.focus_mode_counts;
+  const double centre = ArcOnTurn(spot_m, place.turn);
+  const double kept =
+      reflectivity_ == nullptr ? 1.0 : reflectivity_->At(centre);
+  double level = NodeLevel(nodes[place.node], modes[place.node], place.turn,
+                           spot_m, kept, scratch);
+  if (place.weight != 0.0) {
+    const std::size_t above = place.node + 1;
+    level = ((1.0 - place.weight) * level) +
+            (place.weight * NodeLevel(nodes[above], modes[above], place.turn,
+                                      spot_m, kept, scratch));
+  }
+  if (has_noise_) {
+    level += kept * NoiseFromSequence(centre);
+  }
+  return level;
+}
+
+double PhasePitRenderer::NoiseFromSequence(double position_m) const {
+  const EdgeResponseTable& kernel = *noise_.kernel;
+  const double reach = kernel.HalfWidth();
+  const auto low = static_cast<std::int64_t>(
+      std::ceil((position_m - reach) / kNoiseGridSpacingM));
+  const auto high = static_cast<std::int64_t>(
+      std::floor((position_m + reach) / kNoiseGridSpacingM));
+  double sum = 0.0;
+  for (std::int64_t j = low; j <= high; ++j) {
+    sum += noise_values_(j) *
+           kernel.Slope(position_m -
+                        (static_cast<double>(j) * kNoiseGridSpacingM));
+  }
+  return noise_.scale * sum;
+}
+
 double PhasePitRenderer::SampleAt(const double* positions, double spot_m,
                                   const std::vector<double>& noise_values,
                                   std::int64_t first_grid, double* re,
@@ -324,7 +461,6 @@ double PhasePitRenderer::SampleAt(const double* positions, double spot_m,
     mode_re[j] = 0.0;
     mode_im[j] = 0.0;
   }
-  const auto end = first_step_ + static_cast<std::int64_t>(steps_.size());
   // The reflectivity the followed track keeps (1 without defects), and the
   // amplitude of the land's field, √g₀.
   const double kept =
@@ -332,27 +468,9 @@ double PhasePitRenderer::SampleAt(const double* positions, double spot_m,
   const double land_amplitude = std::sqrt(kept);
   for (std::size_t t = 0; t < tracks_.size(); ++t) {
     const PhasePitTrack& track = tracks_[t];
-    const ComplexEdgeResponseBank& bank = *track.bank;
-    const std::size_t kernels = bank.KernelCount();
+    const std::size_t kernels = track.bank->KernelCount();
     const double position = positions[t];
-    const std::int64_t start = WindowStart(position);
-    const double left =
-        start > first_step_
-            ? steps_[static_cast<std::size_t>(start - 1 - first_step_)].after
-            : before_;
-    for (std::size_t q = 0; q < kernels; ++q) {
-      const ComplexValue mass = bank.Mass(q);
-      re[q] = mass.re * left;
-      im[q] = mass.im * left;
-    }
-    for (std::int64_t index = start; index < end; ++index) {
-      const Step& step = steps_[static_cast<std::size_t>(index - first_step_)];
-      const double offset = position - step.arc_length_m;
-      if (offset <= -bank.HalfWidth()) {
-        break;
-      }
-      bank.Accumulate(offset, step.delta, re, im);
-    }
+    TrackSums(track, position, re, im);
     if (reflectivity_ == nullptr) {
       linear = linear + track.mean[0] + ComplexValue{.re = re[0], .im = im[0]};
       for (std::size_t q = 1; q < kernels; ++q) {
@@ -406,6 +524,7 @@ void PhasePitRenderer::Render(double limit_m, PhotocurrentBlock* output) {
   // The ready samples' spot and track positions, in order.
   std::vector<double> spots;
   std::vector<double> positions;
+  std::vector<NodeSample> places;
   std::int64_t sample = next_sample_;
   double previous = 0.0;
   while (sample < extent_.sample_count && spots.size() < kMaxSamplesPerRender) {
@@ -422,11 +541,22 @@ void PhasePitRenderer::Render(double limit_m, PhotocurrentBlock* output) {
       positions.push_back(position);
       ready = ready && (!limited || position + half_width_ < limit_m);
     }
+    NodeSample place;
+    if (tracking_) {
+      place = tracking_->geometry.Locate(static_cast<double>(sample) /
+                                         kReadoutRateHz);
+      // Off the track, the outermost track read is the nearest one's outer
+      // neighbour.
+      ready =
+          ready && (!limited || place.kind != NodeSample::Kind::kOffset ||
+                    ArcOnTurn(spot, place.turn + 1) + half_width_ < limit_m);
+    }
     if (!ready) {
       positions.resize(base);
       break;
     }
     spots.push_back(spot);
+    places.push_back(place);
     previous = spot;
     ++sample;
   }
@@ -458,15 +588,23 @@ void PhasePitRenderer::Render(double limit_m, PhotocurrentBlock* output) {
   const std::size_t offset = output->level.size();
   output->level.resize(offset + count);
   const unsigned int workers = count < kSamplesPerThreadMinimum ? 1U : threads_;
+  const std::size_t modes =
+      std::max({mode_count_, widest_modes_, std::size_t{1}});
   ParallelForRanges(workers, count, [&](std::size_t first, std::size_t end) {
-    std::vector<double> re(widest_bank_);
-    std::vector<double> im(widest_bank_);
-    std::vector<double> mode_re(std::max<std::size_t>(mode_count_, 1));
-    std::vector<double> mode_im(std::max<std::size_t>(mode_count_, 1));
+    Scratch scratch{.re = std::vector<double>(widest_bank_),
+                    .im = std::vector<double>(widest_bank_),
+                    .mode_re = std::vector<double>(modes),
+                    .mode_im = std::vector<double>(modes)};
     for (std::size_t n = first; n < end; ++n) {
-      output->level[offset + n] = SampleAt(
-          positions.data() + (n * track_count), spots[n], noise_values,
-          first_grid, re.data(), im.data(), mode_re.data(), mode_im.data());
+      if (tracking_ && places[n].kind != NodeSample::Kind::kStatic) {
+        output->level[offset + n] =
+            TrackingSampleAt(places[n], spots[n], &scratch);
+        continue;
+      }
+      output->level[offset + n] =
+          SampleAt(positions.data() + (n * track_count), spots[n], noise_values,
+                   first_grid, scratch.re.data(), scratch.im.data(),
+                   scratch.mode_re.data(), scratch.mode_im.data());
     }
   });
   next_sample_ += static_cast<std::int64_t>(count);
@@ -483,6 +621,12 @@ void PhasePitRenderer::Render(double limit_m, PhotocurrentBlock* output) {
         static_cast<double>(next_sample_) / kReadoutRateHz);
     for (const PhasePitTrack& track : tracks_) {
       keep = std::min(keep, WindowStart(PositionOf(track, lowest)) - 1);
+    }
+    if (tracking_) {
+      // A later read off the track may reach further in.
+      const std::int64_t turn = tracking_->geometry.schedule->LowestTurnFrom(
+          static_cast<double>(next_sample_) / kReadoutRateHz);
+      keep = std::min(keep, WindowStart(ArcOnTurn(lowest, turn)) - 1);
     }
   }
   DropUnusedSteps(keep);

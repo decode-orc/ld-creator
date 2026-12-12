@@ -27,6 +27,7 @@
 #include "ld_creator/optical_readout/readout_noise.h"
 #include "ld_creator/optical_readout/readout_optics.h"
 #include "ld_creator/optical_readout/readout_transfer.h"
+#include "ld_creator/optical_readout/tracking_nodes.h"
 #include "ld_creator/playback_mechanics/playback_schedule.h"
 #include "ld_creator/playback_mechanics/time_base_spectrum.h"
 #include "ld_creator/project/number_format.h"
@@ -98,7 +99,21 @@ constexpr double kMaximumSpeedErrorPpm = 100.0;
 constexpr double kMaximumRateModulation = 0.5;
 constexpr Interval kFocusErrorRangeUm{-10.0, 10.0};
 constexpr Interval kTiltRangeMrad{-50.0, 50.0};
-constexpr Interval kTrackingOffsetRangeUm{-0.5, 0.5};
+// Half the widest track pitch; the offset is further held to half the
+// disc's own pitch (S10 note, "Tracking offset").
+constexpr Interval kTrackingOffsetRangeUm{-2.5, 2.5};
+// Loss of tracking and start-up (S10 note, "Loss of tracking", "Start-up";
+// registers S10.crossing, S10.open_loop, S10.start_up,
+// S10.tracking_servo): ranges the model computes, declared.
+constexpr Interval kCrossingRangeUs{0.0, 100000.0};
+constexpr Interval kResidualRangeUm{-1.0, 1.0};
+constexpr Interval kOpenLoopRangeMs{0.001, 10000.0};
+constexpr Interval kStartSpeedRange{0.05, 0.99};
+constexpr Interval kFocusStartRangeUm{-100.0, 100.0};
+constexpr Interval kFocusRateRangeUmPerMs{0.001, 100.0};
+constexpr Interval kRunUpRangeMs{1.0, 10000.0};
+constexpr Interval kServoDampingRange{0.05, 0.95};
+constexpr Interval kServoNaturalRangeRadS{10.0, 10000.0};
 constexpr Interval kNoiseCnrRangeDb{20.0, 100.0};
 // Disc defects (S9 note, "Disc defects"): the ranges of its keys table.
 // Scratches 0.01–20 mm long (a longer strip could cross the track twice),
@@ -333,6 +348,10 @@ class Checker {
     return TimingFor(limits_->standard);
   }
 
+  // Errors reported so far.
+  [[nodiscard]] std::size_t ErrorCount() const {
+    return diagnostics_->errors.size();
+  }
   void Error(const std::string& message) {
     diagnostics_->errors.push_back(kErrorPrefix + message);
   }
@@ -997,6 +1016,110 @@ bool ValidateTimeBase(const TimeBaseConfig& time_base, Checker* checker) {
   return ok;
 }
 
+// The loss-of-tracking keys of playback_mechanics.playback (S10 note,
+// "Loss of tracking", "Start-up").
+void ValidateLossOfTracking(const ProjectConfig& project,
+                            const PlaybackConfig& playback, double duration_s,
+                            Checker* checker) {
+  const std::string path = "playback_mechanics.playback";
+  constexpr double kUsPerSecond = 1e6;
+  constexpr double kHalf = 0.5;
+  const std::size_t errors = checker->ErrorCount();
+  if (!project.disc_replicator.HasGeometry() ||
+      project.optical_readout.adjacent_tracks != AdjacentTracks::kRecorded) {
+    checker->Error(path +
+                   " moves the spot off the track (crossing_us, residual_um, "
+                   "open_loop or start_up): that needs "
+                   "disc_replicator.pit_width_um and "
+                   "optical_readout.adjacent_tracks = recorded, so that the "
+                   "readout reads the tracks the spot crosses");
+  }
+  const double half_pitch_um = kHalf * project.disc_cutter.track_pitch_um;
+  const double blanking_us = checker->Timing().field_blanking_s * kUsPerSecond;
+  for (std::size_t index = 0; index < playback.jumps.size(); ++index) {
+    const TrackJumpConfig& jump = playback.jumps[index];
+    const std::string at = path + ".jumps[" + std::to_string(index) + "]";
+    if (checker->Range(at + ".crossing_us", jump.crossing_us,
+                       kCrossingRangeUs) &&
+        jump.kind == TrackJumpKind::kCommanded &&
+        jump.crossing_us > blanking_us) {
+      checker->Error(at + ".crossing_us = " + FormatDouble(jump.crossing_us) +
+                     " is longer than the field-blanking interval, " +
+                     FormatDouble(blanking_us) +
+                     " µs (ITU-R BT.1700 Table 2 item j): a commanded jump "
+                     "crosses within the field blanking");
+    }
+    if (checker->Range(at + ".residual_um", jump.residual_um,
+                       kResidualRangeUm) &&
+        std::abs(jump.residual_um) > half_pitch_um) {
+      checker->Error(at + ".residual_um = " + FormatDouble(jump.residual_um) +
+                     " is more than half the track pitch, " +
+                     FormatDouble(half_pitch_um) +
+                     " µm: the servo would capture the neighbouring track");
+    }
+  }
+  for (std::size_t index = 0; index < playback.open_loop.size(); ++index) {
+    const OpenLoopConfig& span = playback.open_loop[index];
+    const std::string at = path + ".open_loop[" + std::to_string(index) + "]";
+    checker->Range(at + ".duration_ms", span.duration_ms, kOpenLoopRangeMs);
+  }
+  if (const std::optional<StartUpConfig>& start = playback.start_up) {
+    const std::string at = path + ".start_up";
+    checker->Range(at + ".speed_fraction", start->speed_fraction,
+                   kStartSpeedRange);
+    checker->Range(at + ".run_up_ms", start->run_up_ms, kRunUpRangeMs);
+    if (checker->Range(at + ".focus_start_um", start->focus_start_um,
+                       kFocusStartRangeUm) &&
+        start->focus_start_um != 0.0) {
+      checker->Range(at + ".focus_rate_um_per_ms", start->focus_rate_um_per_ms,
+                     kFocusRateRangeUmPerMs);
+      // The focus path ends at the static focus error, which must lie
+      // within what the readout renders (S11 note, "Loss of tracking").
+      constexpr double kMetresPerUm = 1e-6;
+      const double limit_um =
+          FocusSignalLimit(project.disc_cutter.track_pitch_um * kMetresPerUm,
+                           project.optical_readout.numerical_aperture) /
+          kMetresPerUm;
+      if (!(std::abs(project.playback_mechanics.focus_error_um) <= limit_um)) {
+        checker->Error(
+            at +
+            ".focus_start_um needs |playback_mechanics.focus_error_um| "
+            "within the readout's focus limit, " +
+            FormatDouble(limit_um) +
+            " µm at this pitch and aperture, where the focus path ends");
+      }
+    }
+  }
+  const bool servo_ok =
+      checker->Range(path + ".tracking_servo.damping",
+                     playback.tracking_servo.damping, kServoDampingRange) &&
+      checker->Range(path + ".tracking_servo.natural_frequency_rad_s",
+                     playback.tracking_servo.natural_frequency_rad_s,
+                     kServoNaturalRangeRadS);
+  if (!servo_ok || checker->ErrorCount() != errors) {
+    return;
+  }
+  // Each event in turn, each within the playback, and none starting before
+  // the one before has finished moving the spot.
+  const std::vector<PlaybackEventSpan> spans =
+      PlaybackEventSpans(playback, checker->Timing());
+  for (std::size_t k = 0; k < spans.size(); ++k) {
+    const PlaybackEventSpan& span = spans[k];
+    if (!(span.end_s < duration_s)) {
+      checker->Error(
+          path + ": " + span.what + " at " + FormatDouble(span.start_s) +
+          " s lasts until " + FormatDouble(span.end_s) +
+          " s, beyond the playback's end, " + FormatDouble(duration_s) + " s");
+    }
+    if (k + 1 < spans.size() && spans[k + 1].start_s < span.end_s) {
+      checker->Error(path + ": " + spans[k + 1].what + " at " +
+                     FormatDouble(spans[k + 1].start_s) + " s starts before " +
+                     span.what + " at " + FormatDouble(span.start_s) +
+                     " s has finished, at " + FormatDouble(span.end_s) + " s");
+    }
+  }
+}
+
 // playback_mechanics.playback on its own (S10 note, "Playback events");
 // its fit to the run is checked by ValidatePlaybackAgainstRun().
 void ValidatePlayback(const ProjectConfig& project,
@@ -1080,6 +1203,9 @@ void ValidatePlayback(const ProjectConfig& project,
         "playback_mechanics.playback: the diagnostic equaliser rebuilds the "
         "RF from the pit edges along one forward read");
   }
+  if (playback.HasLossOfTracking()) {
+    ValidateLossOfTracking(project, playback, duration_s, checker);
+  }
 }
 
 void ValidatePlaybackMechanics(const ProjectConfig& project, Checker* checker) {
@@ -1122,12 +1248,21 @@ void ValidatePlaybackMechanics(const ProjectConfig& project, Checker* checker) {
   const std::string offset = "playback_mechanics.tracking_offset_um";
   if (checker->Range(offset, config.tracking_offset_um,
                      kTrackingOffsetRangeUm) &&
-      config.tracking_offset_um != 0.0 &&
-      !project.disc_replicator.HasGeometry()) {
-    checker->Error(offset +
-                   " needs disc_replicator.pit_width_um: pits read as "
-                   "stripes span every track, so the spot's position across "
-                   "the track has no effect");
+      config.tracking_offset_um != 0.0) {
+    if (!project.disc_replicator.HasGeometry()) {
+      checker->Error(offset +
+                     " needs disc_replicator.pit_width_um: pits read as "
+                     "stripes span every track, so the spot's position "
+                     "across the track has no effect");
+    }
+    constexpr double kHalf = 0.5;
+    const double half_pitch_um = kHalf * project.disc_cutter.track_pitch_um;
+    if (std::abs(config.tracking_offset_um) > half_pitch_um) {
+      checker->Error(offset + " = " + FormatDouble(config.tracking_offset_um) +
+                     " is more than half the track pitch, " +
+                     FormatDouble(half_pitch_um) +
+                     " µm: the servo would hold the neighbouring track");
+    }
   }
   const bool affects_readout = project.disc_replicator.HasGeometry() ||
                                config.HasAberration() ||
@@ -1299,6 +1434,14 @@ void ValidateResolved(const ProjectConfig& config, const ResolvedRecord& record,
     bool expected;
     const char* input;
   };
+  // The dropout truth is written for the defects, and for the span with no
+  // signal at a start-up's focus path (S11 note, "Loss of tracking").
+  const bool no_signal = HasNoSignalSpan(config);
+  const char* dropout_cause =
+      config.disc_replicator.defects.has_value() || !no_signal
+          ? "disc_replicator.defects"
+          : "playback_mechanics.playback.start_up (its focus path starts "
+            "beyond the readout's focus limit)";
   const InputHash input_hashes[] = {
       {"resolved.audio_sha256", &record.audio_sha256, config.HasAnalogueAudio(),
        "input.audio_pair"},
@@ -1307,9 +1450,9 @@ void ValidateResolved(const ProjectConfig& config, const ResolvedRecord& record,
       {"resolved.efm_meta_sha256", &record.efm_meta_sha256, config.HasEfm(),
        "input.efm_path"},
       {"resolved.dropouts_sha256", &record.dropouts_sha256,
-       config.disc_replicator.defects.has_value() &&
+       (config.disc_replicator.defects.has_value() || no_signal) &&
            config.output.mode == OutputMode::kDisc,
-       "disc_replicator.defects"}};
+       dropout_cause}};
   for (const InputHash& hash : input_hashes) {
     if (hash.value->has_value() != hash.expected) {
       checker->Error(std::string(hash.path) +
@@ -1820,7 +1963,8 @@ void ValidatePlaybackAgainstRun(const ProjectConfig& config,
   }
   const StandardTiming& timing = checker->Timing();
   const CuttingTrajectory cutting(config.disc_cutter, timing);
-  const PlaybackSchedule schedule(playback, cutting, timing);
+  const PlaybackSchedule schedule(playback, cutting, timing,
+                                  TrackRunoutFor(config.playback_mechanics));
   const double record_s =
       static_cast<double>(frames) / timing.frame_rate_hz_value;
   const double earliest = schedule.EarliestDiscTime();

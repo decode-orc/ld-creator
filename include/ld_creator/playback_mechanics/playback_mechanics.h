@@ -129,9 +129,36 @@ std::unique_ptr<ISpotTrajectory> MakeSpotTrajectory(
     const CuttingTrajectory& cutting, const PlaybackMechanicsConfig& config,
     double disc_offset_s = 0.0);
 
+// A start-up segment's spot trajectory (S10 note, "Start-up"): `inner`,
+// the trajectory at nominal speed with the segment's offset, read at the
+// warped time τ_s + W(τ − τ_s) of `segment` (PlaybackSegment::Warp), so
+// the spot's speed is W′ times inner's. The time-base error's spindle
+// terms then run on the warped time too, which the S10 note declares.
+//
+// Immutable; safe to share between threads. Owns `inner`.
+class WarpedSpotTrajectory final : public ISpotTrajectory {
+ public:
+  WarpedSpotTrajectory(std::unique_ptr<ISpotTrajectory> inner,
+                       const PlaybackSegment& segment)
+      : inner_(std::move(inner)), segment_(segment) {}
+
+  [[nodiscard]] double ArcLengthAt(double playback_time_s) const override;
+  [[nodiscard]] double SpeedAt(double playback_time_s) const override;
+  [[nodiscard]] double TimeAtArcLength(double arc_length_m) const override;
+
+ private:
+  [[nodiscard]] double InnerTime(double playback_time_s) const {
+    return segment_.start_s + segment_.Warp(playback_time_s - segment_.start_s);
+  }
+
+  std::unique_ptr<ISpotTrajectory> inner_;
+  PlaybackSegment segment_;
+};
+
 // The spot trajectory of a playback with track jumps (S10 note, "Playback
-// events"): segment k of `schedule` is MakeSpotTrajectory with its offset,
-// so x_s is strictly increasing within a segment and steps at each jump.
+// events"): segment k of `schedule` is MakeSpotTrajectory with its offset
+// (in a WarpedSpotTrajectory for a start-up segment), so x_s is strictly
+// increasing within a segment and steps at each jump.
 //
 // TimeAtArcLength(x) is the first playback time at which the spot reads x
 // or beyond: inside the first segment whose span reaches x, its inverse;
