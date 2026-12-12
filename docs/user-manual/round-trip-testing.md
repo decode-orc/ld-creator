@@ -238,6 +238,37 @@ Each run is judged by six measurements (J1–J6, defined under "Playback events"
 
 The findings are recorded, with their evidence, in `ld-decode-findings.md` ("Playback events"), in the repository's `docs-tech/user/`.
 
+### Signal loss, laser rot and spurs
+
+`--signal-loss` judges a decode where the player loses the track, of a disc with laser rot, and of a player's and a capture's spurs. It needs the inner and outer CAV discs:
+
+```bash
+nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py \
+    --baselines cav_inner cav_outer --signal-loss --output-dir build/round_trip_signal_loss
+```
+
+Name runs after `--signal-loss` to run only those, with the runs they are judged against. `--standard pal` runs PAL's, into the directory given; PAL has no CLD-V2600 run, as that is an NTSC player.
+
+| Run | What it records |
+|-----|-----------------|
+| `crossing_still`, `crossing_scan` | A still frame whose one-track jumps [cross the tracks](../mastering-process/playback-mechanics.md#loss-of-tracking-and-start-up) within the field blanking, and two jumps of 10 tracks whose crossings run into the next field |
+| `open_loop`, `clv_open_loop` | The tracking loop open for 45 ms on CAV and CLV |
+| `start_up` | A player's start into the lead-in: focus, the spindle's run-up from part of its speed, then the programme |
+| `rot_55mm`, `rot_145mm`, `rot_145mm_patchy`, `rot_145mm_spots` | [Laser rot](../mastering-process/replication.md#disc-defects) with its calibrated defaults at 55 and 145 mm, on half the disc's cells, and with the dropout sweep's spots |
+| `spurs_v4300d`, `spurs_v2600` | A measured player's [spurs](../mastering-process/player-front-end.md#spurs) with the capture's 10 MHz line |
+| `spurs_v4300d_subtract`, `cav_inner_v4300d_subtract`, `cav_inner_echo_cancel` | ld-decode's `--V4300D_coherent_subtract` on the disc with and without the spurs, and `--rf_echo_cancel` on the ideal disc |
+
+The loss-of-tracking runs are on a disc with pit geometry and the recorded neighbouring tracks, so that the spot reads the tracks it crosses, and each is judged against a forward read of the same disc by J1–J4 of the playback events, and by two more measurements:
+
+- **J7, recovery.** The fields from the end of each span off the track to the first field decoded right.
+- **J8, the start.** Where ld-decode's first field, and `ld-find-start`'s start, lie against the first programme field the player read.
+
+A field read off the track pairs with a decoded field as a partial read does, and a decoded field beside one is counted in the disturbance, not as invented. The rot and spur runs are A/B runs against the same disc without them. For rot, the decode's dropout list is also scored against the rot's spans in the dropout truth, and with the spots, its detection of the spots is compared with that on the disc without rot. For the spurs, the run with ld-decode's option is compared with the run without it, and the option's run on the clean disc with the clean disc's own decode.
+
+**What the runs show.** On both standards ld-decode invents no field through a crossing, an open loop or a start, and decodes every field read whole. A CAV field after a crossing matches the forward read at once, except at one PAL crossing, which takes 48 lines. ld-decode outputs nothing from a start-up's focus and run-up: it starts at the first programme field, leaving out the lead-in fields read once the player has settled, while `ld-find-start` places its start in the lead-in, a field or so before the programme. ld-decode marks none of the laser rot as dropout. `--V4300D_coherent_subtract` removes most of the LD-V4300D's spurs from a PAL picture, does nothing on NTSC, and changes nothing on a clean disc. `--rf_echo_cancel` finds an echo in the noiseless ideal disc's RF that is not there, so its correction changes the decode. Most chroma failures in these runs are ld-decode's chroma servo changing its correction at a different moment from the forward read's decode, as in the playback events runs.
+
+The results and their triage are under "Signal loss and artefacts" in the round-trip metrics and in `ld-decode-findings.md`, in the repository's `docs-tech/user/`.
+
 ## PAL
 
 `--standard pal` runs the same round trip on PAL discs (IEC 60856), into `build/round_trip_pal/`:

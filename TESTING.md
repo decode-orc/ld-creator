@@ -351,6 +351,19 @@ ld-creator writes beside the RF, and against the same programme's forward
 read. The metrics (J1–J6) are the Playback events sections of the two
 metrics documents.
 
+Loss of tracking, laser rot and spurs are tested by `--signal-loss`, on
+both standards: track crossings, an open tracking loop and a player's
+start-up on a disc with pit geometry and recorded neighbours, each scored
+by `playback_compare.py` against a forward read of the same disc (J1–J4,
+with J7's recovery and J8's start, and `ld-find-start` on the start-up's
+RF); laser rot as A/B runs, with `dropout_compare.py` scoring the decode's
+dropouts against the rot's spans (R1) and the spots' detection with and
+without rot (R2); and the measured spurs with and without ld-decode's
+`--V4300D_coherent_subtract`, and `--rf_echo_cancel` on the ideal disc
+(A1–A3). The runs' tables are self-tested in `scripts/test_round_trip.py`.
+The metrics and results are the Signal loss and artefacts sections of the
+two metrics documents.
+
 Real players' time-base errors are tested by the `sweep_time_base_profile_*`
 points: each player profile fitted on captures, on the baselines of both
 standards, against the same disc without it. The run with defects and a

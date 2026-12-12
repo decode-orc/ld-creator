@@ -21,8 +21,10 @@ events to the model, writes their truth, and judges a decode against it.
 Scope: NTSC and PAL, CAV and CLV, video with analogue audio or EFM.
 
 **Status.** Phases 1 and 2 are done (Phase 1 on 2026-12-10, `18274cd`;
-Phase 2 on 2026-12-11, `faa3184` and `49beb34`). Nothing in them is open;
-the jump crossing (D4) is not scheduled, and is an open question in HLD §7.
+Phase 2 on 2026-12-11, `faa3184` and `49beb34`). Nothing in them is open.
+The jump crossing (D4), which this plan left unscheduled, was modelled and
+judged by the [signal-loss plan](signal-loss-and-artefacts-plan.md)
+(complete 2026-12-12), and is no longer open in HLD §7.
 The model is in the [S10](disc-model/s10-playback-mechanics.md#playback-events)
 and [S11](disc-model/s11-optical-readout.md#playback-events) notes, the
 truth in the published RF output reference, and the results in the
@@ -103,7 +105,8 @@ on both standards. In addition:
 None of the sources gives the spot's path during a jump: its duration, the
 RF as it crosses the tracks between, or how long the servo takes to settle.
 The plan therefore uses an instantaneous jump, and leaves the crossing
-[unscheduled](#not-scheduled-the-jump-crossing-d4).
+[unscheduled](#not-scheduled-the-jump-crossing-d4) (since modelled by the
+signal-loss plan).
 
 ---
 
@@ -155,7 +158,7 @@ Taken with the user on 2026-12-10, before Phase 1.
 | D1 | How a run's events are written | An explicit list in `playback_mechanics.playback`, and nothing else. It gives where to start (frame and field, or an arc offset for a start at any angle), and the jumps. Each jump has a kind (`commanded` or `unintended`), a signed track count and a repeat count. A commanded jump gives a field number and is placed in that field's blanking; an unintended jump gives a time in seconds. ld-creator has no named modes. A helper in `round_trip.py` writes the lists for still, step, slow, fast and reverse play (Task 2.2) |
 | D2 | Which events | Commanded jumps on CAV: still, step forward and back, slow, fast and reverse at whole-field rates; picture stop. Unintended jumps on CAV and CLV: forward or back, any track count, at any instant; and a repeating jump back, the "sticking" player. A start at any disc angle, and a run from the lead-in through the programme into the lead-out. **Not in scope:** scan and search across many tracks (no source for the RF while the spot sweeps across tracks); spin-up, focus acquisition and spin-down |
 | D3 | Commanded jumps on CLV | All refused by the validator. Commanded jumps are the field-aligned modes of play, and IEC 60857 and IEC 60856 say CLV does not allow still pictures. Unintended jumps on CLV are allowed |
-| D4 | The jump itself | Instantaneous: the spot leaves one track and reads the same disc angle on the other. A commanded jump is placed in the field blanking (BBC RD 1986/01 §1.1). The crossing and the servo's settling are [not scheduled](#not-scheduled-the-jump-crossing-d4) |
+| D4 | The jump itself | Instantaneous: the spot leaves one track and reads the same disc angle on the other. A commanded jump is placed in the field blanking (BBC RD 1986/01 §1.1). The crossing and the servo's settling are [not scheduled](#not-scheduled-the-jump-crossing-d4) here (since modelled by the signal-loss plan) |
 | D5 | Lead-in and lead-out geometry | Two new `disc_cutter` keys give the input's programme frames, the first and the last. The validator applies §4.10–4.14 per area: the programme from at least 55 mm to at most 145 mm, the lead-in up to the programme, the lead-out at least 2 mm long. Without the keys every frame is programme, as today |
 | D6 | What a decode is judged on | The order of fields it outputs, against the played sequence. Each whole field's content, with the existing metrics. The VBI codes of every field, including the lead-in, lead-out and picture stop codes. Audio and EFM errors confined to a window around each splice. A field containing a splice is reported, not judged, because no source says what a decoder should output for one. The comparator's notes on repeats and gaps become metrics |
 | D7 | Holding the edges a jump needs | A retained store, bounded at 4 GB of edges (Task 1.1, with the user). S10 passes on only the edges within the arc intervals the schedule reads, each widened by a revolution and the 2 mm defect margin; the S11 renderers keep every edge from the lowest arc still to be read, and find their window again after a jump. Measured: 1.628 × 10⁷ edges/s on NTSC and 1.415 × 10⁷ on PAL, the same on CAV inner, outer and CLV (the prediction of 1.6–2.0 × 10⁷ held on NTSC; PAL is below it, its carrier being lower), about 13–14 MB of edges per frame at 24 bytes an edge. A disc run takes 0.23 s/frame (NTSC) and 0.33 s/frame (PAL) with the ideal readout, about 0.5–0.7 s/frame with the phase-pit model and 2.3–2.8 s/frame with crosstalk (peak 0.65 GB); S1–S9 take at most 0.17 s/frame. The cases: a 300-frame still frame holds three revolutions of edges (about 40 MB); a 2× reverse play over 100 frames holds the 100 frames (about 1.3 GB); a forward jump of 1000 tracks holds little, and S1–S9 still pass the skipped frames (about 3 minutes); a 900-track lead-in is a forward read. The validator refuses a schedule whose retained recording time, at the bound of two edges per cycle of the highest carrier, exceeds 4 GB: about 8.5 s of recording on NTSC and 10.5 s on PAL. A per-segment pass of S1–S9 was rejected: the integrator and IIR states of S4, S5, S7 and A2–A4 cannot be restored at a segment's start without replaying the run from its beginning |
@@ -353,8 +356,11 @@ still, step forward and back, slow, fast and reverse. Unit tests in
 [signal loss plan](signal-loss-and-artefacts-plan.md): a jump with a
 `crossing_us` moves the spot across the tracks, and the servo settles after
 it ([S10 note](disc-model/s10-playback-mechanics.md#loss-of-tracking)). A
-jump without one is still instantaneous. The notes below are kept as the
-record of what was planned.
+jump without one is still instantaneous. Phase 3 of that plan judged a
+decode of it on both standards: ld-decode invents no field, and a CAV
+field after a crossing matches the forward read at once but at one PAL
+crossing ([findings](ld-decode-findings.md#signal-loss-and-artefacts)).
+The notes below are kept as the record of what was planned.
 
 Phases 1 and 2 use an instantaneous jump. Modelling the crossing itself is
 left until a decode shows that it matters, or a source gives the crossing's

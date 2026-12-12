@@ -324,6 +324,15 @@ covered. Update this plan's status.
   crossing's row is closed, and the playback row keeps only scan, search
   and spin-down.
 - The coverage-gaps note marks gaps 1–4 and 6 as judged.
+- The user documentation:
+  - [Round-trip testing](../../docs/user-manual/round-trip-testing.md)
+    describes the `--signal-loss` runs, J7 and J8, and what they show.
+  - The disc model summary and the mastering flow's overview list loss of
+    tracking, laser rot and the spurs, which Phases 1 and 2 had added only
+    to their process pages.
+  - `TESTING.md` describes the runs.
+  - The feature notes' index lists this plan and the coverage-gaps note.
+  - The playback-events plan marks its jump crossing as taken on here.
 - The end checks:
   - 327 script self-tests.
   - `doc_diagrams.py --check`.

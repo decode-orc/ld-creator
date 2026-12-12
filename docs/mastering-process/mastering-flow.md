@@ -84,10 +84,10 @@ flowchart TB
 | 13 | [Recording limiter](recording-limiter.md) | Turns the carrier into on/off laser switching times, one where it crosses the slice level | The limiter that drives the recorder's laser modulator | — |
 | 14 | [Disc cutting](disc-cutting.md) | Places each edge on the spiral track at the CAV or CLV speed (CAV one turn per frame; CLV 10.1–11.4 m/s on NTSC, 8.4–9.5 m/s on PAL, §4.7); can model the cutting spot's exposure and the recorder's aperture corrector | The laser beam recorder exposing photoresist on a rotating glass master | `disc_cutter` |
 | 15 | [Replication](replication.md) | Copies the master's pit map to the pressed disc; can give the pits a width, depth and wall slope, and the disc surface noise | Electroforming the stampers and pressing the discs | `disc_replicator` |
-| 16 | [Playback mechanics](playback-mechanics.md) | Moves the reading spot along the track; can add eccentricity, time-base error, focus error, tilt and a tracking offset | The player's spindle, tracking and focus servos, and the disc's mechanical faults | `playback_mechanics` |
+| 16 | [Playback mechanics](playback-mechanics.md) | Moves the reading spot along the track; can add eccentricity, time-base error, focus error, tilt and a tracking offset, and play the disc as a player does: track jumps, loss of tracking and a start-up | The player's spindle, tracking and focus servos, and the disc's mechanical faults | `playback_mechanics` |
 | 17 | [Optical readout](optical-readout.md) | Reads the pits through the IEC reference optics into a photodiode signal, by scalar diffraction from phase pits when the pit width is set; can read the neighbouring tracks (crosstalk) | The player's laser pickup | `optical_readout` |
-| 18 | [Player front end](player-front-end.md) | Amplifies the photodiode signal to the RF a capture is taken from; can use a measured player's response and add detector noise | The photodiode preamplifier and the RF test point | `player_front_end` |
-| 19 | [RF capture](rf-capture.md) | Filters, levels and digitises the RF at 40 MHz | The Domesday Duplicator capture device | `rf_capture` |
+| 18 | [Player front end](player-front-end.md) | Amplifies the photodiode signal to the RF a capture is taken from; can use a measured player's response and add detector noise and the player's spurs | The photodiode preamplifier and the RF test point | `player_front_end` |
+| 19 | [RF capture](rf-capture.md) | Filters, levels and digitises the RF at 40 MHz; can add the capture's 10 MHz line | The Domesday Duplicator capture device | `rf_capture` |
 | 20 | [RF file](rf-file.md) | Writes the samples as the Domesday Duplicator's `.ddd.flac` (or `.s16`), with a resolved project beside them | The capture file that ld-decode reads | `output` |
 
 The project blocks are described key by key in the [project file reference](../reference/project-file.md).
@@ -103,19 +103,23 @@ By default every process runs at its **ideal setting**: a disc nominal in every 
 | The recorder's aperture corrector (video only; on PAL CLV below 8.48 m/s it needs a smaller spot than the default) | [Disc cutting](disc-cutting.md#aperture-corrector) |
 | Pit width, depth and wall slope | [Replication](replication.md#pit-geometry), read as [phase pits](optical-readout.md#phase-pits) |
 | Disc surface noise | [Replication](replication.md#surface-noise) |
-| Disc defects (dropouts) | [Replication](replication.md#disc-defects) |
+| Disc defects (dropouts) and laser rot | [Replication](replication.md#disc-defects) |
 | Eccentricity and a time-base error with real players' spectrum | [Playback mechanics](playback-mechanics.md#eccentricity-and-time-base-error) |
 | Focus error and tilt | [Playback mechanics](playback-mechanics.md#focus-error-and-tilt) |
 | Tracking offset | [Playback mechanics](playback-mechanics.md#tracking-offset) |
+| Track jumps and a start at any angle | [Playback mechanics](playback-mechanics.md#playback-events) |
+| Loss of tracking: track crossings, an open tracking loop, focus acquisition and the spindle's run-up | [Playback mechanics](playback-mechanics.md#loss-of-tracking-and-start-up) |
 | Crosstalk from the adjacent tracks | [Optical readout](optical-readout.md#crosstalk) |
 | A measured player's response | [Player front end](player-front-end.md#player-profile) |
 | Detector noise | [Player front end](player-front-end.md#detector-noise) |
+| A player's spurs, from its own clocks | [Player front end](player-front-end.md#spurs) |
+| The capture's 10 MHz line | [RF capture](rf-capture.md#what-ld-creator-does) |
 
 Every value is checked against its IEC 60857 (NTSC) or IEC 60856 (PAL) tolerance where the standard sets one. The noise is random but reproducible: each process with noise has a `seed` key, so the same project always gives the same RF. A summary of the effects and how to use them is in [Disc model](../user-manual/disc-model.md#disc-impairments).
 
 !!! note "Not yet modelled"
-    - **A player's servo dynamics**: out of scope. Only their effect on the RF, the time-base error, is modelled ([Playback mechanics](playback-mechanics.md#eccentricity-and-time-base-error)).
-    - **Capture-device imperfections**: the modelled Domesday Duplicator has no converter, amplifier or clock errors beyond its filter and quantisation.
+    - **A player's servo dynamics in play**: out of scope. Only their effect on the RF, the time-base error, is modelled ([Playback mechanics](playback-mechanics.md#eccentricity-and-time-base-error)), with the tracking servo's settling after a jump and the spindle's run-up at a start ([Loss of tracking and start-up](playback-mechanics.md#loss-of-tracking-and-start-up)). Scan, search and the spindle's run-down are not modelled.
+    - **Capture-device imperfections**: the modelled Domesday Duplicator has no converter, amplifier or clock errors beyond its filter, its quantisation and the 10 MHz line of its clock, and no reflection in the cable, which no capture shows.
 
 ## Where the numbers come from
 
