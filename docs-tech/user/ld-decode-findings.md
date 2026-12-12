@@ -1103,6 +1103,81 @@ history, not only on that field's RF, and two decodes of the same fields
 can differ by its correction. What triggers the second change is not
 known from the log.
 
+## Signal loss and artefacts
+
+Signal-loss plan Task 3.2: ld-decode's decode of discs read through a
+slow track crossing, the tracking loop open, a player's start, laser
+rot, and players' spurs, and the options that address them (NTSC
+metrics document, "Signal loss and artefacts"; results in its Results
+and the PAL document's). Everything here is from ld-decode's output
+files and log, and from `ld-find-start`'s output.
+
+**What is confirmed.** On both standards:
+
+- **The loss of tracking.** ld-decode invents no field through a
+  crossing that ends inside the field blanking or 29 lines past it, or
+  through 45 ms with the loop open and the settling after it. It outputs
+  a field beside most reads that the disturbance touches (J1). On CAV the
+  field after each landing matches the forward read's at once (J3, J7),
+  except for PAL's first crossing (below).
+- **The start.** ld-decode outputs nothing from the focus path or the
+  run-up. Its log shows it skipping one second of RF twice where it
+  finds no sync. It starts at the first programme field and leaves out
+  the 7–8 lead-in fields read after the settling.
+- **`ld-find-start`** reports a CAV run with its first field in the
+  lead-in, 1.1–1.3 fields before the programme, after the settling (J8).
+- **Laser rot.** The calibrated rot is not marked as dropout at either
+  coverage (R1). On PAL the losses beside it are detected exactly as
+  without it (R2).
+- **`--V4300D_coherent_subtract`** leaves a clean decode unchanged on
+  both standards (A3). On PAL it removes 88 % of the picture noise that
+  LD-V4300D unit 1's spurs add (P1 +3.36 to +0.39 mV). On NTSC it changes
+  nothing, as its help ("PAL only") says.
+
+### S1: Echo cancel on noiseless RF
+
+**Class: decoder characteristic.** `--rf_echo_cancel` applies its
+correction "only when it measurably reduces the echo" (its help). On the
+ideal disc's RF, which has no echo, it reports one:
+
+- NTSC: "cancelling taps 12:-0.357, 25:0.083", then 12 at about −0.28.
+- PAL: "20:-0.164".
+
+The correction moves nearly every measurement: chroma level by up to 71 %
+(NTSC) and 20 % (PAL), chroma phase by up to 35°, and P1 by +2.3 IRE and
++15.6 mV on average.
+
+On three real NTSC captures (`--length 8`) it reports only small taps
+(0.06–0.11). On the model disc with rot's noise it reports none. The
+captures show no echo ([S13](disc-model/s13-rf-capture.md#reflection-not-observed)),
+so this is a false detection on noiseless FM, which no real capture is.
+It says nothing about the option on real discs.
+
+### S2: Rot's noise at 3 fewer detections (NTSC)
+
+**Class: unattributed.** With the calibrated rot, NTSC's decode of the
+spots at 145 mm has 149 hits and 130 misses, against 152 and 127 without
+rot. PAL's are the same with and without. The 3 losses were not
+examined.
+
+### S3: PAL's first crossing
+
+**Class: unattributed.** On PAL `crossing_still`, the field after the
+first of 20 one-track crossings takes 48 lines to match the forward
+read's. The other 19 take none, and NTSC's take none.
+
+### The start and the chroma DG servo
+
+ld-decode's chroma DG servo change ([P3](#p3-a-second-chroma-dg-servo-change))
+falls about 15 frames after a decode's start. A decode that starts at
+the programme, as a start-up's does, therefore has the change inside the
+judged programme. On NTSC this puts frames 16–25 3.5–5° apart in chroma
+phase from a decode that started at the lead-in. On PAL, the second
+change occurs in every playback decode of the run but the lead-in
+reference's. So the start-up decode's measured fields stand about 3.4°
+from that reference's throughout. These are the servo's history, not
+the RF.
+
 ## PAL
 
 The PAL round trip's discrepancies (PAL plan Task 7.5). The measurements,

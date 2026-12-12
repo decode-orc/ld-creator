@@ -55,6 +55,7 @@ import argparse
 import datetime
 import json
 import math
+import re
 import subprocess
 import sys
 import time
@@ -157,6 +158,14 @@ class Variant:
     # against instead of the baseline, when the effect needs a setting the
     # baseline lacks (crosstalk needs the pit geometry).
     reference: str = ""
+    # Signal-loss plan, Phase 3: the run's decodes, in place of the
+    # standard's ((suffix, extra ld-decode arguments, label), ...); another
+    # run whose RF it decodes instead of running ld-creator; the run with
+    # the same artefact decoded with the defaults, whose A/B its option
+    # should bring back (A2).
+    decodes: tuple = ()
+    rf_from: str = ""
+    option_of: str = ""
 
 
 # The readout model of the plan Phase 8 and 9 runs with pit geometry: with
@@ -1633,6 +1642,69 @@ def dropout_scores(truth_rf: Path, decoded: Path, data: dict, reference_cvbs: Pa
     return out
 
 
+def rot_result(rf: Path, decoded: Path, data: dict, rot_rows: list, scores: dict,
+               reference_cvbs: Path | None, reference_data: dict, reference_ab: dict | None,
+               setup: Setup) -> dict:
+    """R1 and R2 of a run with laser rot (metrics document, "Signal loss and
+    artefacts"): the decode's dropouts away from the losses, inside and
+    outside the rot spans, against the same disc without rot; and, when the
+    reference has losses of its own, DO1-DO3 beside its."""
+    tolerance = scores["tolerance_s"]
+    truth_rows = dropc.read_runs(truth_dropouts_path(rf))
+    decoded_rows = dropc.read_runs(Path(str(decoded) + ".dropouts.meta"))
+    out = {"r1": dropc.rot_scores(truth_rows, rot_rows, decoded_rows, data["pairs"],
+                                  setup.name, tolerance),
+           "self_check": dropc.rot_self_check(rot_rows, setup.name), "without": None}
+    if reference_cvbs is not None:
+        reference_rows = dropc.read_runs(Path(str(reference_cvbs.with_suffix("")) +
+                                              ".dropouts.meta"))
+        reference_truth = (dropc.read_runs(truth_dropouts_path(rf_of_decode(reference_cvbs)))
+                           if truth_dropouts_path(rf_of_decode(reference_cvbs)).exists()
+                           else [])
+        out["without"] = dropc.rot_scores(reference_truth, [], reference_rows,
+                                          reference_data["pairs"], setup.name, tolerance)
+    if reference_ab is not None and "dropouts" in reference_ab:
+        keys = ("hits", "misses", "false_alarms", "false_alarms_per_frame")
+        out["r2"] = {"with": {k: scores[k] for k in keys},
+                     "without": {k: reference_ab["dropouts"][k] for k in keys}}
+    return out
+
+
+def rf_of_decode(decoded_cvbs: Path) -> Path:
+    """The RF a `<run>[suffix]_decoded.cvbs` decodes, beside it."""
+    name = decoded_cvbs.name.removesuffix(".cvbs").removesuffix("_decoded")
+    for suffix, _, _ in PAL_DECODES:
+        if suffix and name.endswith(suffix):
+            name = name.removesuffix(suffix)
+    return decoded_cvbs.with_name(name + RF_SUFFIX)
+
+
+def option_rows(artefact_rows: list, option: list) -> list:
+    """A2: for each measurement the artefact moves (A1), the change with the
+    decoder's option, and whether it is smaller."""
+    mine = {r["key"]: r for r in option}
+    out = []
+    for a in artefact_rows:
+        if "worst" not in a or a["key"] not in mine or "worst" not in mine[a["key"]]:
+            continue
+        o = mine[a["key"]]
+        out.append({"key": a["key"], "unit": a["unit"], "artefact_mean": a["mean"],
+                    "artefact_worst": a["worst"], "option_mean": o["mean"],
+                    "option_worst": o["worst"],
+                    "smaller": abs(o["worst"]) <= abs(a["worst"])
+                    and abs(o["mean"]) <= abs(a["mean"])})
+    return out
+
+
+def option_table(rows: list) -> str:
+    out = ["| Metric | A1 mean / largest | With the option: mean / largest | Smaller |",
+           "|---|---|---|---|"]
+    out += [f"| {r['key']} | {r['artefact_mean']:+.3f} / {r['artefact_worst']:+.3f} | "
+            f"{r['option_mean']:+.3f} / {r['option_worst']:+.3f} | "
+            f"{'yes' if r['smaller'] else 'no'} |" for r in rows]
+    return "\n".join(out)
+
+
 def dropout_verdict(ab_rows: list, scores: dict) -> str:
     """A run with defects: the A/B over frames no dropout touches, DO2 and
     DO4 judged; the A/B over touched frames reported."""
@@ -1740,6 +1812,29 @@ LEAD_IN_FRAMES, LAST_PROGRAMME_FRAME, PICTURE_STOP_FRAME = 10, 69, 39
 PROGRAMME_START_MM = 55.0  # IEC 60857 and IEC 60856 §4.11
 LEAD_PROGRAMMES = ("cav", "clv")
 
+# Signal-loss plan, Phase 3 (metrics document, "Signal loss and
+# artefacts", "Test material"). The disc of the loss-of-tracking runs: the
+# readout sees the tracks the spot crosses (S10 note, "What the validator
+# checks"), with playback_checks.py's pits.
+TRACKING_BLOCKS = {"disc_replicator": {"pit_width_um": 0.8, "wall_angle_deg": 45},
+                   "optical_readout": {"model": "linear", "adjacent_tracks": "recorded"}}
+# A one-track crossing within the field blanking (S10 note: 20H + 1.5 µs =
+# 1272.6 µs on NTSC, 25H + 12 µs = 1612 µs on PAL).
+STILL_CROSSING_US = {"NTSC": 1200.0, "PAL": 1500.0}
+# A scan's jump and its crossing by the captures' law, 1.278 ms + 59.5 µs
+# per track (S10 note, "Crossing").
+SCAN_TRACKS = 10
+SCAN_CROSSING_US = 1278.0 + 59.5 * SCAN_TRACKS
+OPEN_LOOP_MS = 45.0
+# A player's start (S10 note, "Start-up"): the lowest speed the key allows,
+# focus from beyond the 10 µm focus limit, the captures' fastest run-up
+# (10th percentile, 1.8 s). The run starts at frame 3 of the lead-in, where
+# the loop closes again (CAV: the spot holds its radius), and reads on to
+# START_UP_END_FRAME, the frame after the programme's last.
+START_UP = {"speed_fraction": 0.05, "focus_start_um": 30, "focus_rate_um_per_ms": 1,
+            "run_up_ms": 1800}
+START_UP_FRAME, START_UP_END_FRAME = 3, LAST_PROGRAMME_FRAME + 1
+
 
 def field_period_s(setup: Setup) -> float:
     return 1001 / 60000 if setup.name == "NTSC" else 1 / 50
@@ -1833,6 +1928,24 @@ def playback_block(mode: str, setup: Setup, cutter: dict | None = None) -> dict:
                           unintended((LEAD_FIELDS + 38 + SPLICE_AT_FIELDS) * t_field, -5)]}
     if mode == "audio_forward":
         return {"start_frame": 104, "field_count": 104}
+    # Signal-loss plan, Phase 3.
+    if mode == "crossing_still":
+        jump = commanded(first, -1, 19)
+        jump["crossing_us"] = STILL_CROSSING_US[setup.name]
+        return {"start_frame": start, "field_count": LEAD_FIELDS + 42 + tail, "jumps": [jump]}
+    if mode == "crossing_scan":
+        jump = commanded(first, SCAN_TRACKS, 1, 8)
+        jump["crossing_us"] = SCAN_CROSSING_US
+        return {"start_frame": start, "field_count": LEAD_FIELDS + 16 + tail, "jumps": [jump]}
+    if mode == "open_loop":
+        return {"start_frame": start, "field_count": LEAD_FIELDS + 52,
+                "open_loop": [{"time_s": splice_s, "duration_ms": OPEN_LOOP_MS}]}
+    if mode == "start_up":
+        settle_s = (abs(START_UP["focus_start_um"]) / START_UP["focus_rate_um_per_ms"]
+                    + START_UP["run_up_ms"]) * 1e-3
+        fields = math.ceil(settle_s / t_field - 1e-9) + 2 * (START_UP_END_FRAME - START_UP_FRAME)
+        return {"start_frame": START_UP_FRAME, "field_count": fields,
+                "start_up": dict(START_UP)}
     raise ValueError(f"no mode of play {mode}")
 
 
@@ -1847,6 +1960,8 @@ class PlaybackRun:
     reference: str  # the forward read whose decode J2 and J3 compare with
     analogue: bool = False
     efm: bool = False
+    # Signal-loss plan, Phase 3: the disc carries TRACKING_BLOCKS.
+    tracking: bool = False
 
 
 def playback_runs(setup: Setup) -> dict:
@@ -1885,6 +2000,97 @@ def playback_runs(setup: Setup) -> dict:
                              "a still frame", "audio_skips", programme, "cav_inner",
                              f"{programme}_forward", analogue, efm)]
     return {r.name: r for r in runs}
+
+
+def signal_loss_playback_runs(setup: Setup) -> dict:
+    """The loss-of-tracking runs and their forward references (metrics
+    document, "Signal loss and artefacts", "Test material")."""
+    cav, clv = "CAV 55 mm, pits and neighbours", "CLV from 55 mm, pits and neighbours"
+    still_us = STILL_CROSSING_US[setup.name]
+    runs = [
+        PlaybackRun("tracking_forward", f"{cav}, read forward (reference)", "", "round_trip",
+                    "cav_inner", "", tracking=True),
+        PlaybackRun("tracking_clv_forward", f"{clv}, read forward (reference)", "",
+                    "round_trip", "clv", "", tracking=True),
+        PlaybackRun("tracking_lead_forward", f"{cav}, lead-in, programme and lead-out read "
+                    "forward (reference)", "", "lead_cav", "cav_inner", "", tracking=True),
+        PlaybackRun("crossing_still", f"{cav}, still frame, each jump crossing one track in "
+                    f"{still_us:g} µs", "crossing_still", "round_trip", "cav_inner",
+                    "tracking_forward", tracking=True),
+        PlaybackRun("crossing_scan", f"{cav}, two jumps of +{SCAN_TRACKS} tracks, each "
+                    f"crossing in {SCAN_CROSSING_US:g} µs", "crossing_scan", "round_trip",
+                    "cav_inner", "tracking_forward", tracking=True),
+        PlaybackRun("open_loop", f"{cav}, the tracking loop open for {OPEN_LOOP_MS:g} ms",
+                    "open_loop", "round_trip", "cav_inner", "tracking_forward", tracking=True),
+        PlaybackRun("clv_open_loop", f"{clv}, the tracking loop open for {OPEN_LOOP_MS:g} ms",
+                    "open_loop", "round_trip", "clv", "tracking_clv_forward", tracking=True),
+        PlaybackRun("start_up", f"{cav}, a player's start into the lead-in: focus, a "
+                    f"{START_UP['run_up_ms'] / 1000:g} s run-up from "
+                    f"{START_UP['speed_fraction']:g} of speed", "start_up", "lead_cav",
+                    "cav_inner", "tracking_lead_forward", tracking=True),
+    ]
+    return {r.name: r for r in runs}
+
+
+# The measured spur sets, as keys (S12 note, "Spurs"; S13 note, "Spurs"):
+# (frequency in Hz, level in dB).
+SPURS_V4300D = ((8.4682e6, -36.5), (4.2341e6, -55.5), (4.9157e6, -61.5), (4.1459e6, -62.5),
+                (4.0577e6, -63.0), (3.6166e6, -65.0), (3.8813e6, -66.0))
+SPURS_V2600 = ((0.7000e6, -56.5), (0.8200e6, -59.5), (2.0454e6, -66.0))
+CAPTURE_SPUR_HZ = 10.0e6
+# The capture line's key: the most common set-up's, and CLD-V2600's.
+CAPTURE_SPUR_DB = {"common": -55.5, "v2600": -69.5}
+SIGNAL_LOSS_DEFAULT_DECODE = (("", (), ""),)
+
+
+def spur_blocks(lines: tuple, capture_db: float) -> dict:
+    return {"player_front_end": {"spurs": [{"frequency_hz": f, "level_db": db}
+                                           for f, db in lines]},
+            "rf_capture": {"spurs": [{"frequency_hz": CAPTURE_SPUR_HZ, "level_db": capture_db}]}}
+
+
+def signal_loss_variants(setup: Setup) -> dict:
+    """The rot and artefact A/B runs (metrics document, "Signal loss and
+    artefacts", "Test material"), each decoded once (`decodes`)."""
+    one = SIGNAL_LOSS_DEFAULT_DECODE
+    subtract = (("", ("--V4300D_coherent_subtract",), ""),)
+    echo = (("", ("--rf_echo_cancel",), ""),)
+
+    def rot(**keys):
+        return {"disc_replicator": {"defects": {**NO_SPOTS, "rot": dict(keys)}}}
+
+    spots = next(v for v in setup.sweeps if v.name == "sweep_dropouts_145mm")
+    with_spots = json.loads(json.dumps(spots.blocks))
+    with_spots["disc_replicator"]["defects"]["rot"] = {}
+    runs = [
+        Variant("rot_55mm", "Laser rot (calibrated defaults), CAV 55 mm", "cav_inner", rot(),
+                decodes=one),
+        Variant("rot_145mm", "Laser rot (calibrated defaults), CAV 145 mm", "cav_outer", rot(),
+                decodes=one),
+        Variant("rot_145mm_patchy", "Laser rot at coverage 0.5, CAV 145 mm", "cav_outer",
+                rot(coverage=0.5), decodes=one),
+        Variant("rot_145mm_spots", f"Laser rot with spots at {DROPOUT_DENSITY} per cm², "
+                "CAV 145 mm", "cav_outer", with_spots, reference="sweep_dropouts_145mm",
+                decodes=one),
+        Variant("spurs_v4300d", "LD-V4300D unit 1's spurs and the capture's 10 MHz line, "
+                "CAV 55 mm", "cav_inner",
+                spur_blocks(SPURS_V4300D, CAPTURE_SPUR_DB["common"]), decodes=one),
+        Variant("spurs_v4300d_subtract", "LD-V4300D unit 1's spurs, ld-decode "
+                "--V4300D_coherent_subtract", "cav_inner", {}, decodes=subtract,
+                rf_from="spurs_v4300d", option_of="spurs_v4300d"),
+        Variant("cav_inner_v4300d_subtract", "The ideal disc, ld-decode "
+                "--V4300D_coherent_subtract", "cav_inner", {}, decodes=subtract,
+                rf_from="cav_inner"),
+        Variant("cav_inner_echo_cancel", "The ideal disc, ld-decode --rf_echo_cancel",
+                "cav_inner", {}, decodes=echo, rf_from="cav_inner"),
+    ]
+    if setup.name == "NTSC":
+        # The CLD-V2600 is an NTSC player (the captures').
+        runs.insert(6, Variant("spurs_v2600", "CLD-V2600's spurs and the capture's 10 MHz "
+                               "line, CAV 55 mm", "cav_inner",
+                               spur_blocks(SPURS_V2600, CAPTURE_SPUR_DB["v2600"]),
+                               decodes=one))
+    return {v.name: v for v in runs}
 
 
 def lead_programme(setup: Setup, fmt: str) -> str:
@@ -1928,6 +2134,9 @@ def playback_project(run: PlaybackRun, rf_path: str, setup: Setup) -> dict:
         name = ("audio_efm" if setup.name == "NTSC" else run.programme) + f"_{run.disc}"
         project = audio_run_project(setup.audio_runs[name], rf_path, setup)
     project["project"] = {"name": run.name, "description": run.title}
+    if run.tracking:
+        for block, keys in TRACKING_BLOCKS.items():
+            project.setdefault(block, {}).update(keys)
     if run.mode:
         cutter = project["disc_cutter"]
         project.setdefault("playback_mechanics", {})["playback"] = \
@@ -1942,7 +2151,10 @@ def reference_demodulator_applies(project: dict) -> bool:
     playback = project.get("playback_mechanics", {}).get("playback", {})
     if playback.get("start_field", 1) != 1 or playback.get("start_offset_us", 0):
         return False
-    return project["disc_cutter"]["format"] == "cav" or not playback.get("jumps")
+    if playback.get("start_up"):
+        return False  # read at other speeds, so off the field periods
+    return project["disc_cutter"]["format"] == "cav" or not (playback.get("jumps")
+                                                             or playback.get("open_loop"))
 
 
 def reference_scores(truth, playback: dict, reference_cvbs, setup: Setup) -> dict:
@@ -1955,7 +2167,7 @@ def reference_scores(truth, playback: dict, reference_cvbs, setup: Setup) -> dic
     table = pc._metric_tables(lay)
     field_samples = playback["field_period_s"] * playback["rf_sample_rate_hz"]
     for i, r in enumerate(playback["fields"]):
-        if not r["whole"]:
+        if not r["whole"] or not r.get("on_track", True):
             continue
         period = int(math.floor(r["first_rf_sample"] / field_samples + 0.5))
         k, slot = divmod(period, 2)
@@ -1987,6 +2199,28 @@ def decode_start_s(result, playback: dict) -> float | None:
         if read["whole"]:
             return read["first_rf_sample"] / rate - f * t_field
     return None
+
+
+FIND_START_SAMPLE = re.compile(r"first decoded field sample (\d+)")
+FIND_START_FRAME = re.compile(r"--start (\d+)")
+
+
+def find_start(rf: Path, setup: Setup, log, reuse: bool) -> dict:
+    """ld-find-start on a run's RF, with its defaults (J8). It exits 1 when it
+    finds no start, which is a result, not a failure."""
+    cache = rf_stem(rf).with_name(rf_stem(rf).name + ".find_start.txt")
+    command = ["ld-find-start", setup.ld_decode_flag, rf.name]
+    if not (reuse and cache.exists()):
+        log.file.write(f"# {' '.join(command)}\n")
+        done = subprocess.run(command, cwd=rf.parent, capture_output=True, text=True,
+                              check=False)
+        cache.write_text(done.stdout + done.stderr)
+    text = cache.read_text()
+    sample = FIND_START_SAMPLE.search(text)
+    frame = FIND_START_FRAME.search(text)
+    return {"command": " ".join(command), "output": text.strip(),
+            "sample": int(sample.group(1)) if sample else None,
+            "start": int(frame.group(1)) if frame else None}
 
 
 def run_playback(run: PlaybackRun, out: Path, ld_creator: Path, args, log, setup: Setup,
@@ -2022,8 +2256,13 @@ def run_playback(run: PlaybackRun, out: Path, ld_creator: Path, args, log, setup
     stem = rf_stem(rf)
     playback = json.loads(stem.with_name(stem.name + ".playback.json").read_text())
     truth = cc.read_cvbs(out / f"{playback_truth_name(run, setup)}.cvbs")
+    found = None
+    if run.mode == "start_up":
+        found = find_start(rf, setup, log, args.reuse)
+        result["find_start"] = found
     comparison = pc.compare(truth, playback, cc.read_cvbs(decoded.with_suffix(".cvbs")),
-                            cc.read_cvbs(decoded_of[run.reference]))
+                            cc.read_cvbs(decoded_of[run.reference]),
+                            find_start_sample=found["sample"] if found else None)
     result.update(comparison.to_json())
     result["table"] = pc.markdown(comparison)
     result["reference_run"] = run.reference
@@ -2065,11 +2304,17 @@ def run_playback(run: PlaybackRun, out: Path, ld_creator: Path, args, log, setup
 def playback_markdown(results: dict, check: dict | None) -> list:
     out = ["## Playback events", ""]
     if check is not None:
-        out += [f"Comparator check (metrics document, \"Playback events\"): truth-built decode "
+        out += [f"Comparator check (metrics document, \"Playback events\"; runs "
+                f"{', '.join(check.get('runs', []))}): truth-built decode "
                 f"{'exact' if check['built'] else 'NOT exact'}; a removed field "
                 f"{'found' if check['removed'] else 'NOT found'}; a doubled field "
                 f"{'found' if check['doubled'] else 'NOT found'}; swapped fields "
-                f"{'found' if check['swapped'] else 'NOT found'}.", ""]
+                f"{'found' if check['swapped'] else 'NOT found'}"
+                + ("" if "doubled_in_disturbance" not in check else
+                   "; a field doubled in a disturbance "
+                   + ("in it, not invented" if check["doubled_in_disturbance"]
+                      else "NOT placed in it"))
+                + ".", ""]
     for name, r in results.items():
         out += [f"### {r['title']}", "",
                 f"Run `{name}`, project `{r['project']}`; RF samples SHA-256 "
@@ -2088,6 +2333,8 @@ def playback_markdown(results: dict, check: dict | None) -> list:
                        f"±{s['threshold']:g}")
         if bad:
             out.append("")
+        if "find_start" in r:
+            out += [f"`{r['find_start']['command']}`: {r['find_start']['output']}", ""]
         j3 = [f"{x['kind']} {x['tracks']:+d} at sample {x['rf_sample']}: "
               + (f"{x['lines']} lines" if x["lines"] is not None else x["note"])
               + (f", placed {x['placement']}" if x.get("placement") else "")
@@ -2251,9 +2498,26 @@ def report(versions, check, results, ab=None, audio=None, audio_check=None, setu
                     else "; a dropout touches every frame, so it is judged on DO2 and DO4")
                    if "dropouts" in r else "")
                 + ".", "", r["table"], ""]
+        if "ld_decode" in r and r.get("rot") is None and "dropouts" not in r:
+            out += [f"ld-decode command: `{r['ld_decode']}`.", ""]
         if "dropouts" in r:
             out += [f"### A/B: {r['title']}: dropouts", ""]
             out += dropout_markdown(r["dropouts"], r["touched_rows"])
+        if "rot" in r:
+            rot = r["rot"]
+            out += [f"### A/B: {r['title']}: laser rot", "",
+                    "Judged by the A/B above; DO1-DO4, R1 and R2 reported (metrics, "
+                    "\"Signal loss and artefacts\").", "",
+                    dropc.rot_markdown(rot["r1"], rot["without"]), ""]
+            if "r2" in rot:
+                w, wo = rot["r2"]["with"], rot["r2"]["without"]
+                out += [f"R2: with rot {w['hits']} hits, {w['misses']} misses, "
+                        f"{w['false_alarms']} false alarms; without, {wo['hits']}, "
+                        f"{wo['misses']} and {wo['false_alarms']} (reported).", ""]
+        if "a2" in r:
+            out += [f"### A/B: {r['title']}: A2", "",
+                    f"Each measurement `{r['option_of']}` moves (A1), and its change with the "
+                    "option (reported).", "", option_table(r["a2"]), ""]
         if "reference" in r:
             out += [f"### A/B: {r['title']}: reference demodulator", "",
                     "`reference-demod` with "
@@ -2315,6 +2579,14 @@ def main(argv=None) -> int:
                         help="the playback-event runs (playback-events plan Task 2.2; none "
                              "named: all), each judged against its forward read by "
                              "J1-J6 (metrics document, \"Playback events\")")
+    parser.add_argument("--signal-loss", nargs="*",
+                        choices=sorted({n for st in (NTSC, PAL)
+                                        for n in (*signal_loss_playback_runs(st),
+                                                  *signal_loss_variants(st))}),
+                        help="the signal-loss plan's Phase 3 runs (none named: all): loss of "
+                             "tracking and a player's start (J1-J8), laser rot and spurs "
+                             "(A/B, R1, R2, A1-A3; metrics document, \"Signal loss and "
+                             "artefacts\")")
     args = parser.parse_args(argv)
     setup = PAL if args.standard == "pal" else NTSC
     runs_of_standard = setup.audio_runs
@@ -2325,8 +2597,12 @@ def main(argv=None) -> int:
                 for n in (names or []) if n not in runs_of_standard]
     unknown += [n for n in (args.variants or []) if n not in setup.variants]
     unknown += [n for n in (args.sweep or []) if n not in sweeps]
-    all_playback = playback_runs(setup)
+    loss_playback = signal_loss_playback_runs(setup)
+    loss_variants = signal_loss_variants(setup)
+    all_playback = {**playback_runs(setup), **loss_playback}
     unknown += [n for n in (args.playback or []) if n not in all_playback]
+    unknown += [n for n in (args.signal_loss or [])
+                if n not in loss_playback and n not in loss_variants]
     if unknown:
         parser.error(f"not a {setup.name} run: {', '.join(unknown)}")
 
@@ -2335,6 +2611,10 @@ def main(argv=None) -> int:
         variants += [setup.variants[n] for n in (args.variants or sorted(setup.variants))]
     if args.sweep is not None:
         variants += [v for v in setup.sweeps if not args.sweep or v.name in args.sweep]
+    loss_names = (None if args.signal_loss is None
+                  else args.signal_loss or [*loss_playback, *loss_variants])
+    if loss_names is not None:
+        variants += [loss_variants[n] for n in loss_names if n in loss_variants]
     # A run judged against another runs after it; a reference that was not
     # asked for is added.
     ordered = []
@@ -2344,6 +2624,9 @@ def main(argv=None) -> int:
             return
         if v.reference:
             place(setup.variants.get(v.reference) or sweeps[v.reference])
+        for before in (v.rf_from, v.option_of):
+            if before in loss_variants:
+                place(loss_variants[before])
         ordered.append(v)
 
     for v in variants:
@@ -2382,8 +2665,11 @@ def main(argv=None) -> int:
         playback_list.append(run)
 
     if args.playback is not None:
-        for name in args.playback or list(all_playback):
+        for name in args.playback or list(playback_runs(setup)):
             place_playback(all_playback[name])
+    for name in loss_names or []:
+        if name in loss_playback:
+            place_playback(loss_playback[name])
 
     build = args.build_dir.resolve()
     reference_decoder.set_build_dir(build)
@@ -2404,6 +2690,8 @@ def main(argv=None) -> int:
             print("The comparator's own check failed", file=sys.stderr)
             return 2
         results, titles, conformance = {}, {}, None
+        # Each run's RF and project, for a run that decodes another's RF.
+        rf_of, project_of = {}, {}
         # Each run's decoded CVBS, for the dropout runs' line control.
         decoded_cvbs = {}
         # The reference demodulator's decode of each run, for its A/B.
@@ -2412,6 +2700,8 @@ def main(argv=None) -> int:
             b = setup.baselines[name]
             command = [ld_creator, "--project", PROJECTS / f"{setup.prefix}_round_trip_{name}.yaml",
                        "--output-root", out]
+            rf_of[name] = out / f"{name}{RF_SUFFIX}"
+            project_of[name] = PROJECTS / f"{setup.prefix}_round_trip_{name}.yaml"
             if args.threads:
                 command += ["--threads", args.threads]
             outputs = [out / f"{name}{suffix}_decoded.cvbs" for suffix, _, _ in setup.decodes]
@@ -2453,7 +2743,10 @@ def main(argv=None) -> int:
         sweep_dir.mkdir(exist_ok=True)
         for v in variants:
             committed = PROJECTS / f"{setup.prefix}_round_trip_{v.name}.yaml"
-            if committed.exists():
+            if v.rf_from:
+                # Signal-loss plan, Phase 3: another run's RF, decoded again.
+                project, rf = project_of[v.rf_from], rf_of[v.rf_from]
+            elif committed.exists():
                 project = committed
                 rf = out / f"{v.name}{RF_SUFFIX}"
             else:
@@ -2462,20 +2755,23 @@ def main(argv=None) -> int:
                 # JSON is a subset of YAML.
                 project.write_text(json.dumps(variant_project(v, str(rf), setup), indent=2)
                                    + "\n")
+            rf_of[v.name], project_of[v.name] = rf, project
+            resolved = rf_stem(rf).with_name(rf_stem(rf).name + ".resolved.yaml")
             command = [ld_creator, "--project", project, "--output-root", out]
             if args.threads:
                 command += ["--threads", args.threads]
             b = setup.baselines[v.baseline]
+            decodes = v.decodes or setup.decodes
             # Each decode of the run is judged against the same decode of its
             # reference (PAL: ld-decode's defaults, and its servos off).
             fresh = not (args.reuse and all(
                 (rf.parent / f"{v.name}{suffix}_decoded.cvbs").exists()
-                for suffix, _, _ in setup.decodes))
-            if fresh:
+                for suffix, _, _ in decodes))
+            if fresh and not v.rf_from:
                 log.run(command)
             judged_against = v.reference or v.baseline
             sha = samples_sha256(rf)
-            for suffix, extra, label in setup.decodes:
+            for suffix, extra, label in decodes:
                 decoded = rf.parent / f"{v.name}{suffix}_decoded"
                 ld_decode = ["ld-decode", setup.ld_decode_flag, *b.ld_decode_args, *extra,
                              rf.name, decoded.name]
@@ -2508,9 +2804,30 @@ def main(argv=None) -> int:
                           f"{scores['false_alarms']} false alarms; DO2 {scores['do2']}"
                           + (f"; DO4 {scores['control']['verdict']}" if "control" in scores
                              else ""))
+                    rot_rows = dropc.read_spans(truth_dropouts_path(rf))
+                    if rot_rows:
+                        extra_fields["rot"] = rot_result(rf, decoded, data, rot_rows, scores,
+                                                         decoded_cvbs.get(against), base_data,
+                                                         ab.get(against), setup)
+                        check_rot = extra_fields["rot"]["self_check"]
+                        if not check_rot["ok"]:
+                            print(f"The rot comparator's own check failed: {check_rot}",
+                                  file=sys.stderr)
+                            return 2
+                        # Metrics, "Signal loss and artefacts": rot is judged
+                        # by its A/B; DO1-DO4, R1 and R2 are reported.
+                        judged = [r["verdict"] for r in rows if r["threshold"] is not None]
+                        verdict = ("refuted" if ("refuted" in judged or "no data" in judged)
+                                   else "confirmed")
+                        print("  " + dropc.rot_markdown(extra_fields["rot"]["r1"],
+                                                        extra_fields["rot"]["without"]))
+                if v.option_of and (v.option_of + suffix) in ab:
+                    extra_fields["a2"] = option_rows(ab[v.option_of + suffix]["rows"], rows)
+                    extra_fields["option_of"] = v.option_of + suffix
                 title = v.title + (f", ld-decode {label}" if label else "")
                 ab[v.name + suffix] = {**extra_fields,
                     "title": title, "baseline": against,
+                    "ld_decode": " ".join(str(x) for x in ld_decode),
                     "project": str(project.relative_to(REPO) if project.is_relative_to(REPO)
                                    else project.relative_to(out)),
                     "rf_samples_sha256": sha, "pairs": len(data["pairs"]),
@@ -2518,7 +2835,7 @@ def main(argv=None) -> int:
                     "rows": rows, "table": ab_table(rows),
                     "absolute": data["metrics"]}
                 print(f"A/B {title}: {verdict}")
-            if (not args.no_reference and judged_against in reference_data
+            if (not args.no_reference and judged_against in reference_data and not v.rf_from
                     and not has_time_base_error(resolved.read_text())):
                 # Reported, not judged: whether the RF itself carries the
                 # change, read by a decoder from the standard alone with the
@@ -2609,16 +2926,26 @@ def main(argv=None) -> int:
             decoded_of = {n: p for n, p in decoded_cvbs.items() if n in setup.baselines}
             for run in playback_list:
                 r = run_playback(run, out, ld_creator, args, log, setup, decoded_of)
-                if playback_check is None and "pairs" in r:
+                stem = rf_stem(out / "playback" / f"{run.name}{RF_SUFFIX}")
+                truth_json = (json.loads(stem.with_name(stem.name + ".playback.json")
+                                         .read_text()) if "pairs" in r else None)
+                # The comparator's own check, on the first run judged and on
+                # the first with disturbances (signal-loss plan, Phase 3).
+                if truth_json is not None and (
+                        playback_check is None or (truth_json.get("disturbances")
+                                                   and "doubled_in_disturbance"
+                                                   not in playback_check)):
                     import playback_compare as pc
-                    stem = rf_stem(out / "playback" / f"{run.name}{RF_SUFFIX}")
-                    playback_check = pc.self_check(
+                    check_now = pc.self_check(
                         cc.read_cvbs(out / f"{playback_truth_name(run, setup)}.cvbs"),
-                        json.loads(stem.with_name(stem.name + ".playback.json").read_text()))
-                    print(f"Playback comparator check: {playback_check}")
-                    if not playback_check["ok"]:
+                        truth_json)
+                    print(f"Playback comparator check ({run.name}): {check_now}")
+                    if not check_now["ok"]:
                         print("The playback comparator's own check failed", file=sys.stderr)
                         return 2
+                    playback_check = {**(playback_check or {}), **check_now,
+                                      "runs": (playback_check or {}).get("runs", [])
+                                      + [run.name]}
                 playback[run.name] = r
                 print(f"{run.title}: {r['verdict']}")
     except (subprocess.CalledProcessError, OSError, ValueError) as error:

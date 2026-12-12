@@ -16,6 +16,9 @@ round-trip metrics documents, "Dropouts":
   defect, against its residual elsewhere.
 - **EFM** (DO6): the errored blocks the defects add, against a bound from
   their number and lengths.
+- **Rot** (R1; signal-loss plan, Phase 3): the decode's dropouts away from
+  the truth's losses, inside and outside the truth's rot spans (the
+  `ld_creator_truth_span` rows of class `rot`).
 
 Both files index the input CVBS's frames and 4fsc samples; the decode's
 frames are carried to the truth's by the comparator's frame pairing
@@ -89,6 +92,24 @@ def read_runs(path: Path) -> list:
         return [tuple(int(x) for x in r) for r in con.execute(
             "SELECT frame_id, sample_start, sample_count, severity FROM dropout_run "
             "ORDER BY frame_id, sample_start")]
+    finally:
+        con.close()
+
+
+def read_spans(path: Path, span_class: str = "rot") -> list:
+    """(frame, start, count) rows of a truth's `ld_creator_truth_span` table
+    of one class (RF output reference, "Laser rot"). No table: no rows."""
+    path = Path(path)
+    if not path.exists():
+        return []
+    con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if "ld_creator_truth_span" not in tables:
+            return []
+        return [tuple(int(x) for x in r) for r in con.execute(
+            "SELECT frame_id, sample_start, sample_count FROM ld_creator_truth_span "
+            "WHERE class = ? ORDER BY frame_id, sample_start", (span_class,))]
     finally:
         con.close()
 
@@ -293,6 +314,99 @@ def self_check(truth_rows: list, standard: str, tolerance_s: float = BASE_TOLERA
     return {"truth_vs_truth": {k: same[k] for k in ("hits", "misses", "false_alarms")},
             "moved": {k: off[k] for k in ("hits", "misses", "false_alarms")},
             "moved_samples": shift, "isolated": isolated, "ok": ok}
+
+
+# --- R1: rot marked as dropout ----------------------------------------------------------------
+
+
+def _frame_mask(rows: list, frame: int, per_frame: int, widen: int = 0) -> np.ndarray:
+    """A truth frame's samples that `rows` (events on the truth's axis) cover,
+    each widened by `widen` samples."""
+    mask = np.zeros(per_frame, dtype=bool)
+    base = frame * per_frame
+    for e in rows:
+        a, b = max(e.start - widen - base, 0), min(e.end + widen - base, per_frame)
+        if a < b:
+            mask[a:b] = True
+    return mask
+
+
+def rot_scores(truth_rows: list, rot_rows: list, decoded_rows: list, pairs: list,
+               standard: str, tolerance_s: float) -> dict:
+    """R1 (metrics document, "Signal loss and artefacts"): the decode's
+    dropouts on paired frames away from every truth loss (widened by the
+    tolerance), inside the rot spans over the rot samples scored, and outside
+    them over the rest; and their events per frame, each counted inside when
+    any of it is."""
+    rate, per_frame = RATE_HZ[standard], FRAME_SAMPLES[standard]
+    tolerance = int(math.ceil(tolerance_s * rate))
+    fmap = frame_map_from_pairs(pairs)
+    frames = sorted(set(fmap.values()))
+    losses = events(truth_rows, standard)
+    rot = events([(f, s, c, 0) for f, s, c in rot_rows], standard)
+    decoded = events(decoded_rows, standard, fmap, gap=2)
+    rot_samples = other_samples = marked_rot = marked_other = 0
+    inside, outside = set(), set()
+    starts = [d.start for d in decoded]
+    for f in frames:
+        lo, hi = f * per_frame, (f + 1) * per_frame
+        near = [e for e in losses if e.end + tolerance > lo and e.start - tolerance < hi]
+        away = ~_frame_mask(near, f, per_frame, tolerance)
+        in_rot = _frame_mask([e for e in rot if e.end > lo and e.start < hi], f, per_frame)
+        first = max(bisect.bisect_right(starts, lo) - 1, 0)
+        mine = [(k, d) for k, d in enumerate(decoded[first:], first) if d.start < hi]
+        marked = np.zeros(per_frame, dtype=bool)
+        for k, d in mine:
+            a, b = max(d.start - lo, 0), min(d.end - lo, per_frame)
+            if a >= b:
+                continue
+            marked[a:b] = True
+            piece = away[a:b]
+            if np.any(piece & in_rot[a:b]):
+                inside.add(k)
+            elif np.any(piece):
+                outside.add(k)
+        rot_samples += int(np.count_nonzero(away & in_rot))
+        other_samples += int(np.count_nonzero(away & ~in_rot))
+        marked_rot += int(np.count_nonzero(marked & away & in_rot))
+        marked_other += int(np.count_nonzero(marked & away & ~in_rot))
+    n = len(frames) or 1
+    outside -= inside
+    return {"frames": len(frames), "rot_samples": rot_samples, "other_samples": other_samples,
+            "rot_share": rot_samples / max(rot_samples + other_samples, 1),
+            "marked_in_rot": marked_rot, "marked_outside_rot": marked_other,
+            "share_in_rot": marked_rot / rot_samples if rot_samples else None,
+            "share_outside_rot": marked_other / other_samples if other_samples else None,
+            "events_in_rot": len(inside), "events_outside_rot": len(outside),
+            "events_in_rot_per_frame": len(inside) / n,
+            "events_outside_rot_per_frame": len(outside) / n}
+
+
+def rot_self_check(rot_rows: list, standard: str) -> dict:
+    """R1's own check: a decode that marks exactly the rot spans scores 1
+    inside and 0 outside; one that marks nothing, 0 and 0."""
+    frames = sorted({r[0] for r in rot_rows}) or [0]
+    pairs = [(f, f, f"frame {f}") for f in range(frames[0], frames[-1] + 1)]
+    exact = rot_scores([], rot_rows, [(f, s, c, 100) for f, s, c in rot_rows], pairs, standard,
+                       BASE_TOLERANCE_S)
+    none = rot_scores([], rot_rows, [], pairs, standard, BASE_TOLERANCE_S)
+    ok = (exact["share_in_rot"] in (None, 1.0) and exact["marked_outside_rot"] == 0
+          and none["marked_in_rot"] == 0 and none["marked_outside_rot"] == 0)
+    return {"exact": [exact["share_in_rot"], exact["share_outside_rot"]],
+            "none": [none["share_in_rot"], none["share_outside_rot"]], "ok": ok}
+
+
+def rot_markdown(r: dict, without: dict | None = None) -> str:
+    def share(x):
+        return "—" if x is None else f"{100 * x:.3f} %"
+    text = (f"R1: over {r['frames']} frames ({100 * r['rot_share']:.1f} % of the samples "
+            f"scored in rot), the decode marks {share(r['share_in_rot'])} of the rot and "
+            f"{share(r['share_outside_rot'])} of the rest, {r['events_in_rot_per_frame']:.2f} "
+            f"and {r['events_outside_rot_per_frame']:.2f} events per frame")
+    if without is not None:
+        text += (f"; the disc without rot, {without['events_outside_rot_per_frame']:.2f} "
+                 "events per frame")
+    return text + " (reported)."
 
 
 # --- DO4: the line control --------------------------------------------------------------------

@@ -37,12 +37,12 @@ Status used below:
 
 | # | Condition ld-decode handles | ld-decode mechanism (module / option) | ld-creator | Where |
 |---|-----------------------------|---------------------------------------|------------|-------|
-| 1 | Loss of sync: RF with no valid sync, a broken vblank, the spot crossing tracks | `field.py` vblank state machine, "skip ahead one field / one second"; `decoder.py` chain validation | **Covered**: crossings over a measured duration, an open tracking loop, focus loss (signal-loss plan Phase 1; settling is a model choice) | [Sync loss](#1-sync-loss-track-crossing-scan-and-spin-up) |
-| 2 | Spin-up, focus acquisition, seeking and settling before the programme | `start_finder.py` / `ld-find-start` (pre-roll search, rejects "settling or seeking" runs) | **Covered**: a measured run-up and a focus path (focus timing is a model choice) | [Sync loss](#1-sync-loss-track-crossing-scan-and-spin-up) |
-| 3 | Multipath reflections ("ghost") in the player or capture cabling | `--rf_echo_cancel`, `--rf_echo` | **Not observed** on the catalogued captures, so not simulated | [Player and capture artefacts](#2-player-and-capture-artefacts) |
-| 4 | The LD-V4300D's 8.4672 MHz digital-audio clock spur, with ±88.2 kHz satellites (PAL) | `--V4300D_coherent_subtract` | **Covered** as a measured line set per player; the satellites, absent in play on the NTSC captures, are not in the set | [Player and capture artefacts](#2-player-and-capture-artefacts) |
+| 1 | Loss of sync: RF with no valid sync, a broken vblank, the spot crossing tracks | `field.py` vblank state machine, "skip ahead one field / one second"; `decoder.py` chain validation | **Covered and judged**: crossings over a measured duration, an open tracking loop, focus loss (signal-loss plan Phase 1; settling is a model choice). ld-decode invents no field through them ([findings](ld-decode-findings.md#signal-loss-and-artefacts)) | [Sync loss](#1-sync-loss-track-crossing-scan-and-spin-up) |
+| 2 | Spin-up, focus acquisition, seeking and settling before the programme | `start_finder.py` / `ld-find-start` (pre-roll search, rejects "settling or seeking" runs) | **Covered and judged**: a measured run-up and a focus path (focus timing is a model choice). ld-decode starts at the first programme field; `ld-find-start` finds the lead-in after the settling ([findings](ld-decode-findings.md#signal-loss-and-artefacts)) | [Sync loss](#1-sync-loss-track-crossing-scan-and-spin-up) |
+| 3 | Multipath reflections ("ghost") in the player or capture cabling | `--rf_echo_cancel`, `--rf_echo` | **Not observed** on the catalogued captures, so not simulated. `--rf_echo_cancel` falsely detects an echo on noiseless model RF ([S1](ld-decode-findings.md#s1-echo-cancel-on-noiseless-rf)) | [Player and capture artefacts](#2-player-and-capture-artefacts) |
+| 4 | The LD-V4300D's 8.4672 MHz digital-audio clock spur, with ±88.2 kHz satellites (PAL) | `--V4300D_coherent_subtract` | **Covered and judged** as a measured line set per player; the satellites, absent in play on the NTSC captures, are not in the set. On PAL the option removes 88 % of the spurs' picture noise and leaves a clean decode unchanged ([findings](ld-decode-findings.md#signal-loss-and-artefacts)) | [Player and capture artefacts](#2-player-and-capture-artefacts) |
 | 5 | The NTSC audio carriers' intermodulation (2.30 and 2.81 MHz) in video; audio interference in reds | `--audio_carrier_cancel`, `-N/--NTSC_color_notch_filter` | **Covered**: the captures' products are the disc's readout, which the model produces; no player nonlinearity is observed | [Player and capture artefacts](#2-player-and-capture-artefacts) |
-| 6 | Laser rot and RF noise bursts, which the RF high-pass excursion test catches as well as demod out-of-range samples | `field.dropout_detect_demod`, `pulses.dropout_flags` | **Covered**: laser rot as local surface noise and carrier loss, calibrated on one rotted disc; noise bursts are not simulated | [Defects](#3-defect-classes) |
+| 6 | Laser rot and RF noise bursts, which the RF high-pass excursion test catches as well as demod out-of-range samples | `field.dropout_detect_demod`, `pulses.dropout_flags` | **Covered and judged**: laser rot as local surface noise and carrier loss, calibrated on one rotted disc; ld-decode marks none of it as dropout ([findings](ld-decode-findings.md#signal-loss-and-artefacts)); noise bursts are not simulated | [Defects](#3-defect-classes) |
 | 7 | Dropouts: reflectivity loss, missing pits, defocused defects | dropout detector (`--noDOD`) | **Covered** | [Covered](#covered) |
 | 8 | Wow, flutter, eccentricity, CLV speed error | line-location TBC, wow level adjustment | **Covered** | [Covered](#covered) |
 | 9 | Still frames, pause, step, slow, reverse (parity repeats, field-phase breaks) | `buildmetadata` decode faults | **Covered** (commanded jumps, CAV) | [Covered](#covered) |
@@ -73,7 +73,11 @@ run-up and focus acquisition. The crossing's shape and duration and the
 run-up's shape and time are measured on the catalogued captures
 ([findings](ld-decode-findings.md#capture-artefacts)); the settling and
 focus timing are model choices. The playback truth names each disturbed
-span. The text below is the gap as it stood.
+span. Phase 3 judges ld-decode's decode of them: no field invented, the
+CAV landing matched at once (but at one PAL crossing), and the decode
+starting at the first programme field ([findings](ld-decode-findings.md#signal-loss-and-artefacts)).
+Scan and search across many tracks, and spin-down, are still not
+simulated. The text below is the gap as it stood.
 
 ld-creator's jumps were instantaneous. The spot left one track and read
 the same angle on the next, with no crossing and no servo settling. There
@@ -113,8 +117,12 @@ Phase 2; [findings](ld-decode-findings.md#capture-artefacts)). Spurs are
 modelled where the captures show them: `player_front_end.spurs` per player
 (the LD-V4300D's 8.4682 MHz line and others) and `rf_capture.spurs` for the
 DdD's 10 MHz line. No echo and no player nonlinearity are observed on the
-catalogued captures, so neither is modelled. The text below is the gap as
-it stood.
+catalogued captures, so neither is modelled. Phase 3 runs ld-decode's
+options on the disc with and without the spurs: `--V4300D_coherent_subtract`
+corrects the LD-V4300D line on PAL and does nothing on NTSC or on a clean
+disc, and `--rf_echo_cancel` detects an echo on noiseless model RF that
+has none ([findings](ld-decode-findings.md#signal-loss-and-artefacts)).
+The text below is the gap as it stood.
 
 ld-creator models the IEC reference player and the BBC-measured VLP830
 response (`player_front_end.profile`), with no spurs, no reflections and
@@ -145,8 +153,11 @@ Task 2.4). `disc_replicator.defects.rot` adds laser rot in the defect map's
 cells: surface noise at a local key falling outward and a carrier loss
 growing outward, calibrated on a rotted disc against two sound copies (S9
 note, "Laser rot"). Its spans go to the dropout truth in a table of their
-own. Short noise bursts are still not simulated. The text below is the gap
-as it stood.
+own. Short noise bursts are still not simulated. Phase 3 finds that
+ld-decode marks none of the calibrated rot as dropout, and on PAL detects
+the losses beside it as without it
+([findings](ld-decode-findings.md#signal-loss-and-artefacts)). The text
+below is the gap as it stood.
 
 ld-creator's defects (`disc_replicator.defects`) are spots, scratches and
 defocused defects. Each is a **reflectivity loss** (keeping 1 − δ of the
@@ -196,6 +207,9 @@ with the truth to judge them:
   defaults are tested against the device it is used with.
 
 ## Suggested order
+
+Items 1 and 2 are done (signal-loss plan, completed 2026-12-12). The
+order as it was suggested:
 
 1. **Sync-destroying events and capture start** (gap 1). These are the
    most common failure modes on real captures. A declared, non-servo model

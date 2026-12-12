@@ -470,3 +470,79 @@ class PlaybackModes(unittest.TestCase):
                 if run.reference:
                     self.assertTrue(run.reference in runs or run.reference in setup.baselines,
                                     run.name)
+
+
+class SignalLossRuns(unittest.TestCase):
+    """Signal-loss plan, Phase 3: the runs of the metrics document's
+    "Signal loss and artefacts"."""
+
+    def test_one_track_crossings_lie_within_the_field_blanking(self):
+        # S10 note: 20H + 1.5 µs on NTSC, 25H + 12 µs on PAL.
+        blanking_us = {"NTSC": 20 * 63.5556 + 1.5, "PAL": 25 * 64 + 12}
+        for setup in (rt.NTSC, rt.PAL):
+            jump, = rt.playback_block("crossing_still", setup)["jumps"]
+            self.assertEqual(jump["tracks"], -1)
+            self.assertLess(jump["crossing_us"], blanking_us[setup.name])
+            self.assertEqual(rt.playback_block("crossing_still", setup)["jumps"][0]["repeat"],
+                             rt.playback_block("still", setup)["jumps"][0]["repeat"])
+
+    def test_the_scan_crossing_follows_the_captures_law(self):
+        jump, = rt.playback_block("crossing_scan", rt.NTSC)["jumps"]
+        self.assertAlmostEqual(jump["crossing_us"], 1278 + 59.5 * jump["tracks"])
+        frames = frames_read({k: v for k, v in rt.playback_block("crossing_scan", rt.NTSC)
+                              .items()})
+        self.assertLessEqual(max(frames), 99)
+
+    def test_the_start_up_reads_to_the_frame_after_the_programme(self):
+        for setup in (rt.NTSC, rt.PAL):
+            block = rt.playback_block("start_up", setup)
+            settle = (block["start_up"]["focus_start_um"]
+                      / block["start_up"]["focus_rate_um_per_ms"]
+                      + block["start_up"]["run_up_ms"]) * 1e-3
+            after = block["field_count"] - math.ceil(settle / rt.field_period_s(setup))
+            self.assertEqual(after, 2 * (rt.LAST_PROGRAMME_FRAME + 1 - rt.START_UP_FRAME))
+        self.assertEqual(rt.playback_block("start_up", rt.NTSC)["field_count"], 244)
+        self.assertEqual(rt.playback_block("start_up", rt.PAL)["field_count"], 226)
+
+    def test_loss_runs_carry_the_tracking_disc_and_their_references(self):
+        for setup in (rt.NTSC, rt.PAL):
+            runs = rt.signal_loss_playback_runs(setup)
+            for run in runs.values():
+                project = rt.playback_project(run, "x.ddd.flac", setup)
+                self.assertEqual(project["optical_readout"]["adjacent_tracks"], "recorded")
+                self.assertIn("pit_width_um", project["disc_replicator"])
+                if run.reference:
+                    reference = runs[run.reference]
+                    self.assertEqual((reference.programme, reference.disc),
+                                     (run.programme, run.disc), run.name)
+                    self.assertFalse(reference.mode)
+
+    def test_rot_and_spur_runs_differ_from_their_baseline_only_in_their_keys(self):
+        for setup in (rt.NTSC, rt.PAL):
+            runs = rt.signal_loss_variants(setup)
+            self.assertEqual("spurs_v2600" in runs, setup.name == "NTSC")
+            for v in runs.values():
+                project = rt.variant_project(v, "x.ddd.flac", setup)
+                base = rt.baseline_project(v.baseline, setup.cutters)
+                for block in project:
+                    if block in ("project", "output"):
+                        continue
+                    if block not in v.blocks:
+                        self.assertEqual(project[block], base.get(block), (v.name, block))
+                self.assertTrue(v.decodes, v.name)
+                if v.rf_from:
+                    self.assertEqual(v.blocks, {})
+                    self.assertTrue(v.rf_from in runs or v.rf_from in setup.baselines)
+            rot = runs["rot_145mm_spots"].blocks["disc_replicator"]["defects"]
+            sweep = {s.name: s for s in setup.sweeps}["sweep_dropouts_145mm"]
+            self.assertEqual(rot["spots"],
+                             sweep.blocks["disc_replicator"]["defects"]["spots"])
+            self.assertEqual(rot["rot"], {})
+
+    def test_option_rows_say_whether_the_option_moves_less(self):
+        a1 = [{"key": "P1", "unit": "IRE", "mean": 0.4, "worst": 0.9},
+              {"key": "L1", "unit": "IRE", "mean": 0.1, "worst": 0.2}]
+        a2 = [{"key": "P1", "mean": 0.05, "worst": 0.1}, {"key": "L1", "mean": 0.2, "worst": 0.1}]
+        rows = {r["key"]: r for r in rt.option_rows(a1, a2)}
+        self.assertTrue(rows["P1"]["smaller"])
+        self.assertFalse(rows["L1"]["smaller"])

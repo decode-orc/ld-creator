@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import math
 import sqlite3
 import tempfile
 import unittest
@@ -120,6 +121,49 @@ class ReadRunsTest(unittest.TestCase):
             con.commit()
             con.close()
             self.assertEqual(dc.read_runs(path), [(1, 7, 4, 80), (2, 50, 3, 100)])
+
+
+class RotTest(unittest.TestCase):
+    """R1 (signal-loss plan, Phase 3)."""
+
+    def test_reads_the_rot_spans(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "x.dropouts.meta"
+            con = sqlite3.connect(path)
+            con.execute("CREATE TABLE ld_creator_truth_span (cvbs_file_id INTEGER, "
+                        "frame_id INTEGER, sample_start INTEGER, sample_count INTEGER, "
+                        "class TEXT)")
+            con.executemany("INSERT INTO ld_creator_truth_span VALUES (1, ?, ?, ?, ?)",
+                            [(2, 50, 3, "rot"), (1, 7, 4, "rot"), (1, 9, 4, "other")])
+            con.commit()
+            con.close()
+            self.assertEqual(dc.read_spans(path), [(1, 7, 4), (2, 50, 3)])
+
+    def test_no_table_is_no_spans(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "x.dropouts.meta"
+            sqlite3.connect(path).close()
+            self.assertEqual(dc.read_spans(path), [])
+
+    def test_self_check(self):
+        rot = [(0, 1000, 5000), (1, 200, 300), (3, 0, 9000)]
+        for standard in ("NTSC", "PAL"):
+            self.assertTrue(dc.rot_self_check(rot, standard)["ok"])
+
+    def test_marks_near_a_loss_are_not_counted(self):
+        # A loss inside the rot, and a decoded dropout on it within the
+        # tolerance (8 samples); another decoded dropout in sound disc.
+        rot = [(0, 0, 100_000)]
+        losses = [(0, 50_000, 100, 100)]
+        decoded = [(0, 49_995, 110, 100), (0, 300_000, 50, 100)]
+        pairs = [(0, 0, "frame 0")]
+        r = dc.rot_scores(losses, rot, decoded, pairs, "NTSC", 0.5e-6)
+        self.assertEqual(r["marked_in_rot"], 0)
+        self.assertEqual(r["marked_outside_rot"], 50)
+        self.assertEqual((r["events_in_rot"], r["events_outside_rot"]), (0, 1))
+        self.assertEqual(r["rot_samples"] + r["other_samples"]
+                         + 100 + 2 * int(math.ceil(0.5e-6 * dc.RATE_HZ["NTSC"])),
+                         dc.FRAME_SAMPLES["NTSC"])
 
 
 class LinesTest(unittest.TestCase):

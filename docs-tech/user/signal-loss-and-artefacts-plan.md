@@ -19,7 +19,7 @@ ld-creator cannot yet generate (the
 
 Scope: NTSC and PAL, CAV and CLV, video with analogue audio or EFM.
 
-**Status.** Phase 1 (loss of tracking and start-up) complete, 2026-12-12; Phase 2 (player artefacts and laser rot) complete, 2026-12-12; Phase 3 not started.
+**Status.** Phase 1 (loss of tracking and start-up) complete, 2026-12-12; Phase 2 (player artefacts and laser rot) complete, 2026-12-12; Phase 3 (judging a decode) complete, 2026-12-12. The plan is complete.
 
 ---
 
@@ -288,11 +288,23 @@ From the truth, without decoder internals:
   option should bring the decode back towards the clean one, and do
   nothing when the artefact is absent.
 
+*Done,* 2026-12-12: J1 with disturbed reads, J7, J8, R1, R2 and A1–A3 in
+the [NTSC metrics](ntsc-round-trip-metrics.md#signal-loss-and-artefacts)
+(PAL's differences in the [PAL metrics](pal-round-trip-metrics.md#signal-loss-and-artefacts)),
+in `playback_compare.py`, `dropout_compare.py` and `round_trip.py
+--signal-loss`, each with its own check and self-tests.
+
 ### Task 3.2 — Round-trip runs
 
 Projects for each new condition on both standards: jumps with crossings,
 open-loop spans, a full start-up into the lead-in, rot at the surveyed
 density, and the measured artefacts. Write each prediction before its run.
+
+*Done,* 2026-12-12: 8 playback runs, 4 rot runs and 5 artefact runs on
+NTSC (4 on PAL, which has no CLD-V2600 run). The predictions were written
+before the runs; one trial decode of the start-up, made while setting it
+up, is disclosed with them. Results are in the metrics documents' Results,
+"Signal loss and artefacts (signal-loss plan Task 3.2)".
 
 ### Task 3.3 — Findings and close-out
 
@@ -300,3 +312,20 @@ Record the results in the findings and metrics documents. Update HLD §1.1
 and §7, so that the crossing and start-up are no longer open questions,
 and the [coverage gaps](ld-decode-coverage-gaps.md) note with what is now
 covered. Update this plan's status.
+
+*Done,* 2026-12-12:
+- The [findings](ld-decode-findings.md#signal-loss-and-artefacts) record
+  what is confirmed and add S1–S3:
+  - `--rf_echo_cancel` detects an echo on noiseless RF.
+  - Rot costs NTSC 3 detections.
+  - PAL's first crossing takes 48 lines.
+- The start-up's J2 is P3's servo change.
+- HLD §1.1 and §6 state that the decode is judged. In §7, the jump
+  crossing's row is closed, and the playback row keeps only scan, search
+  and spin-down.
+- The coverage-gaps note marks gaps 1–4 and 6 as judged.
+- The end checks:
+  - 327 script self-tests.
+  - `doc_diagrams.py --check`.
+  - `mkdocs build --strict`.
+  - No C++ changed, so the hashes are unaffected.

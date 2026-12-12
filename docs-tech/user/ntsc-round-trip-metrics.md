@@ -791,6 +791,183 @@ Written 2026-12-10, before the runs.
    thresholds, as on the baseline. It decodes fixed periods of the RF, so
    it has no recovery to make.
 
+## Signal loss and artefacts
+
+How a decode is judged on the conditions of the
+[signal-loss plan](signal-loss-and-artefacts-plan.md) (Phase 3): a jump
+that takes time to cross the tracks, the tracking loop open, a player's
+start, laser rot, and a player's or capture's spurs. As before, the decode
+is judged from the truth alone, through ld-decode's output files and its
+command line. `round_trip.py --signal-loss` runs them.
+
+### Test material
+
+**Loss of tracking.** These runs need the readout to see the tracks the spot
+crosses, so their disc has pit geometry (0.8 µm wide, 45° walls), the
+linear readout and recorded neighbours (`optical_readout.adjacent_tracks:
+recorded`; S10 note, "What the validator checks"). Their references are
+forward reads of the same disc, so that J2 compares like with like. *T* is
+the field period.
+
+| Run | Disc | Programme | What the player does |
+|-----|------|-----------|----------------------|
+| `tracking_forward`, `tracking_clv_forward` | CAV 55 mm; CLV | round trip | read forward (references) |
+| `tracking_lead_forward` | CAV, the programme from 55 mm | lead-in and lead-out (CAV) | read forward (reference) |
+| `crossing_still` | CAV 55 mm | round trip | `still`'s jumps, each crossing one track in 1200 µs: within the field blanking (1272.6 µs), so over the first 19 lines of the field after the jump. 94 fields |
+| `crossing_scan` | CAV 55 mm | round trip | from frame 38; a jump of +10 tracks at field 42 and at field 50, each crossing in 1873 µs, the captures' law for 10 tracks (1.278 ms + 59.5 µs per track): about 29 lines into the next field. 68 fields |
+| `open_loop` | CAV 55 mm | round trip | from frame 38; the tracking loop open for 45 ms from 40.37 *T*. The spot holds its radius for 1.35 revolutions, so it drifts 1.35 pitches inward against the track. It passes the half pitch, where the RF dips about 12 dB, and the loop closes one track back, 0.35 pitch off, settling over about 100 ms. 92 fields |
+| `clv_open_loop` | CLV | round trip | as `open_loop` (1.3 revolutions at 55 mm) |
+| `start_up` | CAV, the programme from 55 mm | lead-in and lead-out (CAV) | a start at frame 3: the disc turns at 0.05 of its speed while focus pulls in from 30 µm at 1 µm/ms (no signal for the first 20 ms, beyond the 10 µm focus limit), then runs up over 1800 ms (the captures' 10th percentile, the fastest players). With the loop open the spot holds its radius, so the loop closes 30 tracks back, on frame 3 again, and settles. The player then reads the rest of the lead-in (frames 3–9) and the programme. 244 fields, 4.07 s |
+
+**Laser rot.** A/B runs on the ideal disc, decoded with ld-decode's
+defaults, with `disc_replicator.defects.rot` at the calibrated defaults
+(the surveyed disc, rotted throughout) and no spots unless named:
+
+| Run | Disc | Rot | Judged against |
+|-----|------|-----|----------------|
+| `rot_55mm` | `cav_inner` | defaults: noise key 68.5 dB, no loss | `cav_inner` |
+| `rot_145mm` | `cav_outer` | defaults: key 50.1 dB, loss 2.9 dB | `cav_outer` |
+| `rot_145mm_patchy` | `cav_outer` | `coverage` 0.5, so that rotted and sound stretches alternate along the track | `cav_outer` |
+| `rot_145mm_spots` | `cav_outer` | defaults, with spots at 100 per cm² (`sweep_dropouts_145mm`'s, the same seed) | `sweep_dropouts_145mm` |
+
+**Artefacts.** A/B runs on `cav_inner`. Each spur set is a player's
+measured lines (S12 note, "Spurs") with the capture's own 10 MHz line
+(S13 note, "Spurs"). The decoder's option for the artefact runs on the
+disc with the artefact and on the disc without it:
+
+| Run | RF | ld-decode | Judged against |
+|-----|----|-----------|----------------|
+| `spurs_v4300d` | LD-V4300D unit 1's seven lines, and 10 MHz at −55.5 dB (the most common set-up) | defaults | `cav_inner` |
+| `spurs_v4300d_subtract` | `spurs_v4300d`'s | `--V4300D_coherent_subtract` | `cav_inner` |
+| `cav_inner_v4300d_subtract` | `cav_inner`'s | `--V4300D_coherent_subtract` | `cav_inner` |
+| `spurs_v2600` | CLD-V2600's three lines, and 10 MHz at −69.5 dB (its set-up) | defaults | `cav_inner` |
+| `cav_inner_echo_cancel` | `cav_inner`'s | `--rf_echo_cancel` | `cav_inner` |
+
+No capture shows a reflection, so no run has one (S13 note, "Reflection:
+not observed"). `cav_inner_echo_cancel` checks only that the option does
+nothing without one. ld-decode's help gives `--V4300D_coherent_subtract`
+as PAL only; it accepts it on NTSC, and the runs show what it does there.
+
+### Alignment
+
+[Playback events](#playback-events)' alignment, with one change. A read
+whose `on_track` is false (the truth's
+[disturbances](../../docs/reference/rf-output.md#the-playback-truth)) is
+**disturbed**: like a partial read, it pairs with any decoded field, or
+none, at no cost. A decoded field that the alignment places beside a
+disturbed read, paired with no read, lies in a disturbance: it costs 1,
+less than an invented field's 3 but more than a pair, so that a field that
+can pair does. Such fields are counted apart, and are not invented. J2 and
+J4 judge only reads on the track.
+
+The rot spans are the truth's `ld_creator_truth_span` rows of class
+`rot` ([RF output](../../docs/reference/rf-output.md#dropout-truth)), on
+the truth's time axis as its dropouts are ([Dropouts](#dropouts)).
+
+### Measurements
+
+J1–J6 as in [Playback events](#playback-events), and the A/B and DO1–DO3
+as in their sections, with:
+
+| # | Measurement | Method | Threshold | Reason for the threshold |
+|---|-------------|--------|-----------|--------------------------|
+| J1 | No invented fields | J1, with disturbed reads as above: every decoded field pairs with a whole read on the track, or lies in a disturbance. The fields in disturbances are reported, with the field periods of the disturbances | none invented | A decoder that outputs a field the player never read whole has invented it |
+| J7 | Recovery after a disturbance | The disturbances, overlapping ones merged, each with its kinds (`crossing`, `open_loop`, `settling`, `focus`, `no_signal`, `run_up`). From the end of each, the whole reads on the track in order: their count up to the first that is paired and correct. A programme read with a reference field is correct when every judged J2 measurement on it is within its threshold; another read, when its V1–V3 codes are | reported, by kind | No source says how fast a decoder should recover. J3 still gives the lines from each splice |
+| J8 | The start | On a start-up: the truth's first whole read on the track and its first programme read, against ld-decode's first decoded field (the read it pairs with, or the read beside it) and `ld-find-start`'s result (its first decoded field's sample, placed in the truth's reads), each in fields from the first programme read | reported | `ld-find-start` looks for a clean start before the programme ("clean pre-roll"), so where it should land is the tool's choice |
+| R1 | Rot marked as dropout | The decode's dropouts on paired frames that lie outside every loss of the truth (widened by DO1's tolerance): their samples inside the rot spans over the rot samples scored, and outside them over the rest, and their events per frame. The same disc without rot gives the decode's own rate | reported | Rot is not a dropout: it adds noise and takes a little signal, so a decoder need not mark it. How it does is what a decode of a rotted disc needs to know |
+| R2 | Losses beside rot | DO1–DO3 on the spots of `rot_145mm_spots`, against the same spots without rot | reported | As R1 |
+| A1 | The artefact's effect | The A/B of the decode with the artefact, defaults, against the disc without it | each measurement's threshold | The artefact is the only difference |
+| A2 | The option's correction | The A/B of the decode with the option, against the disc without the artefact; for each measurement A1 moves, whether the change is smaller | reported | The option should bring the decode back towards the clean one |
+| A3 | The option without the artefact | The A/B of the clean disc decoded with the option, against its decode with the defaults | each measurement's threshold; P1 reported | An option that changes a clean decode costs every disc it is used on |
+
+**The comparators' own checks**, before any disc. On a run with
+disturbances, the truth-built decode with a field doubled beside a disturbed
+read scores it in a disturbance, not invented, and with a field doubled
+away from one, invented. A decode that marks exactly the rot spans scores
+R1 inside the rot at 1 and outside at 0; one that marks nothing, 0.
+
+### Predictions
+
+Written 2026-12-12, before the runs, except where said. One trial decode
+of `start_up` (with this table's settings) was made while setting the run
+up. ld-decode left out the run-up and the lead-in, and started at the
+first programme frame; `ld-find-start` found a "CAV run" at the RF's
+frame 61. Prediction 4 is written knowing that.
+
+1. **`crossing_still`.** J1 confirmed, none invented and none in a
+   disturbance beyond one per crossing. Each crossing ends in the field
+   blanking (line 19), so the read after the jump is a partial field read
+   from there, and the decoder outputs one field for it. The codes on
+   lines 16–18 are read in the last fifth of the crossing, within 0.2
+   pitch of the new track. J3: 0–1 lines from the landing, as for a
+   commanded jump. J7: 0 fields. J2 and J4 as for `still`.
+2. **`crossing_scan`.** J1 confirmed. The crossing reaches about line 29,
+   past the blanking, and the RF dips by about 12 dB at each of the ten
+   half pitches it crosses. That is far less than a dropout, so the
+   demodulator keeps the carrier, and the decoder still finds the field's
+   sync: one decoded field for the partial read. J3: the lines from the
+   landing until the decode is back within 1 IRE, at most 2. J7: 0 fields.
+3. **`open_loop` and `clv_open_loop`.** J1 confirmed: one decoded field
+   for each field period of the open loop and the settling. Each pairs with
+   a disturbed read, as the readout never loses more than about 12 dB of
+   carrier, at the half pitch. J7: 0 fields after the settling. On CLV the
+   loop closes on another line timing; a jump back on CLV takes ld-decode 2
+   lines ([Playback events results](#playback-events-playback-events-plan-task-22)).
+4. **`start_up`.**
+   - J1 confirmed: no field from the run-up or the focus path. Below
+     about half speed the carrier is below the decoder's band and its
+     sync is too slow, so ld-decode finds no field.
+   - J8: ld-decode's first field is the first programme read, as in the
+     trial, so it leaves out the lead-in read after the settling. The
+     trial's log shows it skipping a second of RF twice when it finds no
+     sync, and starting where that lands. Its reads before the first pair
+     are the decoder's start, as the 4 fields every run leaves out are.
+   - `ld-find-start` lands within the lead-in or at the first programme
+     field: at or after the settling, never in the run-up.
+   - J7 reported, from the end of the settling.
+5. **Rot, A/B.**
+   - `rot_55mm` (key 68.5 dB, a video SNR of about 44 dB by the noise
+     model) moves the chroma phase and gain measurements as the surface
+     noise sweep at 70 and 65 dB does: C2, C3a and C3p, and F3d, refuted
+     on their worst fields; the level measurements within their
+     thresholds.
+   - `rot_145mm` (key 50.1 dB, about 34 dB, with 2.9 dB less carrier, about
+     31 dB) moves them as `sweep_surface_noise_145mm` does: L1, L2 and the
+     chroma refuted on their worst fields.
+6. **R1.** No rot is marked: ld-decode's dropout detector looks for a loss
+   of the RF envelope, and rot takes at most 2.9 dB, smoothly at coverage 1.
+   On `rot_145mm_patchy` its edges are steps of up to 2.9 dB, still far
+   from a dropout, so the share marked inside the rot spans equals the
+   share outside them, and the rate equals the disc's without rot, to
+   within one event.
+7. **R2.** The spots' hits, misses and false alarms with rot equal those
+   without it, to within one event: rot's noise is 50 dB below the
+   carrier, and the spots' losses are 75 % deep or more.
+8. **Spurs, A1.** An interfering line of relative amplitude ρ, Δf from the
+   instantaneous carrier, moves the demodulated frequency by up to ρ·Δf.
+   - LD-V4300D's 8.4682 MHz line reads about −38.6 dB below the RF
+     (ρ ≈ 0.012). Δf runs from 0.3 MHz at black to 0.8 MHz at white, so
+     the line beats in the picture at 0.2–0.8 IRE peak (NTSC: 12.1 kHz per
+     IRE).
+     - Its other lines are 19–30 dB weaker and lie 3.2 MHz or more below
+       the carrier, where the de-emphasis and the 4.2 MHz low-pass take
+       most of their beats.
+     - The 10 MHz line, at about −58 dB, beats 0.7–2.4 MHz from the
+       carrier, at 0.25 IRE or less.
+   - So every judged measurement stays within its threshold: the window
+     means average a beat of 0.3 MHz and more. P1 rises by up to 0.6 IRE
+     rms, in quadrature.
+   - CLD-V2600's lines (0.70, 0.82 and 2.05 MHz) lie 5 MHz or more below
+     the carrier, and its 10 MHz line is at −72 dB. P1 changes by less
+     than 0.05 IRE.
+9. **A2.** On NTSC, where ld-decode gives the option as PAL only, it
+   changes nothing: A2 equals A1.
+10. **A3.** Neither option changes a clean decode: every judged measurement
+    within its threshold, and P1 within 0.05 IRE. `--V4300D_coherent_subtract`
+    is "self-disabling on captures without the spur" (its help).
+    `--rf_echo_cancel` applies its correction "only when it measurably
+    reduces the echo" (its help), and the clean disc has none.
+
 ## Results
 
 For each baseline (carrier diagnostic; CAV at 55 mm; CAV at 145 mm; CLV), the
@@ -4290,6 +4467,160 @@ comparator's own check:
   subcarrier's phase on a line changes from frame to frame (PAL's
   8-field sequence), which failed PAL's comparator check. Means of each 4
   samples, which cancel the subcarrier, are compared now.
+
+### Signal loss and artefacts (signal-loss plan Task 3.2)
+
+`round_trip.py --signal-loss` on the ideal discs
+(`build/round_trip_signal_loss/results.md`), with the method and the
+predictions of [Signal loss and artefacts](#signal-loss-and-artefacts).
+
+**Time.** The first run, with the baselines, the 8 playback runs and the
+9 A/B runs, took 21 min 19 s. Its playback comparator check failed
+(below). Re-judging from the decodes (`--reuse`) after the fixes took
+58 s.
+
+**Loss of tracking.**
+
+| Run | J1 paired | In a disturbance | J2 outside | J3 (lines) | J7 (fields) | Verdict |
+|-----|-----------|------------------|-----------|-----------|-------------|---------|
+| `crossing_still` | 68 of 68 | 0 (20 disturbed reads) | none | 0 at each of 20 crossings | 0 at each | confirmed |
+| `crossing_scan` | 60 of 60 | 0 (2) | C2 2 fields (−1.13°), C3p 1 | 0, 0 | 0, 0 | refuted |
+| `open_loop` | 76 of 76 | 10 (11) | C3p 1 field (−1.09°) | 0 | 0 | refuted |
+| `clv_open_loop` | 77 of 77 | 9 (10) | C3p 6 fields (up to +1.35°) | 0 | 0 | refuted |
+| `start_up` | 120 of 120 | 0 (68) | C2 19, C3a 3, C3p 19 fields (up to +5.07°) | the splice's field is not decoded | 8 | refuted |
+
+No run invents a field, and J4 is confirmed on every run.
+
+**J8** (`start_up`):
+
+- The first read on the track is read 68 (frame 6 field 2), 7 fields
+  before the first programme read, read 75 (frame 10 field 1).
+- ld-decode's first field pairs with read 75, so the decode leaves out
+  the 7 lead-in reads after the settling. Its log shows fields dropped
+  for want of a field start, then "Unable to find any sync pulses,
+  skipping one second" twice.
+- `ld-find-start --NTSC` reports a CAV run at file frame 61 (`--start
+  61`), with its first decoded field at sample 81 372 992. That sample is
+  in read 73 (frame 9 field 1), 1.28 fields before the first programme
+  read: in the lead-in, after the settling.
+- J7's 8 fields are those 7 lead-in reads and read 75, which is outside
+  J2.
+
+**Rot** (A/B against the disc without it):
+
+| Run | Outside the thresholds (largest change) | P1 mean / largest (IRE) | Verdict |
+|-----|------------------------------------------|-------------------------|---------|
+| `rot_55mm` | C2 +1.80°, C3a +4.13 %, C3p −3.51° | +0.29 / +0.47 | refuted |
+| `rot_145mm` | L1 +1.19 IRE, C1 −6.0 %, C2 +8.45°, C3a −17.4 %, C3p −10.8°, F1 2 MHz +0.69 dB, F3g −11.6 %, F3d +47 ns | +1.76 / +2.22 | refuted |
+| `rot_145mm_patchy` | as `rot_145mm`: L1 +1.35 IRE, C1 −4.9 %, C2 +6.7°, C3a +17.8 %, C3p −10.7°, F1 2 MHz −0.61 dB, F3g −10.6 %, F3d +48 ns | +1.17 / +1.58 | refuted |
+
+**R1.**
+
+- No run marks any rot: 0.000 % of the samples in the rot spans, and
+  0.000 % of the rest on `rot_145mm_patchy`, where 49.6 % of the samples
+  are rotted. There are 0 events per frame.
+- On `rot_145mm_spots`, away from the spots' losses, the decode marks
+  0.22 events per frame, against 0.18 without rot.
+
+**R2** (`rot_145mm_spots`). With rot: 149 hits, 130 misses and no false
+alarm. Without it: 152, 127 and none.
+
+**Artefacts.**
+
+| Run | Outside the thresholds (largest change) | P1 mean / largest (IRE) | Verdict |
+|-----|------------------------------------------|-------------------------|---------|
+| `spurs_v4300d` (A1) | C3a −2.56 %, C3p −1.86°, on single fields; means −0.08 % and −0.07° | +0.147 / +0.239 | refuted |
+| `spurs_v4300d_subtract` (A2) | every row as A1's, to the third decimal | as A1 | — |
+| `spurs_v2600` (A1) | C3p −1.17°, on one field | −0.004 / −0.025 | refuted |
+| `cav_inner_v4300d_subtract` (A3) | none: every change 0.000 | 0.000 | confirmed |
+| `cav_inner_echo_cancel` (A3) | L1 −7.2 IRE, L5 −4.2 IRE, C1 +71 %, C2 −25°, C3a +67 %, C3p −35°, F1 2 MHz +6.9 dB, F3g +32 %, F3d +88 ns, V1 2 lines | +2.26 / +9.58 | refuted |
+
+ld-decode's log on `cav_inner_echo_cancel` reads "RF echo detected -
+cancelling taps 12:-0.357, 25:0.083", then taps at 12 of about −0.28: an
+echo of about −9 dB at 0.3 µs, on RF that has none. The V4300D option
+logs nothing.
+
+**The predictions.**
+
+1. `crossing_still`: **confirmed**. No field lies in a disturbance, every
+   landing takes 0 lines, J7 is 0, and J2 and J4 are within, as for
+   `still`.
+2. `crossing_scan`: J1, J3 and J7 **confirmed** (0 lines, 0 fields). J2
+   **refuted** by C2 and C3p on 1–2 fields (Noise, below).
+3. `open_loop` and `clv_open_loop`:
+   - J1 **confirmed**. 10 of the 11 disturbed reads (9 of 10 on CLV) have
+     a decoded field beside them, and none is invented.
+   - J7 **confirmed**, 0 fields.
+   - On CLV the landing takes 0 lines, not the 2 of a jump back.
+4. `start_up`:
+   - J1 **confirmed**: no field from the focus path or the run-up.
+   - J8 **confirmed**. The decode starts at the first programme read,
+     and `ld-find-start` lands in the lead-in after the settling.
+   - J7: 8 fields (reported).
+   - J2, not predicted, is **refuted** (below).
+5. Rot:
+   - `rot_55mm` **confirmed** but for F3d, which stays within (−13 ns
+     against ±15 ns).
+   - `rot_145mm` **confirmed**. F1, F3g and F3d are refuted too, which
+     the prediction did not name.
+6. R1: **confirmed**. No rot is marked, at either coverage.
+7. R2: **refuted**. Rot gives 3 fewer hits; the prediction was within
+   one.
+8. Spurs:
+   - P1 **confirmed**: +0.15 IRE mean, below 0.6, and CLD-V2600's
+     −0.004, below 0.05.
+   - Every judged measurement within: **refuted** on both, by C3a and
+     C3p on single fields.
+9. A2: **confirmed**. On NTSC the option changes nothing.
+10. A3:
+    - `--V4300D_coherent_subtract` **confirmed**: the decode is
+      unchanged.
+    - `--rf_echo_cancel` **refuted**. It finds an echo on the clean disc,
+      and its correction moves nearly every measurement.
+
+**Triage.**
+
+- **J2 on the crossings and the open loop (Noise).** These are as
+  [Playback events](#playback-events-playback-events-plan-task-22)' C3p:
+  1–6 fields of 60–77, up to 0.35° beyond ±1°, scattered about 0.
+- **J2 on `start_up` (Decoder characteristic).**
+  - The fields outside are reads 87–105 (frames 16–25), together, then
+    12 single fields.
+  - ld-decode starts at frame 10 on this run and at frame 0 on its
+    reference (`tracking_lead_forward`). So its chroma DG servo change,
+    about 15 frames after the start, falls on judged programme fields.
+    Before the change, the two decodes' chroma phases differ by 3.5–5°.
+  - This is the servo change that the playback runs' 40 forward fields
+    were added to cover ([Playback events](#playback-events-playback-events-plan-task-22),
+    the trial run). A start-up cannot read 40 programme fields first.
+- **`start_up`'s J3** is not a recovery. The loop closes during the
+  run-up, which ld-decode does not decode.
+- **Rot, A/B.** This is the noise that the calibrated rot adds, as
+  predicted. R1 shows that it costs no dropout marks.
+- **R2's 3 hits (Unattributed).** All 279 losses are the same on both
+  discs, and rot's noise is 50 dB down. The 3 hits were not examined.
+  [ld-decode findings](ld-decode-findings.md#s2-rots-noise-at-3-fewer-detections-ntsc).
+- **Spurs, A1 (Noise).** The worst-field C3a and C3p values come from
+  single fields. The means are within a tenth of their thresholds.
+- **`--rf_echo_cancel` on model RF (Decoder characteristic).**
+  - Its detector finds an echo on the noiseless ideal disc's RF.
+  - On three real captures (`--length 8`) it finds only small taps
+    (0.06–0.11). On the model disc with rot's noise it finds none.
+  - The captures show no echo ([S13](disc-model/s13-rf-capture.md#reflection-not-observed)),
+    so the A/B measures a false detection: the option needs RF with
+    noise, which real captures have.
+  - [ld-decode findings](ld-decode-findings.md#s1-echo-cancel-on-noiseless-rf).
+
+**Measurement fixes**, found by these runs:
+
+- The comparator's own check assembled the frame from field 2's read
+  alone where a crossing had cut field 1's read, and then dropped it
+  (`crossing_scan`'s check failed). Such a frame is now built from field
+  2's source.
+- J8 was computed on every run with a disturbance. It judges a start, so
+  it is now computed only for focus, no-signal and run-up disturbances.
+- Since `f0d7622`, `round_trip.py`'s variants with the reference
+  demodulator stopped with a `NameError`. The line it lost is restored.
 
 ## Triage classes
 

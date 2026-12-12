@@ -695,6 +695,44 @@ written, with these PAL differences:
 - **The decoder's start.** ld-decode leaves out the first 4 frames
   (8 fields) of a run, as on every PAL baseline.
 
+## Signal loss and artefacts
+
+The NTSC document's [Signal loss and artefacts](ntsc-round-trip-metrics.md#signal-loss-and-artefacts)
+applies: the same runs, alignment, measurements J7, J8, R1, R2 and A1–A3,
+comparators' checks and predictions (signal-loss plan, Phase 3).
+`round_trip.py --standard pal --signal-loss` runs them. What PAL changes:
+
+- **Test material.**
+  - `crossing_still` crosses each track in 1500 µs, within PAL's field
+    blanking (1612 µs): the first 23 lines of the field after the jump.
+  - `crossing_scan`'s 1873 µs reach about line 29.
+  - `open_loop`'s 45 ms are 1.13 revolutions at 25 Hz: the loop closes
+    one track back, 0.13 pitch off, settling over about 90 ms. On the
+    8.4 m/s CLV disc they are 1.1 revolutions.
+  - `start_up` has the same keys. The loop closes 25 tracks back, on
+    frame 3 again, and the run is 226 fields.
+  - There is no `spurs_v2600` run: the CLD-V2600 is an NTSC player.
+- **The decodes** are ld-decode's defaults, as for the playback events.
+
+### Predictions
+
+Written 2026-12-12, before the runs. NTSC's predictions 1–8 and 10 hold
+as written, with these PAL differences:
+
+- **Prediction 1.** The codes on lines 16–18 are read in the middle of
+  the crossing's last third, 0.2–0.3 pitch from the new track, where the
+  RF is down a few dB: the partial read's codes may not decode, but it is
+  not judged.
+- **Prediction 8.** PAL's deviation is 1.14 MHz per volt and its carrier
+  lower, so LD-V4300D's 8.4682 MHz line beats 0.6 MHz (white) to 1.4 MHz
+  (black) from it, at 6–14 mV peak before the de-emphasis. The window
+  means average the beat, so the judged measurements stay within their
+  thresholds; P1 rises by up to 7 mV rms.
+- **Prediction 9 (A2).** `--V4300D_coherent_subtract` removes most of the
+  8.4682 MHz line's P1: A2's P1 within 1 mV of the clean decode's. The
+  option is built for this player's 8.4672 MHz clock; the measured line is
+  100 ppm above that, a crystal's tolerance.
+
 ## Results
 
 For each baseline and measurement, the comparator writes the minimum, mean
@@ -2384,6 +2422,146 @@ out. EF5 (reported) is refuted, as on NTSC.
   samples, and until J2's exactness allowed floating-point rounding
   (10⁻⁹) and left out the reported measurements (N1's reported SNR is
   capped at 120 dB).
+
+### Signal loss and artefacts (signal-loss plan Task 3.2)
+
+`round_trip.py --standard pal --signal-loss` on the ideal discs
+(`build/round_trip_signal_loss_pal/results.md`), with the method of the
+[NTSC metrics](ntsc-round-trip-metrics.md#signal-loss-and-artefacts) and
+the predictions of [Signal loss and artefacts](#signal-loss-and-artefacts).
+
+**Time.** A first run was stopped partway and restarted with `--reuse`,
+which took 15 min 13 s and
+stopped on a comparator error (below). Re-judging after the fixes took
+8 min 32 s, which includes remaking one reference demodulator decode.
+
+**Loss of tracking.**
+
+| Run | J1 paired | In a disturbance | J2 outside | J3 (lines) | J7 (fields) | Verdict |
+|-----|-----------|------------------|-----------|-----------|-------------|---------|
+| `crossing_still` | 64 of 64 | 0 (20 disturbed reads) | C3a 2, C3p 23 fields (up to +3.64°) | 48 at the first crossing, 0 at the other 19 | 1, 0, 0, then 17 counting down to 1 | refuted |
+| `crossing_scan` | 56 of 56 | 0 (2) | C3a 8, C3p 12 | 0, 0 | 1, 1 | refuted |
+| `open_loop` | 74 of 74 | 8 (9) | C3a 9, C3p 17 | 0 | 0 | refuted |
+| `clv_open_loop` | 75 of 75 | 7 (8) | C3a 17, C3p 20 | 312 | 1 | refuted |
+| `start_up` | 120 of 120 | 0 (57) | C3a 48, C3p 60 fields (up to +3.97°) | the splice's field is not decoded | 8 | refuted |
+
+No run invents a field, and J4 is confirmed on every run.
+
+**J8** (`start_up`):
+
+- The first read on the track is read 57 (frame 6 field 1), 8 fields
+  before the first programme read, read 65 (frame 10 field 1).
+- ld-decode's first field pairs with read 65. As on NTSC, its log shows
+  "Unable to find any sync pulses, skipping one second" twice.
+- `ld-find-start --PAL` reports a CAV run at file frame 52 (`--start
+  52`), with its first decoded field at sample 83 180 576. That sample is
+  in read 63 (frame 9 field 1), 1.08 fields before the first programme
+  read.
+- J7's 8 fields are the 8 lead-in reads that the decode leaves out.
+
+**Rot** (A/B against the disc without it):
+
+| Run | Outside the thresholds (largest change) | P1 mean / largest (mV) | Verdict |
+|-----|------------------------------------------|------------------------|---------|
+| `rot_55mm` | C3a +4.66 %, C3p −2.04°, C4 at all three levels, F1 2.3–4.8 MHz (up to −0.26 dB), F2k +0.52 %, F3g +2.68 %, F3d +24.6 ns | +2.69 / +5.09 | refuted |
+| `rot_145mm` | L1 +8.1 mV, C1 +6.1 %, C2 +16.9°, C3a +33.9 %, C3p +15.9°, C3m, C4, F1 (up to +1.30 dB), F2k, F2d −26.9 ns, F3g +9.1 %, F3d +78 ns | +18.3 / +23.9 | refuted |
+| `rot_145mm_patchy` | as `rot_145mm`, but C2, C3m, F2d and F3d within | +12.4 / +17.2 | refuted |
+
+**R1.**
+
+- No run marks rot: 0.000 % of the samples in the rot spans on the three
+  rot runs, and 0.000 % of the rest on `rot_145mm_patchy`.
+- On `rot_145mm_spots` the decode marks 0.002 % of the rot, at 1.84
+  events per frame, against 1.79 without rot. An event counts when any
+  of it lies beyond DO1's tolerance of a loss. These events are the ends
+  of the marks on the spots' losses that reach past that tolerance (DO1:
+  316 of 494 ends within it), as on the disc without rot.
+
+**R2** (`rot_145mm_spots`). With rot and without it: 247 hits, 28 misses
+and no false alarm.
+
+**Artefacts.**
+
+| Run | Outside the thresholds (largest change) | P1 mean / largest (mV) | Verdict |
+|-----|------------------------------------------|------------------------|---------|
+| `spurs_v4300d` (A1) | C3a +1.67 %, C3p −1.05°, F2k +0.33 %; means +0.01 %, −0.07° and +0.07 % | +3.36 / +6.28 | refuted |
+| `spurs_v4300d_subtract` (A2) | P1 and N1 brought back by most of A1's change; C3a, C3p and F2k still outside on their worst fields | +0.39 / +1.07 | — |
+| `cav_inner_v4300d_subtract` (A3) | none: every change 0.000 | 0.000 | confirmed |
+| `cav_inner_echo_cancel` (A3) | L4 +17 mV, L5 −12 mV, L8 +18 mV, C1 +20 %, C2 +8.7°, C3a +74 %, C3p +33°, C4, F1 (up to +2.0 dB), F2k, F2d +19 ns, F3g −13 %, F3d −182 ns | +15.6 / +125 | refuted |
+
+A2 in full: the option makes 20 of A1's 38 changes smaller. It makes
+P1's mean smaller by 88 % (+3.36 to +0.39 mV) and N1's by 41 % (−18.8 to
+−11.0 dB). ld-decode's log on `cav_inner_echo_cancel` reads "RF echo
+detected - cancelling taps 20:-0.164": an echo of about −16 dB at 0.5 µs.
+
+**The predictions** (NTSC's, with the PAL differences):
+
+1. `crossing_still`:
+   - J1 **confirmed**, with no field in a disturbance.
+   - J3 **refuted** at the first crossing (48 lines) and confirmed at the
+     other 19 (0 lines).
+   - J7 **refuted**, for a reason below.
+   - J2 refuted, as `still`'s was.
+2. `crossing_scan`: J1 and J3 **confirmed**. J7 **refuted**, by 1 field at
+   each crossing.
+3. `open_loop` and `clv_open_loop`:
+   - J1 **confirmed**. 8 of the 9 disturbed reads (7 of 8 on CLV) have a
+     decoded field beside them.
+   - J7 **confirmed** on CAV (0 fields) and refuted on CLV (1).
+   - The CLV landing takes 312 lines, PAL's CLV recovery
+     ([P1](ld-decode-findings.md#p1-lines-after-a-jump-on-clv)).
+4. `start_up`: J1 and J8 **confirmed**, as on NTSC. J2 **refuted**
+   (below).
+5. Rot: **confirmed** in kind, with these differences:
+   - At 55 mm the levels are within and C3a, C3p and F3d are refuted, as
+     predicted. C2 stays within (+3.7° against ±5°). C4, F1, F2k and F3g
+     are refuted too.
+   - At 145 mm L1 and the chroma are refuted, as predicted, and so are
+     F1 and F2.
+6. R1: **confirmed**.
+7. R2: **confirmed**: the same hits, misses and false alarms.
+8. Spurs:
+   - P1 **confirmed**: +3.4 mV mean and +6.3 mV largest, within 7 mV.
+   - Every judged measurement within: **refuted**, by C3a, C3p and F2k
+     on their worst fields.
+9. A2: **confirmed** on the mean: P1 is +0.39 mV from the clean
+   decode's. Its largest field, +1.07 mV, is just outside 1 mV.
+10. A3: `--V4300D_coherent_subtract` **confirmed**, unchanged.
+    `--rf_echo_cancel` **refuted**, as on NTSC.
+
+**Triage.**
+
+- **J2 and J7 on the playback runs (Decoder characteristic,
+  [P3](ld-decode-findings.md#p3-a-second-chroma-dg-servo-change)).**
+  - The logs show ld-decode's second chroma DG servo change, which sets
+    a phase term of −0.0354°/IRE and rotates 100 IRE by +3.5°. It occurs
+    on every playback decode of this run but one: `tracking_lead_forward`,
+    the reference of `start_up`.
+  - So `start_up`'s measured fields are about 3.4° (median) apart from
+    the reference's, from frame 15 on. Every field 2 is outside C3p,
+    with the first frames at 0.26–0.67°.
+  - Where both decodes have the change but at different disc frames,
+    the fields between the two changes differ by 3.5°. This is the
+    likely cause of `crossing_still`'s J7 counting down from 17: from
+    its fourth crossing on, no field is right until read 102. The
+    fields were not checked one by one against the two changes.
+  - The 1-field J7 counts and the remaining C3a and C3p fields are the
+    Noise class, as on the
+    [Playback events](#playback-events-playback-events-plan-task-22)
+    runs: single fields, a few tenths beyond ±0.5 % and ±0.2°.
+- **`crossing_still`'s 48 lines (Unattributed).** These are at the first
+  crossing only. The other 19 take 0 lines, as on NTSC. Not examined
+  further. [ld-decode findings](ld-decode-findings.md#s3-pals-first-crossing).
+- **Rot, A/B.** This is rot's noise, as on NTSC. PAL's tighter chroma
+  thresholds refute more measurements.
+- **Spurs, A1 (Noise).** The C3a, C3p and F2k values are single fields,
+  and their means are within their thresholds.
+- **`--rf_echo_cancel` on model RF**: as on NTSC
+  ([S1](ld-decode-findings.md#s1-echo-cancel-on-noiseless-rf)).
+
+**Measurement fixes**, besides NTSC's: J7's test of whether a read is
+right read V1 and V2, which PAL's tables do not have, and stopped with a
+`KeyError`. It reads only the measurements a table has.
 
 ## Open items
 

@@ -128,6 +128,88 @@ class AlignmentTest(unittest.TestCase):
         self.assertEqual(j1["verdict"], "refuted")
 
 
+class DisturbanceTest(unittest.TestCase):
+    """Signal-loss plan, Phase 3: reads the truth marks off the track."""
+
+    def disturbed_reads(self):
+        # Frames 5, 6 read on the track; frame 9 read in a disturbance; 7, 8 on.
+        reads = reads_of([5, 6, 9, 7, 8])
+        reads[4].on_track = reads[5].on_track = False
+        return reads
+
+    def test_a_disturbed_read_pairs_with_any_field(self):
+        reads = self.disturbed_reads()
+        fields = decoded([5, 6, 3, 7, 8])
+        j1 = pc.j1_summary(reads, fields, pc.align(reads, fields))
+        self.assertEqual(j1["verdict"], "confirmed")
+        self.assertEqual(j1["paired"], 8)
+        self.assertEqual(j1["in_disturbance"], 2)
+
+    def test_extra_fields_beside_a_disturbance_are_not_invented(self):
+        reads = self.disturbed_reads()
+        fields = decoded([5, 6, 3, 4, 4, 7, 8])
+        a = pc.align(reads, fields)
+        j1 = pc.j1_summary(reads, fields, a)
+        self.assertEqual(j1["verdict"], "confirmed")
+        self.assertEqual(len(a["in_disturbance"]), 4)
+        self.assertEqual(j1["in_disturbance"], 6)
+
+    def test_an_extra_frame_away_from_a_disturbance_is_invented(self):
+        reads = self.disturbed_reads()
+        fields = decoded([5, 5, 6, 9, 7, 8])
+        j1 = pc.j1_summary(reads, fields, pc.align(reads, fields))
+        self.assertEqual(j1["verdict"], "refuted")
+        self.assertEqual(len(j1["invented"]), 2)
+
+    def test_no_fields_from_a_disturbance_is_not_missing(self):
+        reads = self.disturbed_reads()
+        fields = decoded([5, 6, 7, 8])
+        j1 = pc.j1_summary(reads, fields, pc.align(reads, fields))
+        self.assertEqual(j1["verdict"], "confirmed")
+        self.assertEqual(j1["in_disturbance"], 0)
+
+    def test_overlapping_disturbances_are_one_with_their_kinds(self):
+        playback = {"disturbances": [
+            {"kind": "focus", "first_rf_sample": 0, "end_rf_sample": 100},
+            {"kind": "no_signal", "first_rf_sample": 0, "end_rf_sample": 50},
+            {"kind": "run_up", "first_rf_sample": 100, "end_rf_sample": 900},
+            {"kind": "settling", "first_rf_sample": 900, "end_rf_sample": 950},
+            {"kind": "crossing", "first_rf_sample": 2000, "end_rf_sample": 2100}]}
+        groups = pc.disturbance_groups(playback)
+        self.assertEqual(groups, [(0, 950, ["no_signal", "focus", "run_up", "settling"]),
+                                  (2000, 2100, ["crossing"])])
+
+    def test_recovery_counts_whole_reads_until_one_is_right(self):
+        reads = reads_of([5, 6, 7])
+        for k, r in enumerate(reads):
+            r.first_rf_sample, r.end_rf_sample = 100 * k, 100 * (k + 1)
+        reads[0].on_track = False
+        a = {"pairs": [(k, k) for k in range(6)]}
+        per_read = {1: {"j2": False, "j4": True}, 2: {"j2": None, "j4": False},
+                    3: {"j2": True, "j4": True}}
+        playback = {"disturbances": [{"kind": "crossing", "first_rf_sample": 0,
+                                      "end_rf_sample": 100}]}
+        row = pc.recovery_after_disturbances(reads, a, per_read, playback)[0]
+        self.assertEqual(row["fields"], 2)
+        self.assertEqual(row["kinds"], ["crossing"])
+
+    def test_the_start_is_placed_in_fields_from_the_first_programme_read(self):
+        reads = reads_of([5, 6, 7])
+        for k, r in enumerate(reads):
+            r.first_rf_sample, r.end_rf_sample = 1000 * k, 1000 * (k + 1)
+            r.programme = k >= 2
+        reads[0].on_track = reads[1].on_track = False
+        fields = decoded([6, 7])
+        a = pc.align(reads, fields)
+        playback = {"field_period_s": 1e-3, "rf_sample_rate_hz": 1e6}
+        j8 = pc.start_of_decode(reads, fields, a, playback, find_start_sample=1500)
+        self.assertEqual(j8["first_programme"]["fields_from_programme"], 0)
+        self.assertEqual(j8["decode_first_field"]["how"], "paired")
+        self.assertEqual(j8["decode_first_field"]["fields_from_programme"], 0)
+        self.assertEqual(j8["find_start"]["fields_from_programme"], -0.5)
+        self.assertFalse(j8["find_start"]["on_track"])
+
+
 class EfmLocationTest(unittest.TestCase):
     def test_segments_are_found_onwards_in_the_decode(self):
         rng = np.random.default_rng(60857)

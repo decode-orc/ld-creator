@@ -69,8 +69,9 @@ Non-goals:
   focus acquisition and the spindle's run-up are modelled generically:
   the crossing's and run-up's shapes are calibrated on real captures, the
   settling and focus acquisition are Model choices with stated bounds (S10,
-  "Loss of tracking" and "Start-up"); scan and search across many tracks,
-  and spin-down, are not.
+  "Loss of tracking" and "Start-up"), and the round trip judges a decode
+  of each (§6); scan and search across many tracks, and spin-down, are
+  not.
 - **CVBS-domain impairments.** These stay in videosynth, which puts them in
   the truth. Round-trip inputs do not use videosynth's `laserdisc.channel`
   impairments or its CVBS dropouts, so that disc effects come only from
@@ -1021,6 +1022,24 @@ reference demodulator decodes the runs its time base allows. `--reuse`
 re-judges existing decodes. Results are in the metrics documents,
 "Playback events"; the decoder's handling is in the findings.
 
+Signal loss and artefacts (signal-loss plan Phase 3) run on both standards
+with `--signal-loss`. Crossings within and beyond the field blanking, an
+open tracking loop on CAV and CLV, and a player's start into the lead-in
+run on a disc with pits and recorded neighbours, against forward reads of
+the same disc. `playback_compare.py` treats a read the truth marks off the
+track as disturbed, so that a decoded field in a disturbance is not
+invented (J1). It also counts the reads to the first right one after each
+disturbance (J7), and places the decode's start and `ld-find-start`'s
+against the first programme read (J8). Laser rot runs as an A/B with the
+decode's dropouts inside and outside the rot spans (R1, R2). The measured
+spurs run with ld-decode's options for them on the disc with and without
+the artefact (A1–A3). Results are in the metrics documents, "Signal loss
+and artefacts": ld-decode invents no field through a crossing, an open
+loop or a start, matches the forward read from the line after each CAV
+landing (but on PAL's first crossing), and starts at the first programme
+field, with `ld-find-start` placing its
+start in the lead-in.
+
 `efm_compare.py` lists, and does not score, every sector within the CIRC
 interleave's reach of a stream's stop (111 EFM frames, ECMA-130 Annex C), in
 the truth and the decode alike, on both standards (EF4).
@@ -1062,6 +1081,5 @@ between 55 and 145 mm, and the ideal capture (§3.5).
 | The reference demodulator, the round trip's judge, departs from its own algorithm in three places: under tilt its frame decode reads the chroma–luma delay about 9.5 ns longer than a periodic line, it fails line by line on NTSC surface noise at 145 mm, and its fit adds 11–16 % to the noise below 0.5 MHz. These were measured on its Python implementation, which the C++ `reference-demod` replaced; one of that implementation's fit failures (PAL `slow_half`, frame 34) does not occur in the C++ tool, and the three have not been measured again | P6 | The three measurements repeated with `reference-demod`; then a frame-length RF of one repeated line, with `DecodeFrame`'s padding and rate varied (constants of `reference-demod`, so a rebuild each), and the noisy 145 mm decode traced line by line |
 | ld-decode's unattributed discrepancies (NTSC U1–U4, A2; PAL-U1 to PAL-U5, PAL-A2, PAL-A3): no catalogued disc documents its recorded test-signal values | P11, PAL-P5 | A test disc that documents its recorded values (on PAL with IEC 60856 Figures 8 and 10), and a PAL capture whose carrier is below 7.06 MHz |
 | The NTSC Figure 5 transcription gives no formula and no t₁; 75 µs is from Isailović | G12 | The upstream answer to analogue-video-specifications issue 3 |
-| Playback events outside the model: scan and search across many tracks and spin-down are not simulated. A crossing, an open loop, focus acquisition and run-up are, as generic Model choices: no source gives a real player's RF while the spot sweeps across tracks or while the servos acquire ([playback events plan, D2](../user/playback-events-plan.md#decisions)) | — | A capture of a real player scanning or searching, and of its spin-up and focus acquisition, with the player's servo documentation |
-| The jump crossing. A jump with `crossing_us` crosses the tracks on a generic profile and the servo settles as Isailović's second-order loop ([S10 note](../user/disc-model/s10-playback-mechanics.md#loss-of-tracking)); no source gives a real player's crossing duration or the RF during it | — | A capture of a real player's jumps with the field blanking resolved; a player's documentation of its jump pulse and settling; a decode that shows the crossing matters ([the plan's unscheduled section](../user/playback-events-plan.md#not-scheduled-the-jump-crossing-d4)) |
+| Playback events outside the model: scan and search across many tracks, and spin-down, are not simulated ([playback events plan, D2](../user/playback-events-plan.md#decisions)). The crossing, the open loop and the start-up are, calibrated on captures where they show (S10, "Loss of tracking" and "Start-up"), and their decode is judged (§6) | — | A capture of a real player scanning or searching, or spinning down, with the player's servo documentation |
 | PAL real-disc coverage: only GGV1011 (CAV, no EFM, to 94.2 mm, player not recorded) is compared; PAL CLV, PAL EFM, the outer radius and a second player are untested | PAL-G1 | Further PAL captures: a CLV disc, an EFM disc, one reaching 145 mm, a disc on a recorded player |
