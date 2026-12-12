@@ -203,6 +203,8 @@ class PhasePitRenderer {
                                         Scratch* scratch) const;
   [[nodiscard]] double ArcOnTurn(double spot_m, std::int64_t turns) const;
   // n(position_m) from the noise's sequence directly.
+  // v_j of the surface noise's grid (SurfaceNoise): g_j, plus the rot's.
+  [[nodiscard]] double NoiseValue(std::int64_t grid) const;
   [[nodiscard]] double NoiseFromSequence(double position_m) const;
 
   void Accept(const ScanBlock& scan);

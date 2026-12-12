@@ -33,11 +33,11 @@ namespace ld_creator {
 //   t′(τ) = τ_s + Δ + W(τ − τ_s),
 //   W(d) = s₀·d                                   for d ≤ T_h,
 //        = s₀·d + (1 − s₀)·T_r·R((d − T_h)/T_r)   for T_h < d ≤ T_h + T_r,
-//        = d − (1 − s₀)·(T_h + T_r/3)             beyond,
-//   R(x) = x² − x³/3,
+//        = d − (1 − s₀)·(T_h + L·T_r)             beyond,
 //
-// so the speed s₀ holds for T_h, then rises as s₀ + (1 − s₀)·(2x − x²) to
-// nominal with zero acceleration at its end. A segment at nominal speed has
+// with R(x) = ∫₀ˣ f, L = 1 − R(1), and f the run-up's measured shape
+// (RunUpShape; register S10.start_up): the speed s₀ holds for T_h, then
+// rises as s₀ + (1 − s₀)·f(x) to nominal. A segment at nominal speed has
 // s₀ = 1, and W(d) = d.
 struct PlaybackSegment {
   double start_s = 0.0;
@@ -66,6 +66,33 @@ struct PlaybackSegment {
   [[nodiscard]] double Warp(double from_start_s) const;
   [[nodiscard]] double WarpRate(double from_start_s) const;
 };
+
+// The run-up's shape (S10 note, "Start-up"; register S10.start_up),
+// measured on the captures' starts (signal-loss plan Task 2.1): constant
+// acceleration over the first k = kRunUpLinearFraction of T_r, then constant
+// deceleration into nominal speed with zero slope at its end:
+//   f(x) = c·x                         for x ≤ k,
+//        = 1 − c·(1 − x)²/(2·(1 − k))  beyond,   c = 2/(1 + k),
+// continuous in value and slope. k = 0 is 2x − x²; k → 1 is linear.
+inline constexpr double kRunUpLinearFraction = 0.85;
+
+// f(x) and R(x) = ∫₀ˣ f for x in [0, 1] (clamped outside). Pure functions.
+double RunUpShape(double x);
+double RunUpShapeIntegral(double x);
+
+// S(s) of a crossing (S10 note, "Loss of tracking"; register S10.crossing),
+// measured on the captures' multi-track jumps (signal-loss plan Task 2.1):
+// the cross-track speed rises over the first a = kCrossingAccelerationFraction
+// of the crossing, holds, and falls to rest over the last
+// b = kCrossingBrakingFraction, a trapezoid of peak v = 1/(1 − a/2 − b/2):
+//   S(s) = v·s²/(2a)              for s ≤ a,
+//        = v·(s − a/2)            for a < s ≤ 1 − b,
+//        = 1 − v·(1 − s)²/(2b)    beyond.
+inline constexpr double kCrossingAccelerationFraction = 0.01;
+inline constexpr double kCrossingBrakingFraction = 0.15;
+
+// S(s) for s in [0, 1] (clamped outside). Pure function.
+double CrossingShape(double s);
 
 // What moves the spot off the track or out of focus (S10 note, "Loss of
 // tracking", "Start-up"). Each is a span of playback time.

@@ -104,7 +104,7 @@ FirFilter DesignVlp830Fir() {
 
 bool NeedsProfiledFrontEnd(const PlayerFrontEndConfig& config) {
   return config.profile != PlayerProfile::kIecReference ||
-         config.noise_cnr_db.has_value();
+         config.noise_cnr_db.has_value() || !config.spurs.empty();
 }
 
 ProfiledFrontEnd::ProfiledFrontEnd(const PlayerFrontEndConfig& config,
@@ -113,6 +113,7 @@ ProfiledFrontEnd::ProfiledFrontEnd(const PlayerFrontEndConfig& config,
                                    unsigned int threads)
     : source_(std::move(source)),
       mean_level_(mean_level),
+      spurs_(ReferenceSpurLines(config.spurs)),
       threads_(std::max(threads, 1U)) {
   if (config.noise_cnr_db) {
     noise_.emplace(static_cast<std::uint64_t>(config.seed));
@@ -150,6 +151,7 @@ void ProfiledFrontEnd::Shape(bool last, PhotocurrentBlock* output) {
   if (!fir_) {
     *output = std::move(block_);
     block_ = PhotocurrentBlock{};
+    spurs_.Add(output->first_sample, &output->level);
     return;
   }
   centred_.clear();
@@ -165,6 +167,7 @@ void ProfiledFrontEnd::Shape(bool last, PhotocurrentBlock* output) {
   for (double& level : output->level) {
     level += mean_level_;
   }
+  spurs_.Add(output->first_sample, &output->level);
   next_output_ += static_cast<std::int64_t>(output->level.size());
 }
 

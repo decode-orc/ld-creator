@@ -21,6 +21,7 @@
 #include "ld_creator/optical_readout/phase_pit_optics.h"
 #include "ld_creator/optical_readout/phase_pit_renderer.h"
 #include "ld_creator/optical_readout/readout_optics.h"
+#include "ld_creator/optical_readout/rot_noise.h"
 #include "ld_creator/optical_readout/tracking_nodes.h"
 #include "ld_creator/pipeline/stage_interfaces.h"
 #include "ld_creator/playback_mechanics/playback_schedule.h"
@@ -102,14 +103,16 @@ class MultiTrackOpticalReadout final : public IOpticalReadout {
  public:
   // `config` must be valid, with NeedsMultiTrackReadout() true.
   // `reflectivity`: the disc's defects (null: none; borrowed). `schedule`:
-  // the playback (null: none; borrowed).
+  // the playback (null: none; borrowed). `rot`: the disc's laser rot (null:
+  // none; borrowed).
   MultiTrackOpticalReadout(const ProjectConfig& config,
                            const CuttingTrajectory* cutting,
                            const ISpotTrajectory* trajectory,
                            ReadoutExtent extent,
                            const DefectReflectivity* reflectivity = nullptr,
                            unsigned int threads = 1,
-                           const PlaybackSchedule* schedule = nullptr);
+                           const PlaybackSchedule* schedule = nullptr,
+                           const RotMap* rot = nullptr);
 
   void Process(const ScanBlock& input, ReadoutBlock* output) override;
   void Finish(ReadoutBlock* output) override;
@@ -121,7 +124,11 @@ class MultiTrackOpticalReadout final : public IOpticalReadout {
  private:
   // Builds responses_ and noise_kernel_, and returns the tracks to read.
   std::vector<ReadTrack> BuildTracks(const ProjectConfig& config);
-  std::optional<SurfaceNoise> BuildNoise(const ProjectConfig& config);
+  // The disc's surface noise and its rot's (`rot`: the run's rot map, null
+  // without rot; borrowed), with `cutting` for the rot's radius.
+  std::optional<SurfaceNoise> BuildNoise(const ProjectConfig& config,
+                                         const CuttingTrajectory* cutting,
+                                         const RotMap* rot);
   // Builds node_responses_ and the nodes' tracks.
   LinearTrackingNodes BuildTrackingNodes(const ProjectConfig& config,
                                          const PlaybackSchedule& schedule,
@@ -132,6 +139,7 @@ class MultiTrackOpticalReadout final : public IOpticalReadout {
   // Fixed once built: the renderer holds pointers into them.
   std::vector<EdgeResponseTable> responses_;
   std::optional<EdgeResponseTable> noise_kernel_;
+  std::optional<RotNoise> rot_noise_;
   std::vector<std::unique_ptr<EdgeResponseTable>> node_responses_;
   MultiTrackRenderer renderer_;
 };
@@ -162,7 +170,8 @@ class PhasePitOpticalReadout final : public IOpticalReadout {
                          const ISpotTrajectory* trajectory,
                          ReadoutExtent extent, unsigned int threads,
                          const DefectReflectivity* reflectivity = nullptr,
-                         const PlaybackSchedule* schedule = nullptr);
+                         const PlaybackSchedule* schedule = nullptr,
+                         const RotMap* rot = nullptr);
 
   void Process(const ScanBlock& input, ReadoutBlock* output) override;
   void Finish(ReadoutBlock* output) override;
@@ -175,7 +184,11 @@ class PhasePitOpticalReadout final : public IOpticalReadout {
 
  private:
   std::vector<PhasePitTrack> BuildTracks(const ProjectConfig& config);
-  std::optional<SurfaceNoise> BuildNoise(const ProjectConfig& config);
+  // The disc's surface noise and its rot's (`rot`: the run's rot map, null
+  // without rot; borrowed), with `cutting` for the rot's radius.
+  std::optional<SurfaceNoise> BuildNoise(const ProjectConfig& config,
+                                         const CuttingTrajectory* cutting,
+                                         const RotMap* rot);
   // Builds node_kernels_ and the nodes' tracks.
   PhasePitTrackingNodes BuildTrackingNodes(const ProjectConfig& config,
                                            const PlaybackSchedule& schedule,
@@ -187,6 +200,7 @@ class PhasePitOpticalReadout final : public IOpticalReadout {
   // Fixed once built: the renderer holds pointers into them.
   std::vector<PhasePitTrackKernels> kernels_;
   std::optional<EdgeResponseTable> noise_kernel_;
+  std::optional<RotNoise> rot_noise_;
   std::vector<std::unique_ptr<PhasePitTrackKernels>> node_kernels_;
   PhasePitRenderer renderer_;
 };

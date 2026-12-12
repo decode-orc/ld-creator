@@ -337,6 +337,37 @@ struct DefocusedDefectsConfig {
   DefectRange depth{.low = kDefaultDefectDepthLow, .high = 1.0};
 };
 
+// Laser rot's defaults (S9 note, "Laser rot"; register S9.defect_rot),
+// calibrated on the Dragon's Lair 1983 disc B capture against discs A and C
+// of the same title (signal-loss plan Task 2.4): every cell rotted; the
+// rot's surface noise at the S9 noise key 68.5 dB at 55 mm, falling
+// 0.204 dB per mm outward (66 dB at 67 mm, 55.6 dB at 118 mm); and a
+// carrier loss growing 0.032 dB per mm from none at 55 mm (declared: the
+// captures give its growth, not its level).
+inline constexpr double kDefaultRotCoverage = 1.0;
+inline constexpr double kDefaultRotCnrDb = 68.5;
+inline constexpr double kDefaultRotCnrDbPerMm = -0.204;
+inline constexpr double kDefaultRotLossDb = 0.0;
+inline constexpr double kDefaultRotLossDbPerMm = 0.032;
+// The radius the rot's cnr_db is given at: the programme area's start.
+inline constexpr double kRotReferenceRadiusMm = 55.0;
+
+// `disc_replicator.defects.rot` (register S9.defect_rot): corrosion of the
+// reflective layer in the defect map's 1 mm cells. A rotted cell adds
+// surface noise at a local key, cnr_db + cnr_db_per_mm·(r − 55 mm), and
+// keeps 10^(−L/20) of the reflectivity, L = loss_db + loss_db_per_mm·(r −
+// 55 mm) (at least 0): the plan's 1 − δ.
+struct RotDefectsConfig {
+  // The probability that a cell is rotted.
+  double coverage = kDefaultRotCoverage;
+  double cnr_db = kDefaultRotCnrDb;
+  double cnr_db_per_mm = kDefaultRotCnrDbPerMm;
+  double loss_db = kDefaultRotLossDb;
+  double loss_db_per_mm = kDefaultRotLossDbPerMm;
+
+  bool operator==(const RotDefectsConfig&) const = default;
+};
+
 // `disc_replicator.defects` (S9 note, "Disc defects"). Absent: no defects,
 // the ideal disc.
 struct DefectsConfig {
@@ -345,6 +376,8 @@ struct DefectsConfig {
   SpotDefectsConfig spots;
   ScratchDefectsConfig scratches;
   DefocusedDefectsConfig defocused;
+  // Laser rot (S9 note, "Laser rot"). Absent: none.
+  std::optional<RotDefectsConfig> rot;
 };
 
 // `disc_replicator` block (S9). Without `pit_width_um` the pressed disc is
@@ -373,6 +406,11 @@ struct DiscReplicatorConfig {
 
   [[nodiscard]] bool HasGeometry() const { return pit_width_um.has_value(); }
 };
+
+// Whether the disc has laser rot (disc_replicator.defects.rot).
+inline bool HasRot(const DiscReplicatorConfig& config) {
+  return config.defects.has_value() && config.defects->rot.has_value();
+}
 
 // `playback_mechanics` block (S10). Every default is the ideal player:
 // locked to the disc, tracking and focusing perfectly.
@@ -627,6 +665,20 @@ enum class PlayerProfile {
 };
 enum class MtfEqualiser { kNone, kInverse };
 
+// A discrete line added to the RF (signal-loss plan D6; S12 note, "Spurs";
+// S13 note, "Spurs"): a·cos(2π·f·t + φ) at real time t, with
+// a = A_ref·10^(level_db/20), A_ref the noise keys' reference carrier
+// amplitude (ReferenceCarrierAmplitude, 0.13571), so `level_db` is the
+// line's power over the reference carrier's (dBc). A sideband is a line of
+// its own.
+struct SpurConfig {
+  double frequency_hz = 0.0;
+  double level_db = 0.0;
+  double phase_deg = 0.0;
+
+  bool operator==(const SpurConfig&) const = default;
+};
+
 // `player_front_end` block (S12).
 struct PlayerFrontEndConfig {
   // Register S12.profile.
@@ -639,6 +691,10 @@ struct PlayerFrontEndConfig {
   std::optional<double> noise_cnr_db;
   // Register S12.seed: the seed of the detector noise.
   std::int64_t seed = 0;
+  // Register S12.spurs: the player's clock lines at its RF test point,
+  // calibrated by player on the captures (S12 note, "Spurs"). Empty: none
+  // (the ideal setting).
+  std::vector<SpurConfig> spurs;
 };
 
 enum class CaptureProfile { kDomesdayDuplicator, kIdeal };
@@ -653,6 +709,9 @@ struct RfCaptureConfig {
   CaptureProfile profile = CaptureProfile::kDomesdayDuplicator;
   // Register S13.level_fraction.
   double level_fraction = kDddReferenceLevelFraction;
+  // Register S13.spurs: the capture device's own lines at its input
+  // (S13 note, "Spurs"). Empty: none (the ideal setting).
+  std::vector<SpurConfig> spurs;
 };
 
 enum class OutputMode { kDisc, kCarrierDiagnostic };

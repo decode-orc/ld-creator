@@ -28,8 +28,6 @@ constexpr double kEdgesPerCycle = 2.0;
 constexpr double kMetresPerUm = 1e-6;
 constexpr double kSecondsPerMs = 1e-3;
 constexpr double kDegreesPerTurn = 360.0;
-// ¹⁄₃: W's ramp ends (1 − s₀)·T_r/3 behind nominal time (R(1) = ⅔).
-constexpr double kRampLagFraction = 1.0 / 3.0;
 // Newton's method on t′(τ) = t within a warped segment: the speed is at
 // least s₀ ≥ 0.05, so a few steps converge from the linear guess.
 constexpr int kWarpNewtonIterations = 60;
@@ -100,19 +98,6 @@ double FocusDuration(const StartUpConfig& start) {
                    (start.focus_rate_um_per_ms / kSecondsPerMs);
 }
 
-// S(s) of a crossing: constant acceleration, then constant deceleration.
-double CrossingShape(double s) {
-  constexpr double kHalf = 0.5;
-  constexpr double kGain = 2.0;
-  if (s <= 0.0) {
-    return 0.0;
-  }
-  if (s >= 1.0) {
-    return 1.0;
-  }
-  return s <= kHalf ? kGain * s * s : 1.0 - (kGain * (1.0 - s) * (1.0 - s));
-}
-
 // The segment's arc span, widened by the revolutions its reads reach
 // ([−1, 1] on track) and by the excursion.
 ReadArcInterval WidenedSpan(const PlaybackSegment& segment,
@@ -146,6 +131,60 @@ double RecordingTimeWithin(const std::vector<ReadArcInterval>& intervals,
 }
 
 }  // namespace
+
+double RunUpShape(double x) {
+  constexpr double kHalf = 0.5;
+  const double k = kRunUpLinearFraction;
+  const double c = 2.0 / (1.0 + k);
+  if (x <= 0.0) {
+    return 0.0;
+  }
+  if (x >= 1.0) {
+    return 1.0;
+  }
+  if (x <= k) {
+    return c * x;
+  }
+  const double rest = 1.0 - x;
+  return 1.0 - (c * rest * rest * kHalf / (1.0 - k));
+}
+
+double RunUpShapeIntegral(double x) {
+  constexpr double kHalf = 0.5;
+  constexpr double kSixth = 1.0 / 6.0;
+  const double k = kRunUpLinearFraction;
+  const double c = 2.0 / (1.0 + k);
+  const double clamped = std::clamp(x, 0.0, 1.0);
+  if (clamped <= k) {
+    return c * clamped * clamped * kHalf;
+  }
+  // ∫ₖˣ 1 − c(1 − u)²/(2(1 − k)) du.
+  const double head = 1.0 - k;
+  const double rest = 1.0 - clamped;
+  return (c * k * k * kHalf) + (clamped - k) -
+         (c * kSixth * ((head * head * head) - (rest * rest * rest)) / head);
+}
+
+double CrossingShape(double s) {
+  constexpr double kHalf = 0.5;
+  const double a = kCrossingAccelerationFraction;
+  const double b = kCrossingBrakingFraction;
+  const double peak = 1.0 / (1.0 - (kHalf * a) - (kHalf * b));
+  if (s <= 0.0) {
+    return 0.0;
+  }
+  if (s >= 1.0) {
+    return 1.0;
+  }
+  if (s <= a) {
+    return peak * s * s * kHalf / a;
+  }
+  if (s <= 1.0 - b) {
+    return peak * (s - (kHalf * a));
+  }
+  const double rest = 1.0 - s;
+  return 1.0 - (peak * rest * rest * kHalf / b);
+}
 
 double FieldPeriod(const StandardTiming& timing) {
   return PlaybackFieldStart(timing, 1, 0.0);
@@ -182,12 +221,11 @@ double PlaybackSegment::Warp(double from_start_s) const {
   }
   const double into = from_start_s - hold_s;
   if (ramp_s > 0.0 && into <= ramp_s) {
-    const double x = into / ramp_s;
-    // R(x) = x² − x³/3.
     return (s0 * from_start_s) +
-           ((1.0 - s0) * ramp_s * x * x * (1.0 - (kRampLagFraction * x)));
+           ((1.0 - s0) * ramp_s * RunUpShapeIntegral(into / ramp_s));
   }
-  return from_start_s - ((1.0 - s0) * (hold_s + (kRampLagFraction * ramp_s)));
+  return from_start_s -
+         ((1.0 - s0) * (hold_s + ((1.0 - RunUpShapeIntegral(1.0)) * ramp_s)));
 }
 
 double PlaybackSegment::WarpRate(double from_start_s) const {
@@ -199,9 +237,7 @@ double PlaybackSegment::WarpRate(double from_start_s) const {
   }
   const double into = from_start_s - hold_s;
   if (ramp_s > 0.0 && into <= ramp_s) {
-    const double x = into / ramp_s;
-    // R′(x) = 2x − x².
-    return speed_start + ((1.0 - speed_start) * x * (2.0 - x));
+    return speed_start + ((1.0 - speed_start) * RunUpShape(into / ramp_s));
   }
   return 1.0;
 }
@@ -227,8 +263,9 @@ double PlaybackSegment::PlaybackTimeAt(double disc_time_s) const {
   if (target <= speed_start * hold_s) {
     return start_s + d;
   }
-  d = std::min(d, target + ((1.0 - speed_start) *
-                            (hold_s + (kRampLagFraction * ramp_s))));
+  d = std::min(
+      d, target + ((1.0 - speed_start) *
+                   (hold_s + ((1.0 - RunUpShapeIntegral(1.0)) * ramp_s))));
   for (int iteration = 0; iteration < kWarpNewtonIterations; ++iteration) {
     const double step = (Warp(d) - target) / WarpRate(d);
     d -= step;

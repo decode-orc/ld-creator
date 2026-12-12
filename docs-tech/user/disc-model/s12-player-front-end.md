@@ -166,6 +166,67 @@ transformed to an FIR, which keeps the taps whose discarded mass is below
 10⁻⁶ to 35 MHz. D9 carries no signal above 35.7 MHz, so the taper changes
 only the detector noise there, which S13 removes.
 
+### Spurs (`spurs` set)
+
+[Signal-loss plan](../signal-loss-and-artefacts-plan.md) Task 2.3. A
+player's own clocks leak into its RF path as discrete lines: lines that
+stay at fixed frequencies whatever the disc's speed, so they are not on
+the disc. The survey of the captures' silent leads (Task 2.1; findings,
+["Capture artefacts"](../ld-decode-findings.md#capture-artefacts)) found
+such lines on every player, and kept as a spur only a line that also stands
+6 dB or more above the floor in play **at the same level** (within 3 dB of
+its level re RF in the lead) in at least half of a player's captures. A
+line whose level changes when the disc plays is the programme's, or a
+clock the player switches, and is not modelled.
+
+**Model.** At the test point, after the profile P:
+
+```
+D9[k] = … + Σ_i a_i·cos(2π·(f_i·k/Fr + φ_i/360)),   a_i = A_ref·10^(L_i/20)
+```
+
+at readout index k, so t = k/Fr is real time: a player's clock does not
+follow the spindle, so a spur keeps its frequency through a run-up or a
+speed error. A_ref = 0.13571 is the noise keys' reference carrier
+amplitude (`S9.noise_reference`), so `level_db` L is the line's power over
+that carrier's, in the units of `noise_cnr_db`. A sideband is a line of its
+own. The phase is reduced from the index alone, so a line does not depend
+on block size or thread count (`src/dsp/spur_lines.cpp`).
+
+**Calibration** (register `S12.spurs`, `calibrated`). The survey measures a
+line as its power over the captured RF's (re RF). A model run with lines
+at known keys (CAV, 57 mm, 0.5 µm pits, the DdD capture) reads them
+2.1 dB (8.47 MHz) to 2.8 dB (4.23 MHz) below their keys re RF, since that
+disc's carrier is stronger than the reference and the capture filter
+weights the lines. So **key = measured re RF + 2.5 dB**, within ±0.4 dB at
+the inner radius; the model's RF power rises 2.6 dB to 140 mm, so the same
+key reads up to 2.6 dB lower re RF there. The captures' starts are at the
+inner radius. Measured sets, as keys (rounded to 0.5 dB):
+
+| Player (captures) | Lines: frequency (MHz), key (dB) | Attribution |
+|-------------------|----------------------------------|-------------|
+| LD-V4300D unit 1 (11) | 8.4682, −36.5; 4.2341, −55.5; 4.9157, −61.5; 4.1459, −62.5; 4.0577, −63.0; 3.6166, −65.0; 3.8813, −66.0 | 8.4682 and 4.2341 MHz are a half and a quarter of 16.9344 MHz = 384 × 44.1 kHz, the digital audio decoder's clock; the ±88.2 kHz (2 × 44.1 kHz) sidebands seen in its silent leads do not persist in play. 8.4682 MHz holds in 6 of 11 captures; it is 100 ppm above 8.4672 MHz against the capture clock, a crystal's tolerance. The others are unattributed |
+| CLD-V2600 (8) | 0.7000, −56.5; 0.8200, −59.5; 2.0454, −66.0 | unattributed |
+| LD-V4300D Banana1 (9), CLD-V2800 (1) | none that holds in play (the 10 MHz line is the capture's: S13 note, "Spurs") | — |
+
+The LD-V4300D service manual names crystals at 14.318, 3.750, 17.734, 3.58
+and 4.433 MHz and leaves X301, beside the CXD2500Q EFM decoder on the AUDB
+assembly, without a frequency; 16.9344 MHz is the CXD2500Q family's
+standard clock. Players not identified in the catalogue carry the same
+4.234, 4.058, 4.146, 3.617 and 3.087 MHz family (22–26 of 42 captures):
+another LD-V4300D-like design, not assigned to a profile.
+
+### Nonlinearity: not observed
+
+Task 2.1 compared the second- and third-order products of the audio
+subcarriers on the captures with the model's for the same disc (findings,
+["Capture artefacts"](../ld-decode-findings.md#capture-artefacts)). The
+second-order products follow the 0.5 µm phase-pit readout over radius
+(f_II − f_I at 55 mm: −35 to −36 dB re subcarrier I on the captures, −33.5
+on the model), and the third-order ones lie at or below the model's. No
+player adds products beyond the readout, so S12 has no nonlinearity
+(signal-loss plan D6: not modelled).
+
 ### No equaliser (`mtf_equaliser: none`, the ideal)
 
 `D9 = D8`: the RF at an unequalised test point.
@@ -273,6 +334,7 @@ carrier-diagnostic baseline ([metrics](../ntsc-round-trip-metrics.md)).
 | `S12.seed` | 0 |
 | `S12.mtf_equaliser` | `none` (declared: test-point RF); `inverse` is diagnostic |
 | `S12.equaliser_kernel` | Kaiser-windowed sinc, A = 122 dB, W = 20 µm, fe = fc − Δν/2 (declared) |
+| `S12.spurs` | none (the ideal); measured sets by player in "Spurs" (calibrated) |
 
 ## Assumptions and approximations
 
@@ -294,6 +356,11 @@ carrier-diagnostic baseline ([metrics](../ntsc-round-trip-metrics.md)).
 - Real players use a fixed or burst-controlled cosine equaliser after the
   test point (the LD-V4300D's RF EQ AMP), which is not part of test-point
   RF and is not modelled.
+- Spurs are steady lines at fixed levels. A real clock's level may change
+  with what the player is doing; only lines whose level holds from the
+  silent lead into play are kept (Spurs).
+- The player is linear: the captures show no product beyond the readout's
+  (Nonlinearity: not observed).
 
 ## Input/output contract
 
@@ -310,6 +377,7 @@ carrier-diagnostic baseline ([metrics](../ntsc-round-trip-metrics.md)).
 | `mtf_equaliser` | string | `none` | `none`, `inverse` (diagnostic; not with noise, pit geometry, focus error, tilt or tracking offset) |
 | `noise_cnr_db` | float | unset: no detector noise | 20–100 |
 | `seed` | integer | 0 | 0 or more |
+| `spurs` | list | empty: none | each `{frequency_hz, level_db, phase_deg}`: 1 kHz–19.9 MHz, −140 to −10 dB, ±360° (phase 0 by default) |
 
 IEC 60857 sets no tolerance on the player's noise or response.
 
@@ -340,6 +408,14 @@ Profiles and noise (`tests/unit/test_player_front_end.cpp`):
 - Detector noise has the calibrated variance (within four standard
   errors), no correlation between samples, and does not depend on the block
   size.
+
+Spurs (`tests/unit/test_signal_artefacts.cpp`): a line at 8.468 MHz,
+−40 dB, 30° has amplitude A_ref·10⁻² within 10⁻⁹ relative and phase 30°
+within 10⁻⁷ rad by a least-squares fit; its values do not depend on the
+block split; at index 5.8·10¹¹ (two hours at Fr) a 10 MHz line keeps its
+phase within 10⁻⁹; and the front end adds exactly those values at the test
+point. **Independent check:** a model run with lines at known keys,
+measured as the survey measures captures (Calibration above).
 
 **Independent check** (`scripts/verify_stages.py`). One frame at CAV 55 mm
 with `noise_cnr_db` = 60: the noise in D9 (D9 − D8) has the calibrated
@@ -437,6 +513,12 @@ note, PAL), so `σ` at 60 dB is 3.5·10⁻³ on both standards.
 
 **Diagnostic equaliser.** Unchanged: `G = 1/H(f/v)` with the PAL track
 speed.
+
+**Spurs.** Unchanged: a line is in real time and does not depend on the
+standard. The catalogue's PAL capture GGV1011 (player not recorded) shows
+lines at 2.2476 and 8.4682 MHz among others; with its player unknown they
+are not calibrated as a set (findings,
+["Capture artefacts"](../ld-decode-findings.md#capture-artefacts)).
 
 ### Decoder settings
 

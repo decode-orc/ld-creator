@@ -57,10 +57,11 @@ CaptureLevel LevelFromExtremes(const RfCaptureConfig& config, double mean,
 RfCapture::RfCapture(
     CaptureProfile profile, CaptureChain chain, CaptureLevel level,
     std::vector<std::unique_ptr<SampledTapWriter>> analogue_taps,
-    unsigned int threads)
+    unsigned int threads, SpurLines spurs)
     : profile_(profile),
       chain_(std::move(chain)),
       level_(level),
+      spurs_(std::move(spurs)),
       analogue_taps_(std::move(analogue_taps)),
       section_input_(chain_.sections.size(), 0.0),
       section_output_(chain_.sections.size(), 0.0),
@@ -74,8 +75,14 @@ RfCapture::RfCapture(
 }
 
 void RfCapture::Process(const PhotocurrentBlock& input, RfCodeBlock* output) {
+  const bool spurs = !spurs_.Empty();
+  std::int64_t index = received_;
   for (const double sample : input.level) {
     double x = sample - level_.mean;
+    if (spurs) {
+      x += spurs_.At(index);
+    }
+    ++index;
     for (std::size_t s = 0; s < chain_.sections.size(); ++s) {
       const FirstOrderSection& section = chain_.sections[s];
       const double y = (section.b0 * x) + (section.b1 * section_input_[s]) -

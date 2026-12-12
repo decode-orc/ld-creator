@@ -731,6 +731,19 @@ to i(τ).
 
 A disc run builds the kernel once per pass.
 
+**Laser rot** (S9 note, "Laser rot"). The rot's noise is a second
+roughness field on the same grid, independent of the disc's own, read
+through the same kernel. Node j carries `g_j + w_j·g′_j`, with `g′` a
+`GaussianSequence` of its own seed (`RotNoiseSeed`) and
+`w_j = c(r(x_j))/c_base` inside a rotted span, 0 outside: c(r) is the
+grid scale √(ρ(k(r))·δ) at the rot's local key k(r), and c_base the scale
+the renderer multiplies by (the disc's own noise's, or 1 without it), so
+the two fields add in power. c is tabulated every 0.1 m of arc, over
+which the key moves by about 10⁻⁴ dB (`src/optical_readout/rot_noise.cpp`).
+Without rot every node is `g_j` exactly, so a run without it is unchanged.
+Rot needs a readout that renders surface noise: it selects the multi-track
+or phase-pit path as `noise_cnr_db` does.
+
 ### Disc defects
 
 The S9 note ("Disc defects") draws the defects and finds where each line
@@ -757,6 +770,14 @@ over the reflectivity-loss crossings [a_j, b_j] of the line, with:
 
 Overlapping defects multiply. g is 1 outside every reach, so the readout
 there is the same bit for bit.
+
+Laser rot's carrier loss is one more factor, `1 − δ(x)·w_rot(x)`, with
+w_rot the rot spans smoothed by the spot's line spread as a spot crossing
+(summed over the spans in reach, at most 1) and δ = 1 − 10^(−L(r)/20)
+from the rot's loss at the line's radius, tabulated every 0.1 m of arc and
+interpolated (S9 note, "Laser rot"; `DefectReflectivity::AddRot`). Deep in
+a rotted stretch the line keeps 10^(−L/20) of its light, so the rot's
+noise is scaled by it too, as the disc's own is.
 
 - **Linear model:** `i = g₀·i_ideal`, g₀ on the followed track: the
   whole photocurrent, mean and modulation, scales with the light returned.

@@ -241,8 +241,7 @@ void MultiTrackRenderer::Render(double limit_m, PhotocurrentBlock* output) {
     ParallelForRanges(
         threads_, grid_.size(), [&](std::size_t first, std::size_t stop) {
           for (std::size_t j = first; j < stop; ++j) {
-            grid_[j] =
-                noise_values_(first_grid_ + static_cast<std::int64_t>(j));
+            grid_[j] = NoiseValue(first_grid_ + static_cast<std::int64_t>(j));
           }
         });
   }
@@ -347,6 +346,14 @@ double MultiTrackRenderer::SumAt(const EdgeResponseTable& response,
   return sum;
 }
 
+double MultiTrackRenderer::NoiseValue(std::int64_t grid) const {
+  if (noise_.rot == nullptr) {
+    return noise_values_(grid);
+  }
+  const double own = noise_.base ? noise_values_(grid) : 0.0;
+  return own + noise_.rot->ValueAt(grid);
+}
+
 double MultiTrackRenderer::NoiseFromSequence(double position_m) const {
   const EdgeResponseTable& kernel = *noise_.kernel;
   const double reach = kernel.HalfWidth();
@@ -356,9 +363,8 @@ double MultiTrackRenderer::NoiseFromSequence(double position_m) const {
       std::floor((position_m + reach) / kNoiseGridSpacingM));
   double sum = 0.0;
   for (std::int64_t j = low; j <= high; ++j) {
-    sum += noise_values_(j) *
-           kernel.Slope(position_m -
-                        (static_cast<double>(j) * kNoiseGridSpacingM));
+    sum += NoiseValue(j) * kernel.Slope(position_m - (static_cast<double>(j) *
+                                                      kNoiseGridSpacingM));
   }
   return noise_.scale * sum;
 }

@@ -19,7 +19,7 @@ ld-creator cannot yet generate (the
 
 Scope: NTSC and PAL, CAV and CLV, video with analogue audio or EFM.
 
-**Status.** Phase 1 (loss of tracking and start-up) complete, 2026-12-12; Phases 2 and 3 not started.
+**Status.** Phase 1 (loss of tracking and start-up) complete, 2026-12-12; Phase 2 (player artefacts and laser rot) complete, 2026-12-12; Phase 3 not started.
 
 ---
 
@@ -190,11 +190,35 @@ Report each finding, and each artefact not observed, in the
 [findings](ld-decode-findings.md) and the outliers register. Close with the
 user's decision on D7 if no rot capture exists.
 
+*Done:* `scripts/artefact_survey.py` (modes `start`, `jumps`, `products`,
+`echo`, `rot`; self-tests in `scripts/test_artefact_survey.py`), written
+up in the findings, ["Capture artefacts"](ld-decode-findings.md#capture-artefacts),
+and the outliers register (G13–G15). A rot capture exists (Dragon's Lair
+1983 disc B, with two sound copies), so D7 needed no decision. The
+measured values replace D1's and D4's shapes:
+
+- **D1.** The crossing is a trapezoid of cross-track speed (1 %
+  accelerating, 15 % braking), not the symmetric path. The captures'
+  multi-track jumps outlast the field blanking, so the blanking bound now
+  applies to a commanded jump of one track only. Settling is not resolved
+  and stays a model choice.
+- **D4.** The run-up accelerates evenly for 85 % of it and then eases into
+  nominal speed, in place of 2x − x²; `run_up_ms` reaches 20 s, as the
+  captures' run-ups do.
+- **D3** is not resolved: focus and spin-up cannot be told apart on the
+  carrier. It stays a model choice.
+
+None of the regression projects has a crossing or a start-up, so their
+hashes are unchanged.
+
 ### Task 2.2 — Capture reflection
 
 If Task 2.1 found one: an `rf_capture` reflection (delay, gain) applied
 before the anti-alias filter, with the transmission-line derivation in
 the S13 note. Unit test against an impulse.
+
+*Not observed, so not modelled* (S13 note, "Reflection: not observed";
+register `S13.reflection`).
 
 ### Task 2.3 — Player spurs and nonlinearity
 
@@ -203,6 +227,18 @@ sidebands) and a memoryless nonlinearity, each **Calibrated** to the
 survey, by player profile. Unit tests: the spur's line in the spectrum;
 the nonlinearity's products against the closed form for two tones.
 
+*Done for the spurs; no nonlinearity is observed* (S12 note, "Spurs" and
+"Nonlinearity: not observed"). `player_front_end.spurs` is a list of
+lines, each a frequency, level and phase; a sideband is a line of its own.
+The measured sets are tabled per player in the S12 note rather than built
+in as profiles, since most of the captures' players differ in their
+lines; a project copies a player's lines. Only lines that hold in play at
+their lead level are kept. *Added:* the capture's own 10 MHz line, found
+on every player, is `rf_capture.spurs` (S13 note, "Spurs"). Unit tests in
+`tests/unit/test_signal_artefacts.cpp`: a line's level and phase by a
+least-squares fit, its value depending only on the sample index, and its
+place at the test point.
+
 ### Task 2.4 — Laser rot
 
 Implement D7 as a `disc_replicator.defects.rot` class, reusing the S9
@@ -210,9 +246,26 @@ surface-noise generator with a local CNR. It writes its spans to the
 dropout truth, with a class field so a decode can be judged separately on
 rot and on losses.
 
+*Done* (S9 note, "Laser rot"; register `S9.defect_rot`). The local CNR
+falls linearly outward (68.5 dB at 55 mm, −0.204 dB/mm), and the loss
+1 − δ grows outward (0.032 dB/mm, declared 0 at 55 mm, as the captures'
+gains differ), applied as a factor of the defects' reflectivity. Coverage
+is 1, as on the measured disc. The spans go to a table of their own,
+`ld_creator_truth_span` with class `rot`, written only with rot, so the
+dropout table of every existing project is unchanged.
+
 ### Task 2.5 — Phase end
 
 The end checks; existing hashes unchanged.
+
+*Done,* 2026-12-12: the build (clang-format and clang-tidy clean); 767 unit
+tests and 61 functional tests; 310 script self-tests; both standards'
+hash checks (NTSC 35 of 35, PAL 31 of 31 projects unchanged);
+`verify_stages.py` on each standard under the 24 GB cap; `doc_diagrams.py
+--check`; `mkdocs build --strict`. The first `verify_stages.py` run failed
+its run-up and crossing checks on both standards: the script's own model
+still had Phase 1's shapes. With the measured shapes written into
+`playback_checks.py` from the S10 note, both pass on both standards.
 
 ---
 

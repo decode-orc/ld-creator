@@ -1775,6 +1775,50 @@ TrackJumpConfig CrossingJump(std::int64_t field, double crossing_us,
           .residual_um = residual_um};
 }
 
+TEST(ArtefactValidationTest, SpursAreWithinTheCaptureBandAndLevelRange) {
+  ProjectConfig config = IdealCav();
+  config.player_front_end.spurs = {{.frequency_hz = 8.468e6, .level_db = -49}};
+  config.rf_capture.spurs = {{.frequency_hz = 10e6, .level_db = -68}};
+  const ProjectDiagnostics valid = Validate(config);
+  EXPECT_TRUE(valid.errors.empty())
+      << (valid.errors.empty() ? "" : valid.errors[0]);
+  config.player_front_end.spurs[0].frequency_hz = 25e6;
+  config.rf_capture.spurs[0].level_db = 0.0;
+  const ProjectDiagnostics invalid = Validate(config);
+  EXPECT_TRUE(
+      Contains(invalid.errors, "player_front_end.spurs[0].frequency_hz"));
+  EXPECT_TRUE(Contains(invalid.errors, "rf_capture.spurs[0].level_db"));
+}
+
+TEST(ArtefactValidationTest, RotKeysAndTheirLocalKeyAreInRange) {
+  ProjectConfig config = IdealCav();
+  config.disc_replicator.pit_width_um = 0.5;
+  config.disc_replicator.defects = DefectsConfig{};
+  config.disc_replicator.defects->rot = RotDefectsConfig{};
+  const ProjectDiagnostics valid = Validate(config);
+  EXPECT_TRUE(valid.errors.empty())
+      << (valid.errors.empty() ? "" : valid.errors[0]);
+  config.disc_replicator.defects->rot->coverage = 1.5;
+  EXPECT_TRUE(Contains(Validate(config).errors,
+                       "disc_replicator.defects.rot.coverage"));
+  // 30 dB at 55 mm falling 0.2 dB/mm is 12 dB at 145 mm: below 20 dB.
+  config.disc_replicator.defects->rot =
+      RotDefectsConfig{.cnr_db = 30.0, .cnr_db_per_mm = -0.2};
+  EXPECT_TRUE(Contains(Validate(config).errors, "the local key at 145 mm"));
+  // A negative loss, and one falling below 0 by 145 mm.
+  config.disc_replicator.defects->rot = RotDefectsConfig{.loss_db = -1.0};
+  EXPECT_TRUE(
+      Contains(Validate(config).errors, "disc_replicator.defects.rot.loss_db"));
+  config.disc_replicator.defects->rot =
+      RotDefectsConfig{.loss_db = 2.0, .loss_db_per_mm = -0.05};
+  EXPECT_TRUE(Contains(Validate(config).errors, "the loss at 145 mm"));
+  // Rot is noise: not with the diagnostic equaliser.
+  config.disc_replicator.defects->rot = RotDefectsConfig{};
+  config.disc_replicator.pit_width_um.reset();
+  config.player_front_end.mtf_equaliser = MtfEqualiser::kInverse;
+  EXPECT_TRUE(Contains(Validate(config).errors, "disc_replicator.defects.rot"));
+}
+
 TEST(LossOfTrackingValidationTest, AcceptsACrossingWithinTheFieldBlanking) {
   const ProjectDiagnostics diagnostics =
       Validate(WithLossOfTracking({CrossingJump(3, 1200.0, 0.2)}));
@@ -1798,6 +1842,13 @@ TEST(LossOfTrackingValidationTest, CommandedCrossingFitsTheFieldBlanking) {
   EXPECT_TRUE(
       Contains(Validate(WithLossOfTracking({CrossingJump(3, 1300.0)})).errors,
                "longer than the field-blanking interval, 1272.61"));
+  // A commanded jump of many tracks may take longer: the captures' searches
+  // cross 20 tracks in about 2.4 ms.
+  TrackJumpConfig search = CrossingJump(3, 2400.0);
+  search.tracks = -20;
+  const ProjectDiagnostics long_jump = Validate(WithLossOfTracking({search}));
+  EXPECT_TRUE(long_jump.errors.empty())
+      << (long_jump.errors.empty() ? "" : long_jump.errors[0]);
   // An unintended jump may take longer.
   EXPECT_TRUE(Validate(WithLossOfTracking({{.kind = TrackJumpKind::kUnintended,
                                             .time_s = 0.05,

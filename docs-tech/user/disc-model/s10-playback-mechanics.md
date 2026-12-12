@@ -375,36 +375,51 @@ from the centre of the track the segment reads, positive outward, on top of
 the static `tracking_offset_um` δ. S11 reads the tracks around `δ + q(τ)`
 (S11 note, "Loss of tracking"). Between these spans `q = 0`.
 
-**Crossing** (register `S10.crossing`, model choice). A jump at `τ_a` with
-`crossing_us` = T > 0 throws the spot across `n` tracks. The VP415 opens
-the radial loop and drives the mirror with a course pulse (VP415 service
-guide, "Radial"); no source gives the path. The model takes the path with
-the least peak acceleration for a move from rest to rest in time T:
-constant acceleration to the midpoint, then constant deceleration.
+**Crossing** (register `S10.crossing`, calibrated shape). A jump at `τ_a`
+with `crossing_us` = T > 0 throws the spot across `n` tracks. The VP415
+opens the radial loop and drives the mirror with a course pulse (VP415
+service guide, "Radial"); no source gives the path. The captures' jumps
+give it (signal-loss plan Task 2.1; findings,
+["Capture artefacts"](../ld-decode-findings.md#capture-artefacts)): over
+2 024 crossings of 5–60 tracks, the crossing rate over the first third is
+0.99 of the middle third's and over the last third 0.78 of it. The spot
+reaches its crossing speed at once and brakes more slowly. The model's
+cross-track speed is a trapezoid, rising over the first a = 1 % of T,
+holding, and falling to rest over the last b = 15 %, which reproduces
+both ratios:
 
 ```
 q(τ) = q_a + (q_b − q_a)·S((τ − τ_a)/T)
-S(s) = 2s²               for 0 ≤ s ≤ ½
-     = 1 − 2(1 − s)²     for ½ < s ≤ 1
+S(s) = v·s²/(2a)              for 0 ≤ s ≤ a
+     = v·(s − a/2)            for a < s ≤ 1 − b
+     = 1 − v·(1 − s)²/(2b)    for 1 − b < s ≤ 1
+v    = 1/(1 − a/2 − b/2) = 1.087
 q_b  = n·p + r
 ```
 
 with `q_a` the offset at the jump (0, or where a settling under way has
 got to), `p` the pitch and `r` the residual (`residual_um`). The peak speed
-across the tracks is `2(q_b − q_a)/T`. Until the spot lands at `τ_a + T` it
+across the tracks is `v·(q_b − q_a)/T`. The captures' durations follow
+T ≈ 1.278 ms + 59.5 µs·n (median 21 tracks in 2.43 ms; 10th and 90th
+percentiles 6 tracks in 1.15 ms and 47 in 4.32 ms); `crossing_us` is the
+project's to set, and this law is a guide to a realistic value. Until the spot lands at `τ_a + T` it
 reads the old segment's track and its neighbours; at the landing the new
 segment starts, with its offset found as for an instantaneous jump at that
 instant, and `q` is then `r` from the new track. Jumps at the same instant
 cross once: the tracks are summed, and the last jump's `crossing_us` and
 `residual_um` apply.
 
-Bounds: a commanded jump crosses within the field blanking, which the
-validator checks: 20H + 1.5 µs = 1272.6 µs on NTSC, 25H + 12 µs = 1612 µs
-on PAL (ITU-R BT.1700 Table 2 item j). An unintended jump may take up to
-100 ms. `|r|` is at most half the pitch, or the servo would capture the
+Bounds: a commanded jump of one track crosses within the field blanking,
+which the validator checks: 20H + 1.5 µs = 1272.6 µs on NTSC,
+25H + 12 µs = 1612 µs on PAL (ITU-R BT.1700 Table 2 item j). A commanded
+jump of more tracks may take longer, as the captures' do: their crossings
+of 5 tracks and more come a field or a frame apart in about half the gaps
+and outlast the blanking. An unintended jump may take up to 100 ms. `|r|` is at most half the pitch, or the servo would capture the
 neighbour.
 
-**Settling** (register `S10.tracking_servo`; Isailović 1985 §3.7.3). The
+**Settling** (register `S10.tracking_servo`; Isailović 1985 §3.7.3; the
+captures do not resolve it, as the envelope recovers within the survey's
+1 ms). The
 tracking mirror is close to a second-order system, ζ ≈ 0.35 and
 ω_n ≈ 250 rad/s. From a residual `r` at rest at `τ_a`:
 
@@ -456,7 +471,9 @@ focus is found, the turntable runs up to speed, then the radial loop
 closes. Before then the spot is out of focus, off track and at the wrong
 speed.
 
-**Focus path.** The disc turns at `s₀ = speed_fraction` of nominal while
+**Focus path** (model choice: the captures' carrier rises over 0.054 /
+0.92 / 8 s, 10th / 50th / 90th percentile, but with the speed, so focus
+acquisition cannot be told apart from the run-up). The disc turns at `s₀ = speed_fraction` of nominal while
 the focus servo pulls in from `focus_start_um` = z₀ to the static focus
 error, at `focus_rate_um_per_ms` = ż:
 
@@ -471,27 +488,40 @@ static `focus_error_um`) is beyond S11's focus limit, the readout has no
 signal (S11 note, "Loss of tracking"); the truth names that span. With
 z₀ = 0 there is no focus path.
 
-**Run-up.** The spindle then accelerates to nominal over `run_up_ms` =
-T_r. The VP415 runs the turntable up in three regimes (acceleration at
-minimum duty, frequency control from 1500 rpm, then phase lock: VP415
-service guide, "Motor control: three regimes"); no source gives the
-speed against time. The model rises smoothly from s₀ to 1 and arrives with
-zero acceleration, as a frequency loop handing over to a phase lock would:
+**Run-up** (calibrated shape). The spindle then accelerates to nominal
+over `run_up_ms` = T_r. The VP415 runs the turntable up in three regimes
+(acceleration at minimum duty, frequency control from 1500 rpm, then
+phase lock: VP415 service guide, "Motor control: three regimes"); no
+source gives the speed against time. The captures' starts give it
+(Task 2.1): over 78 run-ups, normalised to the time from 0.1 to 0.9 of
+nominal, 0.25, 0.5 and 0.75 of nominal fall at 0.165, 0.462 and 0.773 of
+it, and 0.9 → 0.99 takes another 0.154 of it. Constant acceleration for
+the first k = 0.85 of T_r, then constant deceleration into nominal with
+zero slope at the end, fits these marks:
 
 ```
 s(d) = s₀                              for d ≤ T_h
-     = s₀ + (1 − s₀)·(2x − x²)         for x = (d − T_h)/T_r in (0, 1]
+     = s₀ + (1 − s₀)·f(x)              for x = (d − T_h)/T_r in (0, 1]
      = 1                               beyond
+f(x) = c·x                             for x ≤ k
+     = 1 − c·(1 − x)²/(2(1 − k))       for x > k,    c = 2/(1 + k)
 ```
 
 over the time `d` from the playback's start. The recording time read is
-its integral, `t′(τ) = t₀ + W(τ)`:
+its integral, `t′(τ) = t₀ + W(τ)`, with R(x) = ∫₀ˣ f and L = 1 − R(1) =
+0.4635:
 
 ```
 W(d) = s₀·d                                       for d ≤ T_h
-     = s₀·d + (1 − s₀)·T_r·(x² − x³/3)            during the run-up
-     = d − (1 − s₀)·(T_h + T_r/3)                 beyond
+     = s₀·d + (1 − s₀)·T_r·R(x)                   during the run-up
+     = d − (1 − s₀)·(T_h + L·T_r)                 beyond
 ```
+
+From 0.1 to 0.9 of nominal takes 0.74·T_r for s₀ near 0. The captures take
+1.34 / 5.59 / 9.15 s for it (10th / 50th / 90th percentile), so T_r of
+about 1.8 / 7.6 / 12.4 s; their speed starts at about 0.007 of nominal
+(median), below the 0.05 the key allows. Their overshoot past nominal,
+0.1 / 1 / 6 %, is not modelled.
 
 So the carrier, the audio subcarriers and the EFM are all read at `s(d)`
 times their recorded frequencies. The time-base terms that are fixed to
@@ -499,11 +529,11 @@ the disc (the eccentricity, the rotation harmonics) follow `t′`, and those
 of the spindle (the sinusoid, the wander, the speed offset) follow `τ`, as
 in a segment at nominal speed. The tracking loop is open throughout the
 focus path and run-up, so `q` drifts as for an open loop, more slowly at
-first: over the run-up the disc turns `fr·(s₀·T_h + (2 + s₀)·T_r/3)`
-revolutions. At its end the loop closes on the nearest track and settles,
+first: over the hold and run-up the disc turns
+`fr·(s₀·T_h + (s₀ + (1 − s₀)·(1 − L))·T_r)` revolutions. At its end the loop closes on the nearest track and settles,
 as above.
 
-Bounds: `speed_fraction` 0.05–0.99; `run_up_ms` 1–10000; `focus_start_um`
+Bounds: `speed_fraction` 0.05–0.99; `run_up_ms` 1–20000; `focus_start_um`
 ±100; `focus_rate_um_per_ms` 0.001–100; the static focus error within the
 focus limit, where the path ends. The start-up comes first; every other
 event must start after it.
@@ -513,8 +543,8 @@ event must start after it.
 - they need `disc_replicator.pit_width_um` and
   `optical_readout.adjacent_tracks: recorded`, so that the readout reads
   the tracks the spot crosses;
-- a commanded crossing is no longer than the field blanking, and a
-  residual no more than half the pitch;
+- a commanded crossing of one track is no longer than the field blanking,
+  and a residual no more than half the pitch;
 - each event (a jump with its crossing, an open loop, the start-up) ends
   before the playback does and before the next starts;
 - with a focus path, the static focus error lies within S11's focus limit;
@@ -539,10 +569,10 @@ event must start after it.
 | `S10.tilt` | 0 radial, 0 tangential (ideal); total ≤ 10 mrad (§11.3.1) |
 | `S10.tracking_offset` | 0 (ideal); no IEC limit (declared range: half the pitch) |
 | `S10.playback` | none: one forward read of the run (ideal) |
-| `S10.crossing` | 0 µs, 0 µm (ideal: an instantaneous jump onto the track centre); a commanded crossing within the field blanking (BT.1700) |
+| `S10.crossing` | 0 µs, 0 µm (ideal: an instantaneous jump onto the track centre); with a crossing, the measured trapezoid (1 % accelerating, 15 % braking); a commanded one-track crossing within the field blanking (BT.1700) |
 | `S10.open_loop` | none (ideal); the drift derived from S8 and the eccentricity |
 | `S10.tracking_servo` | ζ = 0.35, ω_n = 250 rad/s (Isailović 1985 §3.7.3) |
-| `S10.start_up` | none (ideal); speed ramp and focus path declared |
+| `S10.start_up` | none (ideal); with it, the measured run-up shape (k = 0.85) over a keyed duration, and a declared focus path |
 | `S10.radial_deviation_limit` | 160 µm per revolution (§4.18.1) |
 | `S10.adjacent_track_shift_limit` | ±25 ns (§4.19.2, CAV) |
 
@@ -560,14 +590,15 @@ event must start after it.
 - Focus and tilt are static over the run.
 - Without `crossing_us` a track jump is instantaneous: the spot leaves one
   track and reads the same disc angle on the other. With it, the crossing's
-  path is the least-acceleration path from rest to rest, and the settling
-  the second-order response of Isailović §3.7.3; neither is a measured
-  player's.
+  path is the trapezoid measured on the captures' jumps (whose players
+  are mostly not recorded), and the settling the second-order response of
+  Isailović §3.7.3, not a measured player's.
 - An open loop holds the spot's distance from the spindle exactly. A real
   mirror drifts and the spot wobbles with the disc's vertical deviation;
   neither is modelled.
-- The start-up's speed ramp and focus path are declared shapes with keyed
-  durations; no source gives a player's. The cross-track offset is held at
+- The start-up's run-up shape is measured on the captures' starts, and its
+  duration is keyed; overshoot past nominal is not modelled. The focus
+  path is a declared shape; no source or capture gives a player's. The cross-track offset is held at
   0 while focus is found. The spindle's own time-base terms run on
   playback time through the run-up, as at nominal speed.
 - The rotation harmonics' phases are fixed to the disc angle `n(τ)` of the
@@ -626,7 +657,7 @@ event must start after it.
 | `playback.jumps[].repeat` | int | 0 | 0 or more; every repeat before the end | — |
 | `playback.jumps[].every_fields` | int | required when a `commanded` jump repeats | 1 or more | — |
 | `playback.jumps[].every_s` | float | required when an `unintended` jump repeats | more than 0 | — |
-| `playback.jumps[].crossing_us` | float | 0 | 0–100000; a `commanded` jump's within the field blanking | — |
+| `playback.jumps[].crossing_us` | float | 0 | 0–100000; a `commanded` one-track jump's within the field blanking | — |
 | `playback.jumps[].residual_um` | float | 0 | −1–1, and at most half the pitch | — |
 | `playback.open_loop` | list of maps | empty | each within the playback, none overlapping another event | — |
 | `playback.open_loop[].time_s` | float | required | after the start | — |
@@ -634,7 +665,7 @@ event must start after it.
 | `playback.start_up.speed_fraction` | float | required | 0.05–0.99 | — |
 | `playback.start_up.focus_start_um` | float | 0 | −100–100 | — |
 | `playback.start_up.focus_rate_um_per_ms` | float | required when `focus_start_um` is not 0 | 0.001–100 | — |
-| `playback.start_up.run_up_ms` | float | required | 1–10000 | — |
+| `playback.start_up.run_up_ms` | float | required | 1–20000 | — |
 | `playback.tracking_servo.damping` | float | 0.35 | 0.05–0.95 (ζ) | — |
 | `playback.tracking_servo.natural_frequency_rad_s` | float | 250 | 10–10000 (ω_n) | — |
 
@@ -853,10 +884,10 @@ validation rule above.
 ld-creator):
 
 - Run-up: the carrier phase of a start-up with s₀ = 0.5 and a 10 ms ramp,
-  read through the script's own integration of the warp, has a coherence of
-  0.9999 against the S5 phase (0.015 read at nominal speed), and the
-  carrier frequency in 200 µs windows is within 1.4·10⁻⁷ of the predicted
-  one.
+  read through the script's own integration of the measured run-up shape,
+  has a coherence of 0.9999 against the S5 phase (0.008 read at nominal
+  speed), and the carrier frequency in 200 µs windows is within 2.0·10⁻⁷ of
+  the predicted one (PAL: 0.9995, 0.013 and 4.1·10⁻⁷; 2026-12-12).
 - The readout checks of the [S11 note](s11-optical-readout.md#loss-of-tracking).
 
 ## Implementation

@@ -71,13 +71,23 @@ relates to the model, and the keys reserved for later phases.
 - The loss of tracking (`playback_mechanics.playback.jumps[].crossing_us`,
   `.residual_um`, `.open_loop` and `.start_up`) needs
   `disc_replicator.pit_width_um` and `optical_readout.adjacent_tracks:
-  recorded`. A commanded jump's crossing must fit the field blanking
-  (20H + 1.5 µs NTSC, 25H + 12 µs PAL, ITU-R BT.1700); a residual, like
+  recorded`. A commanded one-track jump's crossing must fit the field
+  blanking (20H + 1.5 µs NTSC, 25H + 12 µs PAL, ITU-R BT.1700); a residual, like
   `tracking_offset_um`, may be at most half the track pitch; each event
   must end before the playback does and before the next starts; with a
   focus path, the static focus error must lie within S11's focus limit
   ([S10](s10-playback-mechanics.md#loss-of-tracking)). Without these keys
   the resolved project writes none of them, nor `tracking_servo`.
+- `player_front_end.spurs` and `rf_capture.spurs` are lists of lines
+  (`frequency_hz` 1 kHz–19.9 MHz, `level_db` −140 to −10 against the noise
+  keys' reference carrier, `phase_deg`), written to the resolved project
+  only when set ([S12](s12-player-front-end.md), [S13](s13-rf-capture.md),
+  "Spurs").
+- `disc_replicator.defects.rot` adds laser rot to the disc defects. Its
+  local noise key must stay within 20–100 dB and its carrier loss within
+  0–40 dB from 55 to 145 mm. It is noise, so it cannot be combined with the
+  diagnostic inverse equaliser. It is written to the resolved project only
+  when set ([S9](s09-disc-replicator.md), "Laser rot").
 - Each stage with a random process has its own `seed` (default 0), so
   turning one effect on or off does not change another's noise:
   `disc_replicator.seed` and `player_front_end.seed`.

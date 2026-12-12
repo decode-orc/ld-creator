@@ -74,13 +74,20 @@ TEST(TrackingSpansTest, CrossingStartsAtTheJumpAndLandsWithItsResidual) {
   EXPECT_EQ(landed.tracks, 2);
   EXPECT_NEAR(landed.disc_offset_s - schedule.Segments()[0].disc_offset_s,
               2.0 * kPalFrameS, 1e-15);
-  // Endpoints and midpoint: 0, 2p + r, and half way.
+  // Endpoints, 0 and 2p + r, and the measured trapezoid between: with
+  // a = 0.01, b = 0.15 and v = 1/(1 − a/2 − b/2), S(½) = v·(½ − a/2).
   const double target = (2.0 * kPitchM) + 0.1e-6;
+  const double peak = 1.0 / (1.0 - 0.005 - 0.075);
   EXPECT_DOUBLE_EQ(schedule.TrackingStateAt(0.06).offset_m, 0.0);
-  EXPECT_NEAR(schedule.TrackingStateAt(0.06025).offset_m, 0.5 * target, 1e-15);
+  EXPECT_NEAR(schedule.TrackingStateAt(0.06025).offset_m,
+              target * peak * (0.5 - 0.005), 1e-15);
   EXPECT_NEAR(schedule.TrackingStateAt(0.0605 - 1e-12).offset_m, target, 1e-12);
-  // A quarter of the way, S(¼) = ⅛: the path starts at rest.
-  EXPECT_NEAR(schedule.TrackingStateAt(0.060125).offset_m, target / 8.0, 1e-15);
+  // The path starts at rest and comes to rest: S(a/2) = v·a/8, and
+  // S(1 − b/2) = 1 − v·b/8.
+  EXPECT_NEAR(schedule.TrackingStateAt(0.06 + (0.005 * 500e-6)).offset_m,
+              target * peak * 0.01 / 8.0, 1e-15);
+  EXPECT_NEAR(schedule.TrackingStateAt(0.06 + (0.925 * 500e-6)).offset_m,
+              target * (1.0 - (peak * 0.15 / 8.0)), 1e-15);
   // The settling starts from the residual relative to the new track.
   const TrackingSpan& settling = schedule.TrackingSpans()[1];
   EXPECT_EQ(settling.kind, TrackingSpanKind::kSettling);
@@ -193,8 +200,14 @@ TEST(TrackingSpansTest, WarpHoldsThenRampsToNominalSpeedContinuously) {
   ASSERT_TRUE(segment.IsWarped());
   EXPECT_DOUBLE_EQ(segment.WarpRate(0.005), 0.3);
   EXPECT_DOUBLE_EQ(segment.Warp(0.005), 0.0015);
-  // Mid-ramp: s₀ + (1 − s₀)·(2x − x²) at x = ½.
-  EXPECT_NEAR(segment.WarpRate(0.035), 0.3 + (0.7 * 0.75), 1e-12);
+  // The measured shape, k = 0.85, c = 2/(1 + k): constant acceleration
+  // to x = k, s₀ + (1 − s₀)·c·x at x = ½; then deceleration, at x = 0.95
+  // 1 − c·0.05²/(2·0.15).
+  const double c = 2.0 / 1.85;
+  EXPECT_NEAR(segment.WarpRate(0.035), 0.3 + (0.7 * c * 0.5), 1e-12);
+  EXPECT_NEAR(segment.WarpRate(0.0575),
+              0.3 + (0.7 * (1.0 - (c * 0.0025 / 0.3))), 1e-12);
+  EXPECT_NEAR(RunUpShape(0.85 - 1e-12), RunUpShape(0.85 + 1e-12), 1e-9);
   EXPECT_NEAR(segment.WarpRate(0.06), 1.0, 1e-12);
   EXPECT_DOUBLE_EQ(segment.WarpRate(0.5), 1.0);
   // Continuous at both joins.
@@ -202,8 +215,12 @@ TEST(TrackingSpansTest, WarpHoldsThenRampsToNominalSpeedContinuously) {
   EXPECT_NEAR(segment.Warp(0.01 - eps), segment.Warp(0.01 + eps), 1e-8);
   EXPECT_NEAR(segment.Warp(0.06 - eps), segment.Warp(0.06 + eps), 1e-8);
   EXPECT_NEAR(segment.WarpRate(0.01 + eps), 0.3, 1e-6);
-  // Beyond: d − (1 − s₀)·(T_h + T_r/3).
-  EXPECT_NEAR(segment.Warp(0.5), 0.5 - (0.7 * (0.01 + (0.05 / 3.0))), 1e-15);
+  // Beyond: d − (1 − s₀)·(T_h + L·T_r), L = 1 − R(1), with
+  // R(1) = c·k²/2 + (1 − k) − c·(1 − k)²/6.
+  const double lag =
+      1.0 - ((c * 0.85 * 0.85 / 2.0) + 0.15 - (c * 0.15 * 0.15 / 6.0));
+  EXPECT_NEAR(RunUpShapeIntegral(1.0), 1.0 - lag, 1e-15);
+  EXPECT_NEAR(segment.Warp(0.5), 0.5 - (0.7 * (0.01 + (lag * 0.05))), 1e-15);
   for (const double tau : {0.0, 0.004, 0.02, 0.059, 0.3}) {
     EXPECT_NEAR(segment.DiscTimeAt(tau), 2.0 + segment.Warp(tau), 1e-15);
     EXPECT_NEAR(segment.PlaybackTimeAt(segment.DiscTimeAt(tau)), tau, 1e-12)
@@ -245,9 +262,10 @@ TEST(TrackingSpansTest, StartUpPullsInFocusThenRunsUpOpenLoopThenCloses) {
   EXPECT_DOUBLE_EQ(first.speed_start, 0.3);
   EXPECT_NEAR(first.hold_s, 0.004, 1e-15);
   EXPECT_NEAR(first.ramp_s, 0.05, 1e-15);
-  // Disc time read in the run-up: s₀·T_r + (1 − s₀)·⅔·T_r = 38.3 ms, about
-  // 0.958 of a revolution, so the loop closes one track in.
-  const double drift_turns = ((0.3 * 0.05) + (0.7 * 0.05 * 2.0 / 3.0)) * 25.0;
+  // Disc time read in the run-up: s₀·T_r + (1 − s₀)·R(1)·T_r = 33.8 ms,
+  // about 0.844 of a revolution, so the loop closes one track in.
+  const double drift_turns =
+      ((0.3 * 0.05) + (0.7 * 0.05 * RunUpShapeIntegral(1.0))) * 25.0;
   ASSERT_EQ(schedule.Segments().size(), 2U);
   const PlaybackSegment& closed = schedule.Segments()[1];
   EXPECT_TRUE(closed.loop_closed);

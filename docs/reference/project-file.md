@@ -322,7 +322,19 @@ Each defect has a depth δ: the readout keeps 1 − δ of the signal across it (
 
 **The 100 µs bound** (IEC 60857 §12.2.1; IEC 60856 §12.2.1 on PAL). The validator takes the longest chord along the track that each class's keys allow: a spot's `size_max_um`; a scratch's largest width over the sine of its smallest angle; a defocused defect's largest diameter plus its footprint at the largest distance on each side. It divides it by the slowest track speed in the run. More than 100 µs is an error unless the key in the message is in `allow_out_of_tolerance`. The defocused defaults reach 128.6 µs at 55 mm on NTSC, as the longest dropouts on damaged discs do, so a project that turns them on lists `disc_replicator.defects.defocused.diameter_um`.
 
-A run with defects writes the [dropout truth](rf-output.md#dropout-truth) beside the RF, and logs the defects met, the number of dropouts, the longest and the share of the run in dropout. The [capture's scale](#rf_capture) is measured on the disc without its defects, so away from them the RF is the same disc's without defects, sample for sample. A deep defect's step of the photocurrent's mean can clip at the converter's range; the run log counts the clipped samples.
+**Laser rot** (`rot`, absent by default). Corrosion of the reflective layer, in the disc's 1 mm cells: each cell is rotted with probability `coverage`, and a rotted cell adds surface noise (as `noise_cnr_db`, from its own seeded field) at a local key falling outward, and keeps less of the signal outward. With `rot: {}` the calibrated defaults apply, from a rotted disc measured against two sound copies of the same title (see [replication](../mastering-process/replication.md#disc-defects)).
+
+| Key | Type | Default | Range | Source |
+|-----|------|---------|-------|--------|
+| `rot.coverage` | float | 1 | 0–1 | Calibrated: the measured disc is rotted throughout |
+| `rot.cnr_db` | float | 68.5 | 20–100, and the local key at 145 mm within it | Calibrated: the noise key at 55 mm |
+| `rot.cnr_db_per_mm` | float | −0.204 | −2 to 2 | Calibrated: the key's change per mm of radius |
+| `rot.loss_db` | float | 0 | 0–40, and the loss at 145 mm within it | Model choice: the loss at 55 mm, which the captures cannot measure |
+| `rot.loss_db_per_mm` | float | 0.032 | −2 to 2 | Calibrated: the loss's growth per mm of radius |
+
+The rot is noise, so it cannot be combined with `player_front_end.mtf_equaliser: inverse`.
+
+A run with defects writes the [dropout truth](rf-output.md#dropout-truth) beside the RF, with the rot's spans along the track in a table of their own, and logs the defects met, the number of dropouts, the longest and the share of the run in dropout. The [capture's scale](#rf_capture) is measured on the disc without its defects, so away from them the RF is the same disc's without defects, sample for sample. A deep defect's step of the photocurrent's mean can clip at the converter's range; the run log counts the clipped samples.
 
 ## `playback_mechanics`
 
@@ -407,7 +419,7 @@ Where the spot starts and the track jumps on the way ([playback mechanics](../ma
 | `jumps[].repeat` | integer | 0 | 0 or more | Further jumps after the first |
 | `jumps[].every_fields` | integer | required when a `commanded` jump repeats | 1 or more | Fields between a jump and its next repeat |
 | `jumps[].every_s` | float | required when an `unintended` jump repeats | more than 0 | Seconds between a jump and its next repeat |
-| `jumps[].crossing_us` | float | 0 | 0 to 100000; a `commanded` jump's within the field blanking | The time the spot takes to cross to the new track; 0 is instantaneous |
+| `jumps[].crossing_us` | float | 0 | 0 to 100000; a `commanded` one-track jump's within the field blanking | The time the spot takes to cross to the new track; 0 is instantaneous |
 | `jumps[].residual_um` | float | 0 | −1 to 1, and at most half the track pitch | The offset from the new track's centre the spot lands with, which the tracking servo then settles |
 | `open_loop` | list | empty | — | Spans with the tracking loop open |
 | `open_loop[].time_s` | float | required | after the start | The playback time the loop opens |
@@ -416,7 +428,7 @@ Where the spot starts and the track jumps on the way ([playback mechanics](../ma
 | `start_up.speed_fraction` | float | required | 0.05 to 0.99 | The spindle's speed at the start, as a fraction of nominal |
 | `start_up.focus_start_um` | float | 0 | −100 to 100 | The focus error at the start, relative to `focus_error_um`; 0 is in focus, with no focus path |
 | `start_up.focus_rate_um_per_ms` | float | required when `focus_start_um` is not 0 | 0.001 to 100 | How fast the focus servo removes it |
-| `start_up.run_up_ms` | float | required | 1 to 10000 | The spindle's run-up from `speed_fraction` to nominal |
+| `start_up.run_up_ms` | float | required | 1 to 20000 | The spindle's run-up from `speed_fraction` to nominal |
 | `tracking_servo.damping` | float | 0.35 | 0.05 to 0.95 | The tracking servo's damping ratio ζ |
 | `tracking_servo.natural_frequency_rad_s` | float | 250 | 10 to 10000 | Its natural frequency ω_n |
 
@@ -432,9 +444,9 @@ The checks against the run:
 
 By default a jump is instantaneous and lands on the track's centre, and a playback starts at speed, in focus and on track. These keys move the spot off the track or out of focus ([playback mechanics](../mastering-process/playback-mechanics.md#loss-of-tracking-and-start-up)):
 
-- **A crossing.** With `crossing_us`, the spot moves across the tracks from the jump's instant, accelerating to the midpoint and decelerating to the landing (**Model choice**). It reads the tracks it passes: the RF dips by about 12 dB at each half pitch it crosses. With `residual_um` it lands off the centre, and the tracking servo settles as a second-order system (`tracking_servo`; Isailović 1985: ζ 0.35, ω_n 250 rad/s), overshooting by about a third. Jumps at the same instant cross once, with the last one's `crossing_us` and `residual_um`.
+- **A crossing.** With `crossing_us`, the spot moves across the tracks from the jump's instant: it reaches its crossing speed within the first 1 % of the crossing, holds it, and brakes over the last 15 % (**Calibrated** on the captures' jumps). Real players' multi-track jumps last about 1.28 ms plus 60 µs per track. It reads the tracks it passes: the RF dips by about 12 dB at each half pitch it crosses. With `residual_um` it lands off the centre, and the tracking servo settles as a second-order system (`tracking_servo`; Isailović 1985: ζ 0.35, ω_n 250 rad/s), overshooting by about a third. Jumps at the same instant cross once, with the last one's `crossing_us` and `residual_um`.
 - **An open loop.** The spot holds its radius while the spiral, and the eccentricity, carry the tracks past it: one track a revolution inward, plus a swing of twice the eccentricity. At the end the loop closes on the nearest track and settles.
-- **A start-up.** The disc turns at `speed_fraction` while focus is pulled in from `focus_start_um` at `focus_rate_um_per_ms`, with the spot held over the first track; then the spindle runs up to nominal over `run_up_ms` with the loop open (both shapes are a **Model choice**); then the loop closes on the nearest track. During the run-up the carrier, the audio subcarriers and the EFM are all read slow, in proportion to the speed. Where the focus error is beyond the readout's limit (10 µm at the nominal pitch and aperture) the RF has no signal.
+- **A start-up.** The disc turns at `speed_fraction` while focus is pulled in from `focus_start_um` at `focus_rate_um_per_ms`, with the spot held over the first track; then the spindle runs up to nominal over `run_up_ms` with the loop open, accelerating evenly for 85 % of it and easing into nominal speed (the run-up's shape **Calibrated** on the captures' starts, the focus path a **Model choice**; real players' run-ups are about 2–12 s); then the loop closes on the nearest track. During the run-up the carrier, the audio subcarriers and the EFM are all read slow, in proportion to the speed. Where the focus error is beyond the readout's limit (10 µm at the nominal pitch and aperture) the RF has no signal.
 
 They need `disc_replicator.pit_width_um` and `optical_readout.adjacent_tracks: recorded`, so that the readout reads the tracks the spot crosses. The checks:
 
@@ -503,6 +515,7 @@ The phase-pit model needs pits of finite width: a phase pit as wide as every tra
 | `mtf_equaliser` | string | `none` | `none`: the unequalised signal at a player's RF test point, as real captures carry. `inverse`: a diagnostic that removes the readout's frequency response up to 84 % of the optical cut-off, tapering to nothing at the cut-off (**Model choice** of taper); decode it with ld-decode `-m 0` | Model choice: what real captures carry |
 | `noise_cnr_db` | float | — (no noise) | 20–100: white noise from the photodiode, preamplifier and laser, as a carrier-to-noise ratio in 30 kHz on the same reference as `disc_replicator.noise_cnr_db`. A real player's is 10–20 dB below the disc's noise (BBC RD 1986/01 §3.3) | Model choice: the ideal, noiseless player |
 | `seed` | integer | 0 | 0 or more: chooses the detector noise | Model choice: any seed is valid; 0 reproduces the committed results |
+| `spurs` | list | empty | each `{frequency_hz, level_db, phase_deg}`: `frequency_hz` 1 kHz–19.9 MHz, `level_db` −140 to −10 (the line's power over the reference carrier of `noise_cnr_db`), `phase_deg` (default 0). Lines from the player's clocks, added at its RF test point in real time, so they keep their frequency whatever the disc's speed | Calibrated per player on the captures; see the S12 note's table for the measured sets |
 
 IEC 60857 and IEC 60856 set no tolerance for the player. `mtf_equaliser: inverse` cannot be combined with noise.
 
@@ -512,6 +525,7 @@ IEC 60857 and IEC 60856 set no tolerance for the player. `mtf_equaliser: inverse
 |-----|------|---------|-------|--------|
 | `profile` | string | `domesday_duplicator` | `domesday_duplicator`: the Domesday Duplicator's input stage, anti-alias filter and 10-bit converter (its schematic and hardware guide; the filter **Fitted** to its measured response). `ideal`: a linear-phase low-pass (flat within 0.01 dB to 15 MHz, at least 98 dB down from 20 MHz; **Model choice**) and a 16-bit converter | Model choice: the capture device ld-decode is used with |
 | `level_fraction` | float | 0.75 | 0.05–1.0: the run's captured RF peak-to-peak (measured in a first pass), or the carrier diagnostic's, as a fraction of the converter's full scale | Domesday Duplicator hardware guide, gain table: "Aim for (75%)" |
+| `spurs` | list | empty | as `player_front_end.spurs`, added at the capture's input before its filter. Every catalogued capture shows the Domesday Duplicator's own 10 MHz line, at a level that depends on the set-up (keys about −55.5 to −69.5 dB) | Calibrated on the captures |
 
 ## `output`
 
@@ -572,7 +586,7 @@ Each run writes `<rf_path>` with its `.ddd.flac` or `.s16` replaced by `.resolve
 - gives every path as an absolute path, `input.frame_count` as the number of frames read, and `optical_readout.hfmi` as its computed value (as a comment, when `disc_replicator` sets pit geometry);
 - writes the audio and EFM blocks, with `analogue_level_db` as its effective value, only when the run has their input;
 - leaves out the keys that have no default and are unset (`disc_replicator.pit_width_um`, the `noise_cnr_db` keys), with a comment, writes `disc_replicator.pit_depth_nm` as its effective value when there is pit geometry, and always writes the seeds;
-- writes `disc_replicator.defects` only when the project has it, with every class and key at its effective value;
+- writes `disc_replicator.defects` only when the project has it, with every class and key at its effective value (`rot` only when set), and the `spurs` lists only when they are not empty;
 - writes `disc_cutter.first_programme_frame` and `disc_cutter.last_programme_frame` only when the project sets them, and `playback_mechanics.playback` only when the project has it (its `jumps` only when there are any; `crossing_us`, `residual_um`, `open_loop`, `start_up` and `tracking_servo` only when the playback moves the spot off the track);
 - writes numbers in their shortest exact form, so every value reads back bit for bit;
 - ends with a `resolved:` block.

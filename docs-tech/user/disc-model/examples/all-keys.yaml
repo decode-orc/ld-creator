@@ -71,8 +71,8 @@ disc_cutter:
 # starts with pit_width_um, which has no default; then pit_depth_nm
 # (default 103.74, the optimum), depth_transfer (1.0) and wall_angle_deg
 # (0). Surface noise starts with noise_cnr_db, which has no default.
-# Defects (disc_replicator.defects: seed, spots, scratches, defocused) have
-# no default and are absent on the ideal disc.
+# Defects (disc_replicator.defects: seed, spots, scratches, defocused and
+# rot) have no default and are absent on the ideal disc.
 disc_replicator:
   seed: 0
 
@@ -123,10 +123,17 @@ player_front_end:
   profile: iec_reference
   mtf_equaliser: none
   seed: 0
+  # Each entry: frequency_hz and level_db required (dB over the noise
+  # keys' reference carrier); phase_deg defaults to 0. Empty is the ideal
+  # player.
+  spurs: []
 
 rf_capture:
   profile: domesday_duplicator
   level_fraction: 0.75
+  # As player_front_end.spurs, at the capture's input. Empty is the ideal
+  # capture.
+  spurs: []
 
 output:
   rf_path: "{output}/all_keys.ddd.flac"

@@ -649,11 +649,27 @@ void ParseDefocusedDefects(const YAML::Node& node, NodeReader* reader,
   ReadDefectRange(node, path, "depth", reader, &config->depth);
 }
 
+void ParseRotDefects(const YAML::Node& node, NodeReader* reader,
+                     RotDefectsConfig* config) {
+  const std::string path = "disc_replicator.defects.rot";
+  if (!reader->CheckMap(node, path,
+                        {"coverage", "cnr_db", "cnr_db_per_mm", "loss_db",
+                         "loss_db_per_mm"}) ||
+      node.IsNull()) {
+    return;
+  }
+  reader->ReadDouble(node, path, "coverage", &config->coverage);
+  reader->ReadDouble(node, path, "cnr_db", &config->cnr_db);
+  reader->ReadDouble(node, path, "cnr_db_per_mm", &config->cnr_db_per_mm);
+  reader->ReadDouble(node, path, "loss_db", &config->loss_db);
+  reader->ReadDouble(node, path, "loss_db_per_mm", &config->loss_db_per_mm);
+}
+
 void ParseDefects(const YAML::Node& node, NodeReader* reader,
                   DefectsConfig* config) {
   const std::string path = "disc_replicator.defects";
   if (!reader->CheckMap(node, path,
-                        {"seed", "spots", "scratches", "defocused"}) ||
+                        {"seed", "spots", "scratches", "defocused", "rot"}) ||
       node.IsNull()) {
     return;
   }
@@ -666,6 +682,9 @@ void ParseDefects(const YAML::Node& node, NodeReader* reader,
   }
   if (const YAML::Node defocused = node["defocused"]) {
     ParseDefocusedDefects(defocused, reader, &config->defocused);
+  }
+  if (const YAML::Node rot = node["rot"]) {
+    ParseRotDefects(rot, reader, &config->rot.emplace());
   }
 }
 
@@ -996,11 +1015,43 @@ void ParseOpticalReadout(const YAML::Node& node, NodeReader* reader,
   }
 }
 
+// A list of spur lines under `list_path` (S12 and S13 notes, "Spurs").
+void ParseSpurs(const YAML::Node& node, const std::string& list_path,
+                NodeReader* reader, std::vector<SpurConfig>* spurs) {
+  if (node.IsNull()) {
+    return;
+  }
+  if (!node.IsSequence()) {
+    reader->Error(list_path + " must be a list");
+    return;
+  }
+  for (std::size_t index = 0; index < node.size(); ++index) {
+    const std::string path = list_path + "[" + std::to_string(index) + "]";
+    const YAML::Node entry = node[index];
+    if (entry.IsNull() || !entry.IsMap()) {
+      reader->Error(path + " must be a mapping");
+      continue;
+    }
+    if (!reader->CheckMap(entry, path,
+                          {"frequency_hz", "level_db", "phase_deg"})) {
+      continue;
+    }
+    reader->Require(entry, path, "frequency_hz");
+    reader->Require(entry, path, "level_db");
+    SpurConfig spur;
+    reader->ReadDouble(entry, path, "frequency_hz", &spur.frequency_hz);
+    reader->ReadDouble(entry, path, "level_db", &spur.level_db);
+    reader->ReadDouble(entry, path, "phase_deg", &spur.phase_deg);
+    spurs->push_back(spur);
+  }
+}
+
 void ParsePlayerFrontEnd(const YAML::Node& node, NodeReader* reader,
                          PlayerFrontEndConfig* config) {
   const std::string path = "player_front_end";
-  if (!reader->CheckMap(node, path,
-                        {"profile", "mtf_equaliser", "noise_cnr_db", "seed"}) ||
+  if (!reader->CheckMap(
+          node, path,
+          {"profile", "mtf_equaliser", "noise_cnr_db", "seed", "spurs"}) ||
       node.IsNull()) {
     return;
   }
@@ -1019,12 +1070,15 @@ void ParsePlayerFrontEnd(const YAML::Node& node, NodeReader* reader,
     config->noise_cnr_db = cnr;
   }
   reader->ReadInteger(node, path, "seed", &config->seed);
+  if (const YAML::Node spurs = node["spurs"]) {
+    ParseSpurs(spurs, path + ".spurs", reader, &config->spurs);
+  }
 }
 
 void ParseRfCapture(const YAML::Node& node, NodeReader* reader,
                     RfCaptureConfig* config) {
   const std::string path = "rf_capture";
-  if (!reader->CheckMap(node, path, {"profile", "level_fraction"}) ||
+  if (!reader->CheckMap(node, path, {"profile", "level_fraction", "spurs"}) ||
       node.IsNull()) {
     return;
   }
@@ -1034,6 +1088,9 @@ void ParseRfCapture(const YAML::Node& node, NodeReader* reader,
        {"ideal", CaptureProfile::kIdeal}},
       &config->profile);
   reader->ReadDouble(node, path, "level_fraction", &config->level_fraction);
+  if (const YAML::Node spurs = node["spurs"]) {
+    ParseSpurs(spurs, path + ".spurs", reader, &config->spurs);
+  }
 }
 
 void ParseOutput(const YAML::Node& node, NodeReader* reader,

@@ -111,10 +111,24 @@ constexpr Interval kOpenLoopRangeMs{0.001, 10000.0};
 constexpr Interval kStartSpeedRange{0.05, 0.99};
 constexpr Interval kFocusStartRangeUm{-100.0, 100.0};
 constexpr Interval kFocusRateRangeUmPerMs{0.001, 100.0};
-constexpr Interval kRunUpRangeMs{1.0, 10000.0};
+constexpr Interval kRunUpRangeMs{1.0, 20000.0};
+// Spur lines (S12 and S13 notes, "Spurs"): within the capture's band,
+// below its Nyquist frequency; levels from far below the captures' floors
+// to well above the strongest line measured (−36 dBc).
+constexpr Interval kSpurFrequencyRangeHz{1.0e3, 19.9e6};
+constexpr Interval kSpurLevelRangeDb{-140.0, -10.0};
 constexpr Interval kServoDampingRange{0.05, 0.95};
 constexpr Interval kServoNaturalRangeRadS{10.0, 10000.0};
 constexpr Interval kNoiseCnrRangeDb{20.0, 100.0};
+// Rot's local key against radius (S9 note, "Laser rot"): the calibrated
+// slope is −0.204 dB/mm; the range allows ten times it either way. The key
+// is checked out to the programme area's end.
+constexpr Interval kRotSlopeRangeDb{-2.0, 2.0};
+constexpr double kRotOuterRadiusMm = 145.0;
+// Rot's carrier loss (S9 note, "Laser rot"): the measured growth is
+// 0.032 dB/mm (2.9 dB at 145 mm); the loss is held within 0–40 dB over the
+// programme area, and its slope within the cnr slope's range.
+constexpr Interval kRotLossRangeDb{0.0, 40.0};
 // Disc defects (S9 note, "Disc defects"): the ranges of its keys table.
 // Scratches 0.01–20 mm long (a longer strip could cross the track twice),
 // at 5–90° to it (the chord w/sin α stays finite).
@@ -845,6 +859,19 @@ void ValidateNoiseKeys(const std::string& block,
   }
 }
 
+// A block's spur lines (S12 and S13 notes, "Spurs"): each frequency
+// below the capture's Nyquist frequency, 20 MHz, and each level in range.
+void ValidateSpurs(const std::string& block,
+                   const std::vector<SpurConfig>& spurs, Checker* checker) {
+  for (std::size_t index = 0; index < spurs.size(); ++index) {
+    const std::string at = block + ".spurs[" + std::to_string(index) + "]";
+    checker->Range(at + ".frequency_hz", spurs[index].frequency_hz,
+                   kSpurFrequencyRangeHz);
+    checker->Range(at + ".level_db", spurs[index].level_db, kSpurLevelRangeDb);
+    checker->Range(at + ".phase_deg", spurs[index].phase_deg, kPhaseRangeDeg);
+  }
+}
+
 // A [low, high] defect range: both ends in `range`, low ≤ high.
 void ValidateDefectRange(const std::string& path, DefectRange value,
                          Interval range, Checker* checker) {
@@ -914,6 +941,40 @@ void ValidateDefects(const DefectsConfig& config, Checker* checker) {
                       kDefectDistanceRangeMm, checker);
   ValidateDefectRange(defocused + ".depth", config.defocused.depth,
                       kDefectFractionRange, checker);
+
+  if (const std::optional<RotDefectsConfig>& rot = config.rot) {
+    const std::string at = path + ".rot";
+    checker->Range(at + ".coverage", rot->coverage, kDefectFractionRange);
+    const bool key_ok =
+        checker->Range(at + ".cnr_db", rot->cnr_db, kNoiseCnrRangeDb);
+    const bool slope_ok = checker->Range(at + ".cnr_db_per_mm",
+                                         rot->cnr_db_per_mm, kRotSlopeRangeDb);
+    // The local key stays within the noise keys' range over the
+    // programme area, 55–145 mm.
+    const double outer =
+        rot->cnr_db +
+        (rot->cnr_db_per_mm * (kRotOuterRadiusMm - kRotReferenceRadiusMm));
+    if (key_ok && slope_ok && !kNoiseCnrRangeDb.Contains(outer)) {
+      checker->Error(at + ": the local key at " +
+                     FormatDouble(kRotOuterRadiusMm) + " mm, " +
+                     FormatDouble(outer) + " dB, is outside [" +
+                     FormatDouble(kNoiseCnrRangeDb.low) + ", " +
+                     FormatDouble(kNoiseCnrRangeDb.high) + "]");
+    }
+    const bool loss_ok =
+        checker->Range(at + ".loss_db", rot->loss_db, kRotLossRangeDb);
+    const bool loss_slope_ok = checker->Range(
+        at + ".loss_db_per_mm", rot->loss_db_per_mm, kRotSlopeRangeDb);
+    const double outer_loss =
+        rot->loss_db +
+        (rot->loss_db_per_mm * (kRotOuterRadiusMm - kRotReferenceRadiusMm));
+    if (loss_ok && loss_slope_ok && !kRotLossRangeDb.Contains(outer_loss)) {
+      checker->Error(at + ": the loss at " + FormatDouble(kRotOuterRadiusMm) +
+                     " mm, " + FormatDouble(outer_loss) + " dB, is outside [" +
+                     FormatDouble(kRotLossRangeDb.low) + ", " +
+                     FormatDouble(kRotLossRangeDb.high) + "]");
+    }
+  }
 }
 
 // D4: each class's longest chord along the track, over the run's slowest
@@ -1039,15 +1100,19 @@ void ValidateLossOfTracking(const ProjectConfig& project,
   for (std::size_t index = 0; index < playback.jumps.size(); ++index) {
     const TrackJumpConfig& jump = playback.jumps[index];
     const std::string at = path + ".jumps[" + std::to_string(index) + "]";
+    // A commanded jump of one track (still frame, step) crosses within the
+    // field blanking (BBC RD 1986/01 §1.1). The captures' searches cross
+    // many tracks in 1.2–4.3 ms, past it (S10 note, "Loss of tracking";
+    // signal-loss plan Task 2.1), so a longer jump is not bounded by it.
     if (checker->Range(at + ".crossing_us", jump.crossing_us,
                        kCrossingRangeUs) &&
-        jump.kind == TrackJumpKind::kCommanded &&
+        jump.kind == TrackJumpKind::kCommanded && std::abs(jump.tracks) <= 1 &&
         jump.crossing_us > blanking_us) {
       checker->Error(at + ".crossing_us = " + FormatDouble(jump.crossing_us) +
                      " is longer than the field-blanking interval, " +
                      FormatDouble(blanking_us) +
                      " µs (ITU-R BT.1700 Table 2 item j): a commanded jump "
-                     "crosses within the field blanking");
+                     "of one track crosses within the field blanking");
     }
     if (checker->Range(at + ".residual_um", jump.residual_um,
                        kResidualRangeUm) &&
@@ -1277,10 +1342,11 @@ void ValidatePlaybackMechanics(const ProjectConfig& project, Checker* checker) {
         "nominal readout only");
   }
   if (inverse && (project.disc_replicator.noise_cnr_db ||
-                  project.player_front_end.noise_cnr_db)) {
+                  project.player_front_end.noise_cnr_db ||
+                  HasRot(project.disc_replicator))) {
     checker->Error(
         "player_front_end.mtf_equaliser = inverse cannot be combined with "
-        "noise (disc_replicator.noise_cnr_db or "
+        "noise (disc_replicator.noise_cnr_db, disc_replicator.defects.rot or "
         "player_front_end.noise_cnr_db): the diagnostic equaliser rebuilds "
         "the RF from the pit edges and is noiseless");
   }
@@ -1587,8 +1653,10 @@ void ValidateProject(ProjectConfig* config, VideoStandard standard,
   ValidateAdjacentTracks(*config, &checker);
   ValidateNoiseKeys("player_front_end", config->player_front_end.noise_cnr_db,
                     config->player_front_end.seed, &checker);
+  ValidateSpurs("player_front_end", config->player_front_end.spurs, &checker);
   checker.Range("rf_capture.level_fraction", config->rf_capture.level_fraction,
                 kLevelFractionRange);
+  ValidateSpurs("rf_capture", config->rf_capture.spurs, &checker);
   if (const std::string suffix = RfFileSuffix(config->output.format);
       !EndsWith(config->output.rf_path, suffix)) {
     checker.Error("output.rf_path = '" + config->output.rf_path +

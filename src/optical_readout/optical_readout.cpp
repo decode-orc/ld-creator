@@ -49,9 +49,36 @@ ReadoutTransferModel ReadoutModelFor(const ProjectConfig& config, int turns) {
           ReadoutAberration::FromConfig(config.playback_mechanics), offset_m};
 }
 
+namespace {
+
+// The run's SurfaceNoise (S11 note, "Disc noise"): the disc's own noise at
+// `cnr`, if set, and the rot's from `rot`, if any, built into `rot_noise`.
+SurfaceNoise SurfaceNoiseWithRot(const ProjectConfig& config,
+                                 const std::optional<double>& cnr,
+                                 const EdgeResponseTable* kernel,
+                                 const CuttingTrajectory* cutting,
+                                 const RotMap* rot,
+                                 std::optional<RotNoise>* rot_noise) {
+  SurfaceNoise noise{
+      .kernel = kernel,
+      .scale =
+          cnr ? std::sqrt(RoughnessDensity(*cnr) * kNoiseGridSpacingM) : 1.0,
+      .seed = static_cast<std::uint64_t>(config.disc_replicator.seed),
+      .base = cnr.has_value()};
+  if (rot != nullptr && config.disc_replicator.defects) {
+    rot_noise->emplace(rot, *cutting, noise.scale,
+                       RotNoiseSeed(config.disc_replicator.defects->seed));
+    noise.rot = &**rot_noise;
+  }
+  return noise;
+}
+
+}  // namespace
+
 bool NeedsMultiTrackReadout(const ProjectConfig& config) {
   return config.optical_readout.adjacent_tracks == AdjacentTracks::kRecorded ||
-         config.disc_replicator.noise_cnr_db.has_value();
+         config.disc_replicator.noise_cnr_db.has_value() ||
+         HasRot(config.disc_replicator);
 }
 
 double ReadoutContrastFor(const ProjectConfig& config) {
@@ -107,10 +134,10 @@ MultiTrackOpticalReadout::MultiTrackOpticalReadout(
     const ProjectConfig& config, const CuttingTrajectory* cutting,
     const ISpotTrajectory* trajectory, ReadoutExtent extent,
     const DefectReflectivity* reflectivity, unsigned int threads,
-    const PlaybackSchedule* schedule)
+    const PlaybackSchedule* schedule, const RotMap* rot)
     : contrast_(ReadoutContrastFor(config)),
       renderer_(BuildTracks(config), cutting, trajectory, contrast_, extent,
-                BuildNoise(config), reflectivity, threads) {
+                BuildNoise(config, cutting, rot), reflectivity, threads) {
   if (schedule != nullptr && schedule->HasTrackingSpans()) {
     renderer_.SetTracking(BuildTrackingNodes(config, *schedule, threads));
   }
@@ -185,9 +212,10 @@ std::vector<ReadTrack> MultiTrackOpticalReadout::BuildTracks(
 }
 
 std::optional<SurfaceNoise> MultiTrackOpticalReadout::BuildNoise(
-    const ProjectConfig& config) {
+    const ProjectConfig& config, const CuttingTrajectory* cutting,
+    const RotMap* rot) {
   const std::optional<double> cnr = config.disc_replicator.noise_cnr_db;
-  if (!cnr) {
+  if (!cnr && rot == nullptr) {
     return std::nullopt;
   }
   // Roughness is read by the spot as it is, whatever the pits' shape.
@@ -196,10 +224,8 @@ std::optional<SurfaceNoise> MultiTrackOpticalReadout::BuildNoise(
       config.optical_readout.rim_intensity, std::nullopt,
       ReadoutAberration::FromConfig(config.playback_mechanics));
   noise_kernel_.emplace(MakeRoughnessKernel(model));
-  return SurfaceNoise{
-      .kernel = &*noise_kernel_,
-      .scale = std::sqrt(RoughnessDensity(*cnr) * kNoiseGridSpacingM),
-      .seed = static_cast<std::uint64_t>(config.disc_replicator.seed)};
+  return SurfaceNoiseWithRot(config, cnr, &*noise_kernel_, cutting, rot,
+                             &rot_noise_);
 }
 
 namespace {
@@ -239,14 +265,14 @@ PhasePitOpticalReadout::PhasePitOpticalReadout(
     const ProjectConfig& config, const CuttingTrajectory* cutting,
     const ISpotTrajectory* trajectory, ReadoutExtent extent,
     unsigned int threads, const DefectReflectivity* reflectivity,
-    const PlaybackSchedule* schedule)
+    const PlaybackSchedule* schedule, const RotMap* rot)
     : field_(PhasePitFieldFor(config)),
       spectra_(BuildPhasePitSpectra(field_, threads)),
       mean_level_(
           PhasePitPeriodicResponse(field_, kHfmiReferenceFrequencyPerM).mean),
       renderer_(BuildTracks(config), spectra_.modes.size(), spectra_.contrast,
-                cutting, trajectory, extent, BuildNoise(config), threads,
-                reflectivity) {
+                cutting, trajectory, extent, BuildNoise(config, cutting, rot),
+                threads, reflectivity) {
   if (schedule != nullptr && schedule->HasTrackingSpans()) {
     renderer_.SetTracking(BuildTrackingNodes(config, *schedule, threads));
   }
@@ -318,9 +344,10 @@ std::vector<PhasePitTrack> PhasePitOpticalReadout::BuildTracks(
 }
 
 std::optional<SurfaceNoise> PhasePitOpticalReadout::BuildNoise(
-    const ProjectConfig& config) {
+    const ProjectConfig& config, const CuttingTrajectory* cutting,
+    const RotMap* rot) {
   const std::optional<double> cnr = config.disc_replicator.noise_cnr_db;
-  if (!cnr) {
+  if (!cnr && rot == nullptr) {
     return std::nullopt;
   }
   // As MultiTrackOpticalReadout: the roughness through the run's optics,
@@ -330,10 +357,8 @@ std::optional<SurfaceNoise> PhasePitOpticalReadout::BuildNoise(
       config.optical_readout.rim_intensity, std::nullopt,
       ReadoutAberration::FromConfig(config.playback_mechanics));
   noise_kernel_.emplace(MakeRoughnessKernel(model));
-  return SurfaceNoise{
-      .kernel = &*noise_kernel_,
-      .scale = std::sqrt(RoughnessDensity(*cnr) * kNoiseGridSpacingM),
-      .seed = static_cast<std::uint64_t>(config.disc_replicator.seed)};
+  return SurfaceNoiseWithRot(config, cnr, &*noise_kernel_, cutting, rot,
+                             &rot_noise_);
 }
 
 void PhasePitOpticalReadout::Process(const ScanBlock& input,

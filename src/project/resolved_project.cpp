@@ -179,6 +179,20 @@ void EmitTimeBase(const TimeBaseConfig& time_base, YamlText* yaml) {
       FormatDouble(time_base.speed_drift_ppm_per_s));
 }
 
+// A block's spurs, when it has any (S12 and S13 notes, "Spurs"): absent
+// otherwise, so a project without them resolves as before.
+void EmitSpurs(const std::vector<SpurConfig>& spurs, YamlText* yaml) {
+  if (spurs.empty()) {
+    return;
+  }
+  yaml->Line("  spurs:");
+  for (const SpurConfig& spur : spurs) {
+    yaml->Line("    - frequency_hz: " + FormatDouble(spur.frequency_hz));
+    yaml->Line("      level_db: " + FormatDouble(spur.level_db));
+    yaml->Line("      phase_deg: " + FormatDouble(spur.phase_deg));
+  }
+}
+
 // disc_replicator.defects, every key with its effective value.
 void EmitDefects(const DefectsConfig& defects, YamlText* yaml) {
   const auto key = [yaml](const char* indent, const char* name,
@@ -212,6 +226,15 @@ void EmitDefects(const DefectsConfig& defects, YamlText* yaml) {
   key(kClass, "diameter_um", Range(defects.defocused.diameter_um));
   key(kClass, "distance_mm", Range(defects.defocused.distance_mm));
   key(kClass, "depth", Range(defects.defocused.depth));
+  // Rot only when configured, so a project without it resolves as before.
+  if (const std::optional<RotDefectsConfig>& rot = defects.rot) {
+    yaml->Line("    rot:");
+    key(kClass, "coverage", FormatDouble(rot->coverage));
+    key(kClass, "cnr_db", FormatDouble(rot->cnr_db));
+    key(kClass, "cnr_db_per_mm", FormatDouble(rot->cnr_db_per_mm));
+    key(kClass, "loss_db", FormatDouble(rot->loss_db));
+    key(kClass, "loss_db_per_mm", FormatDouble(rot->loss_db_per_mm));
+  }
 }
 
 }  // namespace
@@ -430,11 +453,13 @@ std::string EmitResolvedProject(const ProjectConfig& config,
     yaml.Line("  # No detector noise (noise_cnr_db unset).");
   }
   yaml.Key("seed", std::to_string(config.player_front_end.seed));
+  EmitSpurs(config.player_front_end.spurs, &yaml);
   yaml.Line("");
 
   yaml.Block("rf_capture");
   yaml.Key("profile", ToString(config.rf_capture.profile));
   yaml.Key("level_fraction", FormatDouble(config.rf_capture.level_fraction));
+  EmitSpurs(config.rf_capture.spurs, &yaml);
   yaml.Line("");
 
   yaml.Block("output");

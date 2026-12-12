@@ -18,6 +18,7 @@
 #include "ld_creator/dsp/counter_noise.h"
 #include "ld_creator/dsp/edge_response_table.h"
 #include "ld_creator/dsp/response_fir.h"
+#include "ld_creator/dsp/spur_lines.h"
 #include "ld_creator/optical_readout/edge_sum_renderer.h"
 #include "ld_creator/pipeline/stage_interfaces.h"
 #include "ld_creator/playback_mechanics/spot_trajectory.h"
@@ -98,7 +99,7 @@ ComplexValue Vlp830Response(double frequency_hz);
 FirFilter DesignVlp830Fir();
 
 // Whether S12 needs ProfiledFrontEnd: a player profile other than the IEC
-// reference, or detector noise.
+// reference, detector noise, or spurs.
 bool NeedsProfiledFrontEnd(const PlayerFrontEndConfig& config);
 
 // S12 with a player profile or detector noise (S12 note, "Detector noise"
@@ -108,7 +109,9 @@ bool NeedsProfiledFrontEnd(const PlayerFrontEndConfig& config);
 // the readout sample index k, P the profile's FIR (none for iec_reference)
 // and μ = `mean_level`, the photocurrent's mean, removed before filtering so
 // the zero padding at the run's ends adds no step. P has unity gain at DC,
-// so the mean is unchanged.
+// so the mean is unchanged. The player's spurs s (S12 note, "Spurs";
+// ReferenceSpurLines) are then added at the test point, after P:
+// D9 = P ∗ (D9′ + n − μ) + μ + s, at the readout index k.
 //
 // Block-size and thread-count independent: the noise and the FIR are
 // shared over `threads` workers. O(taps) per sample with a profile. Thread
@@ -131,6 +134,7 @@ class ProfiledFrontEnd final : public IPlayerFrontEnd {
   std::optional<GaussianSequence> noise_;
   double noise_sigma_ = 0.0;
   std::optional<StreamingFir> fir_;
+  SpurLines spurs_;
   unsigned int threads_;
   PhotocurrentBlock block_;
   std::vector<double> centred_;

@@ -217,4 +217,17 @@ double PredictedVideoSnrDb(const ProjectConfig& config,
   return kDecibelsPerBel * PortableLog(white * white / variance) / kLnTen;
 }
 
+SpurLines ReferenceSpurLines(const std::vector<SpurConfig>& spurs) {
+  std::vector<SpurLineSpec> lines;
+  lines.reserve(spurs.size());
+  for (const SpurConfig& spur : spurs) {
+    lines.push_back({.frequency_hz = spur.frequency_hz,
+                     .level_db = spur.level_db,
+                     .phase_deg = spur.phase_deg});
+  }
+  // A_ref is the fundamental's amplitude, so 10^(L/20)·A_ref has power
+  // 10^(L/10) over the carrier's.
+  return {lines, kReadoutRateHz, ReferenceCarrierAmplitude()};
+}
+
 }  // namespace ld_creator

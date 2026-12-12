@@ -79,11 +79,58 @@ double DefectReflectivity::Weight(const Entry& entry, double arc_m) const {
          inverse_mass_;
 }
 
+void DefectReflectivity::AddRot(const RotMap& rot,
+                                const CuttingTrajectory& cutting) {
+  if (!rot.HasLoss()) {
+    return;
+  }
+  rot_ = &rot;
+  const auto steps = static_cast<std::size_t>(
+                         std::ceil((rot.ToM() - rot.FromM()) / kRotLossStepM)) +
+                     1;
+  rot_delta_.resize(steps);
+  for (std::size_t i = 0; i < steps; ++i) {
+    const double arc =
+        std::max(0.0, rot.FromM() + (static_cast<double>(i) * kRotLossStepM));
+    const double radius = cutting.RadiusAt(cutting.TimeAtArcLength(arc));
+    constexpr double kDecibelsPerAmplitudeDecade = 20.0;
+    constexpr double kLnTen = 2.302585092994046;
+    rot_delta_[i] = -PortableExpm1(-rot.LossDbAt(radius) * kLnTen /
+                                   kDecibelsPerAmplitudeDecade);
+  }
+}
+
+double DefectReflectivity::RotKept(double arc_m) const {
+  const std::vector<RotSpan>& spans = rot_->Spans();
+  const double reach = spread_.HalfWidth();
+  // The first span ending after arc_m − reach.
+  auto span = std::upper_bound(
+      spans.begin(), spans.end(), arc_m - reach,
+      [](double value, const RotSpan& s) { return value < s.end_m; });
+  double weight = 0.0;
+  for (; span != spans.end() && span->start_m - reach < arc_m; ++span) {
+    weight += (spread_(arc_m - span->start_m) - spread_(arc_m - span->end_m)) *
+              inverse_mass_;
+  }
+  if (weight <= 0.0) {
+    return 1.0;
+  }
+  const std::size_t last = rot_delta_.size() - 1;
+  const double position = std::clamp((arc_m - rot_->FromM()) / kRotLossStepM,
+                                     0.0, static_cast<double>(last));
+  const std::size_t low = std::min(static_cast<std::size_t>(position), last);
+  const std::size_t high = std::min(low + 1, last);
+  const double fraction = position - static_cast<double>(low);
+  const double delta =
+      rot_delta_[low] + (fraction * (rot_delta_[high] - rot_delta_[low]));
+  return 1.0 - (delta * std::min(1.0, weight));
+}
+
 double DefectReflectivity::At(double arc_m) const {
   const auto end = std::upper_bound(
       entries_.begin(), entries_.end(), arc_m,
       [](double value, const Entry& e) { return value < e.reach_start_m; });
-  double kept = 1.0;
+  double kept = rot_ == nullptr ? 1.0 : RotKept(arc_m);
   for (auto i = static_cast<std::ptrdiff_t>(end - entries_.begin()) - 1;
        i >= 0 && running_end_m_[static_cast<std::size_t>(i)] > arc_m; --i) {
     const Entry& entry = entries_[static_cast<std::size_t>(i)];

@@ -130,6 +130,7 @@ add_library(ld_creator_core
     src/disc_cutter/disc_cutter.cpp
     src/disc_replicator/defect_map.cpp
     src/disc_replicator/disc_replicator.cpp
+    src/disc_replicator/rot_map.cpp
     src/dsp/counter_noise.cpp
     src/dsp/edge_response_table.cpp
     src/dsp/fft.cpp
@@ -141,6 +142,7 @@ add_library(ld_creator_core
     src/dsp/monotone_cubic.cpp
     src/dsp/portable_math.cpp
     src/dsp/response_fir.cpp
+    src/dsp/spur_lines.cpp
     src/efm_input/efm_index.cpp
     src/efm_input/efm_input.cpp
     src/efm_signal_shaper/efm_low_pass.cpp
@@ -157,6 +159,7 @@ add_library(ld_creator_core
     src/optical_readout/readout_noise.cpp
     src/optical_readout/readout_optics.cpp
     src/optical_readout/readout_transfer.cpp
+    src/optical_readout/rot_noise.cpp
     src/optical_readout/spot_samples.cpp
     src/optical_readout/tracking_nodes.cpp
     src/pipeline/audio_chain.cpp

@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "ld_creator/diagnostics/tap_writer.h"
+#include "ld_creator/dsp/spur_lines.h"
 #include "ld_creator/pipeline/stage_interfaces.h"
 #include "ld_creator/project/project_config.h"
 #include "ld_creator/rf_capture/capture_filter.h"
@@ -49,7 +50,8 @@ CaptureLevel LevelFromExtremes(const RfCaptureConfig& config, double mean,
                                double lowest, double highest);
 
 // S13 rf_capture: D9 at Fr → D10 at 40 MHz (S13 note).
-//   x[n] = D9[n] − mean, with x = 0 outside the run;
+//   x[n] = D9[n] − mean + s[n], with x = 0 outside the run, s the capture
+//   device's spurs at its input (S13 note, "Spurs"; none by default);
 //   the chain's first-order sections, then its FIR, give y[n];
 //   D10[n/2] = Q(scale·y[n]) for even n (exact decimation; S13 note,
 //   "Sampling"), counting clipped codes.
@@ -65,7 +67,8 @@ class RfCapture final : public IRfCapture {
  public:
   RfCapture(CaptureProfile profile, CaptureChain chain, CaptureLevel level,
             std::vector<std::unique_ptr<SampledTapWriter>> analogue_taps = {},
-            unsigned int threads = 1);
+            unsigned int threads = 1,
+            SpurLines spurs = SpurLines({}, 1.0, 0.0));
 
   void Process(const PhotocurrentBlock& input, RfCodeBlock* output) override;
   void Finish(RfCodeBlock* output) override;
@@ -82,6 +85,7 @@ class RfCapture final : public IRfCapture {
   CaptureProfile profile_;
   CaptureChain chain_;
   CaptureLevel level_;
+  SpurLines spurs_;
   std::vector<std::unique_ptr<SampledTapWriter>> analogue_taps_;
   // Section states: previous input and output of each section.
   std::vector<double> section_input_;

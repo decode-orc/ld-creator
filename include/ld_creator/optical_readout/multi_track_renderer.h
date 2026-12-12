@@ -21,6 +21,7 @@
 #include "ld_creator/dsp/edge_response_table.h"
 #include "ld_creator/optical_readout/defect_reflectivity.h"
 #include "ld_creator/optical_readout/edge_sum_renderer.h"
+#include "ld_creator/optical_readout/rot_noise.h"
 #include "ld_creator/optical_readout/spot_samples.h"
 #include "ld_creator/optical_readout/tracking_nodes.h"
 #include "ld_creator/pipeline/pit_edges.h"
@@ -39,13 +40,17 @@ struct ReadTrack {
 };
 
 // The disc's surface noise as the readout renders it (S11 note, "Disc
-// noise"): n(x) = c·Σ_j g_j·k(x − j·δ) with g_j = GaussianSequence(seed)(j),
-// δ = kNoiseGridSpacingM, c = √(ρ·δ) and k the roughness kernel, read
-// through `kernel->Slope()`.
+// noise"): n(x) = c·Σ_j v_j·k(x − j·δ) with v_j = g_j =
+// GaussianSequence(seed)(j), δ = kNoiseGridSpacingM, c = √(ρ·δ) and k the
+// roughness kernel, read through `kernel->Slope()`. With laser rot (S9
+// note, "Laser rot"), v_j = b·g_j + RotNoise::ValueAt(j), with b = 1 when
+// the disc has its own noise (`base`) and 0 without it, when c = 1.
 struct SurfaceNoise {
   const EdgeResponseTable* kernel = nullptr;
   double scale = 0.0;
   std::uint64_t seed = 0;
+  bool base = true;
+  const RotNoise* rot = nullptr;
 };
 
 // The linear readout of a spot off the track or out of focus (S11 note,
@@ -157,6 +162,8 @@ class MultiTrackRenderer {
   // n(spot_m) from the block's grid values.
   [[nodiscard]] double NoiseAt(double spot_m) const;
   // n(position_m) from the noise's sequence directly.
+  // v_j of the surface noise's grid (SurfaceNoise): g_j, plus the rot's.
+  [[nodiscard]] double NoiseValue(std::int64_t grid) const;
   [[nodiscard]] double NoiseFromSequence(double position_m) const;
   // A sample placed off the track or on the focus path.
   [[nodiscard]] double TrackingSampleAt(const NodeSample& place,

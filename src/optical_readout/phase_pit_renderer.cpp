@@ -435,6 +435,14 @@ double PhasePitRenderer::TrackingSampleAt(const NodeSample& place,
   return level;
 }
 
+double PhasePitRenderer::NoiseValue(std::int64_t grid) const {
+  if (noise_.rot == nullptr) {
+    return noise_values_(grid);
+  }
+  const double own = noise_.base ? noise_values_(grid) : 0.0;
+  return own + noise_.rot->ValueAt(grid);
+}
+
 double PhasePitRenderer::NoiseFromSequence(double position_m) const {
   const EdgeResponseTable& kernel = *noise_.kernel;
   const double reach = kernel.HalfWidth();
@@ -444,9 +452,8 @@ double PhasePitRenderer::NoiseFromSequence(double position_m) const {
       std::floor((position_m + reach) / kNoiseGridSpacingM));
   double sum = 0.0;
   for (std::int64_t j = low; j <= high; ++j) {
-    sum += noise_values_(j) *
-           kernel.Slope(position_m -
-                        (static_cast<double>(j) * kNoiseGridSpacingM));
+    sum += NoiseValue(j) * kernel.Slope(position_m - (static_cast<double>(j) *
+                                                      kNoiseGridSpacingM));
   }
   return noise_.scale * sum;
 }
@@ -580,7 +587,7 @@ void PhasePitRenderer::Render(double limit_m, PhotocurrentBlock* output) {
         threads_, noise_values.size(), [&](std::size_t first, std::size_t end) {
           for (std::size_t j = first; j < end; ++j) {
             noise_values[j] =
-                noise_values_(first_grid + static_cast<std::int64_t>(j));
+                NoiseValue(first_grid + static_cast<std::int64_t>(j));
           }
         });
   }

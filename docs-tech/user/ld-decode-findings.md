@@ -1351,6 +1351,110 @@ response at 20 and 100 Hz is within 0.01 dB of channel I's.
 - **What would settle it:** ld-decode's channel II audio filters read at the
   pin, or a PAL capture of a disc recorded near ±150 kHz.
 
+## Capture artefacts
+
+Signal-loss plan Task 2.1: what the catalogued captures show of the
+player, the capture and the disc beyond the programme, measured with
+`scripts/artefact_survey.py` and no decoder. Captures are named by their
+catalogue label. Each finding settles a model choice of the
+[signal-loss plan](signal-loss-and-artefacts-plan.md) or records that an
+artefact is not observed, and so not modelled.
+
+**Start-up** (D4; S10 note, "Run-up"). 84 of the 101 captures hold the
+player's start. The disc's speed is read from the RF spectrum, which a
+speed s stretches by s, and refined from the audio carriers and the line
+period near nominal.
+- Speed starts at about 0.007 of nominal (median) and reaches 0.1 of it
+  0.87 s (median) after the RF appears.
+- From 0.1 to 0.9 of nominal takes 1.34 / 5.59 / 9.15 s (10th / 50th /
+  90th percentile); the disc test captures on the LD-V4300D and CLD-V2800
+  are the fastest, at 1.3–1.5 s.
+- Over the 78 starts that give the whole run-up, normalised to that
+  interval, 0.25, 0.5 and 0.75 of nominal fall at 0.165, 0.462 and
+  0.773 of it, and 0.9 → 0.99 takes another 0.154 of it.
+  Constant acceleration for 0.85 of the run-up, then constant braking,
+  fits these marks; it replaces D4's ramp.
+- Overshoot past nominal is 0.1 / 1 / 6 %; it is not modelled.
+
+**Focus acquisition** (D3) is not resolved. The carrier's 10–90 % rise
+takes 0.054 / 0.92 / 8 s, but it rises with the speed, so the two cannot
+be told apart. D3 stays a model choice.
+
+**Track crossings** (D1; S10 note, "Crossings"). In the first seconds of
+86 captures, 2 024 crossings are kept: dips of the envelope over 5 tracks
+or more, lasting 0.5–5 ms, at a crossing rate of at most 25 kHz.
+- Duration ≈ 1.278 ms + 59.5 µs per track; tracks 6 / 21 / 47 and
+  duration 1.15 / 2.43 / 4.32 ms (10th / 50th / 90th percentile).
+- The crossing rate over the first third is the middle third's (0.99) and
+  over the last third 0.78 of it: a fast start and slower braking. A
+  trapezoid with 1 % of the time accelerating and 15 % braking fits it and
+  replaces D1's symmetric path.
+- In about half the gaps the crossings come a field (15–19 ms) or a frame
+  (32–35 ms) apart: the player jumps at field rate.
+- Settling after a crossing is not resolved: the envelope recovers within
+  the survey's 1 ms. D1's settling stays a model choice. The open-loop
+  crossing rate, 3–6 kHz, agrees with D2's eccentricity-driven rate.
+
+**Spurs** (D6; S12 and S13 notes, "Spurs"). Lines in a capture's silent
+lead are the player's and the capture's, as no disc signal is present.
+78 captures have a long enough lead. A line is kept as a spur only if, in
+at least half of a player's captures, it also stands 6 dB or more over the
+floor in play at its lead level (within 3 dB re RF).
+- **LD-V4300D unit 1:** 8.4682 MHz (half of 16.9344 MHz, the digital
+  audio decoder's 384 × 44.1 kHz clock) and six weaker lines, 3.6–4.9 MHz.
+  The ±88.2 kHz sidebands seen in its leads do not persist in play.
+- **CLD-V2600:** 0.700, 0.820 and 2.045 MHz, unattributed.
+- **The capture:** 10.000 MHz on every player, exact against the capture
+  clock, so the DdD's own; its level depends on the set-up (−58 to −72 dB
+  re RF).
+- A 2.256 MHz line (LD-V4300D Banana1 and unidentified players) changes
+  level between lead and play, so it is not kept. Unidentified players
+  carry a 4.234 / 4.146 / 4.058 / 3.617 / 3.087 MHz family; PAL GGV1011
+  (player not recorded) carries 2.2476 and 8.4682 MHz. Neither is
+  calibrated, as the player is unknown.
+
+**Reflection: not observed** (Task 2.2; S13 note). An echo of delay τ and
+gain g would make the envelope beat for τ after each leading sync edge. On
+140 NTSC excerpts without EFM the median is −36.9 dB, the echo-free
+model's −37 dB, with isolated maxima of about −26 dB on one excerpt each of
+two discs. PAL GGV1011 reads −25.8 to −27.5 dB against the echo-free PAL
+model's −26.4 to −29.4 dB. Where a disc carries EFM the measure's floor
+rises to about −20 dB, so the check is weaker there.
+
+**Player nonlinearity: not observed** (Task 2.3; S12 note). The audio
+subcarriers' second- and third-order products, measured coherently with
+the subcarriers, follow the disc's readout: on GGV1069 f_II − f_I falls
+from about −35 dB at the start to −55 dB at the end on every player, as
+the model's does with the pulse-width asymmetry of the disc (−33.5 to
+−53.4 dB), and the third-order products read −52 to −65 dB against the
+model's −56 to −59 dB. Nothing is left for a player nonlinearity.
+
+**Laser rot** (D7; S9 note, "Laser rot"). Of the catalogue's discs,
+Dragon's Lair 1983 disc B shows rot, beside two sound copies of the same
+title (discs A and C) that agree with each other within 1 dB. Over 120
+positions per side, 57–122 mm:
+- B's background between the audio subcarriers stays at −47 to −49 dB
+  re carrier where A's and C's fall from −48 to −57 dB: +3.4 dB at 59 mm,
+  +10.2 dB at 118 mm.
+- B's blank lines (11–15) read 2.8 dB lower in video SNR at the start,
+  4.5 dB at the end.
+- B's carrier falls against A's and C's outward, by about 1.9 dB from 59
+  to 118 mm; C − A stays within 0.45–1.0 dB.
+- The envelope's low share and fluctuation are unchanged: the rot is even
+  at the survey's resolution, not patchy.
+
+The rot is calibrated from these as surface noise at a local key falling
+outward and a carrier loss growing outward (register `S9.defect_rot`).
+MACH3 disc E (a 3M pressing with rot) reads 6 dB above disc C (Pioneer) at
+its end, but the manufacturers differ and its blank lines cannot be
+measured, so it only supports the result.
+
+The survey's spectral steps hold full-rate double-precision copies of the
+signal, about 150–250 bytes per input sample. It therefore reads at most
+2²³ samples (210 ms) of any excerpt and reads captures through memory
+maps in blocks; run it under a memory cap
+(`systemd-run --user --scope -p MemoryMax=12G -p MemorySwapMax=0`).
+
 ## Reproducing
 
 ```bash
@@ -1369,6 +1473,14 @@ nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py --no
 nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py --standard pal
 nix develop "git+file://$PWD" --command python3 -E -B scripts/round_trip.py --standard pal \
     --reuse --audio
+```
+
+The capture artefacts survey (Task 2.1) reads the untracked capture
+manifest, one mode at a time (`start`, `jumps`, `products`, `echo`, `rot`):
+
+```bash
+nix develop "git+file://$PWD" --command python3 -E -B scripts/artefact_survey.py start \
+    --output-dir build/captures/artefacts
 ```
 
 The PAL bisection runs (PAL-U2, PAL-U3, and the disc effects in the PAL

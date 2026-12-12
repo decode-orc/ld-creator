@@ -26,6 +26,8 @@ The level is set the way a Domesday Duplicator user sets the gain: the RF's peak
 
 The `ideal` profile is for fault-finding: it shows whether a problem comes from the capture device's response. Its specification is a **Model choice** (below).
 
+Every real capture, whatever the player, carries a line at exactly 10 MHz, a quarter of the Domesday Duplicator's 40 MHz sampling clock. `spurs` adds such lines at the capture's input, before its filter, as the player's [spurs](player-front-end.md#spurs) are added; the 10 MHz line's level depends on the set-up, with keys of about −55.5 to −69.5 dB (**Calibrated**). No capture shows a reflection in the cable, so none is modelled.
+
 ### On PAL
 
 The capture does not depend on the standard: the Domesday Duplicator captures PAL discs with the same board at the same 40 MHz, and IEC 60856 sets nothing on the capture. A PAL frame is exactly 1 600 000 samples (40 MHz / 25 Hz; 3 200 000 at the 80 MHz readout rate). An NTSC frame is \(4\,004\,000/3\), not a whole number of samples.
@@ -192,7 +194,7 @@ The rounding error is ±0.5 of a code. At the 75 % level the 10-bit quantisation
 
 | Block | Keys |
 |-------|------|
-| [`rf_capture`](../reference/project-file.md#rf_capture) | `profile`, `level_fraction` |
+| [`rf_capture`](../reference/project-file.md#rf_capture) | `profile`, `level_fraction`, `spurs` |
 
 ## Checking it
 

@@ -12,7 +12,9 @@
 
 #include <vector>
 
+#include "ld_creator/disc_cutter/cutting_trajectory.h"
 #include "ld_creator/disc_replicator/defect_map.h"
+#include "ld_creator/disc_replicator/rot_map.h"
 #include "ld_creator/dsp/edge_response_table.h"
 
 namespace ld_creator {
@@ -35,6 +37,12 @@ namespace ld_creator {
 // The product keeps overlapping defects' loss within [0, 1]. Away from
 // every crossing g = 1 exactly.
 //
+// Laser rot's carrier loss (S9 note, "Laser rot"), when added, is one more
+// factor 1 − δ(x)·w_rot(x): w_rot the rot spans smoothed by the spot's line
+// spread as a spot crossing (summed over the spans in reach, at most 1), and
+// δ = 1 − 10^(−L/20), L the map's LossDbAt at the spiral's radius there,
+// tabulated every kRotLossStepM of arc and interpolated linearly.
+//
 // Construction builds the kernel table (about 0.1 s). Immutable; safe to
 // share between threads. O(log n + crossings in reach) per call.
 class DefectReflectivity {
@@ -45,8 +53,14 @@ class DefectReflectivity {
   // g at arc length `arc_m`.
   [[nodiscard]] double At(double arc_m) const;
 
-  // True when no crossing has a reflectivity loss.
-  [[nodiscard]] bool Empty() const { return entries_.empty(); }
+  // Adds `rot`'s carrier loss over its spans. `rot` must outlive this.
+  // O((ToM − FromM)/kRotLossStepM) for the δ table.
+  void AddRot(const RotMap& rot, const CuttingTrajectory& cutting);
+
+  // True when no crossing has a reflectivity loss and no rot loss is added.
+  [[nodiscard]] bool Empty() const {
+    return entries_.empty() && rot_ == nullptr;
+  }
 
  private:
   struct Entry {
@@ -60,12 +74,20 @@ class DefectReflectivity {
   };
 
   [[nodiscard]] double Weight(const Entry& entry, double arc_m) const;
+  [[nodiscard]] double RotKept(double arc_m) const;
 
   EdgeResponseTable spread_;
   double inverse_mass_;
   // By reach_start_m, with the running maximum of reach_end_m.
   std::vector<Entry> entries_;
   std::vector<double> running_end_m_;
+  // Rot: its map, and δ every kRotLossStepM from the map's FromM.
+  const RotMap* rot_ = nullptr;
+  std::vector<double> rot_delta_;
 };
+
+// The arc step of the rot loss's δ table: about 0.3 turn at 55 mm, over
+// which the loss changes by about 10⁻⁵ dB.
+inline constexpr double kRotLossStepM = 0.1;
 
 }  // namespace ld_creator

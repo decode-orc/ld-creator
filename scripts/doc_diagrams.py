@@ -771,6 +771,19 @@ def eccentricity() -> str:
     return svg.write()
 
 
+def crossing_shape(s_: np.ndarray, a: float = 0.01, b: float = 0.15) -> np.ndarray:
+    """S10's crossing S(s): the measured trapezoid of cross-track speed."""
+    v = 1 / (1 - a / 2 - b / 2)
+    return np.where(s_ <= a, v * s_ ** 2 / (2 * a),
+                    np.where(s_ <= 1 - b, v * (s_ - a / 2), 1 - v * (1 - s_) ** 2 / (2 * b)))
+
+
+def run_up_shape(x: np.ndarray, k: float = 0.85) -> np.ndarray:
+    """S10's run-up f(x): even acceleration for k of it, then easing into nominal."""
+    c = 2 / (1 + k)
+    return np.where(x <= k, c * x, 1 - c * (1 - x) ** 2 / (2 * (1 - k)))
+
+
 def loss_of_tracking() -> str:
     """S10 → S11: a crossing with its carrier envelope, the settling and the run-up."""
     pitch = 1.6667e-6
@@ -781,7 +794,7 @@ def loss_of_tracking() -> str:
     crossing_ms, tracks, residual = 1.0, 2, 0.15e-6
     t = np.linspace(0.0, 1.2, 241)
     s_ = np.clip(t / crossing_ms, 0.0, 1.0)
-    shape = np.where(s_ <= 0.5, 2 * s_ ** 2, 1 - 2 * (1 - s_) ** 2)
+    shape = crossing_shape(s_)
     q = (tracks * pitch + residual) * shape
     top = Plot(svg, 80, 40, 260, 150, (0, 1.2), (-0.2, 2.4))
     top.axes([0, 0.4, 0.8, 1.2], [0, 1, 2], "", "Offset (tracks)",
@@ -821,7 +834,7 @@ def loss_of_tracking() -> str:
     s0, hold, ramp = 0.3, 4.0, 50.0
     d = np.linspace(0.0, 70.0, 281)
     x = np.clip((d - hold) / ramp, 0.0, 1.0)
-    speed = np.where(d <= hold, s0, s0 + (1 - s0) * (2 * x - x * x))
+    speed = np.where(d <= hold, s0, s0 + (1 - s0) * run_up_shape(x))
     run_up = Plot(svg, 430, 250, 250, 150, (0, 70), (0, 1.1))
     run_up.axes([0, 20, 40, 60], [0, 0.5, 1], "Time (ms)", "Speed (× nominal)",
                 yfmt=lambda v: f"{v:g}")

@@ -21,10 +21,12 @@
 #include "ld_creator/disc_cutter/disc_cutter.h"
 #include "ld_creator/disc_replicator/defect_map.h"
 #include "ld_creator/disc_replicator/disc_replicator.h"
+#include "ld_creator/disc_replicator/rot_map.h"
 #include "ld_creator/fm_phase_modulator/fm_phase_modulator.h"
 #include "ld_creator/group_delay_predistorter/group_delay_predistorter.h"
 #include "ld_creator/optical_readout/optical_readout.h"
 #include "ld_creator/optical_readout/readout_kernel.h"
+#include "ld_creator/optical_readout/readout_noise.h"
 #include "ld_creator/optical_readout/tracking_nodes.h"
 #include "ld_creator/pipeline/audio_chain.h"
 #include "ld_creator/pipeline/dropout_truth.h"
@@ -140,6 +142,10 @@ struct RunDefects {
   std::vector<ArcInterval> modulation;
   std::optional<DefectReflectivity> reflectivity;
   std::vector<RunDropout> dropouts;
+  // Laser rot (S9 note, "Laser rot"): its map over the same arc lengths as
+  // the defects', and the followed track's spans in it, in cutting time.
+  std::optional<RotMap> rot;
+  std::vector<RunDropout> rot_spans;
 };
 
 std::unique_ptr<RunDefects> MakeRunDefects(const PreparedRun& run) {
@@ -166,12 +172,22 @@ std::unique_ptr<RunDefects> MakeRunDefects(const PreparedRun& run) {
     defects->modulation.push_back({.start_m = std::max(0.0, interval.start_m),
                                    .end_m = std::min(end_m, interval.end_m)});
   }
+  defects->dropouts = RunDropouts(defects->map, cutting, duration_s);
+  if (config.disc_replicator.defects->rot) {
+    defects->rot.emplace(*config.disc_replicator.defects, cutting, from_m,
+                         to_m);
+    defects->rot_spans = RotRunSpans(*defects->rot, cutting, duration_s);
+  }
+  // The rot's carrier loss rides the defects' reflectivity (S11 note,
+  // "Disc defects"); RunDefects is held by pointer, so the map stays put.
   defects->reflectivity.emplace(defects->map, optics.numerical_aperture,
                                 optics.rim_intensity);
+  if (defects->rot) {
+    defects->reflectivity->AddRot(*defects->rot, cutting);
+  }
   if (defects->reflectivity->Empty()) {
     defects->reflectivity.reset();
   }
-  defects->dropouts = RunDropouts(defects->map, cutting, duration_s);
   return defects;
 }
 
@@ -224,6 +240,10 @@ ChainResult RunDiscChain(
   const CuttingTrajectory& cutting = cutter.Trajectory();
   std::unique_ptr<IDiscReplicator> replicator;
   const DefectReflectivity* reflectivity = nullptr;
+  const RotMap* rot = nullptr;
+  if (defects != nullptr && defects->rot) {
+    rot = &*defects->rot;
+  }
   if (defects != nullptr) {
     replicator =
         std::make_unique<DefectReplicator>(defects->modulation, &cutting);
@@ -258,13 +278,13 @@ ChainResult RunDiscChain(
   if (EffectiveReadoutModel(config) == ReadoutModel::kPhasePit) {
     auto phase_pit = std::make_unique<PhasePitOpticalReadout>(
         config, &cutting, &spot, extent, threads, reflectivity,
-        schedule ? &*schedule : nullptr);
+        schedule ? &*schedule : nullptr, rot);
     capture_mean = phase_pit->MeanLevel();
     readout = std::move(phase_pit);
   } else if (NeedsMultiTrackReadout(config)) {
     auto multi_track = std::make_unique<MultiTrackOpticalReadout>(
         config, &cutting, &spot, extent, reflectivity, threads,
-        schedule ? &*schedule : nullptr);
+        schedule ? &*schedule : nullptr, rot);
     contrast = multi_track->Contrast();
     capture_mean = CaptureMean(contrast * multi_track->DcGain());
     readout = std::move(multi_track);
@@ -312,7 +332,7 @@ ChainResult RunDiscChain(
       MakeCaptureChain(config.rf_capture.profile);
   RfCapture capture(config.rf_capture.profile, capture_chain,
                     level_for_mean(capture_mean), std::move(analogue_taps),
-                    threads);
+                    threads, ReferenceSpurLines(config.rf_capture.spurs));
 
   const auto time_range = [&frame_time](std::int64_t first, std::int64_t end) {
     return std::pair<double, double>(frame_time(first), frame_time(end));
@@ -440,8 +460,17 @@ void WriteDropoutOutputs(const PreparedRun& run, const RunDefects* defects,
   const std::vector<DropoutRunRow> rows =
       DropoutTruthRows(truth_dropouts, timing,
                        schedule != nullptr ? 0 : config.input.first_frame);
-  const std::vector<std::byte> truth =
-      SerializeDropoutTruth(run.cvbs_file_id, rows);
+  // The rot's spans, as played, in a table of their own with their class,
+  // so they neither merge with the losses nor change a run without rot.
+  std::optional<std::vector<DropoutRunRow>> rot_rows;
+  if (defects != nullptr && defects->rot) {
+    rot_rows = DropoutTruthRows(
+        schedule != nullptr ? PlayedDropouts(defects->rot_spans, *schedule)
+                            : defects->rot_spans,
+        timing, schedule != nullptr ? 0 : config.input.first_frame);
+  }
+  const std::vector<std::byte> truth = SerializeDropoutTruth(
+      run.cvbs_file_id, rows, rot_rows ? &*rot_rows : nullptr);
   result->dropouts_path = DropoutTruthPath(config.output.rf_path);
   HashingByteSink truth_sink(sinks->Create(result->dropouts_path));
   truth_sink.Write(truth);

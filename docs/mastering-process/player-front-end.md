@@ -36,6 +36,10 @@ The reference player of the Domesday Duplicator, the Pioneer LD-V4300D, has no p
 
 The photodiode, the preamplifier and the laser add noise that does not come from the disc. Set `noise_cnr_db` to add it: white Gaussian noise (**Model choice**: no LaserVision measurement of its spectrum exists; Isailović, *Videodisc and Optical Memory Systems* (1985) §6.3, finds He-Ne laser noise white within 10 dB to 20 MHz), at a carrier-to-noise ratio in 30 kHz (IEC 60857 Amendment 2 §13.1.5, Figure 25; IEC 60856 Amendment 2 §13.1.5, Figure 26) on the same reference as the disc's [surface noise](replication.md#surface-noise), which is the same on both standards, so a key gives the same \(\sigma\) on NTSC and PAL. Unlike the surface noise, it is the same at every radius and across the whole band, up to 40 MHz, the Nyquist frequency of the 80 MHz readout rate, where the capture filter removes it. A real player's is 10–20 dB below the disc's noise (BBC RD 1986/01 §3.3), so 70–80 dB goes with a disc at 60 dB. `seed` chooses the noise.
 
+### Spurs
+
+A player's own clocks leak into its RF as lines at fixed frequencies: they stay put however fast the disc turns, so they are not on the disc. Set `spurs` to a list of lines, each a frequency, a level on the noise keys' reference and a phase, and they are added at the RF test point. The levels are measured on real captures, from the stretch before the disc plays, and only lines that stay at the same level while the disc plays are kept (**Calibrated**). On the LD-V4300D the strongest is 8.4682 MHz, half the 16.9344 MHz clock of its digital audio decoder; the measured set of each player is tabled in the S12 developer note. No player in the captures adds a nonlinearity of its own.
+
 ### Diagnostic equaliser
 
 `mtf_equaliser: inverse` removes the readout's frequency response exactly, up to 84 % of the optical cut-off, and tapers to nothing at the cut-off (from the kernel design [below](#the-equations)). The readout's response is the same on both standards, so the equaliser is too; it follows the run's own track speed. It is a fault-finding tool, not a player. Decode its RF with ld-decode `-m 0`, and compare it with a normal run decoded with ld-decode's defaults. ld-decode's servo that adapts its MTF compensation to the decoded ITS 2T pulse runs only at the default MTF level, so `-m 0` turns it off too, on PAL as on NTSC. The comparison shows whether a fault lies in the readout model or in the decoder's compensation of it. The decoder options for each case are in [Disc model](../user-manual/disc-model.md#decoding).
@@ -171,7 +175,7 @@ So the kernel's response is 1 within \(10^{-6}\) up to \(f_c - \Delta\nu = 0.843
 
 | Block | Keys |
 |-------|------|
-| [`player_front_end`](../reference/project-file.md#player_front_end) | `profile` (`iec_reference` or `bbc_vlp830`), `mtf_equaliser` (`none` or `inverse`), `noise_cnr_db`, `seed` |
+| [`player_front_end`](../reference/project-file.md#player_front_end) | `profile` (`iec_reference` or `bbc_vlp830`), `mtf_equaliser` (`none` or `inverse`), `noise_cnr_db`, `seed`, `spurs` |
 
 ## Checking it
 

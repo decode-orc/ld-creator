@@ -319,9 +319,30 @@ def efm_report(result) -> list:
     return lines
 
 
+# S10 note, "Loss of tracking": the crossing's trapezoid of cross-track
+# speed, accelerating over a of it and braking over b, peak v.
+CROSSING_A, CROSSING_B = 0.01, 0.15
+CROSSING_V = 1 / (1 - CROSSING_A / 2 - CROSSING_B / 2)
+# S10 note, "Start-up": the run-up's even acceleration over k of it.
+RUN_UP_K = 0.85
+
+
 def crossing_shape_inverse(y: float) -> float:
-    """s with S(s) = y, S the crossing's path (2s² to ½, then 1 − 2(1 − s)²)."""
-    return math.sqrt(y / 2) if y <= 0.5 else 1 - math.sqrt((1 - y) / 2)
+    """s with S(s) = y, S the crossing's path: v·s²/(2a) to a, v·(s − a/2)
+    to 1 − b, then 1 − v·(1 − s)²/(2b)."""
+    a, b, v = CROSSING_A, CROSSING_B, CROSSING_V
+    if y <= v * a / 2:
+        return math.sqrt(2 * a * y / v)
+    if y <= 1 - v * b / 2:
+        return y / v + a / 2
+    return 1 - math.sqrt(2 * b * (1 - y) / v)
+
+
+def run_up_shape(x: np.ndarray) -> np.ndarray:
+    """f(x) of the run-up: c·x to k, then 1 − c·(1 − x)²/(2(1 − k)), c = 2/(1 + k)."""
+    k = RUN_UP_K
+    c = 2 / (1 + k)
+    return np.where(x <= k, c * x, 1 - c * (1 - x) ** 2 / (2 * (1 - k)))
 
 
 def band_power(x: np.ndarray, rate_hz: float, band_hz, frequencies=None):
@@ -446,12 +467,12 @@ def check_offsets(static, crossing, geometry, frame_s: float) -> tuple[dict, boo
 
 def run_up_warp(segment: dict):
     """W(d) and W′(d) of a start-up segment, by integrating its speed
-    profile (S10 note, "Start-up": s₀ for T_h, then s₀ + (1 − s₀)·(2x − x²)
+    profile (S10 note, "Start-up": s₀ for T_h, then s₀ + (1 − s₀)·f(x)
     over T_r, then 1) on a 0.1 µs grid."""
     s0, hold, ramp = segment["speed_start"], segment["hold_s"], segment["ramp_s"]
     d = np.arange(0.0, segment["end_s"] - segment["start_s"] + 1e-7, 1e-7)
     x = np.clip((d - hold) / ramp, 0.0, 1.0)
-    speed = np.where(d <= hold, s0, s0 + (1 - s0) * (2 * x - x * x))
+    speed = np.where(d <= hold, s0, s0 + (1 - s0) * run_up_shape(x))
     warp = np.concatenate([[0.0], np.cumsum(0.5 * (speed[1:] + speed[:-1]) * 1e-7)])
     return d, warp, speed
 

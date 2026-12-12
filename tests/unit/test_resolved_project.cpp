@@ -181,6 +181,44 @@ TEST(ResolvedProjectTest, RoundTripsTheLossOfTrackingKeys) {
   }
 }
 
+// Spurs and rot are written only when set, and resolve to themselves.
+TEST(ResolvedProjectTest, WritesSpursAndRotOnlyWhenSet) {
+  // A run with defects records its dropout truth.
+  ResolvedRecord record = Record();
+  record.dropouts_sha256 = std::string(64, '5');
+  const std::string text =
+      kMinimal +
+      "disc_replicator: {pit_width_um: 0.5, defects: {seed: 2, rot: "
+      "{coverage: 0.5, cnr_db: 64, cnr_db_per_mm: -0.15, loss_db: 1.5, "
+      "loss_db_per_mm: 0.01}}}\n"
+      "player_front_end: {spurs: [{frequency_hz: 8.468e6, level_db: -49, "
+      "phase_deg: 12.5}]}\n"
+      "rf_capture: {spurs: [{frequency_hz: 10e6, level_db: -68}]}\n";
+  const std::string emitted = EmitResolvedProject(Load(text), 9, record);
+  const ProjectConfig reloaded = Load(emitted);
+  ASSERT_EQ(reloaded.player_front_end.spurs.size(), 1U);
+  EXPECT_EQ(reloaded.player_front_end.spurs[0].phase_deg, 12.5);
+  ASSERT_EQ(reloaded.rf_capture.spurs.size(), 1U);
+  EXPECT_EQ(reloaded.rf_capture.spurs[0].frequency_hz, 10e6);
+  if (!reloaded.disc_replicator.defects.has_value()) {
+    FAIL();
+  }
+  EXPECT_EQ(reloaded.disc_replicator.defects->rot,
+            (RotDefectsConfig{.coverage = 0.5,
+                              .cnr_db = 64.0,
+                              .cnr_db_per_mm = -0.15,
+                              .loss_db = 1.5,
+                              .loss_db_per_mm = 0.01}));
+  EXPECT_EQ(EmitResolvedProject(reloaded, 9, record), emitted);
+
+  const std::string plain = EmitResolvedProject(
+      Load(kMinimal + "disc_replicator: {pit_width_um: 0.5, defects: {}}\n"), 9,
+      record);
+  for (const char* key : {"spurs", "rot:", "coverage"}) {
+    EXPECT_EQ(plain.find(key), std::string::npos) << key;
+  }
+}
+
 TEST(ResolvedProjectTest, WritesComputedHfmiAndEffectiveFrameCount) {
   const std::string emitted = EmitResolvedProject(Load(kMinimal), 42, Record());
 

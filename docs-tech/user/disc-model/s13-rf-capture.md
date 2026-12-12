@@ -255,6 +255,41 @@ Implemented in `src/rf_capture/`: the quantisers
 (`capture_quantiser.cpp`), the filters (`capture_filter.cpp`) and the stage
 with its level reference (`rf_capture.cpp`).
 
+### Spurs (`spurs` set)
+
+[Signal-loss plan](../signal-loss-and-artefacts-plan.md) Tasks 2.1 and
+2.3. One line appears in the captures of every player, in the silent lead
+and in play at the same level: **10.000 MHz**, exact to the survey's
+resolution against the capture clock (47 captures; findings,
+["Capture artefacts"](../ld-decode-findings.md#capture-artefacts)). A line
+locked to the capture clock is the capture's own: the DdD's ADC clock is
+40 MHz from the board's 50 MHz oscillator through the FPGA's PLL
+(Open items), and 10 MHz is a quarter of it. Its level depends on the
+capture set-up: −57.9 dB re RF on the 26 captures of players not
+identified, −67.1 dB on LD-V4300D Banana1's, −72.2 dB on CLD-V2600's.
+
+**Model.** `rf_capture.spurs` adds lines at the stage's input, before the
+filter, as `player_front_end.spurs` does at the test point (S12 note,
+"Spurs"): x[n] = D9[n] − mean + s[n], with the same reference and units.
+The key is calibrated as S12's: key = measured re RF + 2.5 dB, so the
+10 MHz line's keys are about −55.5, −64.5 and −69.5 dB for the three
+set-ups above (register `S13.spurs`, `calibrated`). The filter weights it
+as it weights a real one.
+
+### Reflection: not observed
+
+A mismatched cable between player and capture would add an echo of the RF
+at twice the cable's delay, with gain the product of the two reflection
+coefficients. Task 2.1 looked for it at the leading edge of every sync
+pulse, where the carrier steps from blanking to sync tip (NTSC 8.1 to
+7.6 MHz, PAL 7.1 to 6.757 MHz): an echo of delay τ and gain g makes the
+envelope beat at the difference for τ after the edge with relative
+amplitude g. On 140 NTSC excerpts without EFM the median is −36.9 dB, the
+echo-free model's −37 dB, with isolated −26 dB maxima; PAL GGV1011 reads
+−25.8 to −27.5 dB against the echo-free model's −26.4 to −29.4 dB. No
+capture shows an echo above the model's floor, so S13 has no reflection
+(signal-loss plan Task 2.2: not modelled).
+
 ### Carrier diagnostic
 
 `output.mode: carrier_diagnostic` (video plan Task 3.5) bypasses S7–S12
@@ -285,12 +320,14 @@ with no measuring pass. It is not a disc.
 | `S13.filter_realisation` | bilinear sections; FIR from 2^15 response samples, smooth step 36–40 MHz |
 | `S13.filter_truncation` | Σ\|h\| outside the kept taps ≤ 1e-9 of the total |
 | `S13.capture_mean` | 1 − m·G₀/2 (phase-pit: the 802 pits/mm train's mean), subtracted; also D9 outside the run |
+| `S13.spurs` | none (the ideal); the 10 MHz capture-clock line by set-up in "Spurs" (calibrated) |
 
 ## Assumptions and approximations
 
 - **Noiseless** (a declared ideal, the user's decision in outliers plan
   Task 6.2: with no board to measure, there is nothing to fit). The ADC
-  clock interference the guide describes, ADC noise, DNL and INL, and
+  clock interference the guide describes is modelled only as the measured
+  10 MHz line, when `spurs` sets it (Spurs); ADC noise, DNL and INL, and
   amplifier noise are not modelled; the noise in a capture comes from
   the disc (S9, S11) and the player (S12). The 10-bit quantisation is
   modelled, and at the 75 % level it is far below them (about 85 dB
@@ -320,6 +357,7 @@ with no measuring pass. It is not a disc.
 |-----|------|---------|-------|
 | `profile` | string | `domesday_duplicator` | `domesday_duplicator`, `ideal` |
 | `level_fraction` | float | 0.75 | 0.05–1.0 |
+| `spurs` | list | empty: none | as `player_front_end.spurs` (S12 note) |
 
 ## Ideal setting
 
@@ -328,6 +366,11 @@ device real captures are made with. The `ideal` profile is an alternative for
 A/B comparisons.
 
 ## Verification
+
+The spur lines are those of S12 (`tests/unit/test_signal_artefacts.cpp`;
+S12 note, "Verification"), added at the stage's input; the model run of
+S12's calibration carries a 10 MHz line through this stage and reads it
+2.5 dB below its key re RF.
 
 `tests/unit/test_rf_capture.cpp`: the level arithmetic; a carrier's
 peak-to-peak at 75 % of full scale through the two passes, for both

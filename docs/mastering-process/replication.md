@@ -60,6 +60,8 @@ A pressed disc has defects: inclusions in the plastic, pin-holes in the reflecti
 - **The truth.** A run with defects writes the dropouts the followed track meets to `<name>.dropouts.meta`, in the input's frames and samples, so a decoder's dropout list can be scored against it (see [RF output](../reference/rf-output.md#dropout-truth)). The run's log gives the number met, the longest and the share of the run in dropout.
 - **The IEC limit.** IEC 60857 §12.2.1 (IEC 60856 §12.2.1 on PAL) allows dropouts of up to 100 µs. ld-creator checks the longest dropout the keys allow at the run's slowest track speed; the defocused defaults reach 128.6 µs at 55 mm on NTSC, like the worst real discs, so turning them on needs `allow_out_of_tolerance` or narrower ranges.
 
+- **Laser rot.** Corrosion of the reflective layer, through the lacquer or a poor bond, makes the carrier noisy and a little weaker. `defects.rot` rots the disc's 1 mm cells with probability `coverage`; a rotted cell adds surface noise from its own seeded field at a local key, and keeps less of the signal, both worsening outward. The defaults are calibrated on a disc with rot against two sound copies of the same title: the noise key falls from 68.5 dB at 55 mm by 0.204 dB per mm, and the carrier loss grows by 0.032 dB per mm (its level at 55 mm cannot be measured and is taken as 0). The rot's spans are written to the dropout truth in a table of their own.
+
 The defects are off by default: the ideal disc has none.
 
 ### On PAL

@@ -84,10 +84,10 @@ A real player does not always hold the spot on a track. During a jump it opens t
 
 ![A crossing of two tracks and the carrier's envelope through it, the tracking servo's settling, and the spindle's speed through a start-up](images/loss-of-tracking.svg)
 
-- **A crossing** (`crossing_us`). The spot moves across the tracks from the jump's instant, speeding up to half way and slowing to the landing, so it arrives at rest (**Model choice**: no source gives the path). Each time it passes half a pitch the carrier dips, by about 12 dB with 0.8 µm pits, as the two tracks either side are read equally. A commanded jump must cross within the field blanking: 1272.6 µs on NTSC, 1612 µs on PAL (ITU-R BT.1700).
+- **A crossing** (`crossing_us`). The spot moves across the tracks from the jump's instant: it reaches its crossing speed almost at once, holds it, and brakes over the last 15 % of the crossing, arriving at rest (**Calibrated**: no source gives the path, so it is measured on real players' jumps, which last about 1.28 ms plus 60 µs per track crossed). Each time it passes half a pitch the carrier dips, by about 12 dB with 0.8 µm pits, as the two tracks either side are read equally. A commanded jump of one track must cross within the field blanking: 1272.6 µs on NTSC, 1612 µs on PAL (ITU-R BT.1700); real players' jumps of many tracks take longer.
 - **Settling** (`residual_um`, `tracking_servo`). A jump can land off the track's centre. The tracking servo then pulls the spot in as a damped spring, overshooting by about a third and settling over some tens of milliseconds (Isailović 1985 §3.7.3: damping 0.35, natural frequency 250 rad/s).
 - **An open loop** (`open_loop`). The spot holds its distance from the spindle while the disc turns under it. The spiral carries the tracks outward past the spot, one pitch a revolution, and the eccentricity swings them in and out by twice its size each revolution, so at 50 µm the spot crosses about 60 tracks each way, every revolution (**Derived** from the spiral and the eccentricity, with no new setting). When the loop closes, the spot is held by the nearest track, and settles.
-- **A start-up** (`start_up`). The disc starts turning at a fraction of its speed while the focus servo pulls the focus in, at a set rate, with the spot held over the first track. Then the turntable runs up to speed with the tracking loop open, rising smoothly to arrive at speed without a jerk; then the loop closes (**Model choice**: the VP415 gives the order and the motor's three regimes, but not the times or the curve). Throughout the run-up every frequency the disc carries is read slow: the carrier, the line rate, the audio carriers and the EFM, in proportion to the speed. While the focus error is beyond what the [optical readout](optical-readout.md#loss-of-tracking) renders (10 µm at the standard's pitch and aperture), the RF has no signal.
+- **A start-up** (`start_up`). The disc starts turning at a fraction of its speed while the focus servo pulls the focus in, at a set rate, with the spot held over the first track. Then the turntable runs up to speed with the tracking loop open, accelerating evenly for 85 % of the run-up and then easing into its speed; then the loop closes. The VP415 gives the order and the motor's three regimes, but not the times or the curve, so the curve is measured on real players' starts (**Calibrated**), whose run-ups take about 2–12 s; the focus path is a **Model choice**. Throughout the run-up every frequency the disc carries is read slow: the carrier, the line rate, the audio carriers and the EFM, in proportion to the speed. While the focus error is beyond what the [optical readout](optical-readout.md#loss-of-tracking) renders (10 µm at the standard's pitch and aperture), the RF has no signal.
 
 The [playback truth](../reference/rf-output.md#the-playback-truth) lists each of these spans, marks each field read on or off the track, and names the splice where the loop closes; a span with no signal is a dropout in the [dropout truth](../reference/rf-output.md#dropout-truth).
 
@@ -195,11 +195,11 @@ H(\nu; y_0) = S(\nu) \int_{-Y}^{Y} H_2(\nu, \nu_y)\, Q(\nu_y)\, e^{2\pi i \nu_y 
 
 For pits read as stripes the integral is \(H_2(\nu, 0)\) and \(y_0\) has no effect, which is why the offset needs pit geometry. The default is 0, the ideal, and the range, half the pitch, is a **Model choice**: it keeps the spot nearer its own track than a neighbour ([register `S10.tracking_offset`](https://github.com/decode-orc/ld-creator/blob/main/docs-tech/user/disc-model/parameter-register.md){target="_blank"}).
 
-**Loss of tracking.** The spot's offset \(q(\tau)\) across the tracks, from the centre of the track being read, adds to \(\delta\). A crossing of \(n\) tracks from \(\tau_a\) over a time \(T\), landing with a residual \(r\) (**Model choice**: the least peak acceleration from rest to rest):
+**Loss of tracking.** The spot's offset \(q(\tau)\) across the tracks, from the centre of the track being read, adds to \(\delta\). A crossing of \(n\) tracks from \(\tau_a\) over a time \(T\), landing with a residual \(r\) (**Calibrated**: a trapezoid of cross-track speed, accelerating over \(a = 1\,\%\) of the crossing and braking over \(b = 15\,\%\), with peak \(v = 1/(1 - a/2 - b/2)\)):
 
 \[
 q(\tau) = q_a + (n p + r - q_a)\, S\!\left(\frac{\tau - \tau_a}{T}\right), \qquad
-S(s) = \begin{cases} 2 s^2 & s \le \tfrac12 \\ 1 - 2 (1 - s)^2 & s > \tfrac12 \end{cases}
+S(s) = \begin{cases} v s^2 / (2a) & s \le a \\ v (s - a/2) & a < s \le 1 - b \\ 1 - v (1 - s)^2 / (2b) & s > 1 - b \end{cases}
 \]
 
 The settling from \(r\), with damping \(\zeta\) and natural frequency \(\omega_n\) (Isailović 1985 §3.7.3), \(\omega_d = \omega_n \sqrt{1 - \zeta^2}\) and \(t = \tau - \tau_a\):
@@ -216,13 +216,14 @@ R(t') = e \cos \alpha + \sqrt{r(t')^2 - e^2 \sin^2 \alpha}, \qquad q(\tau) = q_a
 
 and the loop closes on the track \(m = \mathrm{round}(q/p)\), settling from \(q - m p\).
 
-**Start-up.** The focus error moves from \(z_0\) to the static one at the rate \(\dot z\), over \(T_h = \lvert z_0 \rvert / \dot z\), while the disc turns at \(s_0\) of its speed; then the speed rises over \(T_r\) (**Model choice**: smooth, arriving with no acceleration):
+**Start-up.** The focus error moves from \(z_0\) to the static one at the rate \(\dot z\), over \(T_h = \lvert z_0 \rvert / \dot z\), while the disc turns at \(s_0\) of its speed; then the speed rises over \(T_r\) (**Calibrated** shape: even acceleration for \(k = 0.85\) of it, then even deceleration into nominal):
 
 \[
-s(d) = s_0 + (1 - s_0)(2x - x^2), \qquad x = \frac{d - T_h}{T_r} \in [0, 1]
+s(d) = s_0 + (1 - s_0)\, f(x), \qquad x = \frac{d - T_h}{T_r} \in [0, 1], \qquad
+f(x) = \begin{cases} c x & x \le k \\ 1 - \dfrac{c (1 - x)^2}{2 (1 - k)} & x > k \end{cases}, \quad c = \frac{2}{1 + k}
 \]
 
-and the spot reads recording time \(t' = t_0 + W(\tau)\), the integral of the speed: \(W(d) = s_0 d\) during the focus path, \(s_0 d + (1 - s_0) T_r (x^2 - x^3/3)\) during the run-up, and \(d - (1 - s_0)(T_h + T_r/3)\) after it. Every frequency read is scaled by \(s\).
+and the spot reads recording time \(t' = t_0 + W(\tau)\), the integral of the speed: with \(R(x) = \int_0^x f\) and \(L = 1 - R(1) = 0.4635\), \(W(d) = s_0 d\) during the focus path, \(s_0 d + (1 - s_0) T_r R(x)\) during the run-up, and \(d - (1 - s_0)(T_h + L\,T_r)\) after it. Every frequency read is scaled by \(s\).
 
 ### Numerical settings
 
@@ -246,7 +247,7 @@ Focus error, tilt, tracking offset and a playback cannot be combined with the di
 
 ## Checking it
 
-The `playback_mechanics` [diagnostic tap](../reference/diagnostic-taps.md) writes the playback time at which the spot reaches each pit edge. With a playback, the [playback truth](../reference/rf-output.md#the-playback-truth) lists the fields played and each splice, and `scripts/verify_stages.py` checks the RF's carrier against the frames it names. It also checks the readout at tracking offsets up to half the pitch against a prediction from the cross-track transfer, a slow crossing against those static reads, and the RF carrier through a run-up against the speed, which it matches to 1.4 × 10⁻⁷.
+The `playback_mechanics` [diagnostic tap](../reference/diagnostic-taps.md) writes the playback time at which the spot reaches each pit edge. With a playback, the [playback truth](../reference/rf-output.md#the-playback-truth) lists the fields played and each splice, and `scripts/verify_stages.py` checks the RF's carrier against the frames it names. It also checks the readout at tracking offsets up to half the pitch against a prediction from the cross-track transfer, a slow crossing against those static reads, and the RF carrier through a run-up against the speed, which it matches to 2 × 10⁻⁷ (NTSC) and 4 × 10⁻⁷ (PAL).
 
 ## Technical detail
 

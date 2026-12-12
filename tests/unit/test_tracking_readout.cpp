@@ -9,6 +9,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -153,16 +154,22 @@ TEST(TrackingGeometryTest, OffsetIsMeasuredFromTheNearestTrack) {
                                   kPitchM / 32.0)};
   // Before the jump: on track.
   EXPECT_EQ(geometry.Locate(0.01).kind, NodeSample::Kind::kStatic);
-  // Half way, q = p: u = 1.1p, one track out at 0.1p.
+  // Half way, q = p: u = 1.1p, one track out at 0.1p. On the measured
+  // trapezoid S(s) = ½ at s = ½·(1 − a/2 − b/2) + a/2.
   const TrackingSpan& crossing = schedule.TrackingSpans()[0];
-  const double mid = 0.5 * (crossing.start_s + crossing.end_s);
+  const double half_way = (0.5 * (1.0 - (0.5 * kCrossingAccelerationFraction) -
+                                  (0.5 * kCrossingBrakingFraction))) +
+                          (0.5 * kCrossingAccelerationFraction);
+  const double mid =
+      crossing.start_s + (half_way * (crossing.end_s - crossing.start_s));
   const NodeSample sample = geometry.Locate(mid);
   EXPECT_EQ(sample.kind, NodeSample::Kind::kOffset);
   EXPECT_EQ(sample.turn, 1);
   EXPECT_NEAR(geometry.offset_grid.ValueAt(sample.node) +
                   (sample.weight * geometry.offset_grid.spacing_m),
               static_offset, 1e-15);
-  EXPECT_NEAR(sample.weight, 0.0, 1e-9);
+  // On a node: weight 0 there, or 1 from the node below, as rounding falls.
+  EXPECT_NEAR(std::min(sample.weight, 1.0 - sample.weight), 0.0, 1e-9);
 }
 
 TEST(TrackingGeometryTest, FocusBeyondTheLimitHasNoSignal) {

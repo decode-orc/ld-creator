@@ -433,6 +433,101 @@ dropouts, the longest and the share of the run in dropout.
 | `defects.defocused.diameter_um` | [130, 680] | 10–5 000 | 10th–90th percentile |
 | `defects.defocused.distance_mm` | [0.2, 1.2] | 0–1.225 | edges |
 | `defects.defocused.depth` | [0.75, 1.0] | 0–1 | censored measurement |
+| `defects.rot.coverage` | 1 (with `rot` set; absent: no rot) | 0–1 | Dragon's Lair 1983 disc B: rotted everywhere surveyed |
+| `defects.rot.cnr_db` | 68.5 | 20–100, and the local key at 145 mm within it | calibrated (Laser rot) |
+| `defects.rot.cnr_db_per_mm` | −0.204 | −2 to 2 | calibrated (Laser rot) |
+| `defects.rot.loss_db` | 0 | 0–40, and the loss at 145 mm within it | declared (Laser rot) |
+| `defects.rot.loss_db_per_mm` | 0.032 | −2 to 2 | calibrated (Laser rot) |
+
+### Laser rot (`disc_replicator.defects.rot`)
+
+[Signal-loss plan](../signal-loss-and-artefacts-plan.md) D7 and Task 2.4.
+Laser rot is corrosion of the reflective layer, by oxidation through the
+lacquer or a poor bond. It is told apart from a dropout by adding noise
+rather than only taking signal away.
+
+**Measured** (Task 2.1; findings,
+["Capture artefacts"](../ld-decode-findings.md#capture-artefacts)). The
+catalogue holds three copies of one title, Dragon's Lair 1983, discs A, B
+and C, of which B shows rot; C agrees with A within 1 dB everywhere. Over
+120 positions from the start to the end of each side (frames 168–40 258,
+57–122 mm), the survey measured the carrier, the background between the
+audio subcarriers (NTSC 2.45–2.66 MHz, where the disc carries no
+programme), the share of the envelope below half its median, the
+envelope's fluctuation, and the video SNR of the blank lines 11–15:
+
+- B's background stays at −47 to −49 dB re carrier from the inner to the
+  outer radius, where A's and C's fall from −48 to −57 dB: B carries extra
+  noise, relatively stronger outward (B − A: +3.4 dB at 59 mm, +10.2 dB at
+  118 mm).
+- B's blank lines read 32–36 dB against A's 37–38 dB (2.8 dB lower at the
+  start, 4.5 dB at the end).
+- The envelope's low share and fluctuation are unchanged: the rot is spread
+  evenly at the survey's resolution, not patchy.
+- B's carrier falls against both sound copies, more so outward. Each
+  capture's level is its own, so only the change along the radius is
+  meaningful; C − A stays within 0.45–1.0 dB throughout, so the sound
+  copies agree with each other:
+
+  | Radius (mm) | 59 | 68 | 76 | 84 | 93 | 101 | 110 | 118 |
+  |---|---|---|---|---|---|---|---|---|
+  | B − A (dB) | −0.22 | −1.24 | −1.65 | −1.82 | −1.98 | −2.09 | −2.09 | −2.06 |
+  | B − C (dB) | −1.23 | −1.76 | −2.14 | −2.42 | −2.55 | −2.62 | −2.54 | — |
+
+  **The rot takes signal away**: the plan's D7 loss 1 − δ, about 2 dB
+  more at the outer radius than at the inner.
+
+MACH3 disc E (a 3M pressing with rot) reads 6 dB above disc C (Pioneer) at
+its end, but the manufacturer differs and it has no measurable blank
+lines, so it calibrates nothing.
+
+**Model.** The defect map's 1 mm cells (`DefectSectorCount`) are each
+rotted with probability `coverage`, drawn from the defects' seed and the
+cell alone (`src/disc_replicator/rot_map.cpp`). A rotted cell adds surface
+noise as the disc's own (Surface noise above), from an independent seeded
+field, at the local key
+
+```
+k(r) = cnr_db + cnr_db_per_mm·(r − 55 mm)
+```
+
+so where the spot reads rot the photocurrent carries a second roughness
+noise of density ρ(k(r))·R(ν), read through the same kernel
+(`src/optical_readout/rot_noise.cpp`; S11 note, "Disc noise"). A rotted
+cell also keeps 10^(−L(r)/20) of the reflectivity,
+
+```
+L(r) = max(0, loss_db + loss_db_per_mm·(r − 55 mm))
+```
+
+applied as one more factor of the defects' reflectivity, 1 − δ·w, with
+δ = 1 − 10^(−L/20) and w the rot spans smoothed by the spot's line spread
+(`src/optical_readout/defect_reflectivity.cpp`; S11 note, "Disc
+defects"). The rot's
+spans along the followed track go to the dropout truth in a table of their
+own, `ld_creator_truth_span`, with class `rot` (RF output reference,
+"Dropout truth"), so a decode can be judged on rot apart from the losses.
+
+**Calibration** (register `S9.defect_rot`, `calibrated`). Model runs at
+57, 100 and 140 mm with `noise_cnr_db` = 60 and without noise, measured by
+the survey's own background measure, put the noise of key 60 at −41.3,
+−50.4 and −53.2 dB re carrier in that band. B's excess over A, converted
+position by position through those runs, is a key of 65.7 dB at 59 mm,
+66.5 at 68, 65.5 at 76, 64.0 at 84, 61.4 at 93, 58.3 at 101, 56.6 at 110
+and 55.6 at 118 mm. A line fitted over 57–122 mm gives
+**68.5 dB at 55 mm and −0.204 dB per mm**; the points lie within 2.5 dB of
+it, flat to 80 mm and steeper beyond. `coverage` is 1: every position of B
+carries the excess.
+
+The loss's growth is fitted on B − A and B − C, each taken relative to its
+first bin: **0.032 dB per mm**, through zero at 55 mm, with residuals within
+±0.7 dB. The level at 55 mm cannot be measured, as the captures' gains
+differ, so `loss_db` is declared 0 there. The noise key above was
+converted without the loss. Counting it, if A's background were all player
+noise that the loss does not scale, would raise the key by at most 0.3 dB
+at 118 mm, inside the fit's 2.5 dB scatter, so it is not applied. The
+players of the three captures are not recorded, so a difference between
+players cannot be ruled out; C − A's steadiness bounds it at about 0.5 dB.
 
 ## Parameters
 
@@ -451,6 +546,7 @@ dropouts, the longest and the share of the run in dropout.
 | `S9.noise_model` | isotropic two-dimensional white roughness, fixed to the disc, Gaussian (declared) |
 | `S9.seed` | 0 |
 | `S9.video_snr_band` | 0–4.2 MHz, unweighted, de-emphasised, flat receiver (declared) |
+| `S9.defect_rot` | absent (no rot); with `rot`: coverage 1, key 68.5 dB at 55 mm, −0.204 dB/mm; loss 0 dB at 55 mm, +0.032 dB/mm (calibrated on Dragon's Lair 1983 disc B) |
 
 The substrate values are the design point of the IEC §11 reference
 objective. Focus and tilt (plan Task 8.4) are referred to that design point,
@@ -480,6 +576,12 @@ so the substrate itself stays fixed (S11 note, "Aberrations").
   neighbours in the multi-track and phase-pit models; S11 note). The
   scratch defaults are declared: the captures have no scratch long enough
   to cross many tracks.
+- Laser rot, when set, is the surface-noise model at a local key, linear
+  in radius, in whole 1 mm cells, with a carrier loss growing linearly
+  outward from none at 55 mm (the level there declared). It is
+  calibrated on one rotted disc against two sound copies of the same
+  title; its spectrum is taken as the surface noise's, which the survey
+  measured in one band only.
 
 ## Input/output contract
 

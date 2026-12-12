@@ -69,6 +69,21 @@ constexpr const char* kSchema =
     "CREATE INDEX idx_dropout_run_frame"
     "    ON dropout_run (cvbs_file_id, frame_id);";
 
+// ld-creator's own spans beside the dropout extension's table (S9 note,
+// "Laser rot"): what the truth marks that is not a loss, by class.
+constexpr const char* kSpanSchema =
+    "CREATE TABLE ld_creator_truth_span ("
+    "    cvbs_file_id    INTEGER NOT NULL,"
+    "    frame_id        INTEGER NOT NULL"
+    "        CHECK (frame_id >= 0),"
+    "    sample_start    INTEGER NOT NULL"
+    "        CHECK (sample_start >= 0),"
+    "    sample_count    INTEGER NOT NULL"
+    "        CHECK (sample_count > 0),"
+    "    class           TEXT NOT NULL,"
+    "    PRIMARY KEY (cvbs_file_id, frame_id, sample_start, class)"
+    ");";
+
 const char* KindName(DefectKind kind) {
   switch (kind) {
     case DefectKind::kSpot:
@@ -169,8 +184,28 @@ std::vector<DropoutRunRow> DropoutTruthRows(
   return rows;
 }
 
+std::vector<RunDropout> RotRunSpans(const RotMap& map,
+                                    const CuttingTrajectory& cutting,
+                                    double duration_s) {
+  std::vector<RunDropout> spans;
+  for (std::size_t i = 0; i < map.Spans().size(); ++i) {
+    const RotSpan& span = map.Spans()[i];
+    const double start =
+        std::max(0.0, cutting.TimeAtArcLength(std::max(0.0, span.start_m)));
+    const double end = std::min(
+        duration_s, cutting.TimeAtArcLength(std::max(0.0, span.end_m)));
+    if (!(end > start)) {
+      continue;
+    }
+    spans.push_back(
+        {.start_s = start, .end_s = end, .depth = 0.0, .crossing = i});
+  }
+  return spans;
+}
+
 std::vector<std::byte> SerializeDropoutTruth(
-    std::int64_t cvbs_file_id, const std::vector<DropoutRunRow>& rows) {
+    std::int64_t cvbs_file_id, const std::vector<DropoutRunRow>& rows,
+    const std::vector<DropoutRunRow>* rot_rows) {
   sqlite3* raw_database = nullptr;
   if (sqlite3_open(":memory:", &raw_database) != SQLITE_OK) {
     sqlite3_close(raw_database);
@@ -206,6 +241,34 @@ std::vector<std::byte> SerializeDropoutTruth(
                                sqlite3_errmsg(database.get()));
     }
     sqlite3_reset(statement.get());
+  }
+  if (rot_rows != nullptr) {
+    Execute(database.get(), kSpanSchema);
+    sqlite3_stmt* raw_span = nullptr;
+    if (sqlite3_prepare_v2(database.get(),
+                           "INSERT INTO ld_creator_truth_span (cvbs_file_id, "
+                           "frame_id, sample_start, sample_count, class) "
+                           "VALUES (?, ?, ?, ?, 'rot')",
+                           -1, &raw_span, nullptr) != SQLITE_OK) {
+      throw std::runtime_error(std::string("dropout truth: ") +
+                               sqlite3_errmsg(database.get()));
+    }
+    const std::unique_ptr<sqlite3_stmt, StatementFinalizer> span(raw_span);
+    for (const DropoutRunRow& row : *rot_rows) {
+      constexpr int kFileColumn = 1;
+      constexpr int kFrameColumn = 2;
+      constexpr int kStartColumn = 3;
+      constexpr int kCountColumn = 4;
+      sqlite3_bind_int64(span.get(), kFileColumn, cvbs_file_id);
+      sqlite3_bind_int64(span.get(), kFrameColumn, row.frame_id);
+      sqlite3_bind_int64(span.get(), kStartColumn, row.sample_start);
+      sqlite3_bind_int64(span.get(), kCountColumn, row.sample_count);
+      if (sqlite3_step(span.get()) != SQLITE_DONE) {
+        throw std::runtime_error(std::string("dropout truth: ") +
+                                 sqlite3_errmsg(database.get()));
+      }
+      sqlite3_reset(span.get());
+    }
   }
   Execute(database.get(), "COMMIT;");
   sqlite3_int64 size = 0;

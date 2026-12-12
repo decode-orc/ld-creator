@@ -681,6 +681,51 @@ TEST(ProjectParserTest, RefusesPlaybackKeysOfTheOtherJumpKind) {
       "playback_mechanics.playback.jumps[0].kind"));
 }
 
+TEST(ProjectParserTest, ReadsSpursAndRot) {
+  const ProjectConfig config =
+      ParseValid(kRequired +
+                 "disc_replicator:\n"
+                 "  pit_width_um: 0.5\n"
+                 "  defects:\n"
+                 "    seed: 3\n"
+                 "    rot: {coverage: 0.4, cnr_db: 66, cnr_db_per_mm: -0.1, "
+                 "loss_db: 0.5, loss_db_per_mm: 0.02}\n"
+                 "player_front_end:\n"
+                 "  spurs:\n"
+                 "    - {frequency_hz: 8.468e6, level_db: -49, phase_deg: 10}\n"
+                 "    - {frequency_hz: 2.256e6, level_db: -52}\n"
+                 "rf_capture:\n"
+                 "  spurs: [{frequency_hz: 10e6, level_db: -68}]\n");
+  ASSERT_EQ(config.player_front_end.spurs.size(), 2U);
+  EXPECT_EQ(config.player_front_end.spurs[0].frequency_hz, 8.468e6);
+  EXPECT_EQ(config.player_front_end.spurs[0].level_db, -49.0);
+  EXPECT_EQ(config.player_front_end.spurs[0].phase_deg, 10.0);
+  EXPECT_EQ(config.player_front_end.spurs[1].phase_deg, 0.0);
+  ASSERT_EQ(config.rf_capture.spurs.size(), 1U);
+  EXPECT_EQ(config.rf_capture.spurs[0].level_db, -68.0);
+  const std::optional<DefectsConfig>& defects = config.disc_replicator.defects;
+  if (!defects.has_value() || !defects->rot.has_value()) {
+    FAIL();
+  }
+  EXPECT_EQ(defects->rot->coverage, 0.4);
+  EXPECT_EQ(defects->rot->cnr_db, 66.0);
+  EXPECT_EQ(defects->rot->cnr_db_per_mm, -0.1);
+  EXPECT_EQ(defects->rot->loss_db, 0.5);
+  EXPECT_EQ(defects->rot->loss_db_per_mm, 0.02);
+
+  // Rot's keys default to the calibration; a spur needs its frequency.
+  const ProjectConfig calibrated =
+      ParseValid(kRequired + "disc_replicator: {defects: {rot: {}}}\n");
+  if (!calibrated.disc_replicator.defects.has_value()) {
+    FAIL();
+  }
+  EXPECT_EQ(calibrated.disc_replicator.defects->rot, RotDefectsConfig{});
+  EXPECT_TRUE(HasError(
+      ParseProjectText(kRequired +
+                       "player_front_end: {spurs: [{level_db: -40}]}\n"),
+      "player_front_end.spurs[0].frequency_hz"));
+}
+
 TEST(ProjectParserTest, ReadsTheLossOfTrackingAndTheStartUp) {
   const ProjectConfig config = ParseValid(
       kRequired +

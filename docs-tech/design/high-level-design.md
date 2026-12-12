@@ -66,9 +66,11 @@ Non-goals:
 - Modelling a specific player's servo or tracking dynamics. Only their
   residual effects within the limits of IEC 60856/60857 §4 and §12 are in
   scope. A jump's crossing, an open tracking loop, the servo's settling,
-  focus acquisition and the spindle's run-up are modelled generically, as
-  Model choices with stated bounds (S10, "Loss of tracking" and
-  "Start-up"); scan and search across many tracks, and spin-down, are not.
+  focus acquisition and the spindle's run-up are modelled generically:
+  the crossing's and run-up's shapes are calibrated on real captures, the
+  settling and focus acquisition are Model choices with stated bounds (S10,
+  "Loss of tracking" and "Start-up"); scan and search across many tracks,
+  and spin-down, are not.
 - **CVBS-domain impairments.** These stay in videosynth, which puts them in
   the truth. Round-trip inputs do not use videosynth's `laserdisc.channel`
   impairments or its CVBS dropouts, so that disc effects come only from
@@ -285,11 +287,11 @@ parameter.
 | S6 | `recording_signal_combiner` | §7.2.1 / Amd 2 §13.1.5 PWM of audio and EFM (video only: pass-through) | implemented | implemented: pass-through, the subcarriers at −26 dB, or the EFM alone at −27 dB; never both (Amd 2 §13.4) |
 | S7 | `recording_limiter` | Binary cut: pit-edge times at cos φ = s | implemented | implemented |
 | S8 | `disc_cutter` | Laser beam recorder: time → track position (§4.7, §4.15); cutting exposure; aperture corrector | implemented (perfect step; Gaussian-spot exposure; US 4,616,356 aperture corrector) | implemented |
-| S9 | `disc_replicator` | Master → stamper → pressed disc | implemented (exact copy; optional pit cross-section, surface noise and disc defects) | implemented |
+| S9 | `disc_replicator` | Master → stamper → pressed disc | implemented (exact copy; optional pit cross-section, surface noise, disc defects and laser rot) | implemented |
 | S10 | `playback_mechanics` | Spindle and tracking: playback time → track position; focus and tilt | implemented (locked; eccentricity, a time-base error with a sinusoid, rotation harmonics, servo wander and a speed offset and drift, static focus error, tilt and tracking offset; playback events: a start at any field or angle and track jumps; loss of tracking: crossings, an open loop and settling; a start-up with focus acquisition and run-up) | implemented |
 | S11 | `optical_readout` | §11.1 reference optics: pits → photocurrent | implemented (linear model; phase-pit model with pit geometry; aberrated pupil; pit cross-section; crosstalk; surface noise; disc defects' reflectivity loss; a time-varying cross-track offset read about the nearest track, blended between nodes, and no signal beyond the focus limit) | implemented |
-| S12 | `player_front_end` | Photodiode, preamplifier (§11.2); diagnostic MTF equaliser | implemented (with detector noise and the `bbc_vlp830` profile) | implemented |
-| S13 | `rf_capture` | Capture device (DomesdayDuplicator by default) | implemented | implemented |
+| S12 | `player_front_end` | Photodiode, preamplifier (§11.2); diagnostic MTF equaliser | implemented (with detector noise, the `bbc_vlp830` profile and measured clock spurs) | implemented |
+| S13 | `rf_capture` | Capture device (DomesdayDuplicator by default) | implemented (with the capture's own spurs) | implemented |
 | S14 | `rf_sample_writer` | `.ddd.flac` or `.s16`, and resolved project | implemented | implemented |
 
 The pipeline is one pipeline for both standards. PAL is a set of values and
@@ -746,7 +748,7 @@ holds a run-time timing object for both standards
 | ✔ audio_subcarrier_modulator | `src/audio_subcarrier_modulator/` | A4: subcarrier phases and frequencies, the run-time §8.1 check, and the validator's §8.1 scan |
 | ✔ efm_input | `src/efm_input/` | E1: `.efm.meta` frame index and its rules (`efm_index`), run placement on the channel-bit clock, stream checks and DE1 reader (`efm_input`) |
 | ✔ efm_signal_shaper | `src/efm_signal_shaper/` | E2: the Amendment 2 low-pass (NTSC Figure 23, PAL Figure 24, the same values; `efm_low_pass`: front pencil, all-pass sections, unit frequency, poles), H_E's partial fractions and the exact modal propagation (`efm_signal_shaper`) |
-| ✔ dsp | `src/dsp/` | Host-independent transcendental functions and complex arithmetic, FFT, Gauss–Legendre rules, edge-response tables, Kaiser window, Cholesky solver, monotone cubic, FIR response, FIR design from a response and streaming FIR, Hermite phase interpolation, counter-based Gaussian noise, Hermitian eigen-decomposition and pivoted Cholesky factors, a deterministic parallel-for |
+| ✔ dsp | `src/dsp/` | Host-independent transcendental functions and complex arithmetic, FFT, Gauss–Legendre rules, edge-response tables, Kaiser window, Cholesky solver, monotone cubic, FIR response, FIR design from a response and streaming FIR, Hermite phase interpolation, counter-based Gaussian noise, discrete spur lines in real time, Hermitian eigen-decomposition and pivoted Cholesky factors, a deterministic parallel-for |
 | ✔ video_rate_converter | `src/video_rate_converter/` | S2 |
 | ✔ group_delay_predistorter | `src/group_delay_predistorter/` | S3 |
 | ✔ video_pre_emphasis | `src/video_pre_emphasis/` | S4 |
@@ -755,14 +757,14 @@ holds a run-time timing object for both standards
 | ✔ recording_signal_combiner | `src/recording_signal_combiner/` | S6: video-only pass-through, the analogue audio and EFM slice level, and the exact a_A and a_E solve |
 | ✔ recording_limiter | `src/recording_limiter/` | S7, with the slice level, including vanished pits and lands past the carrier's peak |
 | ✔ disc_cutter | `src/disc_cutter/` | S8: cutting trajectory and cutter, Gaussian-spot exposure, aperture corrector (default delay NTSC 33 ns, PAL 37.65 ns) |
-| ✔ disc_replicator | `src/disc_replicator/` | S9: exact copy, pit cross-section, surface noise; the defect map and its crossings (`defect_map`), the modulation loss (`DefectReplicator`) |
+| ✔ disc_replicator | `src/disc_replicator/` | S9: exact copy, pit cross-section, surface noise; the defect map and its crossings (`defect_map`), the modulation loss (`DefectReplicator`), laser rot's cells and spans (`rot_map`) |
 | ✔ playback_mechanics | `src/playback_mechanics/` | S10: spot trajectories (locked; eccentricity, the time-base spectrum, focus error, tilt and tracking offset); the playback schedule of a start and track jumps (`playback_schedule`), with its tracking spans and start-up warp, and the trajectory that joins its reads (`ScheduledSpotTrajectory`, `WarpedSpotTrajectory`) |
-| ✔ optical_readout | `src/optical_readout/` | S11: transfer function, aberrated pupil, pit cross-section and cross-track offset (`readout_optics`), line-spread kernel, edge-sum renderer, multi-track renderer with neighbours and noise, noise spectra and calibration (`readout_noise`), phase-pit field, periodic response and modes (`phase_pit_optics`), phase-pit kernel banks and renderer (`phase_pit_renderer`), the defects' reflectivity loss (`defect_reflectivity`), the loss-of-tracking node grid, focus limit and blended read (`tracking_nodes`) |
-| ✔ player_front_end | `src/player_front_end/` | S12: reference front end, inverse MTF equaliser, profiled front end (detector noise, `bbc_vlp830`) |
-| ✔ rf_capture | `src/rf_capture/` | S13: capture filters, level, decimation, quantisers |
+| ✔ optical_readout | `src/optical_readout/` | S11: transfer function, aberrated pupil, pit cross-section and cross-track offset (`readout_optics`), line-spread kernel, edge-sum renderer, multi-track renderer with neighbours and noise, noise spectra and calibration (`readout_noise`), phase-pit field, periodic response and modes (`phase_pit_optics`), phase-pit kernel banks and renderer (`phase_pit_renderer`), the defects' and rot's reflectivity loss (`defect_reflectivity`), the rot's noise (`rot_noise`), the loss-of-tracking node grid, focus limit and blended read (`tracking_nodes`) |
+| ✔ player_front_end | `src/player_front_end/` | S12: reference front end, inverse MTF equaliser, profiled front end (detector noise, `bbc_vlp830`, spurs) |
+| ✔ rf_capture | `src/rf_capture/` | S13: capture filters, level, decimation, quantisers, spurs |
 | ✔ rf_sample_writer | `src/rf_sample_writer/` | S14: the word mapping and the samples' hash (`rf_sample_writer`), the `.s16` sink and the `.ddd.flac` sink on libFLAC (`ddd_flac_word_sink`) |
 | ✔ diagnostics | `src/diagnostics/` | Byte sinks and diagnostic tap writers (single- and multi-channel sampled taps, edge taps) |
-| ✔ pipeline | `src/pipeline/`, `include/ld_creator/pipeline/` | D1–D10 types, stage interfaces, block chain and threading (✔); run setup against the input (✔); the carrier-diagnostic and disc runs with taps and resolved project (✔); the analogue audio and EFM chains behind S6 (✔); the dropout truth, the defect tap and the run's defect summary (`dropout_truth`, ✔); the playback truth, the played audio and the played EFM (`playback_truth`, ✔) |
+| ✔ pipeline | `src/pipeline/`, `include/ld_creator/pipeline/` | D1–D10 types, stage interfaces, block chain and threading (✔); run setup against the input (✔); the carrier-diagnostic and disc runs with taps and resolved project (✔); the analogue audio and EFM chains behind S6 (✔); the dropout truth with the rot's spans, the defect tap and the run's defect summary (`dropout_truth`, ✔); the playback truth, the played audio and the played EFM (`playback_truth`, ✔) |
 
 All modules are built into the `ld_creator_core` library; `src/main.cpp` is
 the only source outside it. Modules depend on interfaces (`I`-prefixed) and

@@ -17,6 +17,7 @@
 
 #include "ld_creator/disc_cutter/cutting_trajectory.h"
 #include "ld_creator/disc_replicator/defect_map.h"
+#include "ld_creator/disc_replicator/rot_map.h"
 #include "ld_creator/standards/standard_timing.h"
 
 namespace ld_creator {
@@ -64,9 +65,21 @@ std::vector<DropoutRunRow> DropoutTruthRows(
 // `<name>.dropouts.meta`: the rows in an SQLite database with the dropout
 // extension's schema (PRAGMA user_version = 5; table dropout_run and its
 // index), built in memory and serialised, so the same rows give the same
-// bytes. Throws std::runtime_error if SQLite fails.
+// bytes. With `rot_rows` (a run with laser rot; S9 note, "Laser rot"), a
+// further table ld_creator_truth_span holds them with class 'rot', apart
+// from dropout_run so they neither merge with the losses nor change a
+// run's truth without rot (RF output reference, "Dropout truth"). Throws
+// std::runtime_error if SQLite fails.
 std::vector<std::byte> SerializeDropoutTruth(
-    std::int64_t cvbs_file_id, const std::vector<DropoutRunRow>& rows);
+    std::int64_t cvbs_file_id, const std::vector<DropoutRunRow>& rows,
+    const std::vector<DropoutRunRow>* rot_rows = nullptr);
+
+// The followed track's spans through `map`'s rotted cells in the run,
+// recording times [0, duration_s], clipped to it, by start, with depth 0
+// (rot takes no signal away).
+std::vector<RunDropout> RotRunSpans(const RotMap& map,
+                                    const CuttingTrajectory& cutting,
+                                    double duration_s);
 
 // The dropout truth's path for RF path `<name>.s16`.
 std::string DropoutTruthPath(const std::string& rf_path);

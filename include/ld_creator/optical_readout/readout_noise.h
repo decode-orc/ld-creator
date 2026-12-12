@@ -10,7 +10,10 @@
 
 #pragma once
 
+#include <vector>
+
 #include "ld_creator/dsp/edge_response_table.h"
+#include "ld_creator/dsp/spur_lines.h"
 #include "ld_creator/optical_readout/readout_optics.h"
 #include "ld_creator/project/project_config.h"
 #include "ld_creator/standards/standard_timing.h"
@@ -85,5 +88,12 @@ double DetectorNoiseSigma(double cnr_db);
 // function.
 double PredictedVideoSnrDb(const ProjectConfig& config,
                            const StandardTiming& timing, double speed_m_s);
+
+// `spurs` at the readout rate Fr, in photocurrent units (land = 1), each
+// level over the reference carrier's power, (A_ref)²/2 with A_ref =
+// ReferenceCarrierAmplitude() (S12 and S13 notes, "Spurs"): the noise keys'
+// reference, so a spur's level and a noise key read on one scale. Pure
+// function.
+SpurLines ReferenceSpurLines(const std::vector<SpurConfig>& spurs);
 
 }  // namespace ld_creator

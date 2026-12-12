@@ -72,7 +72,7 @@ Disc defects (`disc_replicator.defects`) dim or remove the carrier where the tra
 
 ## Dropout truth
 
-A disc run with [`disc_replicator.defects`](project-file.md#disc_replicatordefects) writes `<name>.dropouts.meta` beside the RF (the RF path with its `.ddd.flac` or `.s16` replaced). It is an SQLite database in the dropout extension's schema of the CVBS file format specification (`PRAGMA user_version` 5), so a decoder's dropout list can be scored against it. It has one table:
+A disc run with [`disc_replicator.defects`](project-file.md#disc_replicatordefects) writes `<name>.dropouts.meta` beside the RF (the RF path with its `.ddd.flac` or `.s16` replaced). It is an SQLite database in the dropout extension's schema of the CVBS file format specification (`PRAGMA user_version` 5), so a decoder's dropout list can be scored against it. It has the table `dropout_run`:
 
 | Column | Description |
 |--------|-------------|
@@ -91,6 +91,13 @@ sqlite3 disc.dropouts.meta \
 **Under a playback** ([`playback_mechanics.playback`](project-file.md#playback_mechanicsplayback)), the truth is of the RF as played: a dropout appears once for every read of it, clipped to that read, at its playback time, and a dropout on a stretch the spot jumps over does not appear. `frame_id` then counts the playback's frames from 0, and `sample_start` the 4fsc samples from 0H of that playback frame, so the rows are in the RF's coordinates rather than the input's. The [playback truth](#the-playback-truth) maps each playback field to the input frame read.
 
 **A span with no signal.** When a playback's `start_up` begins further out of focus than the readout renders, the RF carries no signal until the focus servo has pulled in to the limit ([playback mechanics](../mastering-process/playback-mechanics.md#loss-of-tracking-and-start-up)). That span is a row too, with `severity` 100, written in the playback's coordinates as above, and the file is written for it even without `disc_replicator.defects`. Its hash is then `resolved.dropouts_sha256`.
+
+**Laser rot.** With `disc_replicator.defects.rot`, the stretches of the followed track in rotted cells are written to a second table, `ld_creator_truth_span`, so that a decoder can be judged on rot apart from the dropouts: rot adds noise and loses a little signal, but is not a dropout. Its columns are `cvbs_file_id`, `frame_id`, `sample_start` and `sample_count`, in the same coordinates as `dropout_run`'s rows, and `class`, which is `rot`. The table is absent without rot, so a file for a project without it is unchanged.
+
+```sh
+sqlite3 disc.dropouts.meta \
+  "SELECT frame_id, sample_start, sample_count FROM ld_creator_truth_span WHERE class = 'rot'"
+```
 
 Without a playback, since the rows are in the input's coordinates, a tool that reads the CVBS dropout extension takes the file as the input's own sidecar: copy it beside a copy of the input as `<cvbs name>.dropouts.meta`. decode-orc's CVBS source reads it so (a symbolic link to the `.cvbs` is resolved to its target's name, so copy the `.cvbs` rather than link it).
 

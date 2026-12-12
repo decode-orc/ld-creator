@@ -58,6 +58,8 @@ keeps Python's bytecode cache out of the source tree.
 | `test_timebase_spectrum.py` | Self-tests on synthetic timing series: harmonics and period offset, a CLV rotation rate, the residual bands, the §4.19.1 limit and weighting, and the eccentricity inversion; PAL's limits and bands |
 | `dropout_survey.py` | The dropouts of real captures (HLD open-points plan Task 1.1), NTSC and PAL: for each catalogued capture, 30-frame excerpts at the catalogue's three positions; events on the carrier envelope (below 0.2 of its median, a filled core, quiet guards, so the chroma ripple of saturated colour is not counted); each event's length and depth by inverting the envelope's calibrated response, its edges, its half-depth duration and the baseband step per unit of carrier loss (the split of D2); its place on the disc from the line timing; on CAV, events on consecutive revolutions linked into defects classed as spots, scratches or soft-edged defocused defects (with their distance from the information layer, from the edge and the §11 optics); the density per cm² of quiet track, the sizes along and across the track, §12.2.1's 100 µs bound, and the fit of Isailović's three size laws |
 | `test_dropout_survey.py` | Self-tests on synthetic carriers with known dropouts: positions, length and depth through the inversion, soft and sharp edges, a chroma-rate train rejected, nothing on a clean carrier, the baseband split, PAL's band; linking on consecutive revolutions, a drifting chain as a scratch with its angle, the defocused class and its distance, the density; the three size laws recovered from seeded samples |
+| `artefact_survey.py` | The capture survey of the signal-loss plan (Task 2.1), with no decoder: the players' starts (silent lead, run-up of the disc's speed read from the RF spectrum, the audio carriers and the line period; lines in the silent lead and their level in play), track crossings in the first seconds, the audio subcarriers' products, an echo at the sync edges, and the carrier and noise along the disc for laser rot. Names captures by label only |
+| `test_artefact_survey.py` | Self-tests on synthetic signals: a speed recovered from a stretched spectrum and refined from the audio carriers; a start's silent lead and run-up; a line and its power; a square law's products and none from linear RF; an echo's delay and gain, and none below −40 dB; a crossing counted and timed; the rot measures' low share and background |
 | `baseband_replica.py` | The baseband replica of the video below the carrier (outliers plan Task 4.2, real-disc plan Task 3.1, finding U8): the H1 transfer from the RF's instantaneous frequency to the RF below 2 MHz per MHz of deviation, its coherence, phase and profile, the incoherent floor, and the line-rate structure, the same way on ld-creator's RF and a capture; `--standard pal` with PAL's carrier band, bands clear of the subcarriers (0.1–0.5, 0.8–0.95, 1.2–1.75 MHz) and line rate |
 | `test_baseband_replica.py` | Self-tests on synthetic RF with a known replica, its sign, none, added noise, line-rate lines and dropouts; the replica on PAL's bands and line rate |
 | `crosstalk_noise.py` | Crosstalk and surface noise on real captures (outliers plan Task 4.3, real-disc plan Tasks 3.3 and 3.4), on line-locked RF: `noise` (VITS lines averaged coherently over the frames; the residual's CNR in 30 kHz and its phase part against its amplitude part), `clv` (the blank lines' residual regressed on the signal read one revolution earlier and later), `stills` (CAV still-run boundaries against their run-mates) and `scan` (finds the still runs). Long excerpts are filtered in float32 at a fast FFT length, about 4 GB for 100 frames. `--standard pal` works on frame-locked RF with PAL's carrier band, blank lines and four-frame colour sequence |
@@ -848,3 +850,35 @@ more revolutions whose crossing moves along the track by over half its
 length per revolution, or which spans five times more across the track
 than along it, is a scratch; the rest are spots. CLV excerpts are not
 linked.
+
+### Capture artefacts survey
+
+The signal-loss plan's Task 2.1. `artefact_survey.py` reads the manifest
+and the catalogue, one mode at a time, and writes `<mode>.json` and
+`<mode>.md` under `build/captures/artefacts/`:
+
+```bash
+systemd-run --user --scope -p MemoryMax=12G -p MemorySwapMax=0 \
+    nix develop "git+file://$PWD" --command python3 -E -B scripts/artefact_survey.py start
+```
+
+- `start`: the first seconds of each capture (`--seconds`, default 15):
+  per 20 ms block the RF power and the disc's speed, the silent lead, the
+  onset, the run-up's marks and overshoot; the lines of the silent lead
+  and their level in play.
+- `jumps`: dips of the envelope that cross tracks in the first seconds,
+  with their duration, the tracks crossed and the crossing rate over each
+  third.
+- `products`, `echo`: on the catalogue's excerpts (and ld-creator RF given
+  as `--rf LABEL=FILE.s16`), the subcarriers' products, coherent with the subcarriers'
+  measured phases, and the beat after each leading sync edge that an echo
+  would make.
+- `rot`: the carrier, the background between the audio subcarriers, the
+  envelope's low share and fluctuation along the disc.
+
+Its spectral steps hold full-rate double-precision copies of the signal,
+about 150–250 bytes per input sample, so `products` and `echo` read at
+most 2²³ samples (210 ms) of any recording, and `start` and `jumps` read
+captures through memory maps a block at a time. Each mode peaks at
+1–4 GB on the catalogue; keep the cap. The results are in the
+[findings](../docs-tech/user/ld-decode-findings.md#capture-artefacts).
