@@ -53,9 +53,12 @@ photodiode, whose current follows the pit pattern blurred by the spot.
   through controlled lending
   ([secondary sources](secondary-sources.md#bouwhuis-et-al-principles-of-optical-disc-systems-1985)):
   its figures are compared with the model below.
-- To confirm (not yet read; [secondary sources](secondary-sources.md)): H.H.
-  Hopkins, JOSA 69 (1979) 4–24; Velzel, *Appl. Opt.* 17 (1978) 2029
-  (crosstalk).
+- Hopkins, JOSA 69 (1979) 4–24; Velzel and Bouwhuis & Braat, *Appl. Opt.*
+  17 (1978) 2029 and 1993; Bögels, IEEE Trans. CE-22 (1976)
+  ([secondary sources](secondary-sources.md#philips-papers-on-the-optical-video-disc-19741979)):
+  the detector signal's bilinear form with the pupil weighting applied
+  once, calculated and measured signal, crosstalk and noise curves. They
+  are compared with the model below.
 
 ## Model and equations
 
@@ -1165,6 +1168,75 @@ not reproduced:
   bilinear term between tracks of different frequency are not in the
   comparison, so the book's −29 dB is not reproduced and not yet explained.
 
+**Against the Philips papers of 1976–1979**
+([secondary sources](secondary-sources.md#philips-papers-on-the-optical-video-disc-19741979);
+`scripts/compare_vlp_papers.py`, whose phase-pit readout is independent of
+ld-creator's, agrees with `rf_analysis.phase_pit_train` to 10⁻¹⁰, and takes
+any duty cycle and tracks of different pit frequency). Figure values are
+read by eye.
+
+- **Hopkins Fig. 13**, calculated signal against tracking error (NA 0.45,
+  1.67 µm pitch): reproduced within 0.0035 rms of the on-track signal at
+  the reference pupil filling (σ = 1.46) and 0.0026 at σ = 2.5. The figure
+  does not state its pit period; 1.2 µm fits both.
+- **Hopkins Fig. 14**, f₀ ± f₁ against the pit duty cycle: within 0.015 of
+  the carrier from 0.45 to 0.62. Below that the model departs: the products
+  vanish near a duty cycle of 0.34, against the paper's 0.38.
+- **Bouwhuis & Braat Fig. 3**, the signal's roll-off, which their
+  measurements "virtually coincide with": the linear transfer is 0.024 rms
+  high in relative modulation, phase pits of 0.4–0.6 µm 0.044–0.058.
+- **Bögels Fig. 12**, the measured roll-off at three diameters: the model
+  is high at all three, by 0.06–0.09 on average for the linear transfer and
+  0.08–0.13 for phase pits. The reference optics lose less than his player.
+- **Bögels Fig. 17**, measured crosstalk: not reproduced. At 1.667 µm he
+  reads −39.4 dB in focus, falling smoothly with pitch and rising about
+  3 dB per µm of defocus. On track and in focus the model gives each
+  neighbour −45 to −79 dB for 0.4–0.6 µm pits (55 and 145 mm), and is not
+  monotonic in either. A tracking offset brings it within reach: 0.5 µm
+  pits at 55 mm give −45 dB at 0.1 µm and −40 dB at 0.2 µm; 0.8 µm
+  pits, the VLP prototype's, give −38 dB at 55 mm on track. The paper does
+  not state the offset, the radius, the pit width, or whether it counts one
+  neighbour or both (6 dB if they are in phase).
+- **Bögels Fig. 14**, measured disc noise: see
+  [S9](s09-disc-replicator.md#open-items).
+
+**A pit length bias as the cause of the weak replica** (outliers P8). Velzel
+derives the replica from the readout, and says a band such as it can be
+made zero "by carefully monitoring the average duty cycle in the writing
+process"; Bouwhuis & Braat say the readout's part of the intermodulation
+"can be largely canceled by precorrecting during recording". A bias that
+shortens every pit by the same length makes the duty cycle rise towards ½
+as the pits lengthen, which opposes the mean's fall with frequency. The
+script fits one constant bias per capture to the measured replica gain
+(45° walls at λ/(4n), reference optics; captures with a coherence of 0.05
+or more at three radii):
+
+| Capture | Radii | 0.4 µm: bias, rms | 0.5 µm: bias, rms | 0.6 µm: bias, rms | rms without bias, 0.4 / 0.5 / 0.6 µm |
+|---|---|---|---|---|---|
+| GGV1069, LD-V4300D 2019 | 9 | −94 nm, 2.1 dB | −140 nm, 0.6 dB | −180 nm, 1.6 dB | 5.8 / 8.4 / 10.7 dB |
+| GGV1069, LD-V4400 | 8 | −88 nm, 1.2 dB | −144 nm, 0.4 dB | −196 nm, 1.8 dB | 5.2 / 7.9 / 10.4 dB |
+| GGV1069, CLD-V2800 | 9 | −80 nm, 1.4 dB | −134 nm, 1.7 dB | −182 nm, 3.5 dB | 4.9 / 7.6 / 10.1 dB |
+| Dragon's Lair DS1 | 3 | −80 nm, 1.0 dB | −130 nm, 0.7 dB | −172 nm, 2.8 dB | 5.3 / 7.9 / 10.4 dB |
+
+With 0.5 µm pits, half-depth width of the masters Dil & Wesdorp measured,
+one number per disc gives both the level and the slope against radius that
+no pit width gives.
+
+This is a candidate, not a finding:
+
+- the bias is fitted, and no source gives a disc's;
+- −140 nm is a duty cycle of 0.39 at 55 mm, at the edge of the accepted
+  40–60 % and beyond Bögels's typical 55:45, while US 4,456,914's recorder
+  servos the duty cycle to 50 %;
+- it does not explain Computer Graphics Special, whose replica has the
+  opposite sign at all three radii (5–15 dB rms at best), or the LD-V1000's
+  +54° phase.
+
+It can be tested without new sources. A cut at an `exposure_threshold` near
+0.6 with 0.5 µm phase pits carries about this bias, so its RF can be
+compared with GGV1069's in replica, chroma and carrier level together; and
+on captures the products at f_c ± f_I give the duty cycle separately.
+
 **Bound on the scalar approximation** (validation plan Task 2.5;
 `scripts/rcwa_grating.py`). The method is an independent rigorous
 coupled-wave analysis of 1-D lamellar gratings: Moharam et al. 1995, with
@@ -1650,8 +1722,9 @@ surface noise or disc defects it carries them.
   the lens. Checks ([approximate figures](secondary-sources.md#approximate-figures-from-the-final-search)): the integration gives the
   analytic uniform-pupil value (0.2507), and Toshiba's calculated roll-off
   for a 1990 Hi-Vision videodisc agrees with the model within about 1–2 dB
-  at the same normalised frequency. Hopkins (1979) would still be a welcome
-  direct check. The
+  at the same normalised frequency. Hopkins (1979) confirms it directly: his
+  incident pupil carries the Gaussian amplitude (eqs 3.1, 3.4) and his
+  detector integral adds no second weighting (eqs 3.15, 5.31). The
   choice mattered. At 55 mm on the 8.1 MHz carrier, the uncompensated chroma
   error at 3.58 MHz (narrow-band estimate below) is +1.2 dB with a uniform
   pupil, +2.7 dB with the Gaussian applied once (this note's model), and
@@ -1683,8 +1756,11 @@ surface noise or disc defects it carries them.
 - The objective's own aberrations, and a substrate thickness or index away
   from the Figure 1a design point (spherical aberration), are not
   modelled.
-- Measured LaserVision crosstalk against pitch and tracking offset, in CAV
-  and CLV (Velzel 1978, paywalled). The linear model's crosstalk depends on
+- LaserVision crosstalk against tracking offset, in CAV and CLV. Bögels
+  (1976) measured it against pitch and defocus, −39.4 dB at 1.667 µm in
+  focus, without stating the conditions, and the model does not reproduce
+  it on track ("Calibration against measured data"). Velzel's (1978) is a
+  calculation. The linear model's crosstalk depends on
   the pit width, which S9 leaves unsourced. Real CLV captures bound it
   below −46.2 dB per neighbour at 100 mm and −45.3 dB at 111 mm without
   detecting it, so the model's −45 to −58 dB is not refuted
@@ -1704,7 +1780,9 @@ surface noise or disc defects it carries them.
   rate; the RCWA bound moves it the other way ([metrics](../ntsc-round-trip-metrics.md#readout-outliers-on-real-discs-outliers-plan-phase-4)). So the
   scalar model with these pit shapes overstates it. Which part of the pit
   shape (walls, depth transfer) or of the readout makes the difference is
-  open (outliers plan P8).
+  open (outliers plan P8). A pit length bias set by the recorder is a
+  further candidate, and the only one that gives GGV1069's slope against
+  radius as well as its level ("Calibration against measured data").
 - **Measured: real players' readout.** Through the IEC chain, GGV1069's
   chroma against radius fits an NA_eff of 0.43–0.45 with a symmetric gain
   of +0.6 to +1.5 dB at ±3.58 MHz from the carrier, per player, within

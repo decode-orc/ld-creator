@@ -174,9 +174,9 @@ Only with `input.audio_pair`; without it, the block is an error.
 
 | Key | Type | Default | Range | IEC tolerance | Source |
 |-----|------|---------|-------|---------------|--------|
-| `t1_us` | float | 75 | 1–1000 | 73.5–76.5 (NTSC: IEC 60857 §8.3 Figure 5, with the tolerance of IEC 60856 Figure 5; PAL: IEC 60856 §8.3 Figure 5) | NTSC: Isailović, *Videodisc and Optical Memory Systems* (1985) §1.9.1. PAL: IEC 60856 §8.3 Figure 5, \( t_1 = 75 \pm 1.5\ \mu\text{s} \) |
+| `t1_us` | float | 75 | 1–1000 | 73.5–76.5 | NTSC: IEC 60857 §8.3 Figure 5. PAL: IEC 60856 §8.3 Figure 5. Both give \( t_1 = 75 \pm 1.5\ \mu\text{s} \) |
 
-The NTSC Figure 5, as transcribed, gives the \( 1 + j\omega t_1 \) curve without the value of \( t_1 \); 75 µs is from Isailović (1985) §1.9.1, and the tolerance is the PAL figure's, ±1.5 µs (IEC 60856 Figure 5; applying it to NTSC is a **Model choice**). On PAL both the value and the tolerance are IEC 60856's, and a value outside it is reported as, for example, `audio_pre_emphasis.t1_us = 77 is outside the IEC 60856 §8.3 Figure 5 tolerance 73.5–76.5`.
+A value outside the tolerance is reported against the run's own standard, for example `audio_pre_emphasis.t1_us = 77 is outside the IEC 60857 §8.3 Figure 5 tolerance 73.5–76.5` on NTSC.
 
 ## `audio_subcarrier_modulator`
 

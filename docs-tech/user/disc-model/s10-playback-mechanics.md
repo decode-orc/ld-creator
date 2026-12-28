@@ -965,7 +965,10 @@ error there. Frames are selected by playback time.
   ([approximate figures](secondary-sources.md#approximate-figures-from-the-final-search)):
   - residuals of about 80 ns from sync and 5 ns from burst after an
     electronic TBC (US 4,468,709);
-  - a 60 Hz line from the vertical interval (US 4,425,583).
+  - a 60 Hz line from the vertical interval (US 4,425,583);
+  - before correction, 10 µs at 30 Hz for 100 µm of eccentricity, falling
+    12 dB/oct above it; a tangential servo of 66–70 dB at 30 Hz and about
+    1.6 kHz bandwidth (Bögels 1976, [secondary sources](secondary-sources.md#philips-papers-on-the-optical-video-disc-19741979)).
 - Servo residuals while on track (radial tracking error and focus error
   that change over time) and a player with tangential correction, if a
   source gives their spectra. A static tracking offset is modelled; its

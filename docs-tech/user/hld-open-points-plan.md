@@ -2039,14 +2039,13 @@ HLD's §7 or the register with what would close it.
 
 | Rows | What is missing |
 |------|-----------------|
-| M5, R5, G5 | Hopkins 1979 and Velzel 1978 (paywalled), or a crossed-grating calculation |
-| P8, G4, PAL-R3 | The pit shape: an AFM of a pressed disc, or Dil & Wesdorp 1979 and Legierse 1987 |
+| M5, R5, G5 | The conditions of Bögels's 1976 crosstalk measurement; Dil & Jacobs 1979, or a crossed-grating calculation |
+| P8, G4, PAL-R3 | The duty cycle a disc was cut with (de Haan & Velzel 1977), and the pit shape: an AFM of a pressed disc, or Legierse 1987 |
 | P4, G6 | Recorder documentation of the cutting exposure and the aperture corrector; a disc with known mastering parameters |
 | R1, R2, R8, R12, G3, PAL-R1, PAL-R2 | A player's measured RF response (a modulated-laser test at the photodiodes, or a service manual), or a recorder's level record |
 | R6, R7 | A second DomesdayDuplicator board measured with a network analyser |
 | P11, PAL-P5 | A test disc that documents its recorded values (for PAL, with IEC 60856 Figures 8 and 10), and a PAL capture below 7.06 MHz |
 | P3 (part) | A capture near the §12.2.2 noise limit (Phase 3 covers the dropout part) |
-| G7, PAL-R4 | A player's detector-noise measurement; Heemskerk 1978; a second PAL disc or player |
-| G8 | Velzel 1978; crosstalk measured against pitch and tracking offset |
-| G12 | The upstream answer to analogue-video-specifications issue 3 |
+| G7, PAL-R4 | A capture's noise floor against frequency at several radii; a player's detector-noise measurement; a second PAL disc or player |
+| G8 | Crosstalk measured against tracking offset, at stated conditions |
 | PAL-G1 | PAL captures beyond GGV1011: a CLV disc, an EFM disc, one reaching 145 mm, a recorded player (the user's decision); with it, the PAL programme-EFM slice levels |

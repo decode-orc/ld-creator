@@ -18,7 +18,7 @@ Figure 5's \(1 + j\omega t_1\) has no pole, which no circuit can realise; a real
 
 ### The equations
 
-The pre-emphasised signal is the programme plus \(t_1\) times its rate of change, which is IEC 60857 §8.3 Figure 5's \(A = 1 + j\omega t_1\) (the formula is printed in IEC 60856 Figure 5, the same response for PAL); the programme between samples is the interpolation of the samples by the kernel \(\kappa\), and \(u\) is the [audio input](audio-input.md)'s sample time in samples:
+The pre-emphasised signal is the programme plus \(t_1\) times its rate of change, which is IEC 60857 §8.3 Figure 5's \(A = 1 + j\omega t_1\) (IEC 60856 Figure 5 prints the same formula for PAL); the programme between samples is the interpolation of the samples by the kernel \(\kappa\), and \(u\) is the [audio input](audio-input.md)'s sample time in samples:
 
 \[
 y(t) = x(t) + t_1\,x'(t), \qquad x(t) = \sum_m x_m\,\kappa(u - m)
@@ -45,14 +45,14 @@ Its integral, which the modulator uses, follows exactly (Derived: integrate each
 | Symbol | Meaning | Value | Source |
 |--------|---------|-------|--------|
 | \(x_m\) | WAV sample \(m\) as a fraction of full scale (compressed with CX on) | — | [Audio input](audio-input.md), [CX compression](cx-compression.md) |
-| \(t_1\) | Pre-emphasis time constant | 75 µs ± 1.5 µs, both standards | PAL: IEC 60856 §8.3 Figure 5, value and tolerance. NTSC: IEC 60857 §8.3 Figure 5 (the curve); 75 µs from Isailović, *Videodisc and Optical Memory Systems* (1985) §1.9.1; the tolerance is a Model choice, IEC 60856 Figure 5's taken for NTSC |
+| \(t_1\) | Pre-emphasis time constant | 75 µs ± 1.5 µs, both standards | NTSC: IEC 60857 §8.3 Figure 5. PAL: IEC 60856 §8.3 Figure 5. Each gives the value and the tolerance |
 | \(\kappa\) | Interpolation kernel: a Kaiser-windowed sinc cut off at 24 kHz, normalised so \(\sum_m \kappa(v - m) = 1\) | half-width 20 samples, β = 10.4 | The window from J. F. Kaiser, "Nonrecursive digital filter design using the I₀-sinh window function", Proc. IEEE ISCAS (1974); the half-width and β are a Model choice (Numerical settings) |
 | \(u\) | The instant's position in WAV samples | exact: an integer over 590 625 (NTSC) or 709 379 (PAL) | Derived from the [audio input](audio-input.md)'s sample times |
 | \(F_m\) | Modelling rate | NTSC: 945/11 MHz ≈ 85.91 MHz. PAL: 106 406 850 Hz | [Rate conversion](rate-conversion.md) |
 | \(F\) | The run's first frame | 0 by default | `input.first_frame` |
 | \(K\) | The kernel's running integral: 0 below \(-20\), 1 above 20 | — | Derived from \(\kappa\) |
 
-The NTSC Figure 5, as transcribed, gives the \(1 + j\omega t_1\) curve without the formula or the value of \(t_1\); 75 µs is Isailović's, and \(1/(2\pi\cdot 75\ \mu\text{s})\) = 2.12 kHz matches his corner frequency. The NTSC tolerance has no source yet; the PAL figure's is used. IEC 60856 Figure 5 is complete: it prints the formula and \(t_1\) = 75 ± 1.5 µs, so on PAL both are sourced.
+Both standards print the same formula and \(t_1\) = 75 ± 1.5 µs in Figure 5. Isailović, *Videodisc and Optical Memory Systems* (1985) §1.9.1, gives the same value for NTSC, and \(1/(2\pi\cdot 75\ \mu\text{s})\) = 2.12 kHz matches his corner frequency.
 
 ### Numerical settings
 
@@ -71,7 +71,7 @@ The kernel, its table, the integral and the images are on the 48 kHz grid of the
 
 | Block | Keys |
 |-------|------|
-| [`audio_pre_emphasis`](../reference/project-file.md#audio_pre_emphasis) | `t1_us` (default 75; 73.5–76.5 in tolerance on both standards, IEC 60856 Figure 5) |
+| [`audio_pre_emphasis`](../reference/project-file.md#audio_pre_emphasis) | `t1_us` (default 75; 73.5–76.5 in tolerance on both standards, Figure 5 of each) |
 
 ## Checking it
 

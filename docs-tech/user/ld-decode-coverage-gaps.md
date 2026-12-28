@@ -16,8 +16,9 @@ cannot exercise them?
   conditions**. Each gap needs its own source before it is modelled. The
   thresholds and algorithms ld-decode uses to detect a condition are not
   given here and must not be used as model parameters.
-- **Revision.** The pinned ld-decode in `flake.lock`: `d6055b3`,
-  package version 8.0.0pre1, Python package `lddecode/`. This build differs
+- **Revision.** The survey read ld-decode `d6055b3`, package version
+  8.0.0pre1, Python package `lddecode/`. `flake.lock` pins a later revision
+  (`f17aa94`), whose source has not been surveyed. The surveyed build differs
   a lot from upstream. It writes CVBS output by default, and it adds an MTF
   servo, chroma differential-gain correction, RF echo cancellation, removal
   of the LD-V4300D clock spur, a timing-recovery EFM demodulator, AC3-RF

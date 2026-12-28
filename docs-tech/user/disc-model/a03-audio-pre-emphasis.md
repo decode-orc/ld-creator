@@ -9,23 +9,26 @@ reduced by the player's matching de-emphasis.
 ## Sources
 
 - IEC 60857-1986 §8.3: "The audio signal prior to modulation shall have a
-  pre-emphasis according to Figure 5". The NTSC Figure 5 transcription
-  shows the response curve (6 dB/octave above ω₁ = 1/t₁) and the block
-  diagram, but no formula and no value of t₁.
+  pre-emphasis according to Figure 5". Figure 5 gives the block diagram,
+  the response curve (6 dB/octave above ω₁ = 1/t₁) and
+  A = V_out/V_in = 1 + jωt₁, t₁ = 75 ± 1.5 µs. The formula and t₁ are read
+  from the printed figure, because the specification submodule's
+  transcription garbles them
+  ([analogue-video-specifications#3](https://github.com/decode-orc/analogue-video-specifications/issues/3)).
 - IEC 60856-1986 (PAL) Figure 5, the same figure:
   A = V_out/V_in = 1 + jωt₁, t₁ = 75 ± 1.5 µs.
 - Isailović, *Videodisc and Optical Memory Systems* (1985) §1.9.1, which
   lists the NTSC LaserVision format: "Preemphasis time constant
   τa = 75 µs", "corner frequency 2.12 kHz", "Audio bandwidth Ba = 20 kHz".
+- Bögels, IEEE Trans. CE-22 (1976): 75 µs in the Philips system that became
+  LaserVision ([secondary sources](secondary-sources.md#philips-papers-on-the-optical-video-disc-19741979)).
 - J. F. Kaiser, "Nonrecursive digital filter design using the I₀-sinh
   window function", *Proc. IEEE ISCAS* (1974): the Kaiser window and its
   design formulas (the same source as S2).
 
-**t₁ for NTSC.** The NTSC curve is the PAL curve (1 + jωt₁), and Isailović
-gives 75 µs for NTSC. So t₁ = 75 µs is *sourced*. Its tolerance, ±1.5 µs,
-is the PAL figure's, taken for NTSC (*declared*) until the NTSC scan's
-missing text is recovered (open item). 1/(2π·75 µs) = 2.122 kHz agrees with
-Isailović's corner frequency.
+**t₁ for NTSC.** The value and its tolerance, 75 ± 1.5 µs, are *sourced*
+from IEC 60857 Figure 5. Isailović's 75 µs and corner frequency agree
+(1/(2π·75 µs) = 2.122 kHz), as does Bögels's value for the forerunner.
 
 ## Model and equations
 
@@ -186,7 +189,7 @@ f_p ≥ 240 kHz, which is the bound stated for this approximation.
 
 | Key | Type | Default | Range | IEC tolerance |
 |-----|------|---------|-------|---------------|
-| `t1_us` | float | 75 | 1–1000 | 73.5–76.5 (PAL Figure 5, declared for NTSC) |
+| `t1_us` | float | 75 | 1–1000 | 73.5–76.5 (Figure 5) |
 
 ## Ideal setting
 
@@ -251,15 +254,7 @@ None of its own. The A4 tap writes the deviation y, which is A3's output.
 
 ## Open items
 
-- The NTSC Figure 5 transcription lacks its formula and t₁. The value
-  comes from Isailović and the tolerance from the PAL figure. Raised
-  upstream as
-  [analogue-video-specifications#3](https://github.com/decode-orc/analogue-video-specifications/issues/3)
-  (outliers plan Task 5.1; the submodule is never edited here). The issue
-  also reports two transcription faults. A garbled fragment,
-  `V̄_in = 1 + jω₁`, stands above Figure 6a, where Figure 5's formula
-  appears to have landed. And the third image under Figure 5 (160/86,
-  "First field") is the first half of Figure 6a.
+None.
 
 ## PAL (IEC 60856)
 
@@ -281,10 +276,9 @@ As NTSC.
   diagram, the response curve (6 dB/octave above ω₁ = 1/t₁), and
   A = V_out/V_in = 1 + jωt₁, t₁ = 75 ± 1.5 µs.
 
-**t₁ for PAL against NTSC.** The same value and tolerance. On PAL both are
-*sourced* from the standard's own figure; on NTSC the value is sourced
-(Isailović) and the tolerance is this figure's, declared. IEC 60856
-Amendments 1 and 2 do not change §8.3 or Figure 5.
+**t₁ for PAL against NTSC.** The same value and tolerance, each *sourced*
+from its own standard's Figure 5. IEC 60856 Amendments 1 and 2 do not
+change §8.3 or Figure 5.
 
 ### Model and equations
 
@@ -335,7 +329,7 @@ same as NTSC's.
 
 | Register row | NTSC | PAL |
 |--------------|------|-----|
-| `A3.t1` | 75 µs (Isailović) ± 1.5 µs (declared from the PAL figure) | 75 ± 1.5 µs (IEC 60856 Figure 5, sourced) |
+| `A3.t1` | 75 ± 1.5 µs (IEC 60857 Figure 5, sourced) | 75 ± 1.5 µs (IEC 60856 Figure 5, sourced) |
 | `A3.kernel`, `A3.integral` | as above | the same |
 | `A3.position` | (22·(15n − 57) + 8008·118 125·F)/590 625 | 320·(n − 3 + 4 256 274·F)/709 379 (derived) |
 
@@ -350,7 +344,7 @@ As NTSC, with A1's PAL times; A4 evaluates DA1′ at t_n = n/Fm, PAL Fm.
 ### Project YAML block
 
 As NTSC: `t1_us`, default 75, IEC tolerance 73.5–76.5 (IEC 60856
-Figure 5, sourced on PAL).
+Figure 5).
 
 ### Ideal setting
 
@@ -380,5 +374,4 @@ None of its own, as NTSC.
 
 ### Open items
 
-None for PAL. The NTSC open item (the NTSC Figure 5 transcription) does
-not arise: the PAL figure is complete.
+None.

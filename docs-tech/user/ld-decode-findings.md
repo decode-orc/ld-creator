@@ -39,12 +39,19 @@ sign (`lddecode/audio.py`), which set the expected level and polarity
 
 | Tool or source | Version |
 |----------------|---------|
-| ld-decode | `8.0.0pre1+git.d6055b3` (flake pin `d6055b303f67869d005a23619e886453ff73130d`) |
-| videosynth | `cd9e698` (flake pin `cd9e698b08965f0d6dd2195c456e121f1dbdc53b`) |
-| ld-creator | `cea9361` plus the working tree |
-| decode-orc | flake pin `2004e5c41b2d64a78254b02a5c0bd934c7133ea0` (`orc-cli`, the EFM decode of the audio and EFM round trip) |
+| ld-decode | `8.0.0pre1+git.f17aa94` (flake pin `f17aa94e22048a3b4b1cf75455ad7f3cac06f9ab`) |
+| videosynth | `5d5e5a6` (flake pin `5d5e5a64a18027e77fa22b70a6ba59a56d66716c`) |
+| ld-creator | `3efc526` plus the working tree |
+| decode-orc | flake pin `f3b9adde39f804d82db75382b6e479f27cd68a85` (`orc-cli`, the EFM decode of the audio and EFM round trip) |
 | Real capture | Pioneer GGV1069 (NTSC CAV test disc), side 1, DomesdayDuplicator capture of 2019, 21.6 GB `.ldf`; not in the repository |
 | Other captures | Seven DomesdayDuplicator captures of NTSC discs, all on the same Pioneer LD-V4300D as the GGV1069 capture ([Other discs](#other-discs)); not in the repository |
+
+The findings were first measured with ld-decode `d6055b3` and earlier
+videosynth pins, and their figures are from those runs unless a section
+says otherwise. Every round trip was run again with the versions above
+([NTSC](ntsc-round-trip-metrics.md#rerun-with-ld-decode-f17aa94),
+[PAL](pal-round-trip-metrics.md#rerun-with-ld-decode-f17aa94)). ld-decode
+source cited in this document is that of `d6055b3`.
 
 The videosynth pin includes the fixes for three truth defects the round trip
 found:
@@ -589,6 +596,14 @@ an IEC-chain measurement with the readout compensated, applied to both.
 | θ = 0.55 / 0.6 | −4.0 % / −26 % |
 | θ = 0.4 at 145 mm | no change |
 
+With videosynth `5d5e5a6`'s truth the changes are +4.3 % at θ = ½, −26 % at
+0.4, +5.2 % at 0.45 and 0.55, and +8.2 % at 0.6. The loss has moved from
+θ = 0.6 to 0.4. It is the calibration failure of U8: ld-decode's chroma
+strength settles at −1.998 at θ = 0.4. With the aperture corrector (below)
+it settles at −1.3 to −1.6 at θ = 0.45, ½ and 0.55, and C1 reads −36 to
+−41 %. ld-decode `d6055b3` and `f17aa94` agree on all of these RFs, so the
+truth decides which discs fail, not the ld-decode version.
+
 **Established.** The cut edges are those of the S8 model: an independent
 NumPy recomputation agrees within 10⁻¹⁵ m, and no edge is lost at 0.55
 or 0.6. At θ = ½ the sign follows from the cutting spot's own transfer
@@ -614,7 +629,7 @@ there, and why is not established.
 response in the cut, corrects it with the patent's corrector, or corrects
 it some other way, and which decoder's response to a duty-cycle error is
 right. The corrector's delay and gain on a mastered disc are not sourced
-(Jacobs 1978 and Dil & Wesdorp 1979 were not obtained). What would settle
+(Jacobs 1978 and Dil & Wesdorp 1979 do not mention a corrector). What would settle
 it: a capture of a disc whose mastering parameters are known, or recorder
 documentation of the corrector's response.
 
@@ -741,6 +756,22 @@ the decoded chroma depends on the pit width. At CAV 55 mm, with 45° walls:
 | 1.0 µm | −20.6 % | −2.11 dB | 0.000 | 4.67° |
 
 With 0.4 µm pits, C1 is +0.7 % at 145 mm and −1.5 % on CLV.
+
+With videosynth `5d5e5a6`'s truth the calibration fails on the narrower pits
+too. C1 is given here as the change against the ideal disc:
+
+| Pits | C1 change | F1 3.58 MHz change | ld-decode chroma strength |
+|------|-----------|--------------------|---------------------------|
+| 0.4 µm | +2.1 % | +0.06 dB | 0.715 |
+| 0.5 µm | −36.9 % | −4.16 dB | −1.658 |
+| 0.6 µm | −37.3 % | −4.17 dB | −1.461 |
+| 0.8 µm (against the same pits, linear) | −34.5 % | −3.94 dB | −1.392 |
+| 1.0 µm | −19.4 % | −2.14 dB | 0.000 |
+
+ld-decode `d6055b3` reads the same RF within 0.2 % of these C1 values. So
+whether the calibration holds on 0.5 and 0.6 µm pits depends on the
+programme's test lines, not only on the pits. What in the truth tips it is
+not established.
 
 **Established.** The RF carries the phase-pit model: the photocurrent
 matches an independent pupil integration within 3·10⁻⁵ in its harmonics

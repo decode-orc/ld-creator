@@ -365,7 +365,7 @@ tolerance on the inner CAV disc, against the nominal settings:
 | `recording_signal_combiner.analogue_level_db`, with EFM (§13.4) | −31, −29 | AU1, AU2 unchanged (FM). Where the AU4 floor is additive interference at the subcarrier, it moves by minus the level change: +1 dB at −31 |
 | `recording_signal_combiner.analogue_level_db`, without EFM (§7.2.2) | −27, −25 | As above, against the analogue-only disc |
 | `recording_signal_combiner.efm_level_db` (§13.1.5) | −28, −26 | Audio: AU4 follows the EFM where EFM sets the floor (S6 note). BLER within 3 × 10⁻²; EF3 identical |
-| `audio_pre_emphasis.t1_us` (§8.3, PAL Figure 5's ±1.5 µs) | 73.5, 76.5 | ld-decode de-emphasises at 75 µs, so AU1 moves by −0.031 / +0.032 dB and AU2 (re 1 kHz) by −0.141 / +0.137 dB at 15 kHz and −0.142 / +0.138 dB at 20 kHz |
+| `audio_pre_emphasis.t1_us` (§8.3, Figure 5: ±1.5 µs) | 73.5, 76.5 | ld-decode de-emphasises at 75 µs, so AU1 moves by −0.031 / +0.032 dB and AU2 (re 1 kHz) by −0.141 / +0.137 dB at 15 kHz and −0.142 / +0.138 dB at 20 kHz |
 | `efm_signal_shaper.high_pass_t1_us` (Figure 24) | 70, 80 | Audio unchanged. BLER within 3 × 10⁻²; EF3 identical |
 | `efm_signal_shaper.pre_emphasis_t2_us` (Figure 24) | 4.9, 5.1 | As above |
 | `efm_signal_shaper.pre_emphasis_t3_ns` (Figure 24) | 312, 324 | As above |
@@ -4621,6 +4621,56 @@ logs nothing.
   it is now computed only for focus, no-signal and run-up disturbances.
 - Since `f0d7622`, `round_trip.py`'s variants with the reference
   demodulator stopped with a `NameError`. The line it lost is restored.
+
+### Rerun with ld-decode `f17aa94`
+
+**Tools.** ld-creator `3efc526` with the working tree; videosynth `5d5e5a6`;
+ld-decode `8.0.0pre1+git.f17aa94` (flake pin
+`f17aa94e22048a3b4b1cf75455ad7f3cac06f9ab`); decode-orc flake pin
+`f3b9adde39f804d82db75382b6e479f27cd68a85`. Every run that
+`scripts/round_trip.py` defines: the baselines, audio, EFM and CX, all
+variants and sweeps, the audio and EFM impairments, tolerances and
+dropouts, playback, and signal loss
+(`build/rerun_ld_decode_f17aa94/rt_ntsc*.md`, `sw_ntsc_*.md`).
+
+| Runs | RF against the last recorded run | Verdicts |
+|------|----------------------------------|----------|
+| Video baselines | the same truth | no change (224 rows) |
+| CX | — | no change |
+| Playback | the same on all 22 | no change (211 rows) |
+| Signal loss | the same on all 18 | no change (854 rows) |
+| Audio and EFM | — | EF5 at 145 mm, below |
+| Audio and EFM impairments and tolerances | — | as recorded: refuted on both noise runs and both phase-pit runs, confirmed on the rest |
+| Variants and sweeps | the same on 28 of 104 | below |
+
+**EF5 on the EFM data disc at 145 mm** is refuted: 471 of 472 sections, one
+CRC failure, where the earlier run had none. Its erroneous blocks fall from
+22 to 16 of 46 348, and all 296 scored sectors are identical. C1 does not
+cover the subcode symbol, so where the few errors fall decides EF5.
+
+**Variants and sweeps.** Most of the recorded RF was made from earlier
+videosynth truths, so the rows are not a comparison of ld-decode versions.
+F2a, reported then, is judged now. Most other changed rows are worst single
+frames that cross a threshold. The large changes are in the chroma: with
+this truth ld-decode's chroma calibration fails on other discs than before.
+
+| Disc (CAV 55 mm) | C1 change, recorded | C1 change, now |
+|------------------|---------------------|----------------|
+| Exposure θ 0.4 | +8.1 % | −26.0 % |
+| Exposure θ 0.55 | −4.4 % | +5.2 % |
+| Exposure θ 0.6 | −26.0 % | +8.2 % |
+| Corrector, θ ½ (against `cav_inner_exposure`) | −0.1 % | −41.4 % |
+| Corrector, θ 0.55 | +2.6 % | −37.7 % |
+| 0.5 µm phase pits | −0.6 % | −36.9 % |
+| 0.6 µm phase pits | −4.2 % | −37.3 % |
+
+**Not ld-decode's version.** Twelve of these discs, all of the table's
+included, were decoded again with `d6055b3` from RF with the same SHA-256
+(`build/rerun_ld_decode_f17aa94/old_n*.md`). The two versions' mean C1
+differ by at most 0.2 %, and one verdict differs, a single frame's F3d at
+θ 0.4 (−15.2 against −14.8 ns). The findings give the calibration's state
+on each ([U5](ld-decode-findings.md#u5-chroma-level-with-the-cutting-exposure-model-phase-8),
+[U8](ld-decode-findings.md#u8-chroma-level-with-phase-pits-plan-task-101)).
 
 ## Triage classes
 

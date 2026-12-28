@@ -175,8 +175,7 @@ constexpr Interval kLinearVelocityTolerance{10.1, 11.4};
 constexpr Interval kNumericalApertureTolerance{0.39, 0.41};
 // IEC 60857-1986 11.1.3: rim intensity 0.23 ± 0.01.
 constexpr Interval kRimIntensityTolerance{0.22, 0.24};
-// IEC 60856-1986 Figure 5: t1 = 75 ± 1.5 µs. The NTSC Figure 5
-// transcription has no value; the PAL figure's tolerance is declared for it
+// IEC 60857-1986 and IEC 60856-1986 8.3, Figure 5: t1 = 75 ± 1.5 µs
 // (register A3.t1).
 constexpr Interval kAudioPreEmphasisT1ToleranceUs{73.5, 76.5};
 // IEC 60857-1986 Amendment 2 Figure 24: t1 = 75 ± 5 µs, t2 = 5 ± 0.1 µs,
@@ -477,12 +476,9 @@ void ValidateAudioSettings(const ProjectConfig& config, Checker* checker) {
   const std::string t1 = "audio_pre_emphasis.t1_us";
   if (checker->Range(t1, config.audio_pre_emphasis.t1_us,
                      kAudioPreEmphasisT1RangeUs)) {
-    checker->NumericTolerance(
-        t1, config.audio_pre_emphasis.t1_us, kAudioPreEmphasisT1ToleranceUs,
-        checker->Iec() + " §8.3 Figure 5" +
-            (checker->Limits().standard == VideoStandard::kNtsc
-                 ? " (IEC 60856 Figure 5)"
-                 : ""));
+    checker->NumericTolerance(t1, config.audio_pre_emphasis.t1_us,
+                              kAudioPreEmphasisT1ToleranceUs,
+                              checker->Iec() + " §8.3 Figure 5");
   }
   const AudioSubcarrierModulatorConfig& modulator =
       config.audio_subcarrier_modulator;

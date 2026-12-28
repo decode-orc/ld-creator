@@ -317,8 +317,7 @@ the edges of their ranges.
   - Braat, Dirksen and Janssen, "Diffractive read-out of optical discs",
     already acquired ([secondary sources](disc-model/secondary-sources.md));
   - Hopkins, JOSA 69 (1979), and the readout chapter of Bouwhuis et al.
-    (1985), both to acquire. The modulation plan's Task 1.4 lists them as
-    paywalled and loan-only.
+    (1985), both read ([secondary sources](disc-model/secondary-sources.md)).
 - **Acceptance:** each reproduced curve matches the published one within
   its digitisation error, or the difference is explained (different pupil
   filling, wall model, normalisation) in the S11 note.

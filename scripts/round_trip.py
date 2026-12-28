@@ -1275,6 +1275,7 @@ def run_audio(run: AudioRun, out: Path, ld_creator: Path, args, log, truths: dic
         if not args.no_reference:
             reference_wav = rf.parent / f"{run.name}_reference_audio.wav"
             log.file.write(f"# reference_demod audio {rf.name}\n")
+            resolved = rf_stem(rf).with_name(rf_stem(rf).name + ".resolved.yaml")
             reference_decoder.decode_audio(rf, resolved, reference_wav)
             result["reference_audio"] = ac.compare(truth_wav, ac.read_wav(reference_wav),
                                                    gain_db=0.0, polarity="positive",
@@ -1361,6 +1362,18 @@ def _analogue_ab(run: AudioRun, r: dict, ref: dict, setup: Setup) -> dict:
         out["reference_au4_added_db"] = [added_db(x, y) for x, y in pairs]
     out["au4_predicted_db"] = predicted_noise_db(run, setup)
     return out
+
+
+def audio_run_verdict(group: str, audio: str, video_ab: str) -> str:
+    """A run's verdict from its audio and EFM verdict and its video A/B.
+
+    The impairment and tolerance groups are judged on audio and EFM alone:
+    the video plan judges their effect on the video, so their video A/B is
+    reported. Every other run needs both.
+    """
+    if group in ("impairment", "tolerance"):
+        return audio
+    return "confirmed" if audio == video_ab == "confirmed" else "refuted"
 
 
 def audio_ab(run: AudioRun, r: dict, ref: dict, setup: Setup = NTSC) -> dict:
@@ -2899,10 +2912,8 @@ def main(argv=None) -> int:
                         video = dropout_verdict(rows, d)
                         r["ab"] = {"against": run.reference, "rows": rows,
                                    "frames": "untouched", "verdict": video}
-                        if video != "confirmed":
-                            r["verdict"] = "refuted"
-                    elif r["ab"]["verdict"] != "confirmed":
-                        r["verdict"] = "refuted"
+                    r["verdict"] = audio_run_verdict(run.group, r["verdict"],
+                                                     r["ab"]["verdict"])
                 audio[run.name] = r
                 print(f"{run.title}: {r['verdict']} (video {r['video']['verdict']}"
                       + (f", A/B {r['ab']['verdict']}" if "ab" in r else "") + ")")

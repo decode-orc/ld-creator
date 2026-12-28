@@ -351,6 +351,23 @@ class AbCompare(unittest.TestCase):
         self.assertEqual(rt.dropout_verdict(rows, scores), "refuted")
 
 
+class AudioRunVerdict(unittest.TestCase):
+    def test_impairments_and_tolerances_only_report_their_video(self):
+        for group in ("impairment", "tolerance"):
+            self.assertEqual(rt.audio_run_verdict(group, "confirmed", "refuted"), "confirmed")
+            self.assertEqual(rt.audio_run_verdict(group, "refuted", "confirmed"), "refuted")
+
+    def test_other_runs_need_both(self):
+        for group in ("", "dropouts"):
+            self.assertEqual(rt.audio_run_verdict(group, "confirmed", "confirmed"), "confirmed")
+            self.assertEqual(rt.audio_run_verdict(group, "confirmed", "refuted"), "refuted")
+            self.assertEqual(rt.audio_run_verdict(group, "refuted", "confirmed"), "refuted")
+
+    def test_every_group_is_covered(self):
+        groups = {r.group for s in (rt.NTSC, rt.PAL) for r in s.audio_runs.values()}
+        self.assertEqual(groups, {"", "dropouts", "impairment", "tolerance"})
+
+
 def frames_read(block: dict) -> list:
     """The frame read at each field of a CAV playback with commanded jumps:
     a field-aligned jump of n tracks moves the spot n frames (S10 note)."""

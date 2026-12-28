@@ -114,12 +114,11 @@ This plan adds three rules.
 ### Specification gap
 
 - **The NTSC Figure 5 transcription has no equation.** It shows the
-  1 + jωt₁ curve without its formula or t₁. The PAL transcription of the
-  same figure gives t₁ = 75 ± 1.5 µs, and Isailović §1.9.1 gives 75 µs for
-  NTSC ([A3](disc-model/a03-audio-pre-emphasis.md)). The tolerance is
-  taken from the PAL figure until the NTSC text is recovered. The missing
-  text is raised with the upstream `analogue-video-specifications`
-  repository; the submodule is never edited here.
+  1 + jωt₁ curve without its formula or t₁. The printed figure gives both:
+  A = 1 + jωt₁, t₁ = 75 ± 1.5 µs, the same as PAL's
+  ([A3](disc-model/a03-audio-pre-emphasis.md)). The correction is reported
+  to the upstream `analogue-video-specifications` repository; the submodule
+  is never edited here.
 
 ---
 
@@ -141,7 +140,7 @@ WAV pair ─► A1 audio_input ─► A2 audio_compressor ─► A3 audio_pre_em
 |---|----------------|------------------|----------------|--------------------------|---------------|
 | A1 | `audio_input` | Programme sound | `_audio_<pair>.wav` → **DA1**, channels I and II as a fraction of full scale at 48 kHz | CVBS spec audio data; channel I = first interleaved channel (§7.1 a) | — |
 | A2 | `audio_compressor` | CX encoder (programme maker's option) | DA1 → DA1 | §8.4, Appendix B, Figures B1–B3 | Off (§8.4: optional) |
-| A3 | `audio_pre_emphasis` | Audio pre-emphasis | DA1 → DA1 | §8.3, Figure 5: 1 + jωt₁, t₁ = 75 µs (Isailović §1.9.1; see above) | — |
+| A3 | `audio_pre_emphasis` | Audio pre-emphasis | DA1 → DA1 | §8.3, Figure 5: 1 + jωt₁, t₁ = 75 ± 1.5 µs | — |
 | A4 | `audio_subcarrier_modulator` | FM subcarrier oscillators | DA1 → **DA2**, the subcarrier phases θ_I, θ_II at Fm | §8, §8.1, §8.2 | — |
 | E1 | `efm_input` | EFM encoder output (the truth) | `.efm` + `.efm.meta` → **DE1**, runs with exact channel-bit start times | EFM extension; Amendment 2 §13.2 bit clock | — |
 | E2 | `efm_signal_shaper` | EFM filters before the modulator | DE1 → **DE2**, the filtered EFM e(t) at Fm | Amendment 2 §13.1.2–13.1.4, Figures 23 and 24 | — |

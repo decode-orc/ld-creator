@@ -149,8 +149,8 @@ The keys whose default, range or tolerance depends on the standard:
 
 Every other key has the same default, range and tolerance on both
 standards, under the corresponding IEC 60856 clause or figure:
-`audio_pre_emphasis.t1_us` (75, 73.5–76.5; on PAL both sourced from
-IEC 60856 Figure 5), `audio_subcarrier_modulator.deviation_khz_at_full_scale`
+`audio_pre_emphasis.t1_us` (75, 73.5–76.5; §8.3, Figure 5 of each
+standard), `audio_subcarrier_modulator.deviation_khz_at_full_scale`
 (§8.1), the `efm_signal_shaper` keys (IEC 60856 Amd 2 Figures 24 and 25,
 the same plates), `recording_signal_combiner.efm_level_db` (−27, −28 to
 −26; IEC 60856 Amd 2 §13.1.5, Figure 26), `disc_cutter.track_pitch_um`

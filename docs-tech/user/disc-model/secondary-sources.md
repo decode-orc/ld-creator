@@ -152,6 +152,68 @@ or dropout figures, and no resist constants.
 | S8 | Fig. 13, p. 164 | Resist absorbance at 458 nm about 12–15 % of the 400 nm band, arbitrary units only: **no** Dill constants |
 | S9 | p. 156 | LaserVision discs: PMMA, 1.25 mm, 300 mm, by injection moulding or by 2p on PMMA; Al reflector (an example); two halves glued |
 
+### Philips papers on the optical video disc (1974–1979)
+
+Nine papers, held in the analogue-video-specifications submodule (commit
+`6314481`) and read in full; Korpel's is from Zenith, the others from
+Philips. They describe the VLP system as it was being developed into
+LaserVision, so their coding parameters are not always IEC 60857's; the
+optics, the disc and the mastering are LaserVision's. Figure values were
+read by eye from the scans (about ±0.5 dB, ±0.01 in a transfer).
+`scripts/compare_vlp_papers.py` holds the points it compares with the
+model; the results are in
+[S11](s11-optical-readout.md#calibration-against-measured-data).
+
+- (a) H.H. Hopkins, "Diffraction theory of laser read-out systems for
+  optical video discs", JOSA 69(1), 4–24 (1979): [text](../../analogue-video-specifications/docs/laserdisc/JOSA-69-1-4-Diffraction-Theory-of-Laser-Read-Out-Systems-for-Optical-Video-Discs/JOSA-69-1-4-Diffraction-Theory-of-Laser-Read-Out-Systems-for-Optical-Video-Discs.md).
+- (b) C.H.F. Velzel, "Laser beam reading of video records", Appl. Opt.
+  17(13), 2029–2036 (1978): [text](../../analogue-video-specifications/docs/laserdisc/AO-17-13-2029-Laser-Beam-Reading-of-Video-Records/AO-17-13-2029-Laser-Beam-Reading-of-Video-Records.md).
+- (c) G. Bouwhuis & J. Braat, "Video disk player optics", Appl. Opt.
+  17(13), 1993–2000 (1978): [text](../../analogue-video-specifications/docs/laserdisc/AO-17-13-1993-Video-Disk-Player-Optics/AO-17-13-1993-Video-Disk-Player-Optics.md).
+- (d) J.P. Bögels, "System coding parameters, mechanics and
+  electro-mechanics of the reflective video disc player", IEEE Trans.
+  CE-22 (1976): [text](../../analogue-video-specifications/docs/laserdisc/System-Coding-Parameters-Mechanics-and-Electro-Mechanics-of-the-Reflective-Video-Disc-Player/System-Coding-Parameters-Mechanics-and-Electro-Mechanics-of-the-Reflective-Video-Disc-Player.md).
+- (e) J.P.J. Heemskerk, "Noise in a video disk system: experiments with an
+  (AlGa)As laser", Appl. Opt. 17(13), 2007–2012 (1978): [text](../../analogue-video-specifications/docs/laserdisc/AO-17-13-2007-Noise-in-a-Video-Disk-System/AO-17-13-2007-Noise-in-a-Video-Disk-System.md).
+- (f) B.A.J. Jacobs, "Laser beam recording of video master disks", Appl.
+  Opt. 17(13), 2001–2006 (1978): [text](../../analogue-video-specifications/docs/laserdisc/AO-17-13-2001-Laser-Beam-Recording-of-Video-Master-Disks/AO-17-13-2001-Laser-Beam-Recording-of-Video-Master-Disks.md).
+- (g) J.G. Dil & C.A. Wesdorp, "Control of pit geometry on video disks",
+  Appl. Opt. 18(18), 3198 (1979): [text](../../analogue-video-specifications/docs/laserdisc/AO-18-18-3198-Control-of-Pit-Geometry-on-Video-Disks/AO-18-18-3198-Control-of-Pit-Geometry-on-Video-Disks.md).
+- (h) G.C. Kenney & A.H. Hoogendijk, "Signal processing for a video disc
+  system (VLP)", IEEE Trans. BTR-20, 217–229 (1974): [text](../../analogue-video-specifications/docs/laserdisc/Signal-Processing-for-a-Video-Disc-System-VLP/Signal-Processing-for-a-Video-Disc-System-VLP.md).
+- (i) A. Korpel, "Simplified diffraction theory of the video disk", Appl.
+  Opt. 17(13), 2037–2042 (1978): [text](../../analogue-video-specifications/docs/laserdisc/AO-17-13-2037-Simplified-Diffraction-Theory-of-the-Video-Disk/AO-17-13-2037-Simplified-Diffraction-Theory-of-the-Video-Disk.md).
+
+| Stage | Location | What it establishes |
+|-------|----------|---------------------|
+| S11 pupil | (a) eqs 3.1, 3.4, 3.15, 5.31 | The incident pupil carries the Gaussian amplitude `exp(−½σr²)`; the detector integral has no second weighting. **Confirms** that the pupil weighting applies once |
+| S11 phase pits | (a) §§ III–V | The bilinear (partially coherent) form of the detector signal, as S11 uses it. Scalar; a full boundary-value solution "would merely alter" the disc's Fourier coefficients (the introduction to § VI's calculation) |
+| S11 | (a) Figs. 13, 14 | Calculated signal against tracking error, and f₀ ± f₁ against the pit duty cycle: compared with the model in S11 |
+| S11 | (b) p. 2029 ff. | 77 % of the incident flux inside the pupil, edge intensity 23 % of the centre: the IEC §11.1 filling |
+| S11 crosstalk | (b) § V, Fig. 9 | A **calculation** (square pupil), −24 dB at worst and strongly dependent on the mean reflectance; "In practice we try to keep the cross talk below −35 dB"; grows rapidly with defocus. No measurement, and nothing on CAV or CLV |
+| S11 replica, S8 | (b) eq. 20 and the text on it | Components at the video frequency itself, below the carrier, proportional to the video frequency and falling as 1/radius. One such band can be made zero "by carefully monitoring the average duty cycle in the writing process", which needs "considerable care in the fabrication" |
+| S11 | (c) Fig. 3 | The measured signal against spatial frequency "virtually coincide[s]" with the calculated curve B |
+| S11 crosstalk | (c) | Calculated: negligible in focus, "the just acceptable value of -40 dB" at about twice the depth of focus (Fig. 4). "The calculations and experiments also showed" that the spot must be less than 0.2 µm off track |
+| S11 replica, S8 | (c) | The optics' own contribution to the carrier–colour cross products "can be largely canceled by precorrecting during recording of the master disk" |
+| S9 replication | (c), (d) | Replication: "the loss in modulation depth may be neglected" against the player's MTF (c); pressing leaves pit geometry and asymmetry "unaffected" (d). Statements, without data |
+| S9, S11 noise | (c) | Disc noise against frequency "went down in much the same way as the signal"; CNR better than 60 dB in 30 kHz |
+| S11 crosstalk | (d) Fig. 17 | **Measured** crosstalk, NA 0.40, at pitches 1.5 / 1.6 / 1.667 / 1.8 / 1.9 µm: −35.6 / −37.7 / −39.4 / −43.1 / −45.4 dB in focus; −32.6 / −34.6 / −36.3 / −40.6 / −43.5 at 1 µm defocus; −29.0 / −31.2 / −33.1 / −38.0 / −41.3 at 2 µm; — / −28.4 / −30.2 / −35.7 / −39.7 at 3 µm. −35 dB is acceptable. Radius, frequency, pit width, tracking error, and whether one neighbour or both are counted are not stated |
+| S11 | (d) Fig. 12 | Measured signal against frequency at diameters 110, 200 and 290 mm |
+| S9 noise | (d) Fig. 14 | **Measured** disc noise in 30 kHz, re the low-frequency signal. 110 mm diameter: −56 dB at 2 MHz, −63 at 6.8, −66 at 8.6, −73.5 at 10.8, −79 at 12. 290 mm: −65 dB flat to 7 MHz, −66 at 8.6, −68 at 12 |
+| S12 noise | (d) Fig. 14; (e) Fig. 4 | Preamplifier noise flat at −80 dB in 30 kHz on the same scale, so 14–15 dB below the disc noise at 8.6 MHz (d); receiver noise about 13 dB below the disc noise at 6 MHz (e) |
+| S9 noise | (e) | CNR about 60 dB in 30 kHz on a typical pressed disc, limited by the disc; 60 dB in 30 kHz, "as is customary", is 35 dB in 10 MHz. "in general no clear difference in disk noise is observed, whether or not information is present". No density against radius |
+| S8 | (f) | An early recorder: krypton 350 nm, NA 0.7, resist AZ 1350 (60 mJ/cm² at 350 nm), development stopped at a preset first-order intensity; intensity set against radius. A two-threshold development model, the origin of Isailović App. 2.2. No constants at 457.9 nm |
+| S8 duty cycle | (f) | Duty cycle 0.4–0.6 keeps intermodulation to −24 dB. Masters measured: intermodulation −27 dB (inner) and −30 dB (outer), CNR 58 and 68 dB (bandwidth not stated), at most one dropout per frame |
+| S8 duty cycle | (d) | Pit-to-land ratio typically 55:45, 60:40 at most; at 60:40, f₀ ± f_a −36 dB, chroma products −26 dB |
+| S8 | (g) | The production recorder: argon 457 nm, NA 0.7, resist AZ 1350 of 100–170 nm, a spot "between an Airy disk and a Gaussian"; development rate linear in the exposure |
+| S8, S9 pit shape | (g) | **Measured on masters** through the diffraction orders: top width 625 ± 15 nm, depth 130 nm (±10 nm between masters), pitch 1670 nm; optimum wall slope about 45°, set by stopping development 10 % past the first orders' ratio maximum. With 45° walls that is 0.495 µm at half depth (*derived*). No pressed disc was measured. "the playback picture quality of a video disk is very sensitive to the duty cycle" |
+| S6 level reference | (d) | Sound carriers 20 dB below the unmodulated carrier before limiting, −26 dB after. **Supports** S6 decision 5. No analyser or detector named |
+| S5, S6 | (d) | At the format's chroma deviation J₂ is −38 dB re the carrier; its coding system has no J₂ compensation |
+| A3 | (d) | Audio pre-emphasis 75 µs. **Agrees** with `A3.t1` (IEC 60857 Figure 5) |
+| S10 | (d) | Eccentricity 100 µm in all gives 10 µs at 30 Hz; the time error's spectrum falls 12 dB/oct above it; tangential servo gain at least 66 dB at 30 Hz, about 70 dB at most, bandwidth about 1.6 kHz; focus error ±0.5 µm inner, ±1.5 µm outer (typical) |
+| S6 | (h) | An earlier coding (6.5 MHz carrier, colour at 1.68 MHz); carriers summed then symmetrically limited. No level method or detector |
+| S11 | (i) | A semi-quantitative single-track model; signal greatest at phase π and pits half the spot wide. States that it does not suit crosstalk |
+
 ### Isailović, *Videodisc and Optical Memory Systems* (1985)
 
 J. Isailović, *Videodisc and Optical Memory Systems*, Prentice-Hall, 1985,
@@ -282,12 +344,12 @@ figure readings are by eye and good to about ±2 dB. Values marked
 | S13 | Cyclone IV Device Datasheet CYIV-53001-1.3 (2010), Table 1–25 | p. 1–24 | PLL regular-I/O output jitter 75 mUI peak-to-peak (10⁻¹² probability, "14 sigma") for FOUT < 100 MHz | At 80 MHz, about 0.94 ns p-p, about 67 ps rms (*derived*, worst-case bound) |
 | S13 (analogous) | ECS-3225MV and SiTime SiT8008 oscillator datasheets | Stability tables | 3.3 V SMD 50 MHz class: ±20 to ±100 ppm total stability, ±50 ppm typical option | DE0-Nano Y1 has no part number in Terasic's schematic ("50MHZ" only); ±50 ppm adopted as approximate |
 
-**Not found in any accessible source, even approximately:** a measured
-LaserVision pit wall angle or width profile; AZ 1350 constants at 457.9 nm;
-pit-scale change from electroforming; a measured LaserDisc noise spectrum
-against radius; magnitudes at harmonics of the rotation rate; the PA0037
-datasheet. Each is measurable (a DdD capture for noise, timing and the
-OEIC; an AFM of a disc for the pit).
+**Not found in any accessible source, even approximately:** a pressed
+LaserVision pit's wall angle or width profile (masters are measured: Dil &
+Wesdorp, above); AZ 1350 constants at 457.9 nm; pit-scale change from
+electroforming; crosstalk measured against tracking offset; magnitudes at
+harmonics of the rotation rate; the PA0037 datasheet. Each is measurable (a
+DdD capture for timing and the OEIC; an AFM of a disc for the pit).
 
 ## Not read
 
@@ -296,37 +358,31 @@ The order in which to acquire these, with links, is in
 
 | Source | Access | Expected to cover | Resolves |
 |--------|--------|-------------------|----------|
-| H.H. Hopkins, "Diffraction theory of laser read-out systems for optical video discs", JOSA 69(1), 4–24 (1979), doi:10.1364/JOSA.69.000004 | Paywalled | λ/4 pits, fundamental and harmonic signal formulae, focus error and aberrations | S11 linear model confirmation; Task 10.1 phase-pit model; Task 8.4 focus |
-| G. Bouwhuis & J. Braat, "Video disk player optics", Applied Optics 17(13), 1993–2000 (1978), doi:10.1364/AO.17.001993 | Paywalled | Readout objective, NA ≥ 0.4 for 12 MHz bandwidth, error signals | S11 |
-| B.A.J. Jacobs, "Laser beam recording of video master disks", Applied Optics 17(13), 2001–2006 (1978), doi:10.1364/AO.17.002001 | Paywalled | Real-time recording on positive photoresist with an electro-optic modulator | S8 exposure model, pit length bias |
-| J.P.J. Heemskerk, "Noise in a video disk system: experiments with an (AlGa)As laser", Applied Optics 17(13), 2007–2012 (1978), doi:10.1364/AO.17.002007 | Paywalled | Noise from light source, medium and detection electronics, against light level | Phase 9 noise |
-| C.H.F. Velzel, "Laser beam reading of video records", Applied Optics 17(13), 2029–2036 (1978), doi:10.1364/AO.17.002029 | Paywalled | Partially coherent imaging of a thin phase object; signal amplitudes, intermodulation, crosstalk | S11; Phase 9 crosstalk; Task 10.1 |
-| A. Korpel, "Simplified diffraction theory of the video disk", Applied Optics 17(13), 2037–2042 (1978), doi:10.1364/AO.17.002037 | Paywalled | Semi-quantitative readout model | S11 cross-check |
 | J.H.T. Pasman, J.F. Olijhoek, W. Verkaik, "Developments in optical disk mastering", Proc. SPIE 529, p. 62 (1985), doi:10.1117/12.946433 | Paywalled; on archive.org loan (`thirdinternation0529inte`), checked only for LaserVision levels (none: DOR pregroove mastering) | Mastering | S8, S9 |
-| J.G. Dil & C.A. Wesdorp, "Control of pit geometry on video disks", Applied Optics 18(18), 3198 (1979), doi:10.1364/AO.18.003198 | Paywalled | Pit geometry set by diffraction-order development control (cited by Legierse & Pasman p. 165) | S8 threshold; S9 pit width and wall slope |
 | P.E.J. Legierse, "Mastering technology and electroforming for optical disc systems", Trans. Inst. Metal Finishing 65, 13 (1987) | Paywalled | Mastering and electroforming (cited by Legierse & Pasman) | S9 replication fidelity |
 | F.H. Dill, W.P. Hornberger, P.S. Hauge, J.M. Shaw, "Characterization of positive photoresist", IEEE Trans. Electron Devices 22(7), 445 (1975) | Paywalled | The A, B, C exposure model | S8 resist constants (method only; the constants depend on the resist and wavelength) |
 | J.F. Olijhoek, T.H. Peek, C.A. Wesdorp, "Mastering technology for the Philips optical disc systems", Electro '81 | Citation only | Mastering | S8, S9 |
 | H. Vaanholt, "The coding format for composite PAL video signals and stereo sound in the LaserVision optical videodisc system", 4th Int. Conf. on Video and Data Recording, Southampton (IERE, 1982), pp. 351–365; reprinted in *Selected Papers from the First–Fourth International Conferences on Video and Data Recording*, IERE 1984, ISBN 0903748541 | Snippet view only (Google Books 1cAsAQAAIAAJ); "spectrum analyser" on p. 356 | Subcarrier levels and limiting (PAL); possibly the analyser reading (decision 6) | S6 |
-| G.C. Kenney & A.H. Hoogendijk, "Signal processing for a video disc system (VLP)", IEEE Trans. Broadcast. Telev. Recep. BTR-20, 217–229 (1974), doi:10.1109/TBTR1.1974.299848 | Paywalled | Recorder signal processing | S6 |
-| J.P. Bögels, "System coding parameters…", IEEE Trans. CE-22 (1976), doi:10.1109/TCE.1976.266828; SMPTE J. 86(2) (1977) | Paywalled | Subcarrier level re the unmodulated carrier, and perhaps its method | S6 |
+| M.R. de Haan & C.H.F. Velzel, "Nonlinear frequency mixing in optical videorecording", Philips Res. Rep. 32 (1977); cited as p. 341 by Velzel and p. 436 by Jacobs | Not sought; the citations' page numbers disagree | Intermodulation and the video-band products against the duty cycle | S11 replica (outliers P8, PAL-R3); S8 exposure (P4) |
+| M.R. de Haan, IERE Conf. on Video and Data Recording, Birmingham (July 1976) | Not sought; may be reprinted in the IERE *Selected Papers* (ISBN 0903748541), as Vaanholt | Choice of carrier and subcarrier frequencies to avoid cross products (Bouwhuis & Braat) | S8; S11 replica |
+| J.G. Dil & B.A.J. Jacobs, J. Opt. Soc. Am. 69 (July 1979), cited as in press | Not sought | Rigorous diffraction by grooves the size of a video disc's: orders and phase depth in both polarisations, "experimentally verified" (Dil & Wesdorp) | S11 vector departure (outliers G5, R5); S9 pit shape |
+| M.J. Beesley & J.G. Castledine, Applied Optics 9, 2720 (1970) | Not sought | Exposure of positive photoresist by laser lines (cited by Jacobs) | S8 resist constants |
+| D.W. Widmann & H. Binder, IEEE Trans. Electron Devices 22, 467 (1975) | Not sought | Development rate against exposure (Dil & Wesdorp's linear rate) | S8 development |
+| Laub, IEEE Trans. CE-22, 258 (1976); Bricot et al., IEEE Trans. CE-22, 304 (1976) | Not sought | Other optical video-disc systems in Bögels's issue | S11 cross-check |
+| W.R. Roach et al., RCA Review 39, 472 (1978) | Not sought; the volume is on worldradiohistory.com | Diffraction of light by rectangular pits (cited so by Dil & Wesdorp) | S9 pit shape (method) |
 | Player service manuals | Varies | RF test-point response, player RF low-pass filter | S12 player profiles |
 
-**Sought in outliers plan Task 5.1 (November 2026), not obtained.** Hopkins
-1979, Dil & Wesdorp 1979, Jacobs 1978, Legierse 1987 and Pasman et al. 1985
-were searched for by title and author on the open web. That covered
-publisher pages, Scilit, author and institutional repositories, and
-archive.org. No open copy was found: each is behind Optica's, SPIE's or
-Taylor & Francis's paywall. Pasman et al. is in SPIE 529 on archive.org
-loan, already checked and without LaserVision levels. Each stays unread,
-and nothing from it is used. Isailović's "MTF compensator for digital
-videodisc recording systems" (Optica '80, Budapest, 1980; his §2.6
-reference [10]) was not found either. For recorder documentation, US
-4,616,356 and US 4,225,873 were found and read (above). No Philips or
-Pioneer LaserVision master recorder's manual was found; the Philips LHH
-series pages found cover CD mastering (LHH0400) only. Task 5.2 found no PA0037 datasheet and no LD-V4400,
-CLD-V2800 or LD-V8000 service manual online
-([S12](s12-player-front-end.md#open-items)).
+**Sought and not obtained.** Legierse 1987 and Pasman et al. 1985: no open
+copy found on publisher pages, Scilit, author and institutional
+repositories or archive.org (outliers plan Task 5.1). Pasman et al. is in
+SPIE 529 on archive.org loan, checked and without LaserVision levels.
+Isailović's "MTF compensator for digital videodisc recording systems"
+(Optica '80, Budapest, 1980; his §2.6 reference [10]) was not found. For
+recorder documentation, US 4,616,356 and US 4,225,873 were found and read
+(above); no Philips or Pioneer LaserVision master recorder's manual was
+found, and the Philips LHH series pages found cover CD mastering (LHH0400)
+only. Task 5.2 found no PA0037 datasheet and no LD-V4400, CLD-V2800 or
+LD-V8000 service manual online ([S12](s12-player-front-end.md#open-items)).
 
 None of these is needed to implement the ideal disc. Each `unsourced-ideal`
 row in the [parameter register](parameter-register.md) names its candidate

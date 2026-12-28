@@ -151,8 +151,8 @@ the frame, all exact:
 
 ### What `ld-decode --PAL` writes
 
-From the pinned ld-decode (`8.0.0pre1`, flake pin
-`d6055b303f67869d005a23619e886453ff73130d`; `lddecode/cvbs.py`,
+From ld-decode `8.0.0pre1` at revision
+`d6055b303f67869d005a23619e886453ff73130d` (`flake.lock` pins a later one; `lddecode/cvbs.py`,
 `lddecode/params.py`, `lddecode/main.py`):
 
 - **CVBS (the default).** `<out>.cvbs` and `<out>.meta` (the spec's SQLite
@@ -2562,6 +2562,41 @@ detected - cancelling taps 20:-0.164": an echo of about −16 dB at 0.5 µs.
 **Measurement fixes**, besides NTSC's: J7's test of whether a read is
 right read V1 and V2, which PAL's tables do not have, and stopped with a
 `KeyError`. It reads only the measurements a table has.
+
+### Rerun with ld-decode `f17aa94`
+
+**Tools.** ld-creator `3efc526` with the working tree; videosynth `5d5e5a6`;
+ld-decode `8.0.0pre1+git.f17aa94` (flake pin
+`f17aa94e22048a3b4b1cf75455ad7f3cac06f9ab`); decode-orc flake pin
+`f3b9adde39f804d82db75382b6e479f27cd68a85`. The runs are
+those of the [NTSC rerun](ntsc-round-trip-metrics.md#rerun-with-ld-decode-f17aa94)
+(`build/rerun_ld_decode_f17aa94/rt_pal*.md`, `sw_pal_*.md`).
+
+| Runs | RF against the last recorded run | Verdicts |
+|------|----------------------------------|----------|
+| Video baselines | the same | one change (456 rows): the reference demodulator's C3a at 55 mm, confirmed → refuted (largest +0.512 % against ±0.5 %, inside the comparator's 0.52 % floor) |
+| CX | — | no change |
+| Playback | the same on all 24 | no change (371 rows) |
+| Signal loss | the same on all 18 | no change (1246 rows) |
+| Audio and EFM | — | EF5, below |
+| Audio and EFM impairments and tolerances | the same on 16 of 47, dropouts included | EF5, below: 11 EFM runs refuted → confirmed |
+| Variants and sweeps | the same on 2 of 198 | 103 of 9869 rows change, nearly all a worst frame that crosses a threshold |
+
+**EF5** moves by one section either way. The EFM-audio discs at 55 mm,
+145 mm and on CLV are confirmed (893 of 893 sections, where one failed
+before). The EFM data discs there are refuted (565 of 566, where none
+failed). BLER is 3.0 × 10⁻⁴ to 3.4 × 10⁻⁴, and the PCM and the scored
+sectors are identical. C1 does not cover the subcode symbol, so where the
+few errors fall decides EF5.
+
+**Variants and sweeps.** The recorded RF was made from an earlier
+videosynth truth, so the rows are not a comparison of ld-decode versions.
+Six of the discs were decoded again with `d6055b3` from RF with the same
+SHA-256 (`build/rerun_ld_decode_f17aa94/old_p1.md`): the exposure and
+corrector variants, corrector θ 0.49, 10 mrad of tangential tilt, and
+0.8 µm pits at 1.4 µm pitch with and without crosstalk. Their means agree
+within 0.01 % in C1 except on the corrector variant with ld-decode's
+defaults (−1.12 against −0.92 %).
 
 ## Open items
 

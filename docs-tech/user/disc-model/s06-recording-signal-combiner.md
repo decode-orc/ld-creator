@@ -135,6 +135,9 @@ before limiting: 20 dB below the unmodulated carrier" (p. 236), and
 reduced 6 dB in the limiting process" (p. 255). Pioneer's service magazine
 agrees (*Tuning Fork* No. 6, p. 50: "The adding rate of video carrier and
 sound carriers has been set at 10:1"; Fig. 5 dimensions them 26 dB below).
+So does Bögels of Philips (1976): "the audio carrier's amplitudes before
+limiting are chosen 20 dB below that of the unmodulated main carrier"
+([secondary sources](secondary-sources.md#philips-papers-on-the-optical-video-disc-19741979)).
 
 **The EFM's level in the source paper.** Immink, Hoogendijk & Kahlman
 (1983) p. 547: "The level of the digital audio signal with respect to the
@@ -610,7 +613,8 @@ and in a carrier-diagnostic run.
   lower ("EFM level"), part of the 1.7–4.2 dB by which real discs' EFM
   reads low against their subcarriers (outliers plan R2). Bouwhuis et al.
   (1985), Immink, Hoogendijk & Kahlman (1983, all three versions), the
-  Philips and Pioneer patents and Pioneer's *Tuning Fork* state no
+  Philips and Pioneer patents, Pioneer's *Tuning Fork*, Bögels (1976) and
+  Kenney & Hoogendijk (1974) state no
   detector, bandwidth or "digital silence" ("The EFM's level in the source
   paper" above). Vaanholt (1982) mentions a spectrum analyser on p. 356
   (seen only as a search hit); a statement there would reopen decision 6.

@@ -44,9 +44,8 @@ inline constexpr double kReadoutRimIntensity = 0.23;
 // roll-off (register S10.time_base_error).
 inline constexpr double kTimeBaseErrorCornerHz = 30.0;
 
-// IEC 60857-1986 8.3, Figure 5: audio pre-emphasis time constant t1. The
-// NTSC transcription has no value; Isailović 1.9.1 gives 75 µs (register
-// A3.t1).
+// IEC 60857-1986 8.3, Figure 5: audio pre-emphasis time constant t1, 75 µs
+// ± 1.5 µs (register A3.t1).
 inline constexpr double kAudioPreEmphasisT1Us = 75.0;
 // IEC 60857-1986 Appendix B, B2 1): the control path's high-pass, 6 dB/oct
 // (first order), cut-off 500 Hz ± 5 % (register A2.high_pass).

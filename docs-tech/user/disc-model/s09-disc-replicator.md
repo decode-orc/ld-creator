@@ -40,6 +40,10 @@ the reflective layer.
   by 2p on PMMA, with an Al reflector (p. 156); an SEM of a LaserVision
   replica (Fig. 3), from which an apparent top width of 0.53 ± 0.05 µm was
   measured.
+- Dil & Wesdorp (1979), Heemskerk (1978), Bögels (1976) and Bouwhuis &
+  Braat (1978) ([secondary sources](secondary-sources.md#philips-papers-on-the-optical-video-disc-19741979)):
+  the pit profile of masters, measured; disc noise, measured; and
+  statements that pressing leaves the pits unchanged.
 
 ## Model and equations
 
@@ -195,7 +199,12 @@ Sources:
   They state no bandwidth; IEC 60857 Amendment 2 Figure 25 gives RF spectra
   in "RBW 30 kHz", and 60 dB in 30 kHz is about 35 dB in 10 MHz, which is
   Isailović §6.5.1's figure, so 30 kHz is taken as their bandwidth
-  ([secondary sources](secondary-sources.md), inferred).
+  ([secondary sources](secondary-sources.md), inferred). Heemskerk (1978)
+  supports it: he measures over 30 kHz "as is customary", and finds about
+  60 dB on a pressed disc.
+- Heemskerk (1978): "in general no clear difference in disk noise is
+  observed, whether or not information is present on the disk", so the
+  noise does not depend on the pits.
 
 **Model.** In the linear readout (S11), a small change in the disc's
 reflectance is read exactly like a pit: through the spot's two-dimensional
@@ -563,9 +572,9 @@ so the substrate itself stays fixed (S11 note, "Aberrations").
   symmetrised wall kernel along the track. Error: an edge shift of at most
   16 nm at 65° and 72 % depth, 0 at the optimum depth.
 - Surface noise, when set, is white, isotropic and Gaussian, the same over
-  the whole disc, and read linearly, like the pits. Its density against
-  frequency and radius has not been measured on a LaserVision disc (open
-  items); the shape follows from the readout model and BBC Fig. 9(f)'s
+  the whole disc, and read linearly, like the pits. Bögels's measured
+  density agrees with the shape at the outer radius and not at the inner
+  one (open items); the shape follows from the readout model and BBC Fig. 9(f)'s
   trend, and the level from Badger & Allen's range.
 - Disc defects, when set: a spot is an ellipse aligned with the track, a
   scratch a straight strip, a defocused defect a disc. Positions are
@@ -786,8 +795,15 @@ The geometry's, the noise's and the reflectivity loss's effects are in the
   method are not stated and the wall angle is unknown, so it is not
   adopted as a default either. Their account of development (S8) implies
   steep walls for pits developed to the glass, as LaserVision pits are,
-  without giving an angle. No measurement of a LaserVision pit wall has
-  been found.
+  without giving an angle.
+  Dil & Wesdorp (1979) measured LaserVision **masters** through their
+  diffraction orders: top width 625 ± 15 nm, depth 130 nm (±10 nm from
+  master to master), with development stopped at a wall slope of about 45°,
+  known to ±2°. That is 0.495 µm at half depth, between PTR 40's 0.4 µm and
+  PTR 39's 0.6 µm. Bögels and Bouwhuis & Braat state that pressing leaves
+  the pits unchanged, or changes them negligibly for the readout, without
+  data. No pressed disc's profile has been measured, so no default is
+  adopted.
   How much these unknowns matter (`scripts/pit_sensitivity.py`; phase-pit
   readout, §11 reference optics, one track; nominal 0.53 µm top width,
   45° walls, 120 nm deep):
@@ -811,9 +827,27 @@ The geometry's, the noise's and the reflectivity loss's effects are in the
   photopolymerisation process (PTR 40, 1982); DiscoVision's by moulding
   from nickel stampers (US 4,500,392). The model does not yet distinguish
   them.
-- The surface noise's measured density against frequency (Heemskerk,
-  *Appl. Opt.* 17(13) 2007 (1978), paywalled), and whether it is
-  isotropic. Badger & Allen's bandwidth is inferred. Captures give the
+- The surface noise at the inner radius. Bögels's Fig. 14 (1976) gives the
+  disc noise's density in 30 kHz at two diameters, against the model
+  (`scripts/compare_vlp_papers.py`; dB re 8.6 MHz):
+
+  | Diameter | 2 MHz | 4 | 6.8 | 10 / 10.8 | 12 MHz |
+  |---|---|---|---|---|---|
+  | 290 mm, measured | +1.0 | +1.0 | +1.0 | −1.0 | −2.0 |
+  | 290 mm, model | +1.9 | +1.6 | +0.7 | −0.7 | −1.8 |
+  | 110 mm, measured | +10.0 | +7.5 | +3.0 | −7.5 | −13.0 |
+  | 110 mm, model | +13.7 | +11.5 | +5.8 | −11.7 | −24.0 |
+
+  The shape holds within 1 dB at the outer radius. At the inner one the
+  measured noise falls more slowly, and at 2 MHz it is 9 dB above the outer
+  radius's where the model has 3.5 dB. The carrier-to-noise ratio therefore
+  rises more with radius than the model's: 11.5 dB from 55 to 145 mm at
+  8.6 MHz against 3.7 dB. GGV1069 shows the same: 6.5 dB from 55.5 to
+  96.2 mm against 2.0 dB. (Bögels's Fig. 15 gives only 6 dB between the same
+  diameters, so his own figures differ by about 5 dB.) What makes the inner
+  radius noisier, and whether the roughness is isotropic, are open.
+- The surface noise's level. Badger & Allen's bandwidth is inferred
+  (supported by Heemskerk's). Captures give the
   level ([metrics](../ntsc-round-trip-metrics.md#readout-outliers-on-real-discs-outliers-plan-phase-4)): the additive part is 60.9–69.2 dB CNR in
   30 kHz, at or above `S9.noise_cnr`'s 58–63 dB, rising 6.5 dB from 55.5 to
   96.2 mm on GGV1069. GGV1069 also carries a phase-only noise of 0.3–0.9

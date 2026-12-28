@@ -23,7 +23,10 @@ the laser is on, the exposed resist is later developed away and leaves a pit.
 - Philips Technical Review 33 (1973) p. 179: real-time laser cutting into a
   prepared glass disc. B.A.J. Jacobs, "Laser beam recording of video master
   disks", Applied Optics 17(13) 2001–2006 (1978): positive photoresist, an
-  electro-optic intensity modulator ([secondary sources](secondary-sources.md)).
+  electro-optic intensity modulator, a 350 nm line and NA 0.7, and a duty
+  cycle of 0.4–0.6 for intermodulation at or below −24 dB. J.G. Dil &
+  C.A. Wesdorp, Applied Optics 18(18) 3198 (1979): 457 nm and NA 0.7, and
+  the master's pit profile ([secondary sources](secondary-sources.md#philips-papers-on-the-optical-video-disc-19741979)).
 - Isailović, *Videodisc and Optical Memory Systems* (1985) ([Isailović 1985](secondary-sources.md#isailović-videodisc-and-optical-memory-systems-1985)):
   §2.3.1.4, the cut edges mark the zero crossings of the limited signal;
   App. 2.2, the exposure model; §2.3.1.2, edge distortion of about 0.1 µm;
@@ -435,13 +438,14 @@ long pit, less for the shorter FM pits at sync).
   0.6 µm is an "effective" size read as a FWHM; US 4,456,914 gives the
   threshold rule but a "0.8 micron diameter" spot at NA 0.75, about 0.33 µm
   FWHM if that is the Airy diameter. The sweep covers 0.3–0.8 µm. Resist
-  constants at the recorder's 457.9 nm line are still missing. Jacobs 1978
-  was sought in outliers plan Task 5.1 and not obtained (paywalled; no open
-  copy; [source acquisition](source-acquisition.md)). Approximate values
+  constants at the recorder's 457.9 nm line are still missing
+  ([source acquisition](source-acquisition.md)): Jacobs (1978) gives
+  60 mJ/cm² at 350 nm only. Approximate values
   ([approximate figures](secondary-sources.md#approximate-figures-from-the-final-search)): AZ 1350J Dill constants at 436 nm (Kim 1984) and 404.7 nm
   (Dill & Shaw 1977); development nonlinearity γ = 2–2.5 (RCA 1978).
   Legierse & Pasman (1989) give a development rate ∝ exposure², which is an
-  exponent of the rate, not a contrast γ; no constants.
+  exponent of the rate, not a contrast γ; no constants. Dil & Wesdorp (1979)
+  take the rate as linear in the exposure.
 - Legierse & Pasman's NA 0.6 Airy spot is narrower than the default. Its
   line spread has a FWHM of 0.382 µm (computed: 0.50 λ/NA), so a ½
   threshold cuts 0.38 µm. The 0.53 µm top width measured on their
@@ -449,9 +453,20 @@ long pit, less for the shorter FM pits at sync).
   matches their account of over-development widening the pit at the glass.
   BBC's 0.6 µm "effective" spot at ½ gives 0.60 µm. The spot, the threshold
   and the recording NA are therefore not separately sourced; only the
-  resulting width is (S9). Dil & Wesdorp (1979) may give the production
-  setting. It was sought in outliers plan Task 5.1 and not obtained
-  (paywalled; no open copy).
+  resulting width is (S9). Dil & Wesdorp (1979) give the production optics
+  (457 nm, NA 0.7, a spot "between an Airy disk and a Gaussian") and the
+  resulting master, 625 ± 15 nm wide at the top, but no threshold: the
+  development is stopped on the diffraction orders, not at a dose.
+- The duty cycle discs were cut with. Bögels (1976) gives a pit-to-land
+  ratio of typically 55:45 and at most 60:40; Jacobs's (1978) masters read
+  f₀ ± f₁ at −27 dB (inner) and −30 dB (outer) for a −14 dB subcarrier,
+  which is 0.07 and 0.05 from ½ if the readout adds none (derived). Neither
+  says which side of ½. The product law behind both papers' figures,
+  subcarrier over carrier × |cos πD|, is this stage's own (−24.2, −36.2 and
+  −26.2 dB at D = 0.6 against their −24, −36 and −26). Whether recorders
+  offset the duty cycle on purpose, as Velzel (1978) and Bouwhuis & Braat
+  (1978) suggest, bears on the video replica
+  ([S11](s11-optical-readout.md#calibration-against-measured-data)).
 - The second development threshold (wall slope from the cut) is not
   modelled. The pressed pit's wall slope is an S9 key instead. Legierse &
   Pasman give its mechanism: with a rate ∝ E² and a fixed development time,

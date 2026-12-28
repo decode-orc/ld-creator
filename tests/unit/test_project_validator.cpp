@@ -1010,8 +1010,7 @@ TEST(ProjectValidatorTest, ChecksTheAudioPreEmphasisAndDeviation) {
 
   EXPECT_TRUE(Contains(diagnostics.errors,
                        "audio_pre_emphasis.t1_us = 77 is outside the IEC "
-                       "60857 §8.3 Figure 5 (IEC 60856 Figure 5) tolerance "
-                       "73.5–76.5"));
+                       "60857 §8.3 Figure 5 tolerance 73.5–76.5"));
   EXPECT_TRUE(Contains(diagnostics.errors,
                        "deviation_khz_at_full_scale = 151 is outside the "
                        "range 1–150"));
