@@ -4353,7 +4353,7 @@ removed was inside the 40 fields every run reads before its events,
 where J1 does not judge. The check now removes the middle frame. The
 trial also showed ld-decode's chroma DG servo changing once, about 15
 frames after the decode's start, with the chroma phase 2.5–3° apart
-before it; the 40 fields cover it ([Test material](#test-material_2)).
+before it; the 40 fields cover it ([Test material](#test-material-3)).
 
 | Run | J1 paired | J2 | J3 (lines) | J4 | Verdict |
 |-----|-----------|----|-----------|----|---------|
